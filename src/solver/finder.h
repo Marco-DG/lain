@@ -295,8 +295,26 @@ static int32_t houdini_module(JFinder *F, JClaim *cl, int32_t nc, int32_t nold, 
             if (f->is_extern || !f->entry || !dirty[fk]) continue;
             JClaimVc *o; int32_t n;
             if (!F->gen->claim_vcs(F->gen->ctx, f, cl, nc, F->hgc, F->nhgc, JGEN_CLAIMS, &o, &n, err, sizeof err)) {
+                // ...and where the region ran out, only the new claims of the block that brought
+                // most (a header's) go, the rest tried again. termination-nla's dijkstra4 proposed
+                // 172 in round 0, its second loop 121 of them over a cubic in five versions; their
+                // VCs filled the region, Houdini dropped all 172, and its first loop, `while q <= n
+                // { q = 4 *? q }`, ranked under q >= 1, was left with no claim at all
+                int32_t top = INT32_MIN, topn = 0, nblk = 0;
+                if (strstr(err, "out of memory"))
+                    for (int32_t ci = nold; ci < nc; ci++) {
+                        if (cl[ci].fn != f) continue;
+                        bool seen = false;
+                        for (int32_t cj = nold; cj < ci && !seen; cj++) seen = cl[cj].fn == f && cl[cj].blk == cl[ci].blk;
+                        if (seen) continue;
+                        nblk++;
+                        int32_t m = 0;
+                        for (int32_t cj = ci; cj < nc; cj++) m += cl[cj].fn == f && cl[cj].blk == cl[ci].blk;
+                        if (m > topn) { topn = m; top = cl[ci].blk; }
+                    }
                 bool fresh = false;                          // this round's: drop those, then retry
-                for (int32_t ci = nold; ci < nc; ci++) if (cl[ci].fn == f) { bad[ci] = 1; fresh = true; }
+                for (int32_t ci = nold; ci < nc; ci++)
+                    if (cl[ci].fn == f && (nblk < 2 || cl[ci].blk == top)) { bad[ci] = 1; fresh = true; }
                 if (!fresh) for (int32_t ci = 0; ci < nc; ci++) if (cl[ci].fn == f) bad[ci] = 1;
                 continue;
             }
@@ -1631,7 +1649,10 @@ static bool fd_rank(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
                     }
                     if (other || !mine) continue;
                 }
-                if (pass == 3 && src->origin && !strcmp(src->origin, "path claim")) {
+                // passes 2 and 3: a claim about a version left out says nothing their search
+                // reads, and dijkstra4's second loop, once its first loop's claims are kept, carries
+                // a hundred of them on every path
+                if (pass >= 2 && src->origin && !strcmp(src->origin, "path claim")) {
                     bool other = false;                      // a claim about a version left out
                     for (int32_t t = 0; t < src->cons.nt && !other; t++) {
                         int32_t vv = src->cons.t[t].var;
