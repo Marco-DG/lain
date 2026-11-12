@@ -1570,7 +1570,7 @@ static bool fd_rank(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
     uint8_t *on = fd_bump(L, (size_t)(L->npairs ? L->npairs : 1));
     if (!sl || !on) return false;
     // pass 0: the quantity alone, its paths cut to the facts that touch it (its step and its
-    // guard); pass 1: alone, two rounds out; pass 2: with the values fixed at the header; pass 3:
+    // guard); pass 1: alone, two rounds out; pass 2: with what is fixed, four rounds out; pass 3:
     // every version that steps by a constant on some path, TOGETHER, the rest left out (CookSeeZuleger
     // Fig7b's <y, z, x>: each path lowers one counter and sets another arbitrarily, so no counter
     // alone ranks it, and beside the loop's other versions (its `nondet()` temporaries) the search
@@ -1592,12 +1592,22 @@ static bool fd_rank(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
     }
     int32_t nreal = 0;                                       // the versions, ENTRY pairs aside (c40)
     for (int32_t z = 0; z < L->npk; z++) nreal += L->ptk[z] != JTERM_ENTRY;
+    // ...what is fixed: the values fixed at the header, and the versions no path moves. A cell the
+    // loop only reads is a version, not a fixed value: termination-nla's dijkstra3 tests
+    // `P + c <= k` with k such a cell, and k - c + 2^31 ranks it (P is checked, so >= -2^31), but
+    // pass 2 searched c beside the fixed values only, and the whole loop's search, 24 paths over
+    // 22 pairs, stops at its pivots. Four rounds out: P's own bound is that far from c.
+    bool fixedv = L->npairs > L->npk;
+    for (int32_t z = 0; z < L->npk && !fixedv; z++) fixedv = L->moves && !L->moves[z] && L->ptk[z] != JTERM_ENTRY;
     for (int32_t pass = 0; pass < 4; pass++)
     for (int32_t q = 0; q < L->npk; q++) {
-        if (pass == 2 && L->npairs == L->npk) break;       // no value fixed at the header to add
+        if (pass == 2 && !fixedv) break;                     // nothing fixed to add
         if (pass == 3 && (q > 0 || nstep < 2 || nstep == nreal)) break;    // once; none alone, not all
         if (pass < 3 && L->ptk[q] == JTERM_ENTRY) continue;   // fixed in the loop: alone it ranks nothing
-        for (int32_t z = 0; z < L->npairs; z++) on[z] = pass == 3 ? step[z] : z == q || (pass == 2 && z >= L->npk);
+        if (pass == 2 && L->moves && !L->moves[q]) continue;   // itself fixed: it ranks nothing
+        char *mark = L->cur;                                 // the subset's scratch, given back below
+        for (int32_t z = 0; z < L->npairs; z++)
+            on[z] = pass == 3 ? step[z] : z == q || (pass == 2 && (z >= L->npk || (L->moves && !L->moves[z] && L->ptk[z] != JTERM_ENTRY)));
         bool ok = true; int32_t ns = 0;
         int32_t *sedge = fd_bump(L, sizeof(int32_t) * (size_t)(np ? np : 1));
         if (!sedge) break;
@@ -1633,7 +1643,7 @@ static bool fd_rank(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
             }
             // pass 3 follows a version's chain of copies to its end (a counter's new value reaches
             // its old one through several join versions); its other versions are already left out
-            *v = *L->full[k]; v->hyps = h; v->nhyps = fd_slice_on(L, h, nh0, L->nv, on, pass == 0 ? 1 : pass == 3 ? -1 : 2);
+            *v = *L->full[k]; v->hyps = h; v->nhyps = fd_slice_on(L, h, nh0, L->nv, on, pass == 0 ? 1 : pass == 3 ? -1 : pass == 2 ? 4 : 2);
             bool dup = false;
             for (int32_t z = 0; z < ns && !dup; z++) dup = sedge[z] == L->edge[k] && fd_same_path(sl[z], v);
             if (dup) continue;
@@ -1647,9 +1657,12 @@ static bool fd_rank(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
         V.pre = fd_bump(L, sizeof(int32_t) * (size_t)L->npairs); V.post = fd_bump(L, sizeof(int32_t) * (size_t)L->npairs);
         if (!V.pkey || !V.ptk || !V.pre || !V.post) break;
         for (int32_t z = 0; z < L->npairs; z++) if (on[z]) { V.pkey[nn] = L->pkey[z]; V.ptk[nn] = L->ptk[z]; V.pre[nn] = L->pre[z]; V.post[nn] = L->post[z]; nn++; }
-        V.npairs = nn; V.npk = pass == 3 ? nstep : 1;
+        int32_t nver = 0;                                    // the versions among them, which come first
+        for (int32_t z = 0; z < L->npk; z++) nver += on[z];
+        V.npairs = nn; V.npk = nver;
         bool got = fd_rank_on(F, f, H, &V, out);
         if (got) { fd_stage = fd_stage_in_pass(pass, fd_stage); return true; }
+        L->cur = mark;
     }
     if (fd_rank_max(F, f, H, L, step, out)) { fd_stage = "max"; return true; }   // no tuple: a max component (c36)
     if (fd_no_templates) return false;                     // inside a template: its search only
