@@ -1566,11 +1566,12 @@ static bool fd_in_arena(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out,
 static bool fd_track_stages = false;
 static const char *fd_stage = "?";
 static const char *fd_stage_in_pass(int pass, const char *s) {
-    static const char *const t[4][3] = {
+    static const char *const t[5][3] = {
         { "pass0 linear", "pass0 lex", "pass0 lex-bounded" }, { "pass1 linear", "pass1 lex", "pass1 lex-bounded" },
-        { "pass2 linear", "pass2 lex", "pass2 lex-bounded" }, { "pass3 linear", "pass3 lex", "pass3 lex-bounded" } };
+        { "pass2 linear", "pass2 lex", "pass2 lex-bounded" }, { "pass3 linear", "pass3 lex", "pass3 lex-bounded" },
+        { "pass4 linear", "pass4 lex", "pass4 lex-bounded" } };
     int k = !strcmp(s, "linear") ? 0 : !strcmp(s, "lex") ? 1 : 2;
-    return pass >= 0 && pass < 4 ? t[pass][k] : s;
+    return pass >= 0 && pass < 5 ? t[pass][k] : s;
 }
 // F->rk just grew by one (or by m, the last m): their labels
 static bool fd_stage_note(JFinder *F, int32_t m, const char *s) {
@@ -1589,7 +1590,8 @@ static bool fd_rank(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
     if (!sl || !on) return false;
     // pass 0: the quantity alone, its paths cut to the facts that touch it (its step and its
     // guard); pass 1: alone, two rounds out; pass 2: with what is fixed, four rounds out; pass 3:
-    // every version that steps by a constant on some path, TOGETHER, the rest left out (CookSeeZuleger
+    // every version that steps by a constant on some path, TOGETHER, the rest left out; pass 4: beside
+    // the versions a fact of the paths relates to it, with what is fixed, eight rounds out (CookSeeZuleger
     // Fig7b's <y, z, x>: each path lowers one counter and sets another arbitrarily, so no counter
     // alone ranks it, and beside the loop's other versions (its `nondet()` temporaries) the search
     // found only a ranking past what the judge states)
@@ -1617,15 +1619,49 @@ static bool fd_rank(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
     // 22 pairs, stops at its pivots. Four rounds out: P's own bound is that far from c.
     bool fixedv = L->npairs > L->npk;
     for (int32_t z = 0; z < L->npk && !fixedv; z++) fixedv = L->moves && !L->moves[z] && L->ptk[z] != JTERM_ENTRY;
-    for (int32_t pass = 0; pass < 4; pass++)
+    for (int32_t pass = 0; pass < 5; pass++)
     for (int32_t q = 0; q < L->npk; q++) {
         if (pass == 2 && !fixedv) break;                     // nothing fixed to add
         if (pass == 3 && (q > 0 || nstep < 2 || nstep == nreal)) break;    // once; none alone, not all
-        if (pass < 3 && L->ptk[q] == JTERM_ENTRY) continue;   // fixed in the loop: alone it ranks nothing
-        if (pass == 2 && L->moves && !L->moves[q]) continue;   // itself fixed: it ranks nothing
+        if (pass != 3 && L->ptk[q] == JTERM_ENTRY) continue;  // fixed in the loop: alone it ranks nothing
+        if ((pass == 2 || pass == 4) && L->moves && !L->moves[q]) continue;   // itself fixed: it ranks nothing
         char *mark = L->cur;                                 // the subset's scratch, given back below
         for (int32_t z = 0; z < L->npairs; z++)
-            on[z] = pass == 3 ? step[z] : z == q || (pass == 2 && (z >= L->npk || (L->moves && !L->moves[z] && L->ptk[z] != JTERM_ENTRY)));
+            on[z] = pass == 3 ? step[z] : z == q || (pass >= 2 && (z >= L->npk || (L->moves && !L->moves[z] && L->ptk[z] != JTERM_ENTRY)));
+        // pass 4: the versions a path fact relates to q, reached through the path's own variables
+        // (a guard reads loads and subtracts those: PodelskiRybalchenko-VMCAI2004-Ex1's `while i - j
+        // >= 1` relates i and j through two loads and a difference), four rounds of relation, a
+        // claim aside (it relates too much to count). The whole loop's search stops there on
+        // CAPACITY at 5,625 pivots, and no earlier subset holds i and j together; i - j ranks it.
+        if (pass == 4) {
+            int32_t nb = 0, nvl = L->nv;
+            uint8_t *reach = fd_bump(L, (size_t)(nvl ? nvl : 1));
+            if (!reach) break;
+            if (2 * q < nvl) reach[2 * q] = 1;
+            if (2 * q + 1 < nvl) reach[2 * q + 1] = 1;
+            for (int32_t round = 0; round < 4; round++) {
+                bool grew = false;
+                for (int32_t k = 0; k < np; k++)
+                    for (int32_t x = 0; x < L->full[k]->nhyps; x++) {
+                        const JHyp *src = &L->full[k]->hyps[x];
+                        if (src->origin && !strcmp(src->origin, "path claim")) continue;
+                        bool touch = false;                  // reached, by q itself or a path variable
+                        for (int32_t t = 0; t < src->cons.nt && !touch; t++) {
+                            int32_t vv = src->cons.t[t].var;
+                            touch = vv >= 0 && vv < nvl && reach[vv] && (vv >= 2 * L->npk || vv / 2 == q);
+                        }
+                        if (!touch) continue;
+                        for (int32_t t = 0; t < src->cons.nt; t++) {
+                            int32_t vv = src->cons.t[t].var;
+                            if (vv < 0 || vv >= nvl || reach[vv]) continue;
+                            reach[vv] = 1; grew = true;
+                            if (vv < 2 * L->npk && L->ptk[vv / 2] != JTERM_ENTRY && !on[vv / 2]) { on[vv / 2] = 1; nb++; }
+                        }
+                    }
+                if (!grew) break;
+            }
+            if (nb == 0) { L->cur = mark; continue; }        // alone: pass 2 searched it
+        }
         bool ok = true; int32_t ns = 0;
         int32_t *sedge = fd_bump(L, sizeof(int32_t) * (size_t)(np ? np : 1));
         if (!sedge) break;
@@ -1664,7 +1700,7 @@ static bool fd_rank(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
             }
             // pass 3 follows a version's chain of copies to its end (a counter's new value reaches
             // its old one through several join versions); its other versions are already left out
-            *v = *L->full[k]; v->hyps = h; v->nhyps = fd_slice_on(L, h, nh0, L->nv, on, pass == 0 ? 1 : pass == 3 ? -1 : pass == 2 ? 4 : 2);
+            *v = *L->full[k]; v->hyps = h; v->nhyps = fd_slice_on(L, h, nh0, L->nv, on, pass == 0 ? 1 : pass == 3 ? -1 : pass == 4 ? 8 : pass == 2 ? 4 : 2);
             bool dup = false;
             for (int32_t z = 0; z < ns && !dup; z++) dup = sedge[z] == L->edge[k] && fd_same_path(sl[z], v);
             if (dup) continue;
