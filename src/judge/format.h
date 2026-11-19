@@ -166,7 +166,11 @@ typedef struct { int32_t nt; int32_t key[JCLAIM_MAXT]; uint8_t tk[JCLAIM_MAXT]; 
 // block and instruction index, owe only that the callee's measure not rise (`rec.le`); over the
 // whole component the calls listed must close no cycle (spec 12), or the claim is refused. A loop's
 // ranking claim lists none.
-enum { JRANK_MAXC = 8, JRANK_MAXT = 8, JRANK_MAXE = 8, JRANK_MAXL = 16, JRANK_MAXR = 4, JRANK_ENTRY = -1 };
+// With unroll k (2 .. JRANK_MAXU) it is BOUNDED UNROLLING instead, a loop's, with no rows, terms,
+// edges or regions: no run of the loop takes k trips in a row, so every run takes fewer and it
+// ends. gen.h owes one VC on the loop's one back edge (`rank.unroll`): k copies of the edge's path,
+// each starting where the one before ends, the goal false. 0: not one.
+enum { JRANK_MAXC = 8, JRANK_MAXT = 8, JRANK_MAXE = 8, JRANK_MAXL = 16, JRANK_MAXR = 4, JRANK_ENTRY = -1, JRANK_MAXU = 8 };
 typedef struct {
     int32_t blk, ncomp, nt, nedge;
     int32_t key[JRANK_MAXT]; uint8_t tk[JRANK_MAXT];             // as a claim's terms
@@ -175,6 +179,7 @@ typedef struct {
     int32_t from[JRANK_MAXE]; int8_t fall[JRANK_MAXE];
     uint8_t cont[JRANK_MAXC];                                    // row j continues a MAX (1), a MIN (2)
     uint8_t nreg; struct { uint8_t g0, ng, t0, nt; } reg[JRANK_MAXR];   // PIECEWISE regions, 0: none
+    uint8_t unroll;                                              // BOUNDED UNROLLING's k, 0: none
     int32_t nle, le_blk[JRANK_MAXL], le_idx[JRANK_MAXL];      // at JRANK_ENTRY: the calls owed `<=`
     struct IrFunc *fn;
 } JRank;
@@ -236,6 +241,12 @@ typedef struct {
     // f's WRITTEN measure (`decreasing`) as the generator reads it, one row at f's entry; false when
     // f writes none or the generator cannot read it as a sum
     bool (*measure)(void *ctx, struct IrFunc *f, JRank *out, char *err, uint32_t errcap);
+    // the VC a ranking claim UNROLL k at loop header `header` owes (`rank.unroll`), with the claims
+    // `cl`, as the judge states it: k copies of the loop's one back-edge path, the goal false. False
+    // with `err` where the generator refuses the claim (a loop of more than one back edge, k out of
+    // range) or the function
+    bool (*unroll)(void *ctx, struct IrFunc *f, const JClaim *cl, int32_t ncl, int32_t header, int32_t k, const JVc **out,
+                   char *err, uint32_t errcap);
     // the guarded return claims (s7, s21) that paths, paths_mod and call_paths state from now on, at
     // calls as a VC states them, or none (NULL); `gc` must live until the next call of this
     void (*guarded)(void *ctx, const JGuardClaim *gc, int32_t ngc);

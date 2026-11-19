@@ -1,0 +1,23 @@
+// A loop no measure ranks, which every run leaves within four trips (Podelski and Rybalchenko,
+// VMCAI 2004, Ex. 2): `x = -2x + 10` doubles x's distance from 10/3 and changes its sign each trip,
+// so from 3 the trips start at 3, 4, 2 and 6, and a fifth would start at -2. No linear,
+// lexicographic or piecewise function of x falls on every trip. The judge owes that no run takes
+// five trips in a row (`rank.unroll 5`): five copies of the trip, each starting where the one
+// before ends, refuted by a split on the first trip's x. E011 before.
+func leave(x0 i32) i32 effects raises {
+    var x i32 = x0
+    while x >= 0 {
+        x = (-2 *? x else panic("overflow")) +? 10 else panic("overflow")
+    }
+    return x
+}
+
+func main() i32 effects raises {
+    var s i32 = 0
+    var i i32 = 0
+    while i < 12 {
+        s = s +? leave(i) else panic("overflow")
+        i = i + 1
+    }
+    return s +? 74 else panic("overflow")
+}

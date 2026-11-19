@@ -367,6 +367,10 @@ out=
 rc=0
 out=
 at=const 2
+### tests/functions/bounded_trips_termination_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
 ### tests/functions/bounded_while_pass.ln
 rc=0
 out=Result: 10

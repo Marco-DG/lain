@@ -1957,6 +1957,83 @@ int main(void) {
         (void)H;
     }
 
+    printf("── bounded unrolling: no run takes k trips in a row (rank.unroll) ──\n");
+    // u(x0): x = x0; while x >= 0 { x = x * -2 + 10 } (Podelski and Rybalchenko, VMCAI 2004, Ex. 2;
+    // checked arithmetic): 3, 4, 2, 6 is a run of four trips, and none takes five. (0) UNROLL 5:
+    // rank.unroll proved (the sink prints no ordinal); (1) UNROLL 4: not implied, the solver's model (a run of four trips)
+    // checked by the judge; (2) a claim of rows beside its count, (3) a count of 9, and of 1: the
+    // function refused; (4) two back edges (`x > 3` steps down by one instead): refused; (5) a
+    // cycle, `x = 5 - x` under x <= 5: UNROLL 8 not implied (2, 3, 2, ... runs for ever).
+    {
+        IrType *i32u = ir_type_int(&A, 32, true);
+        IrFunc *uf = ir_func_new(&A, nm("u"), i32u, IR_FUNC_PURE);
+        IrValue *ux = ir_add_param(uf, i32u, nm("x0"));
+        IrBlock *u0 = uf->entry, *u1 = ir_new_block(uf), *u2 = ir_new_block(uf), *u3 = ir_new_block(uf);
+        IrValue *uc = ir_alloca(uf, u0, i32u);
+        ir_store(uf, u0, uc, ux); ir_set_br(u0, u1);
+        ir_set_br_cond(u1, ir_icmp(uf, u1, IR_CMP_SGE, ir_load(uf, u1, uc, i32u), ir_const_int(uf, u1, 0, i32u)), u2, u3);
+        IrValue *um = ir_binop(uf, u2, IR_MUL, ir_load(uf, u2, uc, i32u), ir_const_int(uf, u2, -2, i32u), i32u);
+        ir_store(uf, u2, uc, ir_binop(uf, u2, IR_ADD, um, ir_const_int(uf, u2, 10, i32u), i32u));
+        ir_set_br(u2, u1);
+        ir_set_ret(u3, ir_const_int(uf, u3, 0, i32u));
+        ir_finalize_cfg(uf);
+        Stub su; memset(&su, 0, sizeof su);
+        su.propose = P_RANK; su.nrank = 1;
+        su.rank[0].blk = u1->id; su.rank[0].fn = uf; su.rank[0].unroll = 5;
+        char ru[64], rn[64];
+        snprintf(ru, sizeof ru, "proved bb%d.%d rank.unroll", u2->id, nins_m(u2));
+        CHECK(run(uf, &su, true, sizeof region, err), "judges: %s", err);
+        CHECK(strstr(recs, ru) && nrec[JREC_OUTSIDE] == 0 && nrec[JREC_SOLVER_BUG] == 0 && nrec[JREC_REFUSED] == 0,
+              "UNROLL 5: rank.unroll 5 proved:\n%s", recs);
+        su.rank[0].unroll = 4;
+        snprintf(rn, sizeof rn, "not-implied bb%d.%d rank.unroll", u2->id, nins_m(u2));
+        CHECK(run(uf, &su, true, sizeof region, err), "judges: %s", err);
+        CHECK(strstr(recs, rn) && nrec[JREC_SOLVER_BUG] == 0 && !strstr(recs, ru), "UNROLL 4: a run of four trips, not implied:\n%s", recs);
+        su.rank[0].unroll = 5; su.rank[0].ncomp = 1;
+        CHECK(run(uf, &su, true, sizeof region, err) && nrec[JREC_REFUSED] == 1 && strstr(recs, "an unroll claim with rows"),
+              "UNROLL 5 beside a row: refused:\n%s", recs);
+        su.rank[0].ncomp = 0;
+        for (int k = 0; k < 2; k++) {
+            su.rank[0].unroll = k ? 1 : 9;
+            CHECK(run(uf, &su, true, sizeof region, err) && nrec[JREC_REFUSED] == 1 && strstr(recs, "trip count out of range"),
+                  "UNROLL %d: refused:\n%s", su.rank[0].unroll, recs);
+        }
+        // (4) two back edges: u2 tests x > 3, u4 steps x down by one, u5 is the trip above
+        IrFunc *vf = ir_func_new(&A, nm("v"), i32u, IR_FUNC_PURE);
+        IrValue *vx = ir_add_param(vf, i32u, nm("x0"));
+        IrBlock *v0 = vf->entry, *v1 = ir_new_block(vf), *v2 = ir_new_block(vf), *v3 = ir_new_block(vf), *v4 = ir_new_block(vf), *v5 = ir_new_block(vf);
+        IrValue *vc = ir_alloca(vf, v0, i32u);
+        ir_store(vf, v0, vc, vx); ir_set_br(v0, v1);
+        ir_set_br_cond(v1, ir_icmp(vf, v1, IR_CMP_SGE, ir_load(vf, v1, vc, i32u), ir_const_int(vf, v1, 0, i32u)), v2, v3);
+        ir_set_br_cond(v2, ir_icmp(vf, v2, IR_CMP_SGT, ir_load(vf, v2, vc, i32u), ir_const_int(vf, v2, 3, i32u)), v4, v5);
+        ir_store(vf, v4, vc, ir_binop(vf, v4, IR_SUB, ir_load(vf, v4, vc, i32u), ir_const_int(vf, v4, 1, i32u), i32u));
+        ir_set_br(v4, v1);
+        IrValue *vm = ir_binop(vf, v5, IR_MUL, ir_load(vf, v5, vc, i32u), ir_const_int(vf, v5, -2, i32u), i32u);
+        ir_store(vf, v5, vc, ir_binop(vf, v5, IR_ADD, vm, ir_const_int(vf, v5, 10, i32u), i32u));
+        ir_set_br(v5, v1);
+        ir_set_ret(v3, ir_const_int(vf, v3, 0, i32u));
+        ir_finalize_cfg(vf);
+        su.rank[0].blk = v1->id; su.rank[0].fn = vf; su.rank[0].unroll = 8;
+        CHECK(run(vf, &su, true, sizeof region, err) && nrec[JREC_REFUSED] == 1 && strstr(recs, "more than one back edge"),
+              "two back edges: refused:\n%s", recs);
+        // (5) a cycle: w1 tests x >= 0, w4 x <= 5, w2 sets x = 5 - x
+        IrFunc *wf = ir_func_new(&A, nm("cyc"), i32u, IR_FUNC_PURE);
+        IrValue *wx = ir_add_param(wf, i32u, nm("x0"));
+        IrBlock *w0b = wf->entry, *w1b = ir_new_block(wf), *w4b = ir_new_block(wf), *w2b = ir_new_block(wf), *w3b = ir_new_block(wf);
+        IrValue *wc = ir_alloca(wf, w0b, i32u);
+        ir_store(wf, w0b, wc, wx); ir_set_br(w0b, w1b);
+        ir_set_br_cond(w1b, ir_icmp(wf, w1b, IR_CMP_SGE, ir_load(wf, w1b, wc, i32u), ir_const_int(wf, w1b, 0, i32u)), w4b, w3b);
+        ir_set_br_cond(w4b, ir_icmp(wf, w4b, IR_CMP_SLE, ir_load(wf, w4b, wc, i32u), ir_const_int(wf, w4b, 5, i32u)), w2b, w3b);
+        ir_store(wf, w2b, wc, ir_binop(wf, w2b, IR_SUB, ir_const_int(wf, w2b, 5, i32u), ir_load(wf, w2b, wc, i32u), i32u));
+        ir_set_br(w2b, w1b);
+        ir_set_ret(w3b, ir_const_int(wf, w3b, 0, i32u));
+        ir_finalize_cfg(wf);
+        su.rank[0].blk = w1b->id; su.rank[0].fn = wf; su.rank[0].unroll = 8;
+        snprintf(rn, sizeof rn, "not-implied bb%d.%d rank.unroll", w2b->id, nins_m(w2b));
+        CHECK(run(wf, &su, true, sizeof region, err) && strstr(recs, rn) && nrec[JREC_SOLVER_BUG] == 0 && nrec[JREC_REFUSED] == 0,
+              "a cycle: UNROLL 8 not implied:\n%s", recs);
+    }
+
     printf("── a function the generator refuses, a region too small ──\n");
     IrFunc *g = ir_func_new(&A, nm("g"), u32t, IR_FUNC_PURE);
     IrValue *z = ir_add_param(g, u32t, nm("z"));

@@ -1550,6 +1550,27 @@ static bool fd_rank_affmax(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *o
 // A late template in an arena of its own: the passes before it fill L's (4 MB less 11 KB left on
 // 4NestedWith3Variables), and a template that cannot allocate proposes nothing, silently. L's paths
 // and pairs stay where they are; only what the template bumps goes to the new arena, freed after.
+// BOUNDED UNROLLING (rank.unroll), last, at a header nothing else ranked: the least k from 2 to
+// JRANK_MAXU whose composition the solver refutes, asked of the generator as the judge will state
+// it (gen->unroll), under the claims Houdini kept. A model at k (a run of k trips in a row) asks
+// k + 1; a stop, or the generator's refusal (two back edges), ends the search: a larger k only
+// costs more. PodelskiRybalchenko-VMCAI2004-Ex2's `while x >= 0 { x = -2x + 10 }`: 3, 4, 2, 6 is a
+// run of four trips, and none takes five. Each question under a sixteenth of the per-query budget,
+// as the finder's other side questions: at the full budget, Thun-2's wrap leg (a loop that need not
+// end, every k a model) spent its function's whole account on them, 10e6 -> 508e6.
+static bool fd_rank_unroll(JFinder *F, IrFunc *f, int32_t H, const JClaim *as, int32_t nv, JRank *out) {
+    if (!F->gen || !F->gen->unroll) return false;
+    char err[200];
+    for (int32_t k = 2; k <= JRANK_MAXU; k++) {
+        const JVc *v = NULL;
+        if (!F->gen->unroll(F->gen->ctx, f, as, nv, H, k, &v, err, sizeof err) || !v) return false;
+        JWork ul = F->lim; ul.pivot /= 16; ul.node /= 16; ul.leaf /= 16;
+        JAnswerKind a = lia_solve(v, ul, F->work, F->worksz).k;
+        if (a == J_ANS_CERT) { memset(out, 0, sizeof *out); out->blk = H; out->fn = f; out->unroll = (uint8_t)k; return true; }
+        if (a != J_ANS_MODEL) return false;
+    }
+    return false;
+}
 static bool fd_in_arena(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out,
                         bool (*fn)(JFinder *, IrFunc *, int32_t, FdLoop *, JRank *)) {
     size_t cap = (size_t)1 << 22;
@@ -5200,6 +5221,11 @@ static JClaim *finder_propose_run(JFinder *F, int32_t *ncl) {
                 }
             }
             free(L.mem);
+            // ...and last, where a function must end and no written measure is owed instead, a bound on
+            // the trips a run takes in a row (fd_rank_unroll)
+            if (!got && built && !F->oom && !f->may_diverge && !b->has_measure && fd_rank_unroll(F, f, b->id, as, nv, &r)) {
+                got = true; stage = "unroll";
+            }
             if (!got) continue;
             JRank *x = realloc(F->rk, sizeof *x * (size_t)(F->nrk + 1));
             if (!x) { ir_cg_free(&CG0); goto oom; }

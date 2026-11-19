@@ -1,0 +1,13 @@
+// EXPECT: [E011]
+// A loop no bound on its trips in a row ends: `x = 5 - x` from 2 alternates 2, 3, 2, 3, ... for
+// ever, so for every k there is a run of k trips, and no `rank.unroll k` is proposed; no measure
+// ranks it either. It is refused.
+func swap(x0 i32) i32 {
+    var x i32 = x0
+    while x >= 0 and x <= 5 {
+        x = 5 - x
+    }
+    return x
+}
+
+func main() i32 { return 0 }

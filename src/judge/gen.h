@@ -5468,6 +5468,154 @@ static bool jg_region_vcs(JG *g, JObls *L, const JRank *r, IrBlock *P, int32_t n
         if (!jg_lex_vcs(g, L, r, P, np, H, r->reg[k].t0, r->reg[k].nt, k, 1000 * k)) return false;
     return true;
 }
+// BOUNDED UNROLLING (JRank.unroll k): no run of the loop at H takes k trips in a row, so every run
+// of it takes fewer than k, and it ends. Its one VC, `rank.unroll` k at the end of the loop's one
+// back edge P -> H, is the path P -> H as jg_paths states it (the header's claims about its
+// previous entry facts, as for `rank.fall`) k times over, its goal false:
+//   - the LAST copy, the trip that ends on the edge, is the path itself: its variables, its
+//     hypotheses and what a harness reads for each, unchanged;
+//   - an earlier copy i has a variable of its own for each of the path's, but for a value or a
+//     version made outside the loop (a parameter; a value or a cell's version from before it),
+//     which holds one value while the loop runs: one variable in every copy. A harness reads an
+//     earlier copy's own variables as nothing (kind 3, no recipe): they are an earlier trip's;
+//   - each copy ends where the next starts: for every version the header makes (a cell the loop
+//     writes, whose value a trip uses: jg_paths' pairs), its variable as copy i ends equals its
+//     header variable in copy i + 1.
+// A run of k trips in a row is a model: each trip ends on the one back edge, so each copy's facts
+// are that trip's (the path's VC holds of any trip that ends there, and two copies' own variables
+// are only values they need not agree on); a trip after the first starts from what the one before
+// ended with; and what was made before the loop is not made again inside it. So a refutation
+// shows that every run takes fewer than k trips. A loop of more than one back edge refuses the
+// claim (a trip could end on either).
+static bool jg_head_live(JG *g, int32_t H, int32_t c, int32_t v);
+// s renamed by map into d, its sum ascending again (map is one to one: no two terms merge)
+static bool jg_unroll_cons(JG *g, const JCons *s, const int32_t *map, JCons *d) {
+    *d = *s; d->t = NULL;
+    if (!s->nt) return true;
+    if (!(d->t = JG_NEW(g, JTerm, s->nt))) return false;
+    for (int32_t a = 0; a < s->nt; a++) {
+        JTerm t = s->t[a]; t.var = map[t.var];
+        int32_t b = a;
+        while (b > 0 && d->t[b - 1].var > t.var) { d->t[b] = d->t[b - 1]; b--; }
+        d->t[b] = t;
+    }
+    return true;
+}
+static bool jg_unroll_build(JG *g, IrBlock *H, int32_t k, JObl *o) {
+    if (k < 2 || k > JRANK_MAXU) return jg_fail(g, "an unroll claim's trip count out of range");
+    IrBlock *P = NULL;
+    for (IrEdge *pe = H->preds; pe; pe = pe->next) {
+        IrBlock *b = pe->block;
+        if (g->rpoix[b->id] < 0 || !jg_back_edge(g, b->id, H->id) || b == P) continue;
+        if (P) return jg_fail(g, "an unroll claim on a loop of more than one back edge");
+        P = b;
+    }
+    if (!P) return jg_fail(g, "an unroll claim on a loop with no back edge");
+    int32_t ni = 0;
+    for (IrInstr *i = P->instrs; i; i = i->next) ni++;
+    JB B = jb_begin(g, P->id, ni, -1);
+    if (B.fail) return jg_fail(g, "out of memory building a VC");   // its arrays are not there
+    B.to = H->id;
+    const int32_t *in = g->instate + (size_t)H->id * (size_t)g->ncells, *out = g->outstate + (size_t)P->id * (size_t)g->ncells;
+    int32_t *pre = JG_NEW(g, int32_t, g->ncells ? g->ncells : 1), *post = JG_NEW(g, int32_t, g->ncells ? g->ncells : 1), nq = 0;
+    if (!pre || !post) return jg_fail(g, "out of memory building a VC");
+    for (int32_t c = 0; c < g->ncells; c++) {
+        int32_t jv = in[c];
+        if (jv < 0 || g->csyn[c] || g->ver[jv].blk != H->id || g->ver[jv].kind != JV_HEAD || !jg_head_live(g, H->id, c, jv)) continue;
+        const IrType *st = g->ver[jv].slot;
+        uint8_t tk;
+        if (jg_is_int(st)) tk = JTERM_VALUE;
+        else if (st && st->kind == IRT_SLICE) tk = JTERM_LEN;  // its length
+        else continue;
+        pre[nq] = jb_cterm(&B, g->cellv[c]->id, tk, in, H->id, 0);
+        post[nq] = jb_cterm(&B, g->cellv[c]->id, tk, out, H->id, 0);
+        nq++;
+    }
+    JLT none[1]; JCons g0; JObl po;
+    if (B.fail || !jb_cons(&B, none, 0, J_LE, 0, &g0) || !jb_finish(&B, NULL, "rank.unroll", k, &g0, &po))
+        return jg_fail(g, "out of memory building a VC");
+    // which of the path's variables every copy shares (loc -1), and each other one's index among those
+    int32_t nv = po.vc.nvars, nh = po.vc.nhyps, nl = 0;
+    const uint8_t *Lh = g->inloop + (size_t)H->id * (size_t)g->nb;
+    int32_t *loc = JG_NEW(g, int32_t, nv ? nv : 1);
+    if (!loc) return jg_fail(g, "out of memory building a VC");
+    for (int32_t x = 0; x < nv; x++) {
+        int32_t kd = B.kind[x], key = B.key[x], at = -2;      // the block that makes it; -1 none (a parameter)
+        if (kd == 0 || kd == 2) at = key >= 0 && key < g->nv ? g->defblk[key] : -2;
+        else if (kd == 1 || kd == 4) at = key >= 0 && key < g->nver ? g->ver[key].blk : -2;
+        loc[x] = at == -1 || (at >= 0 && at < g->nb && !Lh[at]) ? -1 : nl++;
+    }
+    int32_t tv = nv + (k - 1) * nl, th = k * nh + (k - 1) * nq;
+    const char **names = JG_NEW(g, const char *, tv ? tv : 1);
+    int32_t *vkind = JG_NEW(g, int32_t, tv ? tv : 1), *vkey = JG_NEW(g, int32_t, tv ? tv : 1), *voff = JG_NEW(g, int32_t, tv ? tv : 1);
+    int32_t *vaux = JG_NEW(g, int32_t, tv ? tv : 1), *vent = JG_NEW(g, int32_t, tv ? tv : 1), *vente = JG_NEW(g, int32_t, tv ? tv : 1);
+    int32_t *vfld = JG_NEW(g, int32_t, tv ? tv : 1); uint8_t *vcur = JG_NEW(g, uint8_t, tv ? tv : 1);
+    const IrType **vtype = JG_NEW(g, const IrType *, tv ? tv : 1); const JRecipe **vrec = JG_NEW(g, const JRecipe *, tv ? tv : 1);
+    JHyp *hy = JG_NEW(g, JHyp, th ? th : 1); int32_t *hj = JG_NEW(g, int32_t, th ? th : 1);
+    const int32_t **hp = JG_NEW(g, const int32_t *, th ? th : 1);
+    int32_t *map = JG_NEW(g, int32_t, (size_t)k * (size_t)(nv ? nv : 1));
+    if (!names || !vkind || !vkey || !voff || !vaux || !vent || !vente || !vfld || !vcur || !vtype || !vrec || !hy || !hj || !hp || !map)
+        return jg_fail(g, "out of memory building a VC");
+    for (int32_t x = 0; x < nv; x++) {                         // the last copy's, and the shared: the path's
+        names[x] = po.vc.vars[x]; vkind[x] = po.vkind[x]; vkey[x] = po.vkey[x]; voff[x] = po.voff[x]; vaux[x] = po.vaux[x];
+        vent[x] = po.vent[x]; vente[x] = po.vente[x]; vfld[x] = po.vfld[x]; vcur[x] = po.vcur[x]; vtype[x] = po.vtype[x]; vrec[x] = po.vrec[x];
+    }
+    for (int32_t i = 0; i < k; i++)
+        for (int32_t x = 0; x < nv; x++) {
+            int32_t y = i == k - 1 || loc[x] < 0 ? x : nv + i * nl + loc[x];
+            map[(size_t)i * (size_t)nv + (size_t)x] = y;
+            if (y < nv) continue;
+            size_t ln = strlen(po.vc.vars[x]) + 24;
+            char *s = JG_NEW(g, char, ln);
+            if (!s) return jg_fail(g, "out of memory building a VC");
+            snprintf(s, ln, "%s#t%d", po.vc.vars[x], (int)(i + 1));
+            names[y] = s; vkind[y] = 3; vkey[y] = -1; voff[y] = -1; vaux[y] = -1; vent[y] = -1; vente[y] = -1; vfld[y] = -1; vcur[y] = 0;
+            vtype[y] = po.vtype[x]; vrec[y] = NULL;
+        }
+    int32_t h = 0;
+    for (int32_t a = 0; a < nh; a++, h++) { hy[h] = po.vc.hyps[a]; hj[h] = po.hjoin[a]; hp[h] = po.hpred[a]; }   // the last trip's
+    for (int32_t i = 0; i + 1 < k; i++) {
+        const int32_t *mi = map + (size_t)i * (size_t)nv;
+        for (int32_t a = 0; a < nh; a++, h++) {
+            const JHyp *s = &po.vc.hyps[a]; JHyp *d = &hy[h];
+            memset(d, 0, sizeof *d);
+            size_t ln = strlen(s->origin) + 32;
+            char *og = JG_NEW(g, char, ln);
+            if (!og) return jg_fail(g, "out of memory building a VC");
+            snprintf(og, ln, "trip %d of %d %s", (int)(i + 1), (int)k, s->origin);
+            d->origin = og; d->disj = s->disj; hj[h] = -1; hp[h] = NULL;
+            if (!s->disj) { if (!jg_unroll_cons(g, &s->cons, mi, &d->cons)) return jg_fail(g, "out of memory building a VC"); continue; }
+            d->ndis = s->ndis;
+            if (!(d->dis = JG_NEW(g, JConj, s->ndis))) return jg_fail(g, "out of memory building a VC");
+            for (int32_t e = 0; e < s->ndis; e++) {
+                d->dis[e].nc = s->dis[e].nc;
+                if (!(d->dis[e].c = JG_NEW(g, JCons, s->dis[e].nc ? s->dis[e].nc : 1))) return jg_fail(g, "out of memory building a VC");
+                for (int32_t c = 0; c < s->dis[e].nc; c++)
+                    if (!jg_unroll_cons(g, &s->dis[e].c[c], mi, &d->dis[e].c[c])) return jg_fail(g, "out of memory building a VC");
+            }
+        }
+    }
+    for (int32_t i = 0; i + 1 < k; i++)                        // trip i + 1 starts where trip i ends
+        for (int32_t q = 0; q < nq; q++) {
+            int32_t a = map[(size_t)i * (size_t)nv + (size_t)post[q]], b = map[(size_t)(i + 1) * (size_t)nv + (size_t)pre[q]];
+            if (a == b) continue;
+            JHyp *d = &hy[h]; memset(d, 0, sizeof *d);
+            char *og = JG_NEW(g, char, 48);
+            if (!og || !(d->cons.t = JG_NEW(g, JTerm, 2))) return jg_fail(g, "out of memory building a VC");
+            snprintf(og, 48, "trip %d ends where trip %d starts", (int)(i + 1), (int)(i + 2));
+            d->origin = og; d->cons.nt = 2; d->cons.op = J_EQ; jg_int(&d->cons.rhs, 0);
+            d->cons.t[0].var = a < b ? a : b; jg_int(&d->cons.t[0].coef, 1);
+            d->cons.t[1].var = a < b ? b : a; jg_int(&d->cons.t[1].coef, -1);
+            hj[h] = -1; hp[h] = NULL; h++;
+        }
+    *o = po;
+    o->vc.vars = names; o->vc.nvars = tv; o->vc.hyps = hy; o->vc.nhyps = h;
+    memset(&o->vc.goal, 0, sizeof o->vc.goal); o->vc.goal.op = J_LE; jg_int(&o->vc.goal.rhs, -1);   // false
+    o->vkind = vkind; o->vkey = vkey; o->voff = voff; o->vaux = vaux; o->vent = vent; o->vente = vente; o->vfld = vfld;
+    o->vcur = vcur; o->vtype = vtype; o->vrec = vrec; o->hjoin = hj; o->hpred = (const int32_t *const *)hp;
+    o->to = H; o->claim = -1;
+    return true;
+}
 // The WRITTEN measure (`while c decreasing m`, D-44), read as a ranking claim's one component:
 // lowering computes m at the start of the body, under the guard (lower.h, I.74), so m is a sum over
 // what the trip starts from: a load of a cell reading the version the header makes or keeps, a value
@@ -5587,7 +5735,8 @@ static bool jg_counter_rank(JG *g, IrBlock *H, JRank *r) {
 // there: `rank.keep` for each component before j*, `rank.fall` and `rank.bound` for j*. That is
 // a lexicographic ranking function (ADFG): each trip lowers the tuple, which is bounded below where
 // it falls. With none, `outside`: the judge proves no termination it is not shown. A ranking claim
-// the generator cannot state, or one that leaves a back edge out, refuses the function.
+// the generator cannot state, or one that leaves a back edge out, refuses the function. A claim of
+// BOUNDED UNROLLING (JRank.unroll) owes `rank.unroll` instead (jg_unroll_build).
 static bool jg_rank_obligations(JG *g, JObls *L, const JRank *rk, int32_t nrk) {
     const __int128 big = (__int128)1 << 66;
     // a ranking claim names its function: a block id alone means a block in every function
@@ -5629,6 +5778,14 @@ static bool jg_rank_obligations(JG *g, JObls *L, const JRank *rk, int32_t nrk) {
         JRank cr;
         if (!r && !measure && jg_counter_rank(g, H, &cr)) r = &cr;
         if (!r) { if (!jg_outside(g, L, NULL, H->id, 0, "rank.fall", "no ranking function proposed for this loop")) return false; continue; }
+        if (r->unroll) {                                       // no run takes r->unroll trips in a row
+            if (r->ncomp || r->nt || r->nedge || r->nreg || r->nle) return jg_fail(g, "an unroll claim with rows, terms or edges");
+            JObl uo, *o;
+            if (!jg_unroll_build(g, H, r->unroll, &uo)) return false;
+            if (!(o = jg_push(g, L))) return jg_fail(g, "out of memory building a VC");
+            *o = uo;
+            continue;
+        }
         if (r->ncomp < 1 || r->ncomp > JRANK_MAXC || r->nedge < 0 || r->nedge > JRANK_MAXE)
             return jg_fail(g, "a ranking claim of no components, or of more than it may have");
         if (r->nle != 0) return jg_fail(g, "a loop's ranking claim lists calls (a recursion's measure does)");
@@ -6482,6 +6639,25 @@ static bool jg_paths(JMem *m, IrFunc *f, IrFunc *mod, const JClaim *cl, int32_t 
     return true;
 }
 
+// For whoever proposes a ranking (untrusted; the finder): the VC a claim UNROLL k at loop header
+// `header` owes (jg_unroll_build), with the claims `cl`, as the judge states it. False with `err`
+// where the generator refuses the claim (a loop of more than one back edge, k out of range) or f.
+static bool jgen_unroll(JMem *m, IrFunc *f, IrFunc *mod, const JClaim *cl, int32_t ncl, const JGuardClaim *gc, int32_t ngc,
+                        int32_t header, int32_t k, const JVc **out, char *err, size_t errcap) {
+    JG g; memset(&g, 0, sizeof g);
+    g.m = m; g.f = f; g.mod = mod; g.err = err; g.errcap = errcap; err[0] = 0;
+    g.cl = cl; g.ncl = cl ? ncl : 0;
+    g.gc = gc; g.ngc = gc ? ngc : 0;
+    *out = NULL;
+    if (!f || !f->entry || f->is_extern) { snprintf(err, errcap, "a function without a body"); return false; }
+    if (!jg_structure(&g) || !jg_cells(&g) || !jg_claims_ok(&g)) return false;
+    if (!jg_loop_header(&g, header)) return jg_fail(&g, "not a loop header");
+    JObl o; JVc *v = JG_NEW(&g, JVc, 1);
+    if (!v) return jg_fail(&g, "out of memory");
+    if (!jg_unroll_build(&g, g.blk[header], k, &o)) return false;
+    *v = o.vc; *out = v;
+    return true;
+}
 // For whoever proposes a recursion's measure (untrusted; the finder): f's DIRECT calls that may
 // close a cycle through it, each as the facts at the call (the goal 0 <= 0, meaning nothing) with,
 // per integer or slice parameter of the callee, its variable at f's entry (f being the callee;
@@ -6617,6 +6793,11 @@ static bool jgo_measure(void *ctx, struct IrFunc *f, JRank *out, char *err, uint
     jg_written_rank(f, gh, out);
     return true;
 }
+static bool jgo_unroll(void *ctx, struct IrFunc *f, const JClaim *cl, int32_t ncl, int32_t header, int32_t k, const JVc **out,
+                       char *err, uint32_t errcap) {
+    JGenOffer *x = ctx; JMem m = jmem_over(x->buf, x->cap);
+    return jgen_unroll(&m, f, x->mod, cl, ncl, x->gc, x->ngc, header, k, out, err, errcap);
+}
 static void jgo_guarded(void *ctx, const JGuardClaim *gc, int32_t ngc) {
     JGenOffer *x = ctx;
     x->gc = gc; x->ngc = gc ? ngc : 0;
@@ -6624,7 +6805,7 @@ static void jgo_guarded(void *ctx, const JGuardClaim *gc, int32_t ngc) {
 static JudgeGen jgen_offer(JGenOffer *x) {
     JudgeGen g; g.ctx = x; g.claim_vcs = jgo_claim_vcs; g.slots = jgo_slots; g.terms = jgo_terms; g.term_kinds = jgo_term_kinds;
     g.paths = jgo_paths; g.paths_mod = jgo_paths_mod; g.paths_ghost = jgo_paths_ghost; g.call_paths = jgo_call_paths; g.measure = jgo_measure;
-    g.guarded = jgo_guarded;
+    g.unroll = jgo_unroll; g.guarded = jgo_guarded;
     return g;
 }
 

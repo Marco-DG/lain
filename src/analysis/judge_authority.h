@@ -231,6 +231,11 @@ static void jau_print_measures(const JRank *rk, int32_t nrk) {
         // A WRITTEN measure is the one the judge's VCs prove (`decreasing n`), whatever the finder
         // proposed beside it: it printed the finder's `n + 2147483648` for fib (Documentation).
         IrValue *wm = rec ? (f->has_decreasing ? f->measure_val : NULL) : (H && H->has_measure ? H->measure_val : NULL);
+        if (!wm && r->unroll) {                              // bounded unrolling: no measure, a count of trips
+            fprintf(stderr, "[measure] %.*s: loop at line %lld: no run takes %d trips in a row (the judge's)\n",
+                    fn ? (int)fn->length : 1, fn ? fn->name : "?", (long long)line, (int)r->unroll);
+            continue;
+        }
         if (wm || r->nreg == 0) {
             // the components: a row continuing a MAX (cont 1) or a MIN (cont 2) joins the rows before
             // it into one, `max(x, y)`; a tuple is of components, not of rows (a MAX group printed as
