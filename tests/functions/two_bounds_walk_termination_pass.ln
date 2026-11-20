@@ -1,0 +1,35 @@
+// A loop that walks i up to an and j up to bn, one step a trip, and stops once neither may move
+// (Chawdhary, Cook, Gulwani, Sagiv and Yang, ESOP 2008, aaron1): its back edge joins the
+// branches' updates of i and j beside the guard's own cases, more than the finder splits a path
+// into, and it dropped the widest, the updates: no stage saw j move, and the loop was E011. The
+// finder now drops the cases of the start state first, and rules out a path they exclude (the
+// branch that moves nothing, which the guard forbids); a linear ranking then holds.
+func walk(i0 i32, j0 i32, an i32, bn i32, c bool) i32 effects raises {
+    var i i32 = i0
+    var j i32 = j0
+    while (an >= i and bn >= j) or (an >= i and bn <= j) or (an <= i and bn >= j) {
+        if an >= i and bn >= j {
+            if c {
+                j = j +? 1 else panic("overflow")
+            } else {
+                i = i +? 1 else panic("overflow")
+            }
+        } else {
+            if an >= i and bn <= j {
+                i = i +? 1 else panic("overflow")
+            } else {
+                if an <= i and bn >= j {
+                    j = j +? 1 else panic("overflow")
+                }
+            }
+        }
+    }
+    return i +? j else panic("overflow")
+}
+
+func main() i32 effects raises {
+    // from (0, 0) both end at (4, 3); from past both bounds, no trip: 7 + 7 + 18
+    var s i32 = walk(0, 0, 3, 2, true) +? walk(0, 0, 3, 2, false) else panic("overflow")
+    s = s +? walk(9, 9, 3, 2, true) else panic("overflow")
+    return s -? 32 else panic("overflow")
+}

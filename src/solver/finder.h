@@ -767,15 +767,32 @@ static bool fd_loop_from(JFinder *F, IrFunc *f, int32_t H, const JPaths *Pp, FdL
             skip[h] = !touch || o->upto || F->flat_conj;
         }
         int32_t left = FD_MAXFLAT - L->npaths, nchoice;
+        // past FD_MAXFLAT, the widest disjunction of the start state alone goes first (it only
+        // weakens what a trip starts from), then the widest: aaron1's back edge holds its join's 17
+        // cases, every update, and its guard's 7, over pre values only, 119 in all; with the widest
+        // dropped first, the updates went and every stage saw j unconstrained (f92)
+        uint8_t *ispost = fd_bump(L, (size_t)(w->nv ? w->nv : 1)), *capped = fd_bump(L, (size_t)(w->nh ? w->nh : 1));
+        if (!ispost || !capped) return false;
+        for (int32_t q = 0; q < npk; q++) if (w->post[q] >= 0 && w->post[q] < w->nv && w->post[q] != w->pre[q]) ispost[w->post[q]] = 1;
         for (;;) {
-            int64_t prod = 1; int32_t widest = -1;
+            int64_t prod = 1; int32_t widest = -1, widest_pre = -1;
             for (int32_t h = 0; h < w->nh; h++) {
                 if (!w->h[h].disj || skip[h]) continue;
                 prod *= w->h[h].nd; if (prod > (int64_t)1 << 30) prod = (int64_t)1 << 30;
                 if (widest < 0 || w->h[h].nd > w->h[widest].nd) widest = h;
+                bool post = false;
+                const FdHyp *o = &w->h[h];
+                for (int32_t c = 0, z = 0; c < o->nd && !post; c++)
+                    for (int32_t e = 0; e < o->dn[c] && !post; e++, z++)
+                        for (int32_t t = 0; t < o->dc[z].c.nt && !post; t++) {
+                            int32_t v = o->dc[z].c.t[t].var;
+                            post = v >= 0 && v < w->nv && ispost[v];
+                        }
+                if (!post && (widest_pre < 0 || o->nd > w->h[widest_pre].nd)) widest_pre = h;
             }
             if (prod <= left) { nchoice = (int32_t)prod; break; }
-            skip[widest] = 1;                                // widest is set: prod > left >= 0 needs one
+            int32_t dropped = widest_pre >= 0 ? widest_pre : widest;   // one is set: prod > left >= 0 needs one
+            skip[dropped] = 1; capped[dropped] = 1;
         }
         if (nchoice < 1) return false;
         for (int32_t ch = 0; ch < nchoice; ch++) {
@@ -828,6 +845,33 @@ static bool fd_loop_from(JFinder *F, IrFunc *f, int32_t H, const JPaths *Pp, FdL
             // isqrt.ln's `main` (`% 100000` and a wrap's case on six of its paths: 393e6 of 5e8)
             JWork dlim = F->lim; dlim.pivot /= 16; dlim.node /= 16; dlim.leaf /= 16;
             if (!F->keep_dead && lia_solve(vc, dlim, F->work, F->worksz).k == J_ANS_CERT) { ndead++; continue; }
+            // a disjunction dropped for room (capped) is still a fact of the path: asked with them as
+            // disjunctions, a path the dropped cases rule out is dropped too (f92: aaron1's branch that
+            // updates nothing, which only the loop's guard, 7 cases over pre values, rules out)
+            int32_t ncap = 0;
+            for (int32_t h = 0; h < w->nh; h++) ncap += capped[h];
+            if (!F->keep_dead && ncap) {
+                char *cm = L->cur;
+                JHyp *dh = fd_bump(L, sizeof(JHyp) * (size_t)(m + ncap));
+                bool built = dh != NULL;
+                if (built) memcpy(dh, hy, sizeof(JHyp) * (size_t)m);
+                int32_t dm = m;
+                for (int32_t h = 0; h < w->nh && built; h++) {
+                    if (!capped[h]) continue;
+                    const FdHyp *o = &w->h[h];
+                    JHyp *d = &dh[dm++]; d->origin = "path dropped"; d->disj = true; d->ndis = o->nd;
+                    if (!(d->dis = fd_bump(L, sizeof(JConj) * (size_t)o->nd))) { built = false; break; }
+                    for (int32_t c = 0, z = 0; c < o->nd && built; c++) {
+                        d->dis[c].nc = o->dn[c];
+                        if (!(d->dis[c].c = fd_bump(L, sizeof(JCons) * (size_t)(o->dn[c] ? o->dn[c] : 1)))) { built = false; break; }
+                        for (int32_t e = 0; e < o->dn[c] && built; e++, z++) built = fd_map_cons(L, &o->dc[z].c, map, &d->dis[c].c[e]);
+                    }
+                }
+                bool dead = false;
+                if (built) { JVc dv = *vc; dv.hyps = dh; dv.nhyps = dm; dead = lia_solve(&dv, dlim, F->work, F->worksz).k == J_ANS_CERT; }
+                L->cur = cm;                                 // the question's scratch given back
+                if (dead) { ndead++; continue; }
+            }
             fd_jint(&vc->goal.rhs, 0);                       // 0 <= 0: nothing is asked of it
             JVc *fv = fd_bump(L, sizeof *fv); JHyp *fh = fd_bump(L, sizeof(JHyp) * (size_t)(m ? m : 1));
             if (!fv || !fh) return false;

@@ -573,6 +573,10 @@ ty=Slice_u8 scalar
 rc=45
 out=
 at=const 2
+### tests/functions/two_bounds_walk_termination_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
 ### tests/functions/ufcs_over_same_named_field_pass.ln
 rc=0
 out=
