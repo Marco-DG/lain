@@ -48,6 +48,12 @@ typedef struct {
     // during B1's last round: the guarded return claims every claim VC states at its calls (gc)
     const JGuardClaim *hgc; int32_t nhgc;
 } JFinder;
+// A SIDE question's budget: a sixteenth of the per-query one (F->lim). A side question is one a
+// stage asks to choose its candidate (is a path dead, does a case hold, can a trip move between
+// regions, does k unroll), not a claim's own VC: unanswerable at the full budget, it costs as much
+// as a proof and buys nothing (Gothenburg's stepper questions, 130 maximizations and 46 s; Thun-2's
+// unroll models on its wrap leg, finder work 10e6 -> 508e6).
+static JWork fd_side_lim(const JFinder *F) { JWork w = F->lim; w.pivot /= 16; w.node /= 16; w.leaf /= 16; return w; }
 
 // ── its own small helpers (the generator's are the judge's; these are untrusted copies) ─────────
 typedef struct { __int128 lo, hi; bool has_ne; int64_t ne; } FdRange;
@@ -624,8 +630,7 @@ static bool fd_loop_from(JFinder *F, IrFunc *f, int32_t H, const JPaths *Pp, FdL
             // terminating, ranked by VRA, E011 under the judge). None under flat_conj: every
             // disjunction is dropped there, decided or not.
             if (!F->flat_conj) {
-                JWork dlim = F->lim;
-                if (!o->upto) { dlim.pivot /= 16; dlim.node /= 16; dlim.leaf /= 16; }
+                JWork dlim = o->upto ? F->lim : fd_side_lim(F);
                 int32_t ncj = 0, mx = 0;
                 for (int32_t h2 = 0; h2 < v->nhyps; h2++) if (!v->hyps[h2].disj) ncj++;
                 for (int32_t d = 0; d < hy->ndis; d++) if (hy->dis[d].nc > mx) mx = hy->dis[d].nc;
@@ -843,7 +848,7 @@ static bool fd_loop_from(JFinder *F, IrFunc *f, int32_t H, const JPaths *Pp, FdL
             // under a sixteenth of the per-query budget, as the finder's other side questions: a stop
             // keeps the path, which is what the full budget's stop did, at 65e6 operations each on
             // isqrt.ln's `main` (`% 100000` and a wrap's case on six of its paths: 393e6 of 5e8)
-            JWork dlim = F->lim; dlim.pivot /= 16; dlim.node /= 16; dlim.leaf /= 16;
+            JWork dlim = fd_side_lim(F);
             if (!F->keep_dead && lia_solve(vc, dlim, F->work, F->worksz).k == J_ANS_CERT) { ndead++; continue; }
             // a disjunction dropped for room (capped) is still a fact of the path: asked with them as
             // disjunctions, a path the dropped cases rule out is dropped too (f92: aaron1's branch that
@@ -1263,7 +1268,7 @@ static const JVc *fd_with_case(FdLoop *L, const JVc *P, const JCons *ex, int32_t
 }
 static bool fd_rank_absgrow(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
     if (L->nedges > JRANK_MAXE || L->npaths == 0 || L->npaths > 8) return false;
-    JWork slim = F->lim; slim.pivot /= 16; slim.node /= 16; slim.leaf /= 16;
+    JWork slim = fd_side_lim(F);
     // the candidates: versions a trip changes, each with M, a bound on |v| before a trip: on every
     // path, the least of the bounds it states on v alone (its type's, at the least). Any upper bound
     // serves (it only keeps the rows >= 0), and reading the stated ones costs no search: maximizing
@@ -1612,7 +1617,7 @@ static bool fd_phases_after(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, int32_t
                             const JVc **rest, const int32_t *ri, int32_t nr, JRank *out) {
     int32_t np = L->npairs;
     FdAtom at[FD_MAXATOM]; int32_t na = fd_path_atoms(L, rest, nr, at);
-    JWork slim = F->lim; slim.pivot /= 16; slim.node /= 16; slim.leaf /= 16;
+    JWork slim = fd_side_lim(F);
     char *mark = L->cur;                                     // each form's scratch, reclaimed by the next
     for (int32_t a = 0; a < na; a++) {
         int32_t q = at[a].q, w = at[a].w;
@@ -1879,7 +1884,7 @@ static bool fd_rank_unroll(JFinder *F, IrFunc *f, int32_t H, const JClaim *as, i
     for (int32_t k = 2; k <= JRANK_MAXU; k++) {
         const JVc *v = NULL;
         if (!F->gen->unroll(F->gen->ctx, f, as, nv, H, k, &v, err, sizeof err) || !v) return false;
-        JWork ul = F->lim; ul.pivot /= 16; ul.node /= 16; ul.leaf /= 16;
+        JWork ul = fd_side_lim(F);
         JAnswerKind a = lia_solve(v, ul, F->work, F->worksz).k;
         if (a == J_ANS_CERT) { memset(out, 0, sizeof *out); out->blk = H; out->fn = f; out->unroll = (uint8_t)k; return true; }
         if (a != J_ANS_MODEL) return false;
@@ -1937,7 +1942,7 @@ static bool fd_rank(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
     // connected to the pair and a sixteenth of the budget (every pair on every path cost Gothenburg
     // 130 maximizations, 46 s, more than the rest of its proof)
     int32_t nstep = 0;
-    JWork slim = F->lim; slim.pivot /= 16; slim.node /= 16; slim.leaf /= 16;
+    JWork slim = fd_side_lim(F);
     for (int32_t z = 0; z < L->npk; z++) {
         for (int32_t k = 0; k < np && k < 4 && !step[z]; k++) {
             int64_t lo, hi;
@@ -2049,7 +2054,7 @@ static bool fd_rank(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
 static bool fd_residue_tuple(JFinder *F, IrFunc *f, int32_t H, FdLoop *M, int32_t z, JRank *out) {
     int32_t k = M->parg[z], np = M->npaths, nres = 0;
     if (M->nedges > JRANK_MAXE || np == 0 || np * k * k > 64) return false;
-    JWork slim = F->lim; slim.pivot /= 16; slim.node /= 16; slim.leaf /= 16;
+    JWork slim = fd_side_lim(F);
     const JVc **resp = fd_bump(M, sizeof(JVc *) * (size_t)(np * k)), **resf = fd_bump(M, sizeof(JVc *) * (size_t)(np * k));
     int32_t *rese = fd_bump(M, sizeof(int32_t) * (size_t)(np * k));
     if (!resp || !resf || !rese) return false;
@@ -2350,7 +2355,7 @@ static bool fd_wquery(JFinder *F, IrFunc *f, FdLoop *R, const FdWPath *E, const 
     }
     q.nhyps = h;
     q.goal.op = J_LE; q.goal.nt = 0; fd_jint(&q.goal.rhs, -1);   // 0 <= -1 is false: a model is the answer
-    JWork lim = F->lim; lim.pivot /= 16; lim.node /= 16; lim.leaf /= 16;
+    JWork lim = fd_side_lim(F);
     JAnswer A = lia_solve(&q, lim, F->work, F->worksz);
     bool got = A.k == J_ANS_MODEL;
     if (got) {
@@ -2566,7 +2571,7 @@ static bool fd_relation_candidates(JFinder *F, IrFunc *f, int32_t H, const FdLoo
     // a sixteenth of the budget per question: a trip's change is asked per pair and path (Gothenburg:
     // 220 maximizations a header over paths carrying every verified claim, 7 times the whole run's
     // time), and one that runs out only costs that pair its relation
-    JWork lim = F->lim; lim.pivot /= 16; lim.node /= 16; lim.leaf /= 16;
+    JWork lim = fd_side_lim(F);
     int32_t nr = lia_relations(L->paths, L->npaths, L->pre, L->post, L->npairs, lim, F->work, F->worksz, rel, 32);
     for (int32_t q = 0; q < nr; q++) {
         if (rel[q].t >= npk && rel[q].j >= npk) continue;
@@ -3247,7 +3252,7 @@ static bool bound_candidates(JFinder *F, const JCand *cd, int32_t ncd, const JCl
     // four such (its loop's inv.keep at the `bad` counter, 55 to 84 hypotheses), 110e6 operations
     // each, 450e6 of the 590e6 its search spent before its account ran out. Under a sixteenth of the
     // budget, as the finder's other side questions (a dead path's refutation, fd_loop_from).
-    JWork tlim = F->lim; tlim.pivot /= 16; tlim.node /= 16; tlim.leaf /= 16;
+    JWork tlim = fd_side_lim(F);
     for (int32_t c = 0; c < ncd; c++) {
         JClaim got = cd[c].c;
         if (!cd[c].fixed) {
@@ -4205,7 +4210,7 @@ static bool fd_karr_candidates(JFinder *F, IrFunc *f, int32_t H, const JClaim *a
                         gt[1].var = fv[j]; fd_jint(&gt[1].coef, sd ? 1 : -1);
                         memset(&qv.goal, 0, sizeof qv.goal);
                         qv.goal.op = J_LE; qv.goal.t = gt; qv.goal.nt = 2; fd_jint(&qv.goal.rhs, 0);
-                        JWork plim = F->lim; plim.pivot /= 16; plim.node /= 16; plim.leaf /= 16;
+                        JWork plim = fd_side_lim(F);
                         eq = lia_solve(&qv, plim, F->work, F->worksz).k == J_ANS_CERT;
                     }
                     if (!eq) continue;
@@ -4569,7 +4574,7 @@ static bool fd_frame_cell(IrFunc *f, int32_t key) {
     return false;
 }
 static bool fd_monotone_candidates(JFinder *F, IrFunc *f, const FdNest *N, const JClaim *as, int32_t nv, JClaim **cl, int32_t *nc, int32_t *ccl) {
-    JWork slim = F->lim; slim.pivot /= 16; slim.node /= 16; slim.leaf /= 16;
+    JWork slim = fd_side_lim(F);
     char err[200];
     for (IrBlock *h2 = f->blocks; h2; h2 = h2->next) {
         bool nested = h2->is_loop_header && fd_nest_around(N, h2->id, h2->id) >= 0;
@@ -4644,7 +4649,7 @@ static bool fd_checked_accumulator(IrFunc *f, int32_t key) {
     return false;
 }
 static bool fd_rate_candidates(JFinder *F, IrFunc *f, const JClaim *as, int32_t nv, JClaim **cl, int32_t *nc, int32_t *ccl) {
-    JWork slim = F->lim; slim.pivot /= 16; slim.node /= 16; slim.leaf /= 16;
+    JWork slim = fd_side_lim(F);
     for (IrBlock *h = f->blocks; h; h = h->next) {
         if (!h->is_loop_header) continue;
         FdLoop L;
@@ -4720,7 +4725,7 @@ static bool fd_returns_cell(IrFunc *f, int32_t key) {
     return false;
 }
 static bool fd_sum_monotone_candidates(JFinder *F, IrFunc *f, const JClaim *as, int32_t nv, JClaim **cl, int32_t *nc, int32_t *ccl) {
-    JWork slim = F->lim; slim.pivot /= 16; slim.node /= 16; slim.leaf /= 16;
+    JWork slim = fd_side_lim(F);
     if (!fd_returns_cell(f, -1)) return true;                // no cell returned: nothing to bound
     for (IrBlock *h = f->blocks; h; h = h->next) {
         if (!h->is_loop_header) continue;
