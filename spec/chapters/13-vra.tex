@@ -582,7 +582,9 @@ is owed as an obligation of its own, so it is used only once it is proved. An un
 writes a certificate for each question (non-negative combinations of facts, Chv\'atal--Gomory
 cuts, case splits), and a kernel replays it in exact integers; the kernel searches nothing. A
 termination measure is proposed the same way, linear, lexicographic or by regions and found with
-Farkas' lemma, and owed on every edge back into its loop (\S\,\ref{sec:fn.termination}). Where
+Farkas' lemma, and owed on every edge back into its loop (\S\,\ref{sec:fn.termination}); a
+measure by regions may come after a lexicographic prefix, which a trip either lowers or keeps
+from rising while the regions' order holds. Where
 none is found, a loop with one edge back may be shown instead to take fewer than $k$ trips in a
 row, for some $k \leq 8$: the question is $k$ copies of a trip, each starting where the one
 before ends, and its certificate shows they cannot all hold. The kernel and the generator are

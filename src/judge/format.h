@@ -170,6 +170,12 @@ typedef struct { int32_t nt; int32_t key[JCLAIM_MAXT]; uint8_t tk[JCLAIM_MAXT]; 
 // edges or regions: no run of the loop takes k trips in a row, so every run takes fewer and it
 // ends. gen.h owes one VC on the loop's one back edge (`rank.unroll`): k copies of the edge's path,
 // each starting where the one before ends, the goal false. 0: not one.
+// A PIECEWISE one may have a PREFIX, npre p >= 1 rows before its regions (rows 0 .. p - 1, each a
+// component of its own, no MAX or MIN, in no region; the regions tile the rows after them): the
+// ranking is <f_0, .., f_{p-1}, rho, tuple_rho>. A trip either lowers the prefix as a free edge's
+// tuple falls, or keeps every prefix row from rising and owes the piecewise VCs; each of those is
+// asked under the premises that no prefix row fell (`premise rank.pre j`), and that the prefix
+// rows do not rise there is owed too (`rank.pre` q). A loop's only (a recursion's refuses it).
 enum { JRANK_MAXC = 8, JRANK_MAXT = 8, JRANK_MAXE = 8, JRANK_MAXL = 16, JRANK_MAXR = 4, JRANK_ENTRY = -1, JRANK_MAXU = 8 };
 typedef struct {
     int32_t blk, ncomp, nt, nedge;
@@ -180,6 +186,7 @@ typedef struct {
     uint8_t cont[JRANK_MAXC];                                    // row j continues a MAX (1), a MIN (2)
     uint8_t nreg; struct { uint8_t g0, ng, t0, nt; } reg[JRANK_MAXR];   // PIECEWISE regions, 0: none
     uint8_t unroll;                                              // BOUNDED UNROLLING's k, 0: none
+    uint8_t npre;                                                // a PIECEWISE one's prefix rows, 0: none
     int32_t nle, le_blk[JRANK_MAXL], le_idx[JRANK_MAXL];      // at JRANK_ENTRY: the calls owed `<=`
     struct IrFunc *fn;
 } JRank;

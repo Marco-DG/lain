@@ -1113,13 +1113,14 @@ static bool fd_region_tuple(JFinder *F, FdLoop *L, const FdAtom *g, __int128 *rc
     *n = R.ncomp;
     return true;
 }
-static bool fd_rank_regions(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
-    if (L->nedges > JRANK_MAXE || L->npaths == 0) return false;
-    FdAtom at[FD_MAXATOM]; int32_t na = 0, on[FD_MAXATOM], last[FD_MAXATOM];   // the atoms the paths state on a version's pre value, by how many paths
+// The atoms a set of a loop's paths state on a version's pre value, s*(v - w) >= t (fd_rank_regions'
+// and fd_rank_phases' guards), at most FD_MAXATOM into at, each once, but for one every path states.
+static int32_t fd_path_atoms(const FdLoop *L, const JVc *const *paths, int32_t npaths, FdAtom *at) {
+    int32_t na = 0, on[FD_MAXATOM], last[FD_MAXATOM];   // the atoms the paths state on a version's pre value, by how many paths
     for (int32_t i = 0; i < FD_MAXATOM; i++) last[i] = -1;
-    for (int32_t k = 0; k < L->npaths; k++)
-        for (int32_t x = 0; x < L->paths[k]->nhyps; x++) {
-            const JVc *P = L->paths[k];
+    for (int32_t k = 0; k < npaths; k++)
+        for (int32_t x = 0; x < paths[k]->nhyps; x++) {
+            const JVc *P = paths[k];
             const JCons *c = &P->hyps[x].cons;
             if (P->hyps[x].disj || c->op != J_LE || c->nt < 1 || c->nt > 2) continue;
             // `x > 0` reaches the path as x - z <= -1 beside z == 0 (the constant's own variable): a
@@ -1155,8 +1156,13 @@ static bool fd_rank_regions(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *
     // a region tells paths apart: an atom every path states (a type's bound, the loop's guard) is
     // no case of the loop's, and eight of them crowded the cases out (an i32 port of Fig3)
     int32_t nk = 0;
-    for (int32_t i = 0; i < na; i++) if (on[i] < L->npaths) at[nk++] = at[i];
+    for (int32_t i = 0; i < na; i++) if (on[i] < npaths) at[nk++] = at[i];
     na = nk;
+    return na;
+}
+static bool fd_rank_regions(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
+    if (L->nedges > JRANK_MAXE || L->npaths == 0) return false;
+    FdAtom at[FD_MAXATOM]; int32_t na = fd_path_atoms(L, L->paths, L->npaths, at);
     int32_t np = L->npairs;
     __int128 *rc = fd_bump(L, sizeof(__int128) * (size_t)JRANK_MAXC * (size_t)(np ? np : 1) * 2);
     if (!rc) return false;
@@ -1529,6 +1535,257 @@ static bool fd_rank_split(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *ou
     }
     return false;
 }
+// g35 (AliasDarteFeautrierGonnord-SAS2010-counterex1a): a lexicographic PREFIX, then regions that
+// are the CELLS one form's thresholds cut its values into (JRank.npre). `while x >= 0 and 0 <= y <=
+// n`: where b = 0 a trip raises y and may set b = 1, elsewhere it lowers y and may lower x and set
+// b = 0. x falls on one path and keeps on the rest, and there b's phase orders the trips: b <= -1
+// and b >= 1 lower y, b = 0 raises it and leaves only for b = 1. lia_rank_lex over every path,
+// stopped at the first round that lowers none: its components are the prefix (each >= 0 and not
+// rising on every path still in play, so rank.pre holds), and the paths none lowered are the REST.
+// A form of the rest's atoms (as fd_rank_regions reads them, s*(v - w) >= t) with at most
+// JRANK_MAXR - 1 thresholds cuts its values into cells; the cells some rest path starts in are the
+// regions, ordered so that no rest path moves to a higher one (the moves the solver cannot refute;
+// a cycle among them, no order), each with the tuple fd_rank finds for the rest paths that stay in
+// it, or its first guard row where none stays. Every question is one the judge's VCs ask, on the
+// flattened paths, which hold no more facts than they do (a path the prefix lowers the premises
+// refute there), so what holds here holds there. With no prefix (the first round lowers none),
+// regions alone, up to four. A loop's only (a recursion's measure has no prefix).
+// cell c of thresholds beta[0 .. nb - 1] over e = pair q - pair w (w -1: q alone), before the trip
+// or after (post): e >= beta[c - 1] where c > 0, e <= beta[c] - 1 where c < nb, into ex (at most 2)
+// over terms in tt (at most 4), the variables of each ascending
+static int32_t fd_cell_cons(const FdLoop *L, int32_t q, int32_t w, bool post, const int64_t *beta, int32_t nb, int32_t c, JTerm *tt, JCons *ex) {
+    int32_t vq = post ? L->post[q] : L->pre[q], vw = w < 0 ? -1 : post ? L->post[w] : L->pre[w], ne = 0;
+    for (int side = 0; side < 2; side++) {
+        if (side == 0 ? c == 0 : c == nb) continue;
+        JTerm *t = tt + 2 * ne; int32_t nt = 0, sq = side == 0 ? -1 : 1;   // -e <= -lo; e <= hi
+        if (vw >= 0 && vw < vq) { t[nt].var = vw; fd_jint(&t[nt].coef, -sq); nt++; }
+        t[nt].var = vq; fd_jint(&t[nt].coef, sq); nt++;
+        if (vw >= 0 && vw > vq) { t[nt].var = vw; fd_jint(&t[nt].coef, -sq); nt++; }
+        ex[ne++] = fd_cons_of(t, nt, side == 0 ? -(__int128)beta[c - 1] : (__int128)beta[c] - 1);
+    }
+    return ne;
+}
+// the index of term (k, t, a) in a claim's terms, added where it is not there; -1: no room
+static int32_t fd_term_at(int32_t *key, uint8_t *tk, int32_t *targ, int32_t *nt, int32_t k, uint8_t t, int32_t a) {
+    for (int32_t x = 0; x < *nt; x++) if (key[x] == k && tk[x] == t && targ[x] == a) return x;
+    if (*nt == JRANK_MAXT) return -1;
+    key[*nt] = k; tk[*nt] = t; targ[*nt] = a;
+    return (*nt)++;
+}
+// The regions after a prefix of p rows (pc[j * (npairs + 1) + i], its constant at i = npairs),
+// the rest paths rest[0 .. nr - 1] (L's ri[k]): a form's cells, ordered, each with its tuple.
+static bool fd_phases_after(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, int32_t p, const __int128 *pc,
+                            const JVc **rest, const int32_t *ri, int32_t nr, JRank *out) {
+    int32_t np = L->npairs;
+    FdAtom at[FD_MAXATOM]; int32_t na = fd_path_atoms(L, rest, nr, at);
+    JWork slim = F->lim; slim.pivot /= 16; slim.node /= 16; slim.leaf /= 16;
+    char *mark = L->cur;                                     // each form's scratch, reclaimed by the next
+    for (int32_t a = 0; a < na; a++) {
+        int32_t q = at[a].q, w = at[a].w;
+        bool first = true;
+        for (int32_t b = 0; b < a && first; b++) first = at[b].q != q || at[b].w != w;
+        if (!first) continue;
+        L->cur = mark;
+        // the form's thresholds, ascending: s*e >= t cuts e at t (s 1), or at 1 - t (s -1)
+        int64_t beta[JRANK_MAXR]; int32_t nb = 0; bool many = false;
+        for (int32_t b = a; b < na && !many; b++) {
+            if (at[b].q != q || at[b].w != w) continue;
+            int64_t v = at[b].s > 0 ? at[b].t : 1 - at[b].t;
+            bool seen = false;
+            for (int32_t c = 0; c < nb && !seen; c++) seen = beta[c] == v;
+            if (seen) continue;
+            if (nb == JRANK_MAXR - 1) { many = true; break; }
+            int32_t c = nb++;
+            while (c > 0 && beta[c - 1] > v) { beta[c] = beta[c - 1]; c--; }
+            beta[c] = v;
+        }
+        if (many || nb == 0) continue;
+        // the cells some rest path starts in (rank.cover: the others, no trip starts in)
+        int32_t keep[JRANK_MAXR], nk = 0;
+        for (int32_t c = 0; c <= nb; c++) {
+            JTerm tt[4]; JCons ex[2];
+            int32_t ne = fd_cell_cons(L, q, w, false, beta, nb, c, tt, ex);
+            bool starts = false;
+            for (int32_t k = 0; k < nr && !starts; k++) starts = !fd_case_holds(F, rest[k], ex, ne, NULL, slim);
+            if (F->oom) return false;
+            if (starts) keep[nk++] = c;
+        }
+        if (nk < 2) continue;
+        // the moves from a cell to another (rank.region), and the order: region 0 a cell no rest
+        // path leaves, then one that leaves for region 0 alone, and so on
+        bool mv[JRANK_MAXR][JRANK_MAXR], done[JRANK_MAXR], ok = true;
+        memset(mv, 0, sizeof mv); memset(done, 0, sizeof done);
+        for (int32_t i = 0; i < nk; i++)
+            for (int32_t j = 0; j < nk; j++) {
+                if (i == j) continue;
+                JTerm tt[8]; JCons ex[4];
+                int32_t ne = fd_cell_cons(L, q, w, false, beta, nb, keep[i], tt, ex);
+                ne += fd_cell_cons(L, q, w, true, beta, nb, keep[j], tt + 4, ex + ne);
+                for (int32_t k = 0; k < nr && !mv[i][j]; k++) mv[i][j] = !fd_case_holds(F, rest[k], ex, ne, NULL, slim);
+                if (F->oom) return false;
+            }
+        int32_t ord[JRANK_MAXR], used = p;
+        for (int32_t r = 0; r < nk && ok; r++) {
+            int32_t pick = -1;
+            for (int32_t i = 0; i < nk && pick < 0; i++) {
+                if (done[i]) continue;
+                bool sink = true;
+                for (int32_t j = 0; j < nk && sink; j++) if (j != i && !done[j] && mv[i][j]) sink = false;
+                if (sink) pick = i;
+            }
+            if (pick < 0) ok = false; else { done[pick] = true; ord[r] = pick; }
+            if (ok) used += (keep[pick] > 0) + (keep[pick] < nb) + 1;
+        }
+        if (!ok || used > JRANK_MAXC) continue;
+        // each region's tuple (rank.lex): fd_rank over the rest paths that stay in its cell
+        JRank *rt = fd_bump(L, sizeof(JRank) * (size_t)nk);
+        if (!rt) return false;
+        for (int32_t r = 0; r < nk && ok; r++) {
+            int32_t c = keep[ord[r]], ns = 0;
+            memset(&rt[r], 0, sizeof rt[r]);
+            const JVc **sp = fd_bump(L, sizeof(JVc *) * (size_t)nr), **sf = fd_bump(L, sizeof(JVc *) * (size_t)nr);
+            int32_t *se = fd_bump(L, sizeof(int32_t) * (size_t)nr);
+            if (!sp || !sf || !se) return false;
+            for (int32_t k = 0; k < nr; k++) {
+                JTerm tt[8]; JCons ex[4];
+                memset(tt, 0, sizeof tt);
+                int32_t ne = fd_cell_cons(L, q, w, false, beta, nb, c, tt, ex);
+                ne += fd_cell_cons(L, q, w, true, beta, nb, c, tt + 4, ex + ne);
+                if (fd_case_holds(F, rest[k], ex, ne, NULL, slim)) continue;   // leaves the cell
+                if (F->oom) return false;
+                sp[ns] = fd_with_case(L, rest[k], ex, ne, tt, 8);
+                sf[ns] = fd_with_case(L, L->full[ri[k]], ex, ne, tt, 8);
+                if (!sp[ns] || !sf[ns]) return false;
+                se[ns++] = L->edge[ri[k]];
+            }
+            if (ns == 0) continue;                           // none stays: its first guard row serves
+            FdLoop V = *L;
+            V.paths = sp; V.full = (JVc **)sf; V.edge = se; V.npaths = ns; V.dead = false; V.wrapped = NULL;
+            fd_no_templates++;
+            bool got = fd_rank(F, f, H, &V, &rt[r]);
+            fd_no_templates--;
+            if (F->oom) return false;
+            ok = got && !rt[r].nreg && !rt[r].npre && !rt[r].unroll && rt[r].ncomp >= 1 && rt[r].cont[0] == 0;
+            if (ok) used += rt[r].ncomp - 1;
+            if (used > JRANK_MAXC) ok = false;
+        }
+        if (!ok) continue;
+        // the claim: the prefix's rows, then each region's guard rows and tuple, over the terms they read
+        int32_t key[JRANK_MAXT], targ[JRANK_MAXT], nt = 0, row = 0; uint8_t tk[JRANK_MAXT];
+        memset(out, 0, sizeof *out);
+        for (int32_t j = 0; j < p && ok; j++, row++) {
+            out->c0[row] = pc[(size_t)j * (size_t)(np + 1) + (size_t)np];
+            for (int32_t i = 0; i < np && ok; i++) {
+                __int128 v = pc[(size_t)j * (size_t)(np + 1) + (size_t)i];
+                if (!v) continue;
+                int32_t x = fd_term_at(key, tk, targ, &nt, L->pkey[i], L->ptk[i], L->parg ? L->parg[i] : 0);
+                if (x < 0) ok = false; else out->coef[row][x] = v;
+            }
+        }
+        int32_t xq = fd_term_at(key, tk, targ, &nt, L->pkey[q], L->ptk[q], L->parg ? L->parg[q] : 0);
+        int32_t xw = w < 0 ? -1 : fd_term_at(key, tk, targ, &nt, L->pkey[w], L->ptk[w], L->parg ? L->parg[w] : 0);
+        if (xq < 0 || (w >= 0 && xw < 0)) ok = false;
+        for (int32_t r = 0; r < nk && ok; r++) {
+            int32_t c = keep[ord[r]], g0 = row;
+            out->reg[r].g0 = (uint8_t)row;
+            if (c > 0) { out->coef[row][xq] = 1; if (xw >= 0) out->coef[row][xw] = -1; out->c0[row] = -(__int128)beta[c - 1]; row++; }   // e - lo >= 0
+            if (c < nb) { out->coef[row][xq] = -1; if (xw >= 0) out->coef[row][xw] = 1; out->c0[row] = (__int128)beta[c] - 1; row++; } // hi - e >= 0
+            out->reg[r].ng = (uint8_t)(row - g0); out->reg[r].t0 = (uint8_t)row;
+            if (rt[r].ncomp == 0) {                          // no rest path stays: the first guard row
+                for (int32_t t = 0; t < JRANK_MAXT; t++) out->coef[row][t] = out->coef[g0][t];
+                out->c0[row] = out->c0[g0]; out->reg[r].nt = 1; row++;
+                continue;
+            }
+            int32_t map[JRANK_MAXT];
+            for (int32_t t = 0; t < rt[r].nt && ok; t++)
+                if ((map[t] = fd_term_at(key, tk, targ, &nt, rt[r].key[t], rt[r].tk[t], rt[r].targ[t])) < 0) ok = false;
+            for (int32_t z = 0; z < rt[r].ncomp && ok; z++, row++) {
+                out->c0[row] = rt[r].c0[z]; out->cont[row] = rt[r].cont[z];
+                for (int32_t t = 0; t < rt[r].nt; t++) out->coef[row][map[t]] = rt[r].coef[z][t];
+            }
+            out->reg[r].nt = (uint8_t)(row - out->reg[r].t0);
+        }
+        if (!ok || row > JRANK_MAXC) { memset(out, 0, sizeof *out); continue; }
+        out->blk = H; out->fn = f; out->nedge = L->nedges; out->nt = nt; out->ncomp = row;
+        out->nreg = (uint8_t)nk;
+        for (int32_t t = 0; t < nt; t++) { out->key[t] = key[t]; out->tk[t] = tk[t]; out->targ[t] = targ[t]; }
+        out->npre = (uint8_t)p;
+        for (int32_t e = 0; e < L->nedges; e++) { out->from[e] = L->edges[e]; out->fall[e] = -1; }
+        return true;
+    }
+    return false;
+}
+static bool fd_rank_phases(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
+    if (H == JRANK_ENTRY || L->nedges > JRANK_MAXE || L->npaths == 0 || L->npaths > 64) return false;
+    int32_t np = L->npairs, n = L->npaths, base_pairs = 2 * L->npk + (L->npairs - L->npk);
+    // a prefix over one version q: q alone, its paths cut to the facts two and then eight rounds out
+    // from it, a claim relating it to another pair or not naming it dropped (fd_rank's passes 0
+    // and 1 cut at one and two: counterex1a's trap leg reaches x - 1 from x' through a checked
+    // step's chain of copies, longer than that); then beside what is fixed (the fixed values, the
+    // versions no path moves), four rounds out, a claim about a pair left out dropped (pass 2).
+    // Over every version at once the system ran out of room on that leg (17 pairs, about 100
+    // facts a path), and beside what is fixed too (57 to 84 facts). Path k is the slice's k (none
+    // merged), the slice's pair i L's wz[i]. Then no prefix: every path the rest
+    uint8_t *on = fd_bump(L, (size_t)(np ? np : 1));
+    int32_t *wz = fd_bump(L, sizeof(int32_t) * (size_t)(np ? np : 1)), *wpre = fd_bump(L, sizeof(int32_t) * (size_t)(np ? np : 1));
+    int32_t *wpost = fd_bump(L, sizeof(int32_t) * (size_t)(np ? np : 1)), *ri = fd_bump(L, sizeof(int32_t) * (size_t)n);
+    const JVc **wp = fd_bump(L, sizeof(JVc *) * (size_t)n), **rest = fd_bump(L, sizeof(JVc *) * (size_t)n);
+    __int128 *pc = fd_bump(L, sizeof(__int128) * (size_t)JRANK_MAXC * (size_t)(np + 1));
+    if (!on || !wz || !wpre || !wpost || !ri || !wp || !rest || !pc) return false;
+    char *mark = L->cur;                                     // each candidate's scratch, reclaimed by the next
+    for (int32_t q = 0; q <= L->npk; q++)
+    for (int32_t pass = 0; pass < (q < L->npk ? 3 : 1); pass++) {
+        L->cur = mark;
+        int32_t p = 0, nr = 0;
+        if (q < L->npk) {
+            if (!L->moves || !L->moves[q] || (L->ptk[q] != JTERM_VALUE && L->ptk[q] != JTERM_LEN)) break;
+            int32_t nw = 0;
+            for (int32_t z = 0; z < np; z++) {
+                bool fixed = pass == 2 && (z >= L->npk || !L->moves[z]);
+                on[z] = (z == q || fixed) && (L->ptk[z] == JTERM_VALUE || L->ptk[z] == JTERM_LEN);
+                if (on[z]) { wz[nw] = z; wpre[nw] = L->pre[z]; wpost[nw] = L->post[z]; nw++; }
+            }
+            bool built = true;
+            for (int32_t k = 0; k < n && built; k++) {
+                const JVc *P = L->full[k];
+                JVc *v = fd_bump(L, sizeof *v); JHyp *h = fd_bump(L, sizeof(JHyp) * (size_t)(P->nhyps ? P->nhyps : 1));
+                if (!v || !h) { built = false; break; }
+                int32_t nh0 = 0;
+                for (int32_t x = 0; x < P->nhyps; x++) {
+                    const JHyp *src = &P->hyps[x];
+                    bool other = false, mine = pass == 2;
+                    if (src->origin && !strcmp(src->origin, "path claim"))
+                        for (int32_t t = 0; t < src->cons.nt && !other; t++) {
+                            int32_t vv = src->cons.t[t].var;
+                            if (vv == 2 * q || vv == 2 * q + 1) mine = true;
+                            else if (vv < base_pairs) other = pass < 2 || !on[vv < 2 * L->npk ? vv / 2 : L->npk + (vv - 2 * L->npk)];
+                        }
+                    else mine = true;
+                    if (!other && mine) h[nh0++] = *src;
+                }
+                *v = *P; v->hyps = h; v->nhyps = fd_slice_on(L, h, nh0, L->nv, on, pass == 0 ? 2 : pass == 1 ? 8 : 4);
+                wp[k] = v;
+            }
+            if (!built) return false;
+            LRankLex R = lia_rank_lex_bounded(wp, n, wpre, wpost, nw, (int64_t)1 << 20, F->lim, F->work, F->worksz);
+            if (R.k != LIA_RANK_NONE || !R.fall || R.ncomp < 1 || R.ncomp > JRANK_MAXC - 4) continue;   // FOUND: an earlier stage's
+            p = R.ncomp;
+            memset(pc, 0, sizeof(__int128) * (size_t)JRANK_MAXC * (size_t)(np + 1));
+            bool fits = true;
+            for (int32_t j = 0; j < p && fits; j++) {        // out of the solver's memory, which the next question reuses
+                fits = fd_i128(&R.c0[j], &pc[(size_t)j * (size_t)(np + 1) + (size_t)np]);
+                for (int32_t i = 0; i < nw && fits; i++) fits = fd_i128(&R.coef[j][i], &pc[(size_t)j * (size_t)(np + 1) + (size_t)wz[i]]);
+            }
+            if (!fits) continue;
+            for (int32_t k = 0; k < n; k++) if (R.fall[k] < 0) { rest[nr] = L->paths[k]; ri[nr++] = k; }
+        } else
+            for (int32_t k = 0; k < n; k++) { rest[nr] = L->paths[k]; ri[nr++] = k; }
+        if (nr == 0) continue;
+        if (fd_phases_after(F, f, H, L, p, pc, rest, ri, nr, out)) return true;
+        if (F->oom) return false;
+    }
+    return false;
+}
 // PE.13 kind (4), with c42's max groups at a call: a recursion falling in the MAX of two affine
 // rows (LeeJonesBen-Amram POPL 2001 Ex5: f(y, y - 1) and f(y, x - 1) fall in max(2x, 2y + 1)). Rows
 // a0*v + b0 + C and a1*w + b1 + C over two parameters, a in {1, 2} and b in {0, 1}, C the most a*|v|
@@ -1791,6 +2048,7 @@ static bool fd_rank(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
     if (!F->oom && fd_in_arena(F, f, H, L, out, fd_rank_regions)) { fd_stage = "regions"; return true; }   // nor a max: a tuple per region (c38)
     if (!F->oom && fd_in_arena(F, f, H, L, out, fd_rank_absgrow)) { fd_stage = "absgrow"; return true; }   // nor regions: |v| + |w| growing (c41)
     if (!F->oom && fd_in_arena(F, f, H, L, out, fd_rank_split)) { fd_stage = "split"; return true; }       // a recursion split by a parameter (c43)
+    if (!F->oom && fd_in_arena(F, f, H, L, out, fd_rank_phases)) { fd_stage = "phases"; return true; }     // a loop's prefix, then a form's cells (g35)
     if (!F->oom && fd_rank_affmax(F, f, H, L, out)) { fd_stage = "affmax"; return true; }                 // or a max of two affine rows (c42)
     return false;
 }

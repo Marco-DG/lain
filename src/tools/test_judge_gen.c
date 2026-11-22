@@ -3926,8 +3926,10 @@ int main(void) {
     // under two pre and two post. (14) three regions (P, N, then y - 1 >= 0 with <y>): rank.region
     // 1, 2 and 102, one per pair k < l. (17) c41: P's tuple <max(x, y)>, one component: rank.lex 0
     // and 1 under P's premises, over m (`def rank.max 1`: component 1, the guard row is 0), its
-    // after defined only where it falls; N's rank.lex 1000 .. 1002 as in (0), no definition
-    for (int c = 0; c < 18; c++) {
+    // after defined only where it falls; N's rank.lex 1000 .. 1002 as in (0), no definition. A
+    // PREFIX (JRank.npre, g35), refused: (18) one with no regions; (19) one of every row; (20) one
+    // whose row is P's guard; and (21) a recursion's measure with one (row 0, then a region)
+    for (int c = 0; c < 22; c++) {
         IrFunc *f = ir_func_new(&A, nm("um72"), i32t, IR_FUNC_PURE);
         IrValue *x0 = ir_add_param(f, i32t, nm("x0")), *y0 = ir_add_param(f, i32t, nm("y0")), *pp = ir_add_param(f, i32t, nm("p")),
                 *qp = ir_add_param(f, i32t, nm("q")), *v1 = ir_add_param(f, i32t, nm("v1")), *v2 = ir_add_param(f, i32t, nm("v2"));
@@ -3990,9 +3992,12 @@ int main(void) {
                 r.coef[4][1] = 1; r.c0[4] = -1; r.coef[5][1] = 1;
                 r.nreg = 3; for (int k = 0; k < 3; k++) { r.reg[k].g0 = (uint8_t)(2 * k); r.reg[k].ng = 1; r.reg[k].t0 = (uint8_t)(2 * k + 1); r.reg[k].nt = 1; }
                 break;
+            case 18: r.nreg = 0; memset(r.reg, 0, sizeof r.reg); r.npre = 1; bad = "prefix with no regions after it"; break;
+            case 19: r.npre = 6; bad = "prefix of every row"; break;
+            case 20: r.npre = 1; bad = "prefix row in a region"; break;
         }
         gen_rk = &r; gen_nrk = 1;
-        if (c == 11 || c == 12) {                              // a recursion: rec(n) calls rec(n - 1)
+        if (c == 11 || c == 12 || c == 21) {                   // a recursion: rec(n) calls rec(n - 1)
             IrFunc *h = ir_func_new(&A, nm("rec72"), u32t, IR_FUNC_PURE);
             IrValue *hn = ir_add_param(h, u32t, nm("n"));
             IrBlock *h0 = h->entry, *h1 = ir_new_block(h), *h2 = ir_new_block(h);
@@ -4004,12 +4009,14 @@ int main(void) {
             ir_finalize_cfg(h);
             JRank e; memset(&e, 0, sizeof e);
             e.blk = JRANK_ENTRY; e.fn = h; e.ncomp = 1; e.nt = 1; e.key[0] = hn->id; e.coef[0][0] = 1;
-            if (c == 11) { e.nreg = 1; e.reg[0].ng = 1; e.reg[0].nt = 1; } else e.cont[0] = 1;
+            if (c == 11) { e.nreg = 1; e.reg[0].ng = 1; e.reg[0].nt = 1; } else if (c == 12) e.cont[0] = 1;
+            else { e.ncomp = 3; e.coef[1][0] = 1; e.coef[2][0] = 1; e.nreg = 1; e.reg[0].g0 = 1; e.reg[0].ng = 1; e.reg[0].t0 = 2; e.reg[0].nt = 1; e.npre = 1; }
             gen_mod = h; gen_rk = &e; gen_nrk = 1;
             char why[200] = "";
             char *t = gen_with(h, NULL, 0, JGEN_ALL, why);
-            CHECK(!t && strstr(why, c == 11 ? "a ranking claim's row in no region or in two" : "a recursion's measure's max or min of rows out of shape"),
-                  "case %d: a recursion's measure with a %s refused: got \"%s\"", c, c == 11 ? "region" : "cont", why);
+            CHECK(!t && strstr(why, c == 11 ? "a ranking claim's row in no region or in two" : c == 12 ? "a recursion's measure's max or min of rows out of shape"
+                                                : "a recursion's measure with a prefix before its regions"),
+                  "case %d: a recursion's measure with a %s refused: got \"%s\"", c, c == 11 ? "region" : c == 12 ? "cont" : "prefix", why);
             free(t); gen_rk = NULL; gen_nrk = 0; gen_mod = NULL;
             continue;
         }

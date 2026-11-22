@@ -5359,7 +5359,9 @@ static bool jb_lex_vc(JB *B, const JRank *r, const int32_t *pre, const int32_t *
     return !B->fail && jg_lexc_goal(B, r, &C[gc], pre, post, q < last ? 0 : q == last ? 1 : 2, goal);
 }
 // A loop's FREE back edge P -> H (fall -1): its n + 1 `rank.lex` VCs (ordinal ob + q), jb_lex_vc's,
-// at P's end on the edge; in region `reg` (>= 0) each also under G_reg before and after.
+// at P's end on the edge; in region `reg` (>= 0) each also under G_reg before and after, and under
+// the prefix's premises (jb_prefix_premises, none without one).
+static void jb_prefix_premises(JB *B, const JRank *r, const int32_t *pre, const int32_t *post);
 static bool jg_lex_vcs(JG *g, JObls *L, const JRank *r, IrBlock *P, int32_t np, IrBlock *H, int32_t t0, int32_t nr, int32_t reg, int32_t ob) {
     int32_t s0[JRANK_MAXC], sn[JRANK_MAXC], cb, n = jg_lex_comps(r, t0, nr, s0, sn, &cb);
     for (int32_t q = 0; q <= n; q++) {
@@ -5368,7 +5370,7 @@ static bool jg_lex_vcs(JG *g, JObls *L, const JRank *r, IrBlock *P, int32_t np, 
         B.to = H->id;
         int32_t pre[JRANK_MAXT], post[JRANK_MAXT];
         jb_rank_terms(&B, r, H, P, pre, post);
-        if (reg >= 0) { jb_region_premises(&B, r, reg, pre, false, 0); jb_region_premises(&B, r, reg, post, true, 0); }
+        if (reg >= 0) { jb_prefix_premises(&B, r, pre, post); jb_region_premises(&B, r, reg, pre, false, 0); jb_region_premises(&B, r, reg, post, true, 0); }
         JCons goal;
         if (B.fail || !jb_lex_vc(&B, r, pre, post, t0, nr, q, &goal)) return jg_fail(g, "out of memory building a ranking VC");
         JObl *o = jg_push(g, L);
@@ -5394,13 +5396,17 @@ typedef char jg_rank_ordinals_fit[(JRANK_MAXC < 1000 && JRANK_MAXR < 100) ? 1 : 
 // A piecewise ranking's fields (JRank.nreg), every one checked, none skipped (I.197): at most
 // JRANK_MAXR regions, each with guard and tuple rows inside the rows, every row in exactly one of
 // them, a MAX or MIN only inside a tuple (no guard row joins one, and none starts before its tuple:
-// the ranges tile the rows, so none runs past it either); past nreg, every field 0. NULL where they
-// hold, else what is wrong. A loop's (jg_rank_obligations) and a recursion's (jg_entry_rank, c43).
+// the ranges tile the rows, so none runs past it either); past nreg, every field 0. A PREFIX (npre
+// p) only beside regions, and not every row: rows 0 .. p - 1 in no region and no MAX or MIN, every
+// later row in exactly one region. NULL where they hold, else what is wrong. A loop's
+// (jg_rank_obligations) and a recursion's (jg_entry_rank, c43, which refuses a prefix).
 static const char *jg_regions_bad(const JRank *r) {
     if (r->nreg > JRANK_MAXR) return "a ranking claim of more regions than it may have";
     for (int32_t k = r->nreg; k < JRANK_MAXR; k++)
         if (r->reg[k].g0 || r->reg[k].ng || r->reg[k].t0 || r->reg[k].nt) return "a ranking claim's region past its count";
+    if (r->npre && !r->nreg) return "a ranking claim's prefix with no regions after it";
     if (!r->nreg) return NULL;
+    if (r->npre >= r->ncomp) return "a ranking claim's prefix of every row";
     int32_t uses[JRANK_MAXC] = { 0 };
     for (int32_t k = 0; k < r->nreg; k++) {
         int32_t g0 = r->reg[k].g0, ng = r->reg[k].ng, t0 = r->reg[k].t0, nt = r->reg[k].nt;
@@ -5408,7 +5414,9 @@ static const char *jg_regions_bad(const JRank *r) {
         for (int32_t j = g0; j < g0 + ng; j++) uses[j]++;
         for (int32_t j = t0; j < t0 + nt; j++) uses[j]++;
     }
-    for (int32_t j = 0; j < r->ncomp; j++) if (uses[j] != 1) return "a ranking claim's row in no region or in two";
+    for (int32_t j = 0; j < r->npre; j++)
+        if (uses[j] || r->cont[j]) return "a ranking claim's prefix row in a region, or in a max or min of rows";
+    for (int32_t j = r->npre; j < r->ncomp; j++) if (uses[j] != 1) return "a ranking claim's row in no region or in two";
     for (int32_t k = 0; k < r->nreg; k++) {
         for (int32_t j = r->reg[k].g0; j < r->reg[k].g0 + r->reg[k].ng; j++)
             if (r->cont[j]) return "a ranking claim's region guard in a max or min of rows";
@@ -5431,20 +5439,54 @@ static bool jb_cover_vc(JB *B, const JRank *r, const int32_t *pre, int32_t a, JC
     }
     return !B->fail && jg_row_atom(B, r, r->reg[m - 1].g0 + a, pre, false, goal);
 }
+// A PREFIX's premises (JRank.npre p): that none of rows 0 .. p - 1 fell as a free edge's tuple does
+// (jb_lex_vc's premises over them), `premise rank.pre j` each: some row before j rose, or j did not
+// fall, or j was below 0.
+static void jb_prefix_premises(JB *B, const JRank *r, const int32_t *pre, const int32_t *post) {
+    for (int32_t j = 0; j < r->npre && !B->fail; j++) {
+        JCons cs[JRANK_MAXC + 1];
+        for (int32_t i = 0; i <= j && !B->fail; i++)             // i < j rose, or j did not fall
+            if (!jg_rank_not(B, r, i, pre, post, false, i < j ? -1 : 0, &cs[i])) B->fail = true;
+        if (!B->fail && !jg_rank_not(B, r, j, pre, post, true, 0, &cs[j + 1])) B->fail = true;   // or j < 0
+        if (!B->fail) jb_orn(B, jb_str(B, "premise rank.pre %lld", j, 0, 0), cs, j + 2);
+    }
+}
 // (B)'s VC (k, l): under G_k before and G_l after but its last atom, that atom fails.
 static bool jb_region_pair_vc(JB *B, const JRank *r, const int32_t *pre, const int32_t *post, int32_t k, int32_t l, JCons *goal) {
     jb_region_premises(B, r, k, pre, false, 0);
     jb_region_premises(B, r, l, post, true, 1);
     return !B->fail && jg_row_atom(B, r, r->reg[l].g0 + r->reg[l].ng - 1, post, true, goal);
 }
+// With a PREFIX (JRank.npre p), the ranking <f_0, .., f_{p-1}, rho, tuple_rho>:
+// (P) `rank.pre` q (ordinal q < p): under the premises that no prefix row fell (jb_prefix_premises),
+//     row q did not rise;
+// and (A), (B), (C) each under those premises too. A trip on which some prefix row j falls (each
+// before it not rising, j >= 0 before) owes nothing more, a free edge's lexicographic decrease; on
+// any other every premise holds, so the prefix does not rise and rho and its tuple fall as without
+// one. A run lowers the prefix finitely often (ADFG's argument over its rows), and after the last
+// time the piecewise order is well founded.
 static bool jg_region_vcs(JG *g, JObls *L, const JRank *r, IrBlock *P, int32_t np, IrBlock *H) {
     int32_t m = r->nreg;
+    for (int32_t q = 0; q < r->npre; q++) {                     // (P)
+        JB B = jb_begin(g, P->id, np, -1);
+        if (B.fail) return jg_fail(g, "out of memory building a VC");   // its arrays are not there
+        B.to = H->id;
+        int32_t pre[JRANK_MAXT], post[JRANK_MAXT];
+        jb_rank_terms(&B, r, H, P, pre, post);
+        jb_prefix_premises(&B, r, pre, post);
+        JCons goal;
+        if (B.fail || !jg_rank_goal(&B, r, q, pre, post, 0, &goal)) return jg_fail(g, "out of memory building a ranking VC");
+        JObl *o = jg_push(g, L);
+        if (!o || !jb_finish(&B, NULL, "rank.pre", q, &goal, o)) return jg_fail(g, "out of memory building a VC");
+        o->to = H; o->claim = -1;
+    }
     for (int32_t a = 0; a < r->reg[m - 1].ng; a++) {           // (A)
         JB B = jb_begin(g, P->id, np, -1);
         if (B.fail) return jg_fail(g, "out of memory building a VC");   // its arrays are not there
         B.to = H->id;
         int32_t pre[JRANK_MAXT], post[JRANK_MAXT];
         jb_rank_terms(&B, r, H, P, pre, post);
+        jb_prefix_premises(&B, r, pre, post);
         JCons goal;
         if (B.fail || !jb_cover_vc(&B, r, pre, a, &goal)) return jg_fail(g, "out of memory building a ranking VC");
         JObl *o = jg_push(g, L);
@@ -5458,6 +5500,7 @@ static bool jg_region_vcs(JG *g, JObls *L, const JRank *r, IrBlock *P, int32_t n
             B.to = H->id;
             int32_t pre[JRANK_MAXT], post[JRANK_MAXT];
             jb_rank_terms(&B, r, H, P, pre, post);
+            jb_prefix_premises(&B, r, pre, post);
             JCons goal;
             if (B.fail || !jb_region_pair_vc(&B, r, pre, post, k, l, &goal)) return jg_fail(g, "out of memory building a ranking VC");
             JObl *o = jg_push(g, L);
@@ -5779,7 +5822,7 @@ static bool jg_rank_obligations(JG *g, JObls *L, const JRank *rk, int32_t nrk) {
         if (!r && !measure && jg_counter_rank(g, H, &cr)) r = &cr;
         if (!r) { if (!jg_outside(g, L, NULL, H->id, 0, "rank.fall", "no ranking function proposed for this loop")) return false; continue; }
         if (r->unroll) {                                       // no run takes r->unroll trips in a row
-            if (r->ncomp || r->nt || r->nedge || r->nreg || r->nle) return jg_fail(g, "an unroll claim with rows, terms or edges");
+            if (r->ncomp || r->nt || r->nedge || r->nreg || r->nle || r->npre) return jg_fail(g, "an unroll claim with rows, terms or edges");
             JObl uo, *o;
             if (!jg_unroll_build(g, H, r->unroll, &uo)) return false;
             if (!(o = jg_push(g, L))) return jg_fail(g, "out of memory building a VC");
@@ -5950,6 +5993,7 @@ static const JRank *jg_entry_rank(JG *g, const JRank *rk, int32_t nrk, const IrF
     const char *why = NULL;
     if (r->ncomp < 1 || r->ncomp > JRANK_MAXC || r->nt < 0 || r->nt > JRANK_MAXT) why = "a recursion's measure of no rows, or of more than it may have";
     if (!why) why = jg_regions_bad(r);
+    if (!why && r->npre) why = "a recursion's measure with a prefix before its regions";
     for (int32_t j = 0; !why && j < r->ncomp; j++) {
         uint8_t k = r->cont[j];
         if (k > 2 || (j == 0 && k) || (k && j >= 2 && r->cont[j - 1] && r->cont[j - 1] != k)) why = "a recursion's measure's max or min of rows out of shape";

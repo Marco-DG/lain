@@ -521,6 +521,10 @@ ty=Slice_u8 scalar
 rc=0
 out=
 at=const 2
+### tests/functions/phases_after_prefix_termination_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
 ### tests/functions/popcount_shift_termination_pass.ln
 rc=0
 out=

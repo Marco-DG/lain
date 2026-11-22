@@ -2034,6 +2034,73 @@ int main(void) {
               "a cycle: UNROLL 8 not implied:\n%s", recs);
     }
 
+    printf("── a piecewise ranking after a prefix (rank.pre) ──\n");
+    // AliasDarteFeautrierGonnord-SAS2010-counterex1a over i32 cells, its two choices the parameters
+    // p and q: `while x >= 0 and 0 <= y and y <= n { if b == 0 { y++; if p != 0 { b = 1 } } else {
+    // y--; if q != 0 { x--; b = 0 } } }`. Ranked <x, rho, tuple_rho>: x first, then regions b <= -1
+    // <y>, b >= 1 <y>, b == 0 <n - y> (b's phase may fall from 0 to 1, and back only as x falls).
+    // (0) rank.pre 0, the two rank.cover, the three rank.region and six rank.lex proved; (1) q's
+    // branch keeps x (b back to 0 on a trip that lowers nothing: it runs for ever): a rank.region
+    // not implied; (2) p's branch also raises x: rank.pre 0 not implied (y + 1 may overflow where
+    // y = n, a narrow.hi beside them: no rank VC's). (The field's own checks
+    // are test_judge_gen's 72.)
+    for (int c = 0; c < 3; c++) {
+        IrType *mi32 = ir_type_int(&A, 32, true);
+        IrFunc *cf = ir_func_new(&A, nm("cx1a"), mi32, IR_FUNC_PURE);
+        IrValue *cx0 = ir_add_param(cf, mi32, nm("x0")), *cy0 = ir_add_param(cf, mi32, nm("y0")), *cn0 = ir_add_param(cf, mi32, nm("n0")),
+                *cb0 = ir_add_param(cf, mi32, nm("b0")), *cp = ir_add_param(cf, mi32, nm("p")), *cq = ir_add_param(cf, mi32, nm("q"));
+        IrBlock *k0 = cf->entry, *k1 = ir_new_block(cf), *k2 = ir_new_block(cf), *k3 = ir_new_block(cf), *k4 = ir_new_block(cf),
+                *k5 = ir_new_block(cf), *k6 = ir_new_block(cf), *k7 = ir_new_block(cf), *k8 = ir_new_block(cf), *k9 = ir_new_block(cf),
+                *k10 = ir_new_block(cf);
+        IrValue *kx = ir_alloca(cf, k0, mi32), *ky = ir_alloca(cf, k0, mi32), *kn = ir_alloca(cf, k0, mi32), *kb = ir_alloca(cf, k0, mi32);
+        ir_store(cf, k0, kx, cx0); ir_store(cf, k0, ky, cy0); ir_store(cf, k0, kn, cn0); ir_store(cf, k0, kb, cb0); ir_set_br(k0, k1);
+        IrValue *lx = ir_load(cf, k1, kx, mi32);
+        ir_set_br_cond(k1, ir_icmp(cf, k1, IR_CMP_SGE, lx, ir_const_int(cf, k1, 0, mi32)), k2, k10);
+        IrValue *ly = ir_load(cf, k2, ky, mi32);
+        ir_set_br_cond(k2, ir_icmp(cf, k2, IR_CMP_SGE, ly, ir_const_int(cf, k2, 0, mi32)), k3, k10);
+        ir_set_br_cond(k3, ir_icmp(cf, k3, IR_CMP_SLE, ly, ir_load(cf, k3, kn, mi32)), k4, k10);
+        ir_set_br_cond(k4, ir_icmp(cf, k4, IR_CMP_EQ, ir_load(cf, k4, kb, mi32), ir_const_int(cf, k4, 0, mi32)), k5, k6);
+        ir_store(cf, k5, ky, ir_binop(cf, k5, IR_ADD, ly, ir_const_int(cf, k5, 1, mi32), mi32));
+        ir_set_br_cond(k5, ir_icmp(cf, k5, IR_CMP_NE, cp, ir_const_int(cf, k5, 0, mi32)), k7, k9);
+        ir_store(cf, k7, kb, ir_const_int(cf, k7, 1, mi32));
+        if (c == 2) ir_store(cf, k7, kx, ir_binop(cf, k7, IR_ADD, lx, ir_const_int(cf, k7, 1, mi32), mi32));
+        ir_set_br(k7, k9);
+        ir_store(cf, k6, ky, ir_binop(cf, k6, IR_SUB, ly, ir_const_int(cf, k6, 1, mi32), mi32));
+        ir_set_br_cond(k6, ir_icmp(cf, k6, IR_CMP_NE, cq, ir_const_int(cf, k6, 0, mi32)), k8, k9);
+        if (c != 1) ir_store(cf, k8, kx, ir_binop(cf, k8, IR_SUB, lx, ir_const_int(cf, k8, 1, mi32), mi32));
+        ir_store(cf, k8, kb, ir_const_int(cf, k8, 0, mi32));
+        ir_set_br(k8, k9);
+        ir_set_br(k9, k1);
+        ir_set_ret(k10, ir_const_int(cf, k10, 0, mi32));
+        ir_finalize_cfg(cf);
+        Stub su; memset(&su, 0, sizeof su);
+        su.propose = P_RANK; su.nrank = 1;
+        JRank *rr = &su.rank[0];
+        // terms x, y, n, b; rows: x | -b - 1 >= 0, <y> | b - 1 >= 0, <y> | b >= 0 and -b >= 0, <n - y>
+        rr->blk = k1->id; rr->fn = cf; rr->nt = 4;
+        rr->key[0] = kx->id; rr->key[1] = ky->id; rr->key[2] = kn->id; rr->key[3] = kb->id;
+        rr->nedge = 1; rr->from[0] = k9->id; rr->fall[0] = -1;
+        rr->ncomp = 8; rr->npre = 1;
+        rr->coef[0][0] = 1;
+        rr->coef[1][3] = -1; rr->c0[1] = -1; rr->coef[2][1] = 1;
+        rr->coef[3][3] = 1; rr->c0[3] = -1; rr->coef[4][1] = 1;
+        rr->coef[5][3] = 1; rr->coef[6][3] = -1; rr->coef[7][2] = 1; rr->coef[7][1] = -1;
+        rr->nreg = 3;
+        rr->reg[0].g0 = 1; rr->reg[0].ng = 1; rr->reg[0].t0 = 2; rr->reg[0].nt = 1;
+        rr->reg[1].g0 = 3; rr->reg[1].ng = 1; rr->reg[1].t0 = 4; rr->reg[1].nt = 1;
+        rr->reg[2].g0 = 5; rr->reg[2].ng = 2; rr->reg[2].t0 = 7; rr->reg[2].nt = 1;
+        CHECK(run(cf, &su, true, sizeof region, err), "judges: %s", err);
+        char pk[48], nk[48];
+        snprintf(pk, sizeof pk, "proved bb%d.0 rank.", k9->id); snprintf(nk, sizeof nk, "not-implied bb%d.0 rank.", k9->id);
+        if (c == 0) CHECK(count_in(recs, " rank.") == 12 && count_in(recs, pk) == 12 && !strstr(recs, nk) && !strstr(recs, "outside")
+                          && count_in(recs, "rank.pre") == 1 && nrec[JREC_REFUSED] == 0,
+                          "counterex1a: its twelve rank VCs proved:\n%s", recs);
+        else {
+            char want[64]; snprintf(want, sizeof want, "%s%s", nk, c == 1 ? "region" : "pre");
+            CHECK(strstr(recs, want) != NULL && nrec[JREC_SOLVER_BUG] == 0, "case %d: %s not implied:\n%s", c, want, recs);
+        }
+    }
+
     printf("── a function the generator refuses, a region too small ──\n");
     IrFunc *g = ir_func_new(&A, nm("g"), u32t, IR_FUNC_PURE);
     IrValue *z = ir_add_param(g, u32t, nm("z"));

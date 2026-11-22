@@ -261,6 +261,10 @@ static void jau_print_measures(const JRank *rk, int32_t nrk) {
                          nc > 1 ? ">" : "", nc > 1 ? " lexicographically" : "");
             continue;
         }
+        for (int32_t j = 0; j < r->npre; j++) {               // a prefix first, lexicographically
+            jau_row(f, r, j, row, sizeof row);
+            at += (size_t)snprintf(all + at, at < sizeof all ? sizeof all - at : 0, "%s%s%s", j ? ", " : "first <", row, j + 1 == r->npre ? ">, then " : "");
+        }
         for (int32_t k = 0; k < r->nreg; k++) {                // piecewise: each region's guard and tuple
             at += (size_t)snprintf(all + at, at < sizeof all ? sizeof all - at : 0, "%swhere ", k ? "; " : "");
             for (int32_t g = r->reg[k].g0; g < r->reg[k].g0 + r->reg[k].ng; g++) {

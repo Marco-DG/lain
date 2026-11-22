@@ -1,0 +1,22 @@
+// EXPECT: [E011]
+// counterex1a's loop with x kept where b goes back to 0: from b = 0 a trip raises y and sets
+// b = 1, the next lowers y and sets b = 0, and y alternates for ever between two values. No
+// prefix falls on the trip that resets the phase, so <x, phase, its tuple> is no ranking (the
+// phase rises on a trip that keeps x), and nothing else ranks it. It is refused.
+func reset(x0 i32, y0 i32, n i32, b0 i32) i32 effects raises {
+    var x i32 = x0
+    var y i32 = y0
+    var b i32 = b0
+    while x >= 0 and 0 <= y and y <= n {
+        if b == 0 {
+            y = y +? 1 else panic("overflow")
+            b = 1
+        } else {
+            y = y -? 1 else panic("overflow")
+            b = 0
+        }
+    }
+    return x
+}
+
+func main() i32 { return 0 }
