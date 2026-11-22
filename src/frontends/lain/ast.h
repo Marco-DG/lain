@@ -1432,12 +1432,15 @@ Expr *expr_char_literal(Arena *arena, unsigned char value) {
     return e;
 }
 
+// A range is where its start is: a refusal at a range PATTERN (`1..10:` on a `u8[]` scrutinee,
+// E012) named Ln 0, Col 0, the position of none (fuzz_malformed)
 Expr *expr_range(Arena *arena, Expr *start, Expr *end, bool inclusive) {
     Expr *e = arena_push_aligned(arena, Expr);
     e->kind               = EXPR_RANGE;
     e->as.range_expr.start     = start;
     e->as.range_expr.end       = end;
     e->as.range_expr.inclusive = inclusive;
+    if (start) { e->line = start->line; e->col = start->col; }
     return e;
 }
 

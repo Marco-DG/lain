@@ -1,0 +1,12 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 7, Col 9: a pattern on a string scrutinee must be a string literal
+// A range pattern on a `u8[]` scrutinee is refused at the pattern, which had no position of its
+// own: the refusal named Ln 0, Col 0.
+func classify(x u8[]) i32 {
+    case x {
+        1..10:   return 1
+        else:    return 0
+    }
+}
+
+func main() i32 { return 0 }
