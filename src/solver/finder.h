@@ -1535,6 +1535,40 @@ static bool fd_rank_split(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *ou
     }
     return false;
 }
+// Path k of L cut for a search over the pairs `on`: its whole facts (L->full[k]) but for a claim
+// that says nothing the search reads, then the facts `depth` rounds out from those pairs
+// (fd_slice_on; -1 follows a version's chain of copies). With `alone`, the search is over pair q
+// by itself: a claim relating q to ANOTHER pair of the header (a table cell, a fixed value) says
+// nothing its own measure reads, and a loop reading a 12-entry table carries hundreds of them
+// (convert_days' month loop); nor does one naming none of q's variables (each element of an
+// array the loop reads by the counter, `each(a) <= 25`, reached through the read's cases).
+// Otherwise a claim about a pair left out says nothing the search reads, and dijkstra4's second
+// loop, once its first loop's claims are kept, carries a hundred of them on every path. NULL:
+// out of room. fd_rank's passes and fd_rank_phases (g35).
+static JVc *fd_slice_path(FdLoop *L, int32_t k, const uint8_t *on, int32_t q, bool alone, int depth) {
+    const JVc *P = L->full[k];
+    int32_t base_pairs = 2 * L->npk + (L->npairs - L->npk);   // the pairs' and fixed values' variables
+    JVc *v = fd_bump(L, sizeof *v); JHyp *h = fd_bump(L, sizeof(JHyp) * (size_t)(P->nhyps ? P->nhyps : 1));
+    if (!v || !h) return NULL;
+    int32_t nh0 = 0;
+    for (int32_t x = 0; x < P->nhyps; x++) {
+        const JHyp *src = &P->hyps[x];
+        if (src->origin && !strcmp(src->origin, "path claim")) {
+            bool other = false, mine = !alone;
+            for (int32_t t = 0; t < src->cons.nt && !other; t++) {
+                int32_t vv = src->cons.t[t].var;
+                if (alone) {
+                    if (vv == 2 * q || vv == 2 * q + 1) mine = true;
+                    else other = vv < base_pairs;
+                } else if (vv < base_pairs) other = !on[vv < 2 * L->npk ? vv / 2 : L->npk + (vv - 2 * L->npk)];
+            }
+            if (other || !mine) continue;
+        }
+        h[nh0++] = *src;
+    }
+    *v = *P; v->hyps = h; v->nhyps = fd_slice_on(L, h, nh0, L->nv, on, depth);
+    return v;
+}
 // g35 (AliasDarteFeautrierGonnord-SAS2010-counterex1a): a lexicographic PREFIX, then regions that
 // are the CELLS one form's thresholds cut its values into (JRank.npre). `while x >= 0 and 0 <= y <=
 // n`: where b = 0 a trip raises y and may set b = 1, elsewhere it lowers y and may lower x and set
@@ -1717,7 +1751,7 @@ static bool fd_phases_after(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, int32_t
 }
 static bool fd_rank_phases(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
     if (H == JRANK_ENTRY || L->nedges > JRANK_MAXE || L->npaths == 0 || L->npaths > 64) return false;
-    int32_t np = L->npairs, n = L->npaths, base_pairs = 2 * L->npk + (L->npairs - L->npk);
+    int32_t np = L->npairs, n = L->npaths;
     // a prefix over one version q: q alone, its paths cut to the facts two and then eight rounds out
     // from it, a claim relating it to another pair or not naming it dropped (fd_rank's passes 0
     // and 1 cut at one and two: counterex1a's trap leg reaches x - 1 from x' through a checked
@@ -1745,28 +1779,8 @@ static bool fd_rank_phases(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *o
                 on[z] = (z == q || fixed) && (L->ptk[z] == JTERM_VALUE || L->ptk[z] == JTERM_LEN);
                 if (on[z]) { wz[nw] = z; wpre[nw] = L->pre[z]; wpost[nw] = L->post[z]; nw++; }
             }
-            bool built = true;
-            for (int32_t k = 0; k < n && built; k++) {
-                const JVc *P = L->full[k];
-                JVc *v = fd_bump(L, sizeof *v); JHyp *h = fd_bump(L, sizeof(JHyp) * (size_t)(P->nhyps ? P->nhyps : 1));
-                if (!v || !h) { built = false; break; }
-                int32_t nh0 = 0;
-                for (int32_t x = 0; x < P->nhyps; x++) {
-                    const JHyp *src = &P->hyps[x];
-                    bool other = false, mine = pass == 2;
-                    if (src->origin && !strcmp(src->origin, "path claim"))
-                        for (int32_t t = 0; t < src->cons.nt && !other; t++) {
-                            int32_t vv = src->cons.t[t].var;
-                            if (vv == 2 * q || vv == 2 * q + 1) mine = true;
-                            else if (vv < base_pairs) other = pass < 2 || !on[vv < 2 * L->npk ? vv / 2 : L->npk + (vv - 2 * L->npk)];
-                        }
-                    else mine = true;
-                    if (!other && mine) h[nh0++] = *src;
-                }
-                *v = *P; v->hyps = h; v->nhyps = fd_slice_on(L, h, nh0, L->nv, on, pass == 0 ? 2 : pass == 1 ? 8 : 4);
-                wp[k] = v;
-            }
-            if (!built) return false;
+            for (int32_t k = 0; k < n; k++)
+                if (!(wp[k] = fd_slice_path(L, k, on, q, pass < 2, pass == 0 ? 2 : pass == 1 ? 8 : 4))) return false;
             LRankLex R = lia_rank_lex_bounded(wp, n, wpre, wpost, nw, (int64_t)1 << 20, F->lim, F->work, F->worksz);
             if (R.k != LIA_RANK_NONE || !R.fall || R.ncomp < 1 || R.ncomp > JRANK_MAXC - 4) continue;   // FOUND: an earlier stage's
             p = R.ncomp;
@@ -1917,7 +1931,6 @@ static bool fd_rank(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
     // Fig7b's <y, z, x>: each path lowers one counter and sets another arbitrarily, so no counter
     // alone ranks it, and beside the loop's other versions (its `nondet()` temporaries) the search
     // found only a ranking past what the judge states)
-    int32_t base_pairs = 2 * L->npk + (L->npairs - L->npk);   // the pairs' and fixed values' variables
     uint8_t *step = fd_bump(L, (size_t)(L->npairs ? L->npairs : 1));
     if (!step) return false;
     // a stepper needs ONE path with a constant step: four paths looked at, each question on the facts
@@ -1988,41 +2001,10 @@ static bool fd_rank(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
         int32_t *sedge = fd_bump(L, sizeof(int32_t) * (size_t)(np ? np : 1));
         if (!sedge) break;
         for (int32_t k = 0; k < np && ok; k++) {
-            JVc *v = fd_bump(L, sizeof *v); JHyp *h = fd_bump(L, sizeof(JHyp) * (size_t)(L->full[k]->nhyps ? L->full[k]->nhyps : 1));
-            if (!v || !h) { ok = false; break; }
-            int32_t nh0 = 0;
-            for (int32_t x = 0; x < L->full[k]->nhyps; x++) {
-                const JHyp *src = &L->full[k]->hyps[x];
-                // the quantity alone (passes 0 and 1): a claim relating it to ANOTHER quantity of the
-                // header (a table cell, a fixed value) says nothing its own measure reads, and a
-                // loop reading a 12-entry table carries hundreds of them (convert_days' month loop);
-                // nor does one naming none of its variables (each element of an array the loop
-                // reads by the counter, `each(a) <= 25`, reached through the read's cases)
-                if (pass < 2 && src->origin && !strcmp(src->origin, "path claim")) {
-                    bool other = false, mine = false;
-                    for (int32_t t = 0; t < src->cons.nt && !other; t++) {
-                        int32_t vv = src->cons.t[t].var;
-                        if (vv == 2 * q || vv == 2 * q + 1) mine = true;
-                        else other = vv < base_pairs;
-                    }
-                    if (other || !mine) continue;
-                }
-                // passes 2 and 3: a claim about a version left out says nothing their search
-                // reads, and dijkstra4's second loop, once its first loop's claims are kept, carries
-                // a hundred of them on every path
-                if (pass >= 2 && src->origin && !strcmp(src->origin, "path claim")) {
-                    bool other = false;                      // a claim about a version left out
-                    for (int32_t t = 0; t < src->cons.nt && !other; t++) {
-                        int32_t vv = src->cons.t[t].var;
-                        if (vv < base_pairs) other = !on[vv < 2 * L->npk ? vv / 2 : L->npk + (vv - 2 * L->npk)];
-                    }
-                    if (other) continue;
-                }
-                h[nh0++] = *src;
-            }
             // pass 3 follows a version's chain of copies to its end (a counter's new value reaches
             // its old one through several join versions); its other versions are already left out
-            *v = *L->full[k]; v->hyps = h; v->nhyps = fd_slice_on(L, h, nh0, L->nv, on, pass == 0 ? 1 : pass == 3 ? -1 : pass == 4 ? 8 : pass == 2 ? 4 : 2);
+            JVc *v = fd_slice_path(L, k, on, q, pass < 2, pass == 0 ? 1 : pass == 3 ? -1 : pass == 4 ? 8 : pass == 2 ? 4 : 2);
+            if (!v) { ok = false; break; }
             bool dup = false;
             for (int32_t z = 0; z < ns && !dup; z++) dup = sedge[z] == L->edge[k] && fd_same_path(sl[z], v);
             if (dup) continue;
