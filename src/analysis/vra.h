@@ -3782,6 +3782,11 @@ static void vra_check_divzero(Vra *V, Octagon *W, IrInstr *ins, IrBlock *at) {
         ins->operands[0]->type->kind==IRT_INT && ins->operands[0]->type->is_signed) {
         IrType *dt = ins->operands[0]->type, *rt = ins->result ? ins->result->type : NULL;
         bool widened = rt && rt->kind==IRT_INT && rt->bits > dt->bits;
+        // a `%` traps on MIN % -1 only where C computes it at the dividend's own width, 32 or 64
+        // bits: an i33 dividend (`(t + 1) % 3`, the sum of two i32) is computed in 64 bits, where
+        // its MIN is an ordinary value. The judge owes `divovf` 0 exactly there (jg_div_result);
+        // stated anywhere else, the check had no obligation behind it (judge_gate's coverage)
+        if (ins->op==IR_SREM && (dt->bits < 32 || dt->bits != ir_int_storage_bits(dt->bits))) widened = true;
         int64_t tlo, thi, alo, ahi;
         if (!widened && irtype_int_range(dt, &tlo, &thi)) {
             vra_range(V, W, ins->operands[0], &alo, &ahi);
