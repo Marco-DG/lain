@@ -1165,6 +1165,22 @@ static bool vra_modular_may_wrap_c(Vra *V, Octagon *W, IrInstr *ins, __int128 *c
     if (ovf) return true;
     __int128 lo = c[0], hi = c[0];
     for (int k = 1; k < 4; k++) { if (c[k] < lo) lo = c[k]; if (c[k] > hi) hi = c[k]; }
+    // ★ THE OPERANDS' RELATION BOUNDS THE EXACT RESULT, not their intervals alone: a u32 `x -% y`
+    // under `x > y` has x - y in [1, 2^32 - 1] and cannot wrap, while each operand's interval is
+    // the whole type and their corners reach -(2^32 - 1). Read as a possible wrap, r = x - y was
+    // dropped, and nested Euclid on u32 lost x >= 1 at its headers (lcm1-both-t, f95). The closed
+    // octagon's bound on a - b (a + b for an ADD) is a fact over the integers about the two
+    // values; below 64 bits every value is exact in int64, so it narrows [lo, hi] soundly.
+    int ia = ins->operands[0]->id, ib = ins->operands[1]->id;
+    if (ins->op != IR_MUL && ia >= 0 && ia < V->nvar && ib >= 0 && ib < V->nvar && ia != ib &&
+        !V->cknown[ia] && !V->cknown[ib] && xa && xb && xa->kind == IRT_INT && xb->kind == IRT_INT &&
+        xa->bits < 64 && xb->bits < 64 && t->bits < 64) {
+        int64_t up = ins->op == IR_SUB ? vra_diff_ub(V, W, ia, ib) : oct_get(W, oct_neg(ib), oct_pos(ia));
+        int64_t dn = ins->op == IR_SUB ? vra_diff_ub(V, W, ib, ia) : oct_get(W, oct_pos(ib), oct_neg(ia));
+        if (up < OCT_INF && (__int128)up < hi) hi = up;          // a -+ b <= up
+        if (dn < OCT_INF && -(__int128)dn > lo) lo = -(__int128)dn; // -(a -+ b) <= dn
+        if (lo > hi) return true;                                // an empty state: say nothing new
+    }
     return !(lo >= T0 && hi <= T1);
 }
 // ★ `as%` AND `as|` CHANGE THE VALUE THAT DOES NOT FIT, so the cast is a copy only where the

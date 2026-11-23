@@ -598,6 +598,10 @@ rc=0
 out=20
 at=const 4
 ty=Slice_u8 scalar
+### tests/functions/unsigned_euclid_wrapping_termination_pass.ln
+rc=0
+out=
+at=const 2
 ### tests/functions/while_const_decrease_pass.ln
 rc=0
 out=

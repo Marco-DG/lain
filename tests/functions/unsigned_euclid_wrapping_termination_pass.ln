@@ -1,0 +1,34 @@
+// Euclid by subtraction on u32 with wrapping `-%` (a C port's unsigned arithmetic), the cofactors
+// kept with `+%`. Under `x > y` the step `x -% y` cannot wrap: x - y is in [1, 2^32 - 1]. VRA's
+// may-wrap test read each operand's interval alone, both the whole type, so it dropped x' = x - y,
+// x >= 1 and y >= 1 were lost at the headers, and both inner loops were E011 (the same loops with
+// i32 `-%` or u32 `-` were ranked). The octagon's bound on x - y now says the step does not wrap.
+func gcd(a u32, b u32) u32 {
+    var x u32 = a
+    var y u32 = b
+    var u u32 = b
+    var v u32 = 0
+    if x < 1 or y < 1 {
+        return 0
+    }
+    while x != y {
+        while x > y {
+            x = x -% y
+            v = v +% u
+        }
+        while x < y {
+            y = y -% x
+            u = u +% v
+        }
+    }
+    return x
+}
+
+func main() i32 {
+    // the last, Fibonacci numbers 47 and 46 above i32's range: every quotient 1, 45 steps (a large
+    // quotient takes one trip per unit: gcd(4294967295, 5) is 858993459 of them)
+    if gcd(12, 18) != 6 or gcd(7, 5) != 1 or gcd(0, 3) != 0 or gcd(2971215073, 1836311903) != 1 {
+        return 1
+    }
+    return 0
+}
