@@ -577,6 +577,10 @@ ty=Slice_u8 scalar
 rc=45
 out=
 at=const 2
+### tests/functions/transition_invariant_termination_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
 ### tests/functions/two_bounds_walk_termination_pass.ln
 rc=0
 out=

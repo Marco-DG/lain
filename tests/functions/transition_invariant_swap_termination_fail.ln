@@ -1,0 +1,18 @@
+// EXPECT: [E011]
+// Every trip lowers x or y, but no run does: (x, y) = (y, x) under x != y swaps them back on the
+// next trip, for ever. One row falls on each trip (x where y < x, y elsewhere), so the trips are in
+// the union of the two rows' relations, but a run of two is the identity, in neither: the union
+// is no transition invariant, and transition predicate abstraction finds no relation in which a
+// bounded row falls. It is refused.
+func swap(x0 i32, y0 i32) i32 {
+    var x i32 = x0
+    var y i32 = y0
+    while x > 0 and y > 0 and x != y {
+        t = x
+        x = y
+        y = t
+    }
+    return x
+}
+
+func main() i32 { return 0 }

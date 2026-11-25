@@ -1805,6 +1805,289 @@ static bool fd_rank_phases(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *o
     }
     return false;
 }
+// g37 (PodelskiRybalchenko-LICS2004-Fig2): a DISJUNCTIVE TRANSITION INVARIANT, found by transition
+// predicate abstraction (Podelski and Rybalchenko, POPL 2005). `(x, y) = (x - 1, x) or (y - 2, x + 1)`
+// under x > 0, y > 0 has no linear, lexicographic, piecewise or k-step ranking, but every run of
+// trips, from s0 to s, is in one of A3 = {x0 >= 1, x <= x0 - 1, y <= x0 + 1} and A2 = {y0 >= 1,
+// y <= y0 - 1, x <= y0 - 2}, each lowering a bounded row. Rows f = v - lo over the moving versions
+// whose least value every path states; ATOMS over (s0, s): f_i(s0) >= 0, and f_a(s) - f_b(s0) <= k
+// for each pair of rows and each k some path's trip reaches at most (lia_maximize), f_i's fall
+// (k = -1) always among them. The abstraction of a relation is the set of atoms it implies, kept
+// with ONE row's bound, the least row that is bounded and falls there (a claim's relation states
+// one row's; dropping the others only weakens it, so what follows from the weaker set still holds).
+// From each path's abstraction (s0 = pre), each element composed with each path (s0 fresh, as
+// gen.h's rank.ti (C) asks it) and abstracted again, to a fixpoint: the elements are the claim's
+// relations. Each covers its compositions by construction, the paths' cuts are weaker than the
+// generator's paths, so (I) and (C) hold if the solver proved each step. Fails where an element
+// lowers no bounded row, or past the claim's limits; with more than JRANK_MAXX cross atoms, an atom
+// is left out at a time while the closure still succeeds. Loops only, two to six paths, after
+// every other template.
+typedef struct { int32_t z; __int128 c, c0; } FdTiRow;          // c * v_z + c0, c = 1 or -1
+typedef struct { int8_t kind, a, b; __int128 k; } FdTiAtom;     // 0: f_a(s0) >= 0; 1: f_a(s) - f_b(s0) <= k
+typedef struct {
+    JFinder *F; FdLoop *L; JWork lim;
+    const FdTiRow *rw; int32_t nr;
+    const FdTiAtom *at; int32_t na; uint32_t allow;
+    const int32_t *s0v;                                      // per row: its s0 variable
+    uint64_t floor;                                          // stop below this much left on the meter
+    const JVc *ext;                                          // each path with the s0 variables
+    uint32_t el[JRANK_MAXC]; int8_t erow[JRANK_MAXC]; int32_t ne;
+} FdTi;
+// atom q over (u, v): u the run's first state, v its last; each a per-row variable map
+static void fd_ti_cons(const FdTi *T, int32_t q, const int32_t *u, const int32_t *v, JTerm *tt, JCons *out) {
+    const FdTiAtom *A = &T->at[q];
+    const FdTiRow *ra = &T->rw[A->a], *rb = &T->rw[A->b];
+    int32_t n = 0; __int128 rhs;
+    memset(tt, 0, sizeof(JTerm) * 2);
+    if (A->kind == 0) { tt[0].var = u[A->a]; fd_jint(&tt[0].coef, -ra->c); n = 1; rhs = ra->c0; }   // -f(u) <= 0
+    else {
+        int32_t va = v[A->a], vb = u[A->b];
+        __int128 ca = ra->c, cb = -rb->c;
+        if (va == vb) { ca += cb; n = ca ? 1 : 0; tt[0].var = va; if (n) fd_jint(&tt[0].coef, ca); }
+        else {
+            if (va > vb) { int32_t t = va; va = vb; vb = t; __int128 c = ca; ca = cb; cb = c; }
+            tt[0].var = va; fd_jint(&tt[0].coef, ca); tt[1].var = vb; fd_jint(&tt[1].coef, cb); n = 2;
+        }
+        rhs = A->k - ra->c0 + rb->c0;
+    }
+    *out = fd_cons_of(tt, n, rhs);
+}
+// The ABSTRACTION of path k after the relation `from` (-1: none, s0 = pre): the atoms it implies,
+// with one row's bound, the least row bounded and falling there. Where no row both is bounded and
+// falls on the whole relation (Fig2's (y - 2, x + 1): x falls where y <= x + 1, y elsewhere), one
+// CASE per bounded row, the relation with that row's fall added, each abstracted alone, provided the
+// cases cover it (that no bounded row falls is refuted). Up to JRANK_MAXC elements in m[], row[];
+// their count, 0 where the relation is refuted (no such trip), -1 where it is not covered or out of
+// memory.
+static int32_t fd_ti_got(FdTi *T, const JVc *P, const JCons *ex, int32_t ne, const int32_t *u, const int32_t *post, JTerm *tt, uint32_t *got) {
+    *got = 0;
+    for (int32_t q = 0; q < T->na; q++) {
+        if (!(T->allow >> q & 1)) continue;
+        JCons g; fd_ti_cons(T, q, u, post, tt, &g);
+        if (fd_case_holds(T->F, P, ex, ne, &g, T->lim)) *got |= 1u << q;
+        if (T->F->oom) return -1;
+    }
+    return 0;
+}
+static int8_t fd_ti_row(const FdTi *T, uint32_t got) {
+    for (int32_t i = 0; i < T->nr; i++) {
+        bool b = false, fl = false;
+        for (int32_t q = 0; q < T->na; q++) {
+            if (!(got >> q & 1)) continue;
+            if (T->at[q].kind == 0 && T->at[q].a == i) b = true;
+            if (T->at[q].kind == 1 && T->at[q].a == i && T->at[q].b == i && T->at[q].k <= -1) fl = true;
+        }
+        if (b && fl) return (int8_t)i;
+    }
+    return -1;
+}
+static uint32_t fd_ti_norm(const FdTi *T, uint32_t got, int8_t row) {
+    for (int32_t q = 0; q < T->na; q++)                       // one row's bound
+        if (T->at[q].kind == 0 && T->at[q].a != row) got &= ~(1u << q);
+    return got;
+}
+static int32_t fd_ti_alpha(FdTi *T, bool after, uint32_t fm, int32_t k, uint32_t *m, int8_t *row) {
+    FdLoop *L = T->L;
+    int32_t pre[JRANK_MAXC], post[JRANK_MAXC];
+    for (int32_t i = 0; i < T->nr; i++) { pre[i] = L->pre[T->rw[i].z]; post[i] = L->post[T->rw[i].z]; }
+    const int32_t *u = after ? T->s0v : pre;
+    const JVc *P = after ? &T->ext[k] : L->paths[k];
+    JTerm tt[2 * 40]; JCons ex[40]; int32_t ne = 0;
+    if (after)
+        for (int32_t q = 0; q < T->na && ne < 32; q++)
+            if (fm >> q & 1) { fd_ti_cons(T, q, T->s0v, pre, tt + 2 * ne, &ex[ne]); ne++; }
+    if (ls_meter_left < T->floor) return -1;                 // past the stage's share of the account
+    if (fd_case_holds(T->F, P, ex, ne, NULL, T->lim)) return 0;       // refuted: no such trip
+    if (T->F->oom) return -1;
+    uint32_t got;
+    if (fd_ti_got(T, P, ex, ne, u, post, tt + 2 * ne, &got) < 0) return -1;
+    int8_t r = fd_ti_row(T, got);
+    if (r >= 0) { m[0] = fd_ti_norm(T, got, r); row[0] = r; return 1; }
+    // the cases: each bounded row's fall; first, that one of them holds
+    int32_t fa[JRANK_MAXC], nf = 0;
+    for (int32_t i = 0; i < T->nr; i++) {
+        bool b = false; int32_t f = -1;
+        for (int32_t q = 0; q < T->na; q++) {
+            if (T->at[q].kind == 0 && T->at[q].a == i && (got >> q & 1)) b = true;
+            if (T->at[q].kind == 1 && T->at[q].a == i && T->at[q].b == i && T->at[q].k == -1) f = q;
+        }
+        if (b && f >= 0) fa[nf++] = f;
+    }
+    if (nf < 2 || ne + nf > 40) return -1;
+    for (int32_t j = 0; j < nf; j++) {                        // not f: f_i(v) - f_i(u) >= 0
+        fd_ti_cons(T, fa[j], u, post, tt + 2 * (ne + j), &ex[ne + j]);
+        for (int32_t t = 0; t < ex[ne + j].nt; t++) fd_jint(&tt[2 * (ne + j) + t].coef, -fd_int128(&tt[2 * (ne + j) + t].coef));
+        fd_jint(&ex[ne + j].rhs, -fd_int128(&ex[ne + j].rhs) - 1);
+    }
+    if (!fd_case_holds(T->F, P, ex, ne + nf, NULL, T->lim)) return -1;   // a trip no bounded row's fall covers
+    int32_t n = 0;
+    for (int32_t j = 0; j < nf; j++) {
+        fd_ti_cons(T, fa[j], u, post, tt + 2 * ne, &ex[ne]);
+        if (fd_case_holds(T->F, P, ex, ne + 1, NULL, T->lim)) continue;  // this case is empty
+        if (T->F->oom) return -1;
+        uint32_t g;
+        if (fd_ti_got(T, P, ex, ne + 1, u, post, tt + 2 * (ne + 1), &g) < 0) return -1;
+        int8_t rr = fd_ti_row(T, g);
+        if (rr < 0) return -1;
+        m[n] = fd_ti_norm(T, g, rr); row[n] = rr; n++;
+    }
+    return n ? n : -1;
+}
+// An element m joins unless one it implies is there (a relation with more atoms is the smaller):
+// those it is implied by go, since m covers them, and what follows from them follows from m.
+static bool fd_ti_add(FdTi *T, uint8_t *done, uint32_t m, int8_t row, bool *full) {
+    for (int32_t j = 0; j < T->ne; j++) if ((T->el[j] & m) == T->el[j]) return false;
+    int32_t keep = 0;
+    for (int32_t j = 0; j < T->ne; j++) {
+        if ((m & T->el[j]) == m) continue;
+        T->el[keep] = T->el[j]; T->erow[keep] = T->erow[j]; done[keep] = done[j]; keep++;
+    }
+    T->ne = keep;
+    if (T->ne == JRANK_MAXC) { *full = true; return false; }
+    T->el[T->ne] = m; T->erow[T->ne] = row; done[T->ne] = 0; T->ne++;
+    return true;
+}
+// The closure: each path's abstraction, then each element composed with each path, to a fixpoint.
+static bool fd_ti_close(FdTi *T) {
+    uint8_t done[JRANK_MAXC]; bool full = false;
+    T->ne = 0;
+    for (int32_t k = 0; k < T->L->npaths; k++) {
+        uint32_t m[JRANK_MAXC]; int8_t row[JRANK_MAXC];
+        int32_t r = fd_ti_alpha(T, false, 0, k, m, row);
+        if (r < 0) return false;                             // lowers no bounded row, or out of memory
+        for (int32_t c = 0; c < r && !full; c++) fd_ti_add(T, done, m[c], row[c], &full);   // r 0: no such trip
+        if (full) return false;
+    }
+    for (int32_t steps = 0; steps < 64; steps++) {
+        int32_t e = -1;
+        for (int32_t j = 0; j < T->ne && e < 0; j++) if (!done[j]) e = j;
+        if (e < 0) return T->ne >= 2;
+        done[e] = 1;
+        uint32_t fm = T->el[e];
+        for (int32_t k = 0; k < T->L->npaths; k++) {
+            uint32_t m[JRANK_MAXC]; int8_t row[JRANK_MAXC];
+            int32_t r = fd_ti_alpha(T, true, fm, k, m, row);
+            if (r < 0) return false;
+            for (int32_t c = 0; c < r && !full; c++) fd_ti_add(T, done, m[c], row[c], &full);
+            if (full) return false;
+        }
+    }
+    return false;                                            // no fixpoint in 64 steps
+}
+static bool fd_rank_ti(JFinder *F, IrFunc *f, int32_t H, FdLoop *L, JRank *out) {
+    if (H == JRANK_ENTRY || L->nedges > JRANK_MAXE || L->npaths < 2 || L->npaths > 6 || !L->moves) return false;
+    FdTi T; memset(&T, 0, sizeof T);
+    T.F = F; T.L = L; T.lim = fd_side_lim(F);
+    // its share of the function's account: an eighth of what is left. It runs only where nothing
+    // else ranked, but the account is the function's, and a later loop may need it (hard2-both-t:
+    // the rows' and atoms' maximizations, at every version and path, left karr-late none)
+    T.floor = ls_meter_left - ls_meter_left / 8;
+    // the rows: v - lo over each moving value version whose least value every path states
+    FdTiRow rw[4]; int32_t nr = 0;
+    for (int32_t z = 0, tried = 0; z < L->npk && nr < 4 && tried < 6; z++) {
+        if (L->ptk[z] != JTERM_VALUE || !L->moves[z]) continue;
+        tried++;
+        if (ls_meter_left < T.floor) return false;
+        bool okl = true; __int128 lo = 0;
+        for (int32_t k = 0; k < L->npaths && okl; k++) {       // the least v at a trip's start: -max(-v)
+            JTerm ob[1]; memset(ob, 0, sizeof ob); ob[0].var = L->pre[z]; fd_jint(&ob[0].coef, -1);
+            LMax X = lia_maximize(L->paths[k], ob, 1, fd_side_lim(F), F->work, F->worksz);
+            __int128 b;
+            if (X.k != LIA_MAX_BOUND || !fd_i128(&X.b, &b)) { okl = false; break; }
+            if (k == 0 || -b < lo) lo = -b;
+        }
+        if (F->oom) return false;
+        if (okl && lo > -((__int128)1 << 30) && lo < ((__int128)1 << 30)) { rw[nr].z = z; rw[nr].c = 1; rw[nr].c0 = -lo; nr++; }
+    }
+    if (nr < 2) return false;                                // one row: a linear ranking's, an earlier stage's
+    T.rw = rw; T.nr = nr;
+    // the run's first state: one fresh variable per row, after every path's own
+    int32_t nv0 = L->paths[0]->nvars;
+    for (int32_t k = 1; k < L->npaths; k++) if (L->paths[k]->nvars != nv0) return false;
+    const char **names = fd_bump(L, sizeof(char *) * (size_t)(nv0 + nr));
+    JVc *ext = fd_bump(L, sizeof(JVc) * (size_t)L->npaths);
+    int32_t s0v[JRANK_MAXC];
+    if (!names || !ext) return false;
+    for (int32_t v = 0; v < nv0; v++) names[v] = L->paths[0]->vars[v];
+    for (int32_t i = 0; i < nr; i++) { names[nv0 + i] = "rank.ti.s0"; s0v[i] = nv0 + i; }
+    for (int32_t k = 0; k < L->npaths; k++) { ext[k] = *L->paths[k]; ext[k].vars = names; ext[k].nvars = nv0 + nr; }
+    T.s0v = s0v; T.ext = ext;
+    // the atoms: each row's bound; for each pair of rows, the fall (a = b, k = -1) and each k a
+    // path's trip reaches at most
+    FdTiAtom at[32]; int32_t na = 0;
+    for (int32_t i = 0; i < nr; i++) { at[na].kind = 0; at[na].a = at[na].b = (int8_t)i; at[na].k = 0; na++; }
+    for (int32_t a = 0; a < nr; a++)
+        for (int32_t b = 0; b < nr; b++) {
+            __int128 ks[8]; int32_t nk = 0;
+            if (a == b) ks[nk++] = -1;
+            for (int32_t k = 0; k < L->npaths && nk < 8; k++) {
+                if (ls_meter_left < T.floor) return false;
+                int32_t va = L->post[rw[a].z], vb = L->pre[rw[b].z];
+                JTerm ob[2]; int32_t no = 2;
+                memset(ob, 0, sizeof ob);
+                if (va < vb) { ob[0].var = va; fd_jint(&ob[0].coef, rw[a].c); ob[1].var = vb; fd_jint(&ob[1].coef, -rw[b].c); }
+                else { ob[0].var = vb; fd_jint(&ob[0].coef, -rw[b].c); ob[1].var = va; fd_jint(&ob[1].coef, rw[a].c); }
+                LMax X = lia_maximize(L->paths[k], ob, no, T.lim, F->work, F->worksz);
+                if (X.k != LIA_MAX_BOUND) continue;
+                __int128 bv;
+                if (!fd_i128(&X.b, &bv)) continue;
+                bv += rw[a].c0 - rw[b].c0;
+                if (bv > ((__int128)1 << 30) || bv < -((__int128)1 << 30)) continue;   // a type's reach, not the loop's
+                bool seen = false;
+                for (int32_t j = 0; j < nk && !seen; j++) seen = ks[j] == bv;
+                if (!seen) ks[nk++] = bv;
+            }
+            for (int32_t j = 0; j < nk && na < 32; j++) { at[na].kind = 1; at[na].a = (int8_t)a; at[na].b = (int8_t)b; at[na].k = ks[j]; na++; }
+        }
+    if (F->oom) return false;
+    T.at = at; T.na = na; T.allow = na >= 32 ? 0xffffffffu : (1u << na) - 1;
+    if (!fd_ti_close(&T)) return false;
+    // the claim's cross atoms: each element's atoms but its own row's bound and fall; too many, one
+    // left out at a time while the closure holds
+    for (int round = 0; ; round++) {
+        int32_t nx = 0;
+        for (int32_t e = 0; e < T.ne; e++)
+            for (int32_t q = 0; q < na; q++)
+                if ((T.el[e] >> q & 1) && at[q].kind == 1 && !(at[q].a == T.erow[e] && at[q].b == T.erow[e] && at[q].k == -1)) nx++;
+        if (nx <= JRANK_MAXX) break;
+        bool cut = false;
+        for (int32_t q = 0; q < na && !cut; q++) {
+            if (!(T.allow >> q & 1) || at[q].kind == 0 || (at[q].a == at[q].b && at[q].k == -1)) continue;
+            uint32_t was = T.allow;
+            T.allow &= ~(1u << q);
+            if (fd_ti_close(&T)) cut = true; else { T.allow = was; if (F->oom) return false; }
+        }
+        if (!cut) return false;
+        if (!fd_ti_close(&T)) return false;
+    }
+    // rows: relation j's row j (its element's row), then a row a cross atom reads that none is
+    int32_t crow[JRANK_MAXC], ncr = 0;                       // claim row -> candidate row
+    for (int32_t e = 0; e < T.ne; e++) crow[ncr++] = T.erow[e];
+    memset(out, 0, sizeof *out);
+    int32_t key[JRANK_MAXT], targ[JRANK_MAXT], nt = 0; uint8_t tk[JRANK_MAXT];
+    int32_t nx = 0;
+    for (int32_t e = 0; e < T.ne; e++)
+        for (int32_t q = 0; q < na; q++) {
+            if (!(T.el[e] >> q & 1) || at[q].kind != 1 || (at[q].a == T.erow[e] && at[q].b == T.erow[e] && at[q].k == -1)) continue;
+            int32_t ia = -1, ib = -1;
+            for (int32_t j = 0; j < ncr; j++) { if (ia < 0 && crow[j] == at[q].a) ia = j; if (ib < 0 && crow[j] == at[q].b) ib = j; }
+            if (ia < 0) { if (ncr == JRANK_MAXC) return false; crow[ncr] = at[q].a; ia = ncr++; }
+            if (ib < 0) { if (ncr == JRANK_MAXC) return false; crow[ncr] = at[q].b; ib = ncr++; }
+            if (nx == JRANK_MAXX) return false;
+            out->xrel[nx] = (uint8_t)e; out->xa[nx] = (uint8_t)ia; out->xb[nx] = (uint8_t)ib; out->xk[nx] = at[q].k; nx++;
+        }
+    for (int32_t j = 0; j < ncr; j++) {
+        const FdTiRow *r = &rw[crow[j]];
+        int32_t x = fd_term_at(key, tk, targ, &nt, L->pkey[r->z], L->ptk[r->z], L->parg ? L->parg[r->z] : 0);
+        if (x < 0) { memset(out, 0, sizeof *out); return false; }
+        out->coef[j][x] = r->c; out->c0[j] = r->c0;
+    }
+    out->blk = H; out->fn = f; out->nedge = L->nedges; out->nt = nt; out->ncomp = ncr;
+    for (int32_t t = 0; t < nt; t++) { out->key[t] = key[t]; out->tk[t] = tk[t]; out->targ[t] = targ[t]; }
+    for (int32_t e = 0; e < L->nedges; e++) { out->from[e] = L->edges[e]; out->fall[e] = -1; }
+    out->ti = (uint8_t)T.ne; out->nx = (uint8_t)nx;
+    return true;
+}
 // PE.13 kind (4), with c42's max groups at a call: a recursion falling in the MAX of two affine
 // rows (LeeJonesBen-Amram POPL 2001 Ex5: f(y, y - 1) and f(y, x - 1) fall in max(2x, 2y + 1)). Rows
 // a0*v + b0 + C and a1*w + b1 + C over two parameters, a in {1, 2} and b in {0, 1}, C the most a*|v|
@@ -5510,6 +5793,14 @@ static JClaim *finder_propose_run(JFinder *F, int32_t *ncl) {
                 }
             }
             free(L.mem);
+            // ...then a disjunctive transition invariant (g37), once per loop: not among fd_rank's
+            // templates, which every fd_rank asks again (karr-late's included), and only where nothing
+            // else ranked, so its search costs no loop another stage ranks
+            if (!got && built && !F->oom) {
+                FdLoop TL; memset(&TL, 0, sizeof TL);
+                if (fd_loop_build(F, f, b->id, as, nv, &TL) && fd_in_arena(F, f, b->id, &TL, &r, fd_rank_ti)) { got = true; stage = "ti"; }
+                free(TL.mem);
+            }
             // ...and last, where a function must end and no written measure is owed instead, a bound on
             // the trips a run takes in a row (fd_rank_unroll)
             if (!got && built && !F->oom && !f->may_diverge && !b->has_measure && fd_rank_unroll(F, f, b->id, as, nv, &r)) {

@@ -587,7 +587,12 @@ measure by regions may come after a lexicographic prefix, which a trip either lo
 from rising while the regions' order holds. Where
 none is found, a loop with one edge back may be shown instead to take fewer than $k$ trips in a
 row, for some $k \leq 8$: the question is $k$ copies of a trip, each starting where the one
-before ends, and its certificate shows they cannot all hold. The kernel and the generator are
+before ends, and its certificate shows they cannot all hold. A loop may also be shown to end by a
+\emph{disjunctive transition invariant}: a few relations between the first and the last state of a
+run of trips, each lowering a measure bounded below, such that every trip is in one of them and
+every trip after a run in one ends a run in another; by Ramsey's theorem no run is infinite. The
+relations are found by abstracting the loop's trips and their compositions over atoms the trips
+state, and owed like any claim. The kernel and the generator are
 trusted, with the front end, the lowering to the IR and the C
 emitter, as in any compiler; so is the abstract interpreter, for the one fact the borrow checker
 takes from it, that two borrows are disjoint. The finder and the solver are not trusted. With

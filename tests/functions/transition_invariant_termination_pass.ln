@@ -1,0 +1,36 @@
+// A loop that no ranking orders, but every run of it does (Podelski and Rybalchenko, LICS 2004,
+// Fig. 2): under x > 0 and y > 0 a trip is (x, y) = (x - 1, x) or (y - 2, x + 1), chosen here by a
+// wrapping generator the loop's other variables say nothing about. No linear, lexicographic,
+// piecewise or k-step ranking exists: the second branch raises x where y > x + 1 and y where y <
+// x + 1. But every run of trips, from its first state to its last, lowers x where it keeps y <= x0
+// + 1, and otherwise lowers y keeping x <= y0 - 2, each bounded below: a disjunctive transition
+// invariant, found by transition predicate abstraction (POPL 2005) and checked by Ramsey's argument
+// (rank.ti). It was E011.
+func fig2(x0 i32, y0 i32, seed u32) i32 effects raises {
+    var x i32 = x0
+    var y i32 = y0
+    var c u32 = seed
+    while x > 0 and y > 0 {
+        ox = x
+        oy = y
+        c = c *% 1103515245 +% 12345
+        if (c / 65536) % 2 == 0 {
+            x = ox -? 1 else panic("overflow")
+            y = ox
+        } else {
+            x = oy -? 2 else panic("overflow")
+            y = ox +? 1 else panic("overflow")
+        }
+    }
+    return x
+}
+
+func main() i32 effects raises {
+    // each run ends with x <= 0 or y <= 0: x is 0 or -1 here
+    var s i32 = fig2(5, 9, 1) +? fig2(10, 1, 7) else panic("overflow")
+    s = s +? fig2(30, 31, 12345) else panic("overflow")
+    if s > 0 or s < -3 {
+        return 1
+    }
+    return 0
+}

@@ -236,6 +236,15 @@ static void jau_print_measures(const JRank *rk, int32_t nrk) {
                     fn ? (int)fn->length : 1, fn ? fn->name : "?", (long long)line, (int)r->unroll);
             continue;
         }
+        if (!wm && r->ti) {                                  // a transition invariant: one of its rows falls between any two states of a run
+            for (int32_t j = 0; j < r->ncomp; j++) {
+                jau_row(f, r, j, row, sizeof row);
+                at += (size_t)snprintf(all + at, at < sizeof all ? sizeof all - at : 0, "%s%s", j ? "`, `" : "", row);
+            }
+            fprintf(stderr, "[measure] %.*s: loop at line %lld: between any two states of a run one of `%s` decreases (the judge's)\n",
+                    fn ? (int)fn->length : 1, fn ? fn->name : "?", (long long)line, all);
+            continue;
+        }
         if (wm || r->nreg == 0) {
             // the components: a row continuing a MAX (cont 1) or a MIN (cont 2) joins the rows before
             // it into one, `max(x, y)`; a tuple is of components, not of rows (a MAX group printed as

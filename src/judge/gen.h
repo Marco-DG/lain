@@ -5511,6 +5511,83 @@ static bool jg_region_vcs(JG *g, JObls *L, const JRank *r, IrBlock *P, int32_t n
         if (!jg_lex_vcs(g, L, r, P, np, H, r->reg[k].t0, r->reg[k].nt, k, 1000 * k)) return false;
     return true;
 }
+// A DISJUNCTIVE TRANSITION INVARIANT (JRank.ti m; Podelski and Rybalchenko, LICS 2004): rows f_1
+// .. f_m, T_i the pairs of states (a, b) with f_i(a) >= 0 and f_i(b) <= f_i(a) - 1, each well
+// founded. On each back edge P -> H, at P's end:
+// (I) `rank.ti` 0 (falls) and 1 (bounded): a trip from pre to post is in some T_i: under the
+//     premises that it is in none of T_1 .. T_{m-1} (`premise rank.ti j`, each the disjunction
+//     f_j(post) - f_j(pre) >= 0 or f_j(pre) <= -1), T_m's two atoms;
+// (C) `rank.ti` 100 (i + 1) + 0 and + 1: a trip after a run in T_i ends the run in some T_j. The
+//     run's first state s0 is FRESH variables for the claim's terms (kind 3, nothing a harness
+//     reads: an earlier state's), but for a term fixed at the header (one variable before and
+//     after a trip, so through the run too); T_i(s0, pre) as hypotheses (`premise rank.ti.run i`);
+//     under the premises that (s0, post) is in none of T_1 .. T_{m-1}, T_m's atoms over (s0, post).
+// A run of trips is then in T_1 u .. u T_m from its first state to each later one (by induction on
+// its length: (I) for one trip, (C) for one more, whatever edges they end on); an infinite run's
+// pairs of states, each given an i whose T_i holds, have by Ramsey's theorem an infinite chain
+// with one i throughout, along which f_i falls by 1 at least and stays >= 0: none. Only the
+// terms' values are related, so s0's other values are free, which only weakens (C)'s hypotheses.
+// Any of a claim's cross-atom fields set: only a transition invariant's may be (I.197: the unroll
+// and recursion paths validate their claims apart from a loop ranking's)
+static bool jg_cross_any(const JRank *r) {
+    if (r->nx) return true;
+    for (int32_t q = 0; q < JRANK_MAXX; q++) if (r->xrel[q] || r->xa[q] || r->xb[q] || r->xk[q]) return true;
+    return false;
+}
+// Relation i's atoms over (u, v), u the earlier state: f_i(u) >= 0, f_i(v) <= f_i(u) - 1, and each
+// cross atom of i, f_a(v) - f_b(u) <= k; with `neg`, each negated (a disjunction's cases). Their
+// count, or -1 where a VC could not be built.
+static int32_t jg_ti_atoms(JB *B, const JRank *r, int32_t i, const int32_t *u, const int32_t *v, bool neg, JCons *cs) {
+    int32_t n = 0;
+    bool ok = neg ? jg_rank_not(B, r, i, u, v, true, 0, &cs[n++]) && jg_rank_not(B, r, i, u, v, false, 0, &cs[n++])
+                  : jg_rank_goal(B, r, i, u, v, 2, &cs[n++]) && jg_rank_goal(B, r, i, u, v, 1, &cs[n++]);
+    for (int32_t q = 0; q < r->nx && ok; q++) {
+        if (r->xrel[q] != i) continue;
+        ok = neg ? jg_rank_cross(B, r, r->xa[q], r->xb[q], u, v, true, -r->xk[q] - 1, &cs[n++])
+                 : jg_rank_cross(B, r, r->xa[q], r->xb[q], u, v, false, r->xk[q], &cs[n++]);
+    }
+    if (!ok) { B->fail = true; return -1; }
+    return n;
+}
+static bool jg_ti_vc(JG *g, JObls *L, const JRank *r, IrBlock *P, int32_t np, IrBlock *H, int32_t run, int32_t what) {
+    JB B = jb_begin(g, P->id, np, -1);
+    if (B.fail) return jg_fail(g, "out of memory building a VC");   // its arrays are not there
+    B.to = H->id;
+    int32_t pre[JRANK_MAXT], post[JRANK_MAXT], s0[JRANK_MAXT];
+    jb_rank_terms(&B, r, H, P, pre, post);
+    const int32_t *a = pre;
+    JCons cs[2 + JRANK_MAXX];
+    if (run >= 0) {                                           // (C): s0, and A_run(s0, pre)
+        for (int32_t t = 0; t < r->nt && !B.fail; t++) {
+            if (pre[t] == post[t]) { s0[t] = pre[t]; continue; }
+            s0[t] = jb_newvar(&B, jb_str(&B, "rank.ti.s0.%lld", t, 0, 0), 3, t, NULL);
+            if (!B.fail) B.qt--;                              // nothing to state for it
+        }
+        const char *o = jb_str(&B, "premise rank.ti.run %lld", run, 0, 0);
+        int32_t n = B.fail ? -1 : jg_ti_atoms(&B, r, run, s0, pre, false, cs);
+        for (int32_t q = 0; q < n && !B.fail; q++) { JHyp *h = jb_hyp(&B, o); if (h) h->cons = cs[q]; }
+        a = s0;
+    }
+    int32_t m = r->ti;
+    for (int32_t j = 0; j + 1 < m && !B.fail; j++) {          // in none of A_1 .. A_{m-1}
+        int32_t n = jg_ti_atoms(&B, r, j, a, post, true, cs);
+        if (n > 0) jb_orn(&B, jb_str(&B, "premise rank.ti %lld", j, 0, 0), cs, n);
+    }
+    int32_t n = B.fail ? -1 : jg_ti_atoms(&B, r, m - 1, a, post, false, cs);
+    if (B.fail || what >= n) return jg_fail(g, "out of memory building a ranking VC");
+    JObl *o = jg_push(g, L);
+    if (!o || !jb_finish(&B, NULL, "rank.ti", (run >= 0 ? 100 * (run + 1) : 0) + what, &cs[what], o)) return jg_fail(g, "out of memory building a VC");
+    o->to = H; o->claim = -1;
+    return true;
+}
+static bool jg_ti_vcs(JG *g, JObls *L, const JRank *r, IrBlock *P, int32_t np, IrBlock *H) {
+    int32_t na = 2;                                           // the last relation's atoms: each a VC's goal
+    for (int32_t q = 0; q < r->nx; q++) na += r->xrel[q] == r->ti - 1;
+    for (int32_t run = -1; run < r->ti; run++)
+        for (int32_t what = 0; what < na; what++)
+            if (!jg_ti_vc(g, L, r, P, np, H, run, what)) return false;
+    return true;
+}
 // BOUNDED UNROLLING (JRank.unroll k): no run of the loop at H takes k trips in a row, so every run
 // of it takes fewer than k, and it ends. Its one VC, `rank.unroll` k at the end of the loop's one
 // back edge P -> H, is the path P -> H as jg_paths states it (the header's claims about its
@@ -5822,7 +5899,7 @@ static bool jg_rank_obligations(JG *g, JObls *L, const JRank *rk, int32_t nrk) {
         if (!r && !measure && jg_counter_rank(g, H, &cr)) r = &cr;
         if (!r) { if (!jg_outside(g, L, NULL, H->id, 0, "rank.fall", "no ranking function proposed for this loop")) return false; continue; }
         if (r->unroll) {                                       // no run takes r->unroll trips in a row
-            if (r->ncomp || r->nt || r->nedge || r->nreg || r->nle || r->npre) return jg_fail(g, "an unroll claim with rows, terms or edges");
+            if (r->ncomp || r->nt || r->nedge || r->nreg || r->nle || r->npre || r->ti || jg_cross_any(r)) return jg_fail(g, "an unroll claim with rows, terms or edges");
             JObl uo, *o;
             if (!jg_unroll_build(g, H, r->unroll, &uo)) return false;
             if (!(o = jg_push(g, L))) return jg_fail(g, "out of memory building a VC");
@@ -5868,6 +5945,19 @@ static bool jg_rank_obligations(JG *g, JObls *L, const JRank *rk, int32_t nrk) {
         // a PIECEWISE one (JRank.nreg): its fields as jg_regions_bad checks them, every edge free
         const char *rb = jg_regions_bad(r);
         if (rb) return jg_fail(g, rb);
+        // a TRANSITION INVARIANT (JRank.ti): a row per relation, nothing else, every edge free
+        if (!r->ti && r->nx) return jg_fail(g, "cross atoms with no transition invariant");
+        for (int32_t q = r->nx; q < JRANK_MAXX; q++)                 // whatever the claim: none read, none stray
+            if (r->xrel[q] || r->xa[q] || r->xb[q] || r->xk[q]) return jg_fail(g, "a transition invariant claim's cross atom past its count");
+        if (r->ti) {
+            if (r->ti < 2 || r->ti > JRANK_MAXC || r->ti > r->ncomp || r->nreg || r->npre || r->nx > JRANK_MAXX)
+                return jg_fail(g, "a transition invariant claim out of shape");
+            for (int32_t q = 0; q < r->nx; q++)
+                if (r->xrel[q] >= r->ti || r->xa[q] >= r->ncomp || r->xb[q] >= r->ncomp || r->xk[q] > big || r->xk[q] < -big)
+                    return jg_fail(g, "a transition invariant claim's cross atom out of range");
+            for (int32_t j = 0; j < r->ncomp; j++) if (r->cont[j]) return jg_fail(g, "a transition invariant claim's row in a max or min of rows");
+            for (int32_t e = 0; e < r->nedge; e++) if (r->fall[e] != -1) return jg_fail(g, "a transition invariant claim with a fixed falling component");
+        }
         for (int32_t e = 0; r->nreg && e < r->nedge; e++) if (r->fall[e] != -1) return jg_fail(g, "a piecewise ranking claim with a fixed falling component");
         for (int32_t e = 0; e < r->nedge; e++) {
             if (r->fall[e] < -1 || r->fall[e] >= nc) return jg_fail(g, "a ranking claim's falling component out of range");
@@ -5894,7 +5984,7 @@ static bool jg_rank_obligations(JG *g, JObls *L, const JRank *rk, int32_t nrk) {
             // component falling infinitely often, a value bounded below while every component
             // before it stays: ADFG's argument, for any function of the state, so for a MAX or MIN
             // of rows too. A PIECEWISE ranking's edges are all free (jg_region_vcs)
-            if (r->nreg ? !jg_region_vcs(g, L, r, P, np, H) : fall < 0 && !jg_lex_vcs(g, L, r, P, np, H, 0, r->ncomp, -1, 0)) return false;
+            if (r->ti ? !jg_ti_vcs(g, L, r, P, np, H) : r->nreg ? !jg_region_vcs(g, L, r, P, np, H) : fall < 0 && !jg_lex_vcs(g, L, r, P, np, H, 0, r->ncomp, -1, 0)) return false;
             // a component that is the MAX of rows R: keeping or falling by d is, for each row a,
             // f_a(post) <= f_b(pre) - d for some b in R: one VC per a (ordinal 1000*(q + 1) + c, a
             // the q-th row), its goal against R's last row under the premises that no other b
@@ -5994,6 +6084,8 @@ static const JRank *jg_entry_rank(JG *g, const JRank *rk, int32_t nrk, const IrF
     if (r->ncomp < 1 || r->ncomp > JRANK_MAXC || r->nt < 0 || r->nt > JRANK_MAXT) why = "a recursion's measure of no rows, or of more than it may have";
     if (!why) why = jg_regions_bad(r);
     if (!why && r->npre) why = "a recursion's measure with a prefix before its regions";
+    if (!why && r->ti) why = "a recursion's measure that is a transition invariant";
+    if (!why && jg_cross_any(r)) why = "a recursion's measure with cross atoms";
     for (int32_t j = 0; !why && j < r->ncomp; j++) {
         uint8_t k = r->cont[j];
         if (k > 2 || (j == 0 && k) || (k && j >= 2 && r->cont[j - 1] && r->cont[j - 1] != k)) why = "a recursion's measure's max or min of rows out of shape";

@@ -1992,7 +1992,10 @@ int main(void) {
         su.rank[0].unroll = 5; su.rank[0].ncomp = 1;
         CHECK(run(uf, &su, true, sizeof region, err) && nrec[JREC_REFUSED] == 1 && strstr(recs, "an unroll claim with rows"),
               "UNROLL 5 beside a row: refused:\n%s", recs);
-        su.rank[0].ncomp = 0;
+        su.rank[0].ncomp = 0; su.rank[0].xk[2] = 7;            // a stray cross constant (g37b)
+        CHECK(run(uf, &su, true, sizeof region, err) && nrec[JREC_REFUSED] == 1 && strstr(recs, "an unroll claim with rows"),
+              "UNROLL 5 with a cross field: refused:\n%s", recs);
+        su.rank[0].xk[2] = 0;
         for (int k = 0; k < 2; k++) {
             su.rank[0].unroll = k ? 1 : 9;
             CHECK(run(uf, &su, true, sizeof region, err) && nrec[JREC_REFUSED] == 1 && strstr(recs, "trip count out of range"),
@@ -2099,6 +2102,65 @@ int main(void) {
             char want[64]; snprintf(want, sizeof want, "%s%s", nk, c == 1 ? "region" : "pre");
             CHECK(strstr(recs, want) != NULL && nrec[JREC_SOLVER_BUG] == 0, "case %d: %s not implied:\n%s", c, want, recs);
         }
+    }
+
+    printf("── a disjunctive transition invariant (rank.ti) ──\n");
+    // PodelskiRybalchenko-LICS2004-Fig2 over i32 cells, its choice the parameter p: `while x > 0 and
+    // y > 0 { if p != 0 { x, y = x - 1, x } else { x, y = y - 2, x + 1 } }`, no linear, lexicographic
+    // or piecewise ranking. The invariant {x - 1 falls, >= 0} u {y - 1 falls, >= 0}: (0) its six
+    // rank.ti VCs proved (a trip in one; a trip after a run in either ends the run in one); (1) the
+    // second branch a swap, x, y = y, x (from x = y nothing falls, and 5, 2 and 2, 5 alternate for
+    // ever): a rank.ti not implied; refused: (2) one row only, (3) more relations than rows, (4) a row
+    // in a max, (5) a fixed falling component
+    // (6) the abstraction without its cross atoms: (C) not implied (a run's first state is free)
+    for (int c = 0; c < 7; c++) {
+        IrType *mi32 = ir_type_int(&A, 32, true);
+        IrFunc *tf = ir_func_new(&A, nm("fig2"), mi32, IR_FUNC_PURE);
+        IrValue *tx0 = ir_add_param(tf, mi32, nm("x0")), *ty0 = ir_add_param(tf, mi32, nm("y0")), *tp = ir_add_param(tf, mi32, nm("p"));
+        IrBlock *t0 = tf->entry, *t1 = ir_new_block(tf), *t2 = ir_new_block(tf), *t3 = ir_new_block(tf), *t4 = ir_new_block(tf),
+                *t5 = ir_new_block(tf), *t6 = ir_new_block(tf), *t7 = ir_new_block(tf);
+        IrValue *tx = ir_alloca(tf, t0, mi32), *ty = ir_alloca(tf, t0, mi32);
+        ir_store(tf, t0, tx, tx0); ir_store(tf, t0, ty, ty0); ir_set_br(t0, t1);
+        IrValue *lx = ir_load(tf, t1, tx, mi32);
+        ir_set_br_cond(t1, ir_icmp(tf, t1, IR_CMP_SGT, lx, ir_const_int(tf, t1, 0, mi32)), t2, t7);
+        IrValue *ly = ir_load(tf, t2, ty, mi32);
+        ir_set_br_cond(t2, ir_icmp(tf, t2, IR_CMP_SGT, ly, ir_const_int(tf, t2, 0, mi32)), t3, t7);
+        ir_set_br_cond(t3, ir_icmp(tf, t3, IR_CMP_NE, tp, ir_const_int(tf, t3, 0, mi32)), t4, t5);
+        ir_store(tf, t4, tx, ir_binop(tf, t4, IR_SUB, lx, ir_const_int(tf, t4, 1, mi32), mi32)); ir_store(tf, t4, ty, lx); ir_set_br(t4, t6);
+        if (c == 1) { ir_store(tf, t5, tx, ly); ir_store(tf, t5, ty, lx); }
+        else {
+            ir_store(tf, t5, tx, ir_binop(tf, t5, IR_SUB, ly, ir_const_int(tf, t5, 2, mi32), mi32));
+            ir_store(tf, t5, ty, ir_binop(tf, t5, IR_ADD, lx, ir_const_int(tf, t5, 1, mi32), mi32));
+        }
+        ir_set_br(t5, t6);
+        ir_set_br(t6, t1);
+        ir_set_ret(t7, ir_const_int(tf, t7, 0, mi32));
+        ir_finalize_cfg(tf);
+        Stub su; memset(&su, 0, sizeof su);
+        su.propose = P_RANK; su.nrank = 1;
+        JRank *rr = &su.rank[0];
+        rr->blk = t1->id; rr->fn = tf; rr->nt = 2; rr->key[0] = tx->id; rr->key[1] = ty->id;
+        rr->nedge = 1; rr->from[0] = t6->id; rr->fall[0] = -1;
+        rr->ncomp = 2; rr->ti = 2;
+        rr->coef[0][0] = 1; rr->c0[0] = -1; rr->coef[1][1] = 1; rr->c0[1] = -1;   // x - 1, y - 1
+        // A3 = {x - 1 falls, >= 0, y' <= x + 1}, A2 = {y - 1 falls, >= 0, x' <= y - 2}
+        if (c != 6) {
+            rr->nx = 2;
+            rr->xrel[0] = 0; rr->xa[0] = 1; rr->xb[0] = 0; rr->xk[0] = 1;     // (y' - 1) - (x - 1) <= 1
+            rr->xrel[1] = 1; rr->xa[1] = 0; rr->xb[1] = 1; rr->xk[1] = -2;    // (x' - 1) - (y - 1) <= -2
+        }
+        const char *bad = c == 2 ? "out of shape" : c == 3 ? "out of shape" : c == 4 ? "in a max or min" : c == 5 ? "fixed falling component" : NULL;
+        if (c == 2) { rr->ti = 1; rr->ncomp = 1; }
+        if (c == 3) rr->ti = 3;                               // three relations over two rows
+        if (c == 4) rr->cont[1] = 1;
+        if (c == 5) rr->fall[0] = 0;
+        CHECK(run(tf, &su, true, sizeof region, err), "judges: %s", err);
+        if (bad) { CHECK(nrec[JREC_REFUSED] == 1 && strstr(recs, bad), "case %d: refused (%s):\n%s", c, bad, recs); continue; }
+        char pk[48], nk[48];
+        snprintf(pk, sizeof pk, "proved bb%d.0 rank.ti", t6->id); snprintf(nk, sizeof nk, "not-implied bb%d.0 rank.ti", t6->id);
+        if (c == 0) CHECK(count_in(recs, " rank.") == 9 && count_in(recs, pk) == 9 && !strstr(recs, nk) && !strstr(recs, "outside")
+                          && nrec[JREC_REFUSED] == 0, "Fig2: its nine rank.ti VCs proved:\n%s", recs);
+        else CHECK(strstr(recs, nk) != NULL && nrec[JREC_SOLVER_BUG] == 0, "case %d: a rank.ti not implied:\n%s", c, recs);
     }
 
     printf("── a function the generator refuses, a region too small ──\n");

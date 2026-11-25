@@ -176,7 +176,12 @@ typedef struct { int32_t nt; int32_t key[JCLAIM_MAXT]; uint8_t tk[JCLAIM_MAXT]; 
 // tuple falls, or keeps every prefix row from rising and owes the piecewise VCs; each of those is
 // asked under the premises that no prefix row fell (`premise rank.pre j`), and that the prefix
 // rows do not rise there is owed too (`rank.pre` q). A loop's only (a recursion's refuses it).
-enum { JRANK_MAXC = 8, JRANK_MAXT = 8, JRANK_MAXE = 8, JRANK_MAXL = 16, JRANK_MAXR = 4, JRANK_ENTRY = -1, JRANK_MAXU = 8 };
+// With ti m (2 .. JRANK_MAXC) it is a DISJUNCTIVE TRANSITION INVARIANT instead (Podelski and
+// Rybalchenko, LICS 2004), a loop's: rows 0 .. m - 1 (ncomp m, each a component of its own, no
+// regions or prefix, every edge free), T_i the trips from s to s' with f_i(s) >= 0 and f_i(s') <=
+// f_i(s) - 1. gen.h owes on each back edge that a trip is in some T_i, and that a trip after a run
+// in T_i (from a state s0 whose terms are fresh) ends the run in some T_j (`rank.ti`). 0: not one.
+enum { JRANK_MAXC = 8, JRANK_MAXT = 8, JRANK_MAXE = 8, JRANK_MAXL = 16, JRANK_MAXR = 4, JRANK_ENTRY = -1, JRANK_MAXU = 8, JRANK_MAXX = 8 };
 typedef struct {
     int32_t blk, ncomp, nt, nedge;
     int32_t key[JRANK_MAXT]; uint8_t tk[JRANK_MAXT];             // as a claim's terms
@@ -187,6 +192,9 @@ typedef struct {
     uint8_t nreg; struct { uint8_t g0, ng, t0, nt; } reg[JRANK_MAXR];   // PIECEWISE regions, 0: none
     uint8_t unroll;                                              // BOUNDED UNROLLING's k, 0: none
     uint8_t npre;                                                // a PIECEWISE one's prefix rows, 0: none
+    uint8_t ti;                                                  // a TRANSITION INVARIANT's relations, 0: none
+    // its CROSS atoms: in relation xrel[q], f_{xa[q]}(s) - f_{xb[q]}(s0) <= xk[q] (rows of the claim)
+    uint8_t nx, xrel[JRANK_MAXX], xa[JRANK_MAXX], xb[JRANK_MAXX]; __int128 xk[JRANK_MAXX];
     int32_t nle, le_blk[JRANK_MAXL], le_idx[JRANK_MAXL];      // at JRANK_ENTRY: the calls owed `<=`
     struct IrFunc *fn;
 } JRank;
