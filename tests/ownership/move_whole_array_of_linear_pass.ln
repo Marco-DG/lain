@@ -1,0 +1,19 @@
+// An array of linear values moved whole (the defect log's D-35): `sink_all(mov a)` consumes `a`,
+// and its callee consumes each element's field. The statement that moved the array was once
+// itself reported as a use of it after the move (E001).
+extern func release(h mov *u8) effects io
+
+type R { mov h *u8 }
+
+func sink_all(a mov R[2]) effects io {
+    release(mov a[0].h)
+    release(mov a[1].h)
+}
+
+func main() i32 effects io {
+    var p *u8 = 0
+    var q *u8 = 0
+    var a R[2] = [R(mov p), R(mov q)]
+    sink_all(mov a)
+    return 0
+}

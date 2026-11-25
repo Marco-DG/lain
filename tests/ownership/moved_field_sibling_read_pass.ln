@@ -1,0 +1,17 @@
+// A move of one field leaves its siblings readable (the defect log's D-33): `o.inner.h` moved,
+// `o.inner.other`, never moved, is read. Linearity once kept only a place's first projection, so
+// the move marked all of `o.inner` consumed and the read was E001.
+extern func release(h mov *u8) effects io
+
+type Inner { mov h *u8, other i32 }
+type Outer { mov inner Inner }
+
+func take(o mov Outer) i32 effects io {
+    release(mov o.inner.h)
+    var k = o.inner.other
+    return k
+}
+
+func main() i32 {
+    return 0
+}
