@@ -136,6 +136,9 @@ typedef struct {
     // PE.12 (--judge=authority): an input the loop never ends for, RUN before it is reported (the
     // header came back to a state it was in), as E011's last note; judge_authority.h's storage
     const char *wit_input;
+    // D1: the precondition the module's calls satisfy and the witness's input breaks, suggested on
+    // the line after wit_input (judge_authority.h's jau_suggest_pre), or NULL
+    const char *wit_pre;
     // A VRA_TERMINATION check about a RECURSION rather than a loop. The two are one
     // obligation — "this does not run forever" — proved by two different arguments (a loop
     // measure, a well-founded ranking over the self-call's arguments), and a user needs to be

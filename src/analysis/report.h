@@ -323,6 +323,7 @@ static int ir_report_check(const char *file, Vra *V, VraCheck *c) {
                     }
                 }
                 if (c->wit_input && !c->had_measure) fprintf(stderr, "       %s\n", c->wit_input);   // PE.12
+                if (c->wit_input && c->wit_pre && !c->had_measure) fprintf(stderr, "       %s\n", c->wit_pre);   // D1
             }
             n++; break;
     }

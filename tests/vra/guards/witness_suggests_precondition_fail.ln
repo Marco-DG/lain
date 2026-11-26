@@ -1,0 +1,25 @@
+// EXPECT: [E011]
+// EXPECT-TEXT: this loop never ends for drain(1, 0): at line 14, x = 1 comes back after every lap
+// EXPECT-TEXT: no call in this module passes d = 0 (each passes 1 to 3): if d is never below 1, write `d i32 >= 1`
+// A function is judged on every input it accepts (LANGUAGE 5.1): drain(n, 0) never ends, so the
+// loop is E011 though every call in the module passes d = 1 or 3. The compiler does not infer
+// that precondition (drain's verdict would then hang on every caller, and a new call drain(5, 0)
+// anywhere would break drain itself); it SUGGESTS it. The witness is run again with d at the
+// calls' least value, and that run ends, so the note names d and the refinement to write. With
+// `d i32 >= 1` written, drain is proved. (A parameter the witness's run hangs for at every value
+// the calls pass, as n here, is not named; nor is any where a call passes a variable or the
+// function is taken as a value.)
+func drain(n i32, d i32) i32 {
+    var x = n
+    while x > 0 {
+        x = x -? d else return -1
+    }
+    return x
+}
+
+func main() i32 {
+    if drain(10, 1) != 0 or drain(10, 3) != -2 {
+        return 1
+    }
+    return 0
+}

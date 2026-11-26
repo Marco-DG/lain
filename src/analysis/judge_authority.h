@@ -35,7 +35,7 @@ typedef struct {
 static JauRec *jau_r; static int64_t jau_n, jau_cap;
 // PE.12: a loop the judge refused, and the input it never ends for (the note's line), run first
 // (a recursion's: header -1, one a function; a loop's: at NULL)
-typedef struct { IrFunc *fn; int32_t header; IrInstr *at; char note[200]; } JauWit;
+typedef struct { IrFunc *fn; int32_t header; IrInstr *at; char note[200]; char pre[200]; } JauWit;
 static JauWit *jau_w; static int32_t jau_nw;
 static bool jau_oom;
 static char jau_internal[400];       // the first compiler bug the judge reported, if any
@@ -333,6 +333,63 @@ static void jau_call_text(IrFunc *f, const __int128 *val, char *call, size_t nca
     if (f->params) jau_cat(call, ncall, ")");
     if (nz) jau_cat(zero, nzero, " zeroed");
 }
+// D1: the PRECONDITION the module's calls satisfy, suggested, never assumed (a function is judged
+// on every input it accepts, LANGUAGE 5.1; an inferred precondition would make its verdict hang on
+// every caller). Parameter pi of f: true where f is called at least once, every call is direct with
+// a constant at pi, and nothing names f as a value (a call through a pointer could pass anything);
+// lo and hi the least and greatest constant passed.
+static bool jau_call_consts(IrFunc *mod, IrFunc *f, int32_t pi, int64_t *lo, int64_t *hi) {
+    int32_t n = 0;
+    const IrName *fn = f->name;
+    for (IrFunc *g = mod; g; g = g->next)
+        for (IrBlock *b = g->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next) {
+                if ((i->op != IR_CALL && i->op != IR_FUNC_REF) || !i->aux.callee) continue;
+                if (i->aux.callee->length != fn->length || memcmp(i->aux.callee->name, fn->name, (size_t)fn->length)) continue;
+                if (i->op == IR_FUNC_REF || pi >= i->n_operands) return false;
+                IrInstr *d = jau_def(g, i->operands[pi]);
+                if (!d || d->op != IR_CONST) return false;
+                int64_t v = d->aux.imm;
+                if (!n || v < *lo) *lo = v;
+                if (!n || v > *hi) *hi = v;
+                n++;
+            }
+    return n > 0;
+}
+// ...a note line after the witness's: for the first integer parameter whose value there no call passes,
+// AND whose nearest value the calls do pass ends the run (the witness run again with that one value
+// changed: drain(1, 0) hangs for n = 10 too, so n is not the reason, d is), "no call in this module
+// passes d = 0 (each passes 1 to 3): if d is never below 1, write `d i32 >= 1`"
+static void jau_suggest_pre(IrFunc *mod, IrFunc *f, int32_t H, const FdWitness *cw, int np, long long *left, char *note, size_t n) {
+    const __int128 *val = cw->val;
+    int32_t k = 0;
+    for (IrParam *p = f->params; p && k < FD_WMAXP; p = p->next, k++) {
+        const IrType *ty = p->value ? p->value->type : NULL;
+        const IrName *pn = p->value ? p->value->src_name : NULL;
+        if (!ty || ty->kind != IRT_INT || !pn || pn->length < 1) continue;
+        int64_t lo = 0, hi = 0;
+        if (!jau_call_consts(mod, f, k, &lo, &hi)) continue;
+        __int128 w = val[k];
+        if (w >= lo && w <= hi) continue;                    // a call passes a value around it: no suggestion
+        FdWitness alt = *cw;                                 // the same run, this parameter at the calls' nearest
+        alt.val[k] = w < lo ? lo : hi;
+        uint64_t kv[FD_WMAXK]; uint8_t kg[FD_WMAXK];
+        int r = ir_interpret_witness_taped(f, mod, H, alt.val, alt.given, np < FD_WMAXP ? np : FD_WMAXP,
+                                           2000000LL, 4096, alt.key, alt.nkey, kv, kg, left);
+        if (r == IW_HANG) continue;                          // it still hangs: not this parameter's doing
+        char ws[24], los[24], his[24], tn[8];
+        if (ty->is_signed) { snprintf(ws, sizeof ws, "%lld", (long long)w); snprintf(los, sizeof los, "%lld", (long long)lo); snprintf(his, sizeof his, "%lld", (long long)hi); }
+        else { snprintf(ws, sizeof ws, "%llu", (unsigned long long)w); snprintf(los, sizeof los, "%llu", (unsigned long long)(uint64_t)lo); snprintf(his, sizeof his, "%llu", (unsigned long long)(uint64_t)hi); }
+        snprintf(tn, sizeof tn, "%s%d", ty->is_signed ? "i" : "u", ty->bits);
+        char each[64];
+        if (lo == hi) snprintf(each, sizeof each, "each passes %s", los); else snprintf(each, sizeof each, "each passes %s to %s", los, his);
+        if (w < lo) jau_put(note, n, "no call in this module passes %.*s = %s (%s): if %.*s is never below %s, write `%.*s %s >= %s`",
+                            (int)pn->length, pn->name, ws, each, (int)pn->length, pn->name, los, (int)pn->length, pn->name, tn, los);
+        else jau_put(note, n, "no call in this module passes %.*s = %s (%s): if %.*s is never above %s, write `%.*s %s <= %s`",
+                     (int)pn->length, pn->name, ws, each, (int)pn->length, pn->name, his, (int)pn->length, pn->name, tn, his);
+        return;
+    }
+}
 // " if nondet() returns 0 every time": the condition the last run rests on (w6), in Documentation's
 // words: each extern by name ("()" when it takes nothing) with the value it returned, and "whatever
 // its arguments" when one takes any. After a zeroed argument (", with t zeroed") it opens with a comma.
@@ -508,6 +565,8 @@ static void jau_witnesses(IrFunc *mod, JFinder *F, char *region, size_t cap, con
             if (nl && shown) jau_cat(w->note, sizeof w->note, "; %s %s too, but nothing in the loop depends on %s", lapn,
                                      nl == 1 ? "changes" : "change", nl == 1 ? "it" : "them");
             else if (nl) jau_cat(w->note, sizeof w->note, ", and nothing in the loop depends on %s", nl == 1 ? "it" : "them");
+            w->pre[0] = 0;
+            jau_suggest_pre(mod, f, H->id, cw, np, &left, w->pre, sizeof w->pre);
           }
     }
     F->gen = saved;
@@ -737,7 +796,7 @@ static int judge_authority_report(IrFunc *f, const char *file, Vra *V) {
         if (loop && c.kind == VRA_TERMINATION && !c.recursion) {   // PE.12: its input that never ends
             IrBlock *H = jau_header(q);
             for (int32_t w = 0; H && w < jau_nw && !c.wit_input; w++)
-                if (jau_w[w].fn == f && jau_w[w].header == H->id) c.wit_input = jau_w[w].note;
+                if (jau_w[w].fn == f && jau_w[w].header == H->id) { c.wit_input = jau_w[w].note; c.wit_pre = jau_w[w].pre[0] ? jau_w[w].pre : NULL; }
         }
         c.by_judge = true;
         // I.159: a running total in a loop the judge did not show to end is a consequence of that
