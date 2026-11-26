@@ -120,6 +120,25 @@ static int32_t jcert_steps(const JSteps *b) {
 }
 
 // One VC decided: the solver's answer, checked. `kbuf` is the kernel's scratch, reused per VC.
+// A record's model and reason copied into the region, past the solver's next call and this
+// loop's buffers (g38 sinks a function's records after deciding them all)
+static bool jj_keep(JMem *region, JRecord *r) {
+    if (r->model) {
+        JModel *m = JMEM_NEW(region, JModel, 1);
+        JInt *v = JMEM_NEW(region, JInt, r->model->n ? r->model->n : 1);
+        if (!m || !v) return false;
+        *m = *r->model;
+        if (r->model->n) memcpy(v, r->model->val, sizeof *v * (size_t)r->model->n);
+        m->val = v; r->model = m;
+    }
+    if (r->reason) {
+        size_t L = strlen(r->reason);
+        char *c = JMEM_NEW(region, char, L + 1);
+        if (!c) return false;
+        memcpy(c, r->reason, L + 1); r->reason = c;
+    }
+    return true;
+}
 static JRecordKind jj_decide(const JudgeCalls *calls, const JudgeLimits *lim, const JVc *vc,
                              char *kbuf, size_t kcap, JRecord *r, JModel *mout, char *why, size_t whycap) {
     if (!calls || !calls->solve) { r->reason = "no solver"; return JREC_BUDGET; }
@@ -227,17 +246,47 @@ static bool judge_module(IrFunc *mod, const JudgeLimits *lim, const JudgeCalls *
             region->cur = mark;
             continue;
         }
+        // each obligation decided, its record kept (a model and a reason copied out of the
+        // solver's and this loop's buffers), then sunk in order
+        JRecord *rec = JMEM_NEW(region, JRecord, n ? n : 1);
+        if (!rec) { ir_cg_free(&cg); snprintf(err, errcap, "the judge's region is full"); return false; }
+        int32_t nfail = 0;
         for (int32_t i = 0; i < n; i++) {
-            if (o[i].claim >= 0) continue;                    // a claim's own VC: certified above
             JRecord r; memset(&r, 0, sizeof r);
             r.fn = f; r.id = &o[i].vc.id; r.at = o[i].at; r.blk = o[i].blk; r.idx = o[i].idx;
-            if (o[i].outside) { r.k = JREC_OUTSIDE; r.reason = o[i].outside; sink(sink_ctx, &r); continue; }
+            if (o[i].claim >= 0) { r.k = (JRecordKind)-1; rec[i] = r; continue; }   // a claim's own VC: certified above
+            if (o[i].outside) { r.k = JREC_OUTSIDE; r.reason = o[i].outside; rec[i] = r; continue; }
             r.vc = &o[i].vc;
-            if (unstable) { r.k = JREC_UNCERTIFIED; r.reason = unstable; sink(sink_ctx, &r); continue; }
+            if (unstable) { r.k = JREC_UNCERTIFIED; r.reason = unstable; rec[i] = r; continue; }
             JModel md;
             r.k = jj_decide(calls, lim, &o[i].vc, kbuf, kcap, &r, &md, why, sizeof why);
-            sink(sink_ctx, &r);
+            if (!jj_keep(region, &r)) { ir_cg_free(&cg); snprintf(err, errcap, "the judge's region is full"); return false; }
+            rec[i] = r;
+            if (r.k == JREC_NOT_IMPLIED) nfail++;
         }
+        // g38: a not-implied obligation decided once more over its VC with every dominating fact
+        // and join; the generator's own, and either certificate discharges it
+        if (nfail && !unstable) {
+            JObl *o2; int32_t n2; char why2[200];
+            jg_force_allrel = true;
+            bool ok2 = jgen_func(region, f, mod, cl, ncl, gc, ngc, rk, nrk, have_cg ? &cg : NULL, JGEN_ALL, &o2, &n2, why2, sizeof why2);
+            jg_force_allrel = false;
+            for (int32_t i = 0; ok2 && i < n; i++) {
+                if (rec[i].k != JREC_NOT_IMPLIED) continue;
+                const JId *a = &o[i].vc.id;
+                for (int32_t j = 0; j < n2; j++) {
+                    const JId *b = &o2[j].vc.id;
+                    if (o2[j].claim >= 0 || o2[j].outside || strcmp(a->point, b->point) || strcmp(a->kind, b->kind) || strcmp(a->ordinal, b->ordinal)) continue;
+                    JRecord r2 = rec[i];
+                    r2.vc = &o2[j].vc; r2.model = NULL; r2.reason = NULL;
+                    JModel md2;
+                    r2.k = jj_decide(calls, lim, &o2[j].vc, kbuf, kcap, &r2, &md2, why, sizeof why);
+                    if (r2.k == JREC_PROVED) rec[i] = r2;
+                    break;
+                }
+            }
+        }
+        for (int32_t i = 0; i < n; i++) if ((int)rec[i].k != -1) sink(sink_ctx, &rec[i]);
         region->cur = mark;
     }
     ir_cg_free(&cg);

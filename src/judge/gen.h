@@ -1682,10 +1682,23 @@ static bool jg_same_addr(JG *g, IrValue *a, IrValue *b, int depth) {
 static bool jg_same_int_type(const IrType *a, const IrType *b) {   // one integer type, by value
     return a && b && a->kind == IRT_INT && b->kind == IRT_INT && a->bits == b->bits && a->is_signed == b->is_signed;
 }
-static bool jg_block_writes(JG *g, IrBlock *b, int32_t from, int32_t to) {   // instructions [from, to)
+// A store load `ld` cannot read: into a local whose address never escapes (no slice or pointer to
+// it exists: rclass below JR_LEAKED), the load's own address rooted elsewhere (I.164: `var c = s[i]`
+// writes c, not s)
+static bool jg_store_misses(JG *g, const IrInstr *st, const IrInstr *ld) {
+    if (st->op != IR_STORE || st->n_operands < 2 || !st->operands[0] || !ld || ld->n_operands < 1 || !ld->operands[0]) return false;
+    int32_t a = st->operands[0]->id, l = ld->operands[0]->id;
+    if (a < 0 || a >= g->nv || l < 0 || l >= g->nv) return false;
+    int32_t rs = g->aroot[a] >= 0 ? g->aroot[a] : g->iroot[a];
+    if (rs < 0 || g->rclass[rs] >= JR_LEAKED) return false;
+    int32_t rl = g->aroot[l] >= 0 ? g->aroot[l] : g->iroot[l];
+    return rl != rs;
+}
+static bool jg_block_writes(JG *g, IrBlock *b, int32_t from, int32_t to, const IrInstr *ld) {   // instructions [from, to)
     int32_t k = 0;
-    for (IrInstr *i = b->instrs; i; i = i->next, k++) if (k >= from && (to < 0 || k < to) && jg_may_write(i)) return true;
-    (void)g; return false;
+    for (IrInstr *i = b->instrs; i; i = i->next, k++)
+        if (k >= from && (to < 0 || k < to) && jg_may_write(i) && !jg_store_misses(g, i, ld)) return true;
+    return false;
 }
 static int32_t jg_load_twin(JG *g, IrInstr *ld) {
     int32_t id = ld->result ? ld->result->id : -1;
@@ -1709,9 +1722,9 @@ static int32_t jg_load_twin(JG *g, IrInstr *ld) {
         b = p;
     }
     if (!tw) return -1;
-    if (D == E) { if (jg_block_writes(g, g->blk[E], tat + 1, at)) return -1; }
+    if (D == E) { if (jg_block_writes(g, g->blk[E], tat + 1, at, ld)) return -1; }
     else {
-        if (jg_block_writes(g, g->blk[D], tat + 1, -1) || jg_block_writes(g, g->blk[E], 0, at)) return -1;
+        if (jg_block_writes(g, g->blk[D], tat + 1, -1, ld) || jg_block_writes(g, g->blk[E], 0, at, ld)) return -1;
         // fwd: reachable from D's successors without entering D; bwd: reach E without passing D
         uint8_t *fwd = JG_NEW(g, uint8_t, g->nb), *bwd = JG_NEW(g, uint8_t, g->nb), *cyc = JG_NEW(g, uint8_t, g->nb);
         int32_t *st = JG_NEW(g, int32_t, g->nb + 1);
@@ -1730,9 +1743,9 @@ static int32_t jg_load_twin(JG *g, IrInstr *ld) {
         for (int q = 0; q < ns; q++) if (s[q]->id != D && !cyc[s[q]->id]) { cyc[s[q]->id] = 1; st[sp++] = s[q]->id; }
         while (sp) { int32_t b = st[--sp]; ns = jg_succ(g->blk[b], s);
             for (int q = 0; q < ns; q++) if (s[q]->id != D && !cyc[s[q]->id]) { cyc[s[q]->id] = 1; st[sp++] = s[q]->id; } }
-        if (cyc[E] && jg_block_writes(g, g->blk[E], 0, -1)) return -1;
+        if (cyc[E] && jg_block_writes(g, g->blk[E], 0, -1, ld)) return -1;
         for (int32_t b = 0; b < g->nb; b++)
-            if (b != E && b != D && fwd[b] && bwd[b] && g->blk[b] && jg_block_writes(g, g->blk[b], 0, -1)) return -1;
+            if (b != E && b != D && fwd[b] && bwd[b] && g->blk[b] && jg_block_writes(g, g->blk[b], 0, -1, ld)) return -1;
     }
     return g->ltwin[id] = tw->result->id;
 }
@@ -4137,6 +4150,9 @@ static JB jb_begin(JG *g, int32_t blk, int32_t idx, int32_t self) {
     for (int32_t i = 0; i < g->ngc; i++) B.gst[i] = -2;
     return B;
 }
+// g38: every obligation's VC with every dominating fact and join (judge.h's second decision of a
+// not-implied obligation, the path's refutation among them); set around one jgen_func call
+static bool jg_force_allrel;
 static bool jb_finish(JB *B, IrInstr *at, const char *kind, int ordinal, JCons *goal, JObl *o) {
     // a goal of no variable holds only where its point is never reached (`return 5 /% 0` past a
     // test the path cannot pass): every dominating fact and join is about it, not only those that
@@ -4152,6 +4168,7 @@ static bool jb_finish(JB *B, IrInstr *at, const char *kind, int ordinal, JCons *
         __int128 r = jg_int_get(&goal->rhs);
         if (fixed) B->allrel = goal->op == J_LE ? !(sum <= r) : goal->op == J_EQ ? sum != r : sum == r;
     }
+    if (jg_force_allrel) B->allrel = true;
     jb_facts(B);
     if (B->fail) return false;
     // a disjunction of ONE case is that case's conjunction, stated as plain hypotheses (the format

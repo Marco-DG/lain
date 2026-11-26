@@ -1,0 +1,25 @@
+// An element read twice is one value, and a branch that needs it to be two different ones is never
+// taken: `var c = s[i]` then `c == 35 and s[i] != 35`. The second read's value is the first's (no
+// write between: the store into c cannot reach s's elements, c's address going nowhere), and the
+// index past the end of `a` inside the branch is owed nothing. The bounds VC kept only the facts
+// that name k, the index, and with k's type alone it was E085; an obligation not implied is now
+// decided again with every fact on its path, whose two reads refute it.
+func pick(s u8[], i usize, k usize) u8 {
+    if i < s.len {
+        var c = s[i]
+        if c == 35 and s[i] != 35 {
+            var a u8[2] = [0, 0]
+            return a[k]
+        }
+        return c
+    }
+    return 0
+}
+
+func main() i32 {
+    var t = "a#b"
+    if pick(t[0..t.len], 1, 9) != 35 or pick(t[0..t.len], 7, 9) != 0 {
+        return 1
+    }
+    return 0
+}

@@ -1,0 +1,18 @@
+// EXPECT: [E085]
+// A store to the element between two reads makes them two values: `c = a[i]`, then `a[i] = 7`,
+// then `c == 35 and a[i] != 35` holds whenever c was 35. The branch runs, and its index into `z`
+// is unchecked. Deciding an obligation again with every fact on its path does not equate the two
+// reads across that store, so the bounds check stays refused.
+func f(var a u8[4], i usize, k usize) u8 {
+    if i < 4 {
+        var c = a[i]
+        a[i] = 7
+        if c == 35 and a[i] != 35 {
+            var z u8[2] = [0, 0]
+            return z[k]
+        }
+    }
+    return 0
+}
+
+func main() i32 { return 0 }
