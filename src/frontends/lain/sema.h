@@ -3615,10 +3615,18 @@ static void sema_check_no_value_cycle(Decl *d) {
    So: an untyped binding initialised from a non-negative integer literal and used at least
    once as an ARRAY INDEX is a usize. Everything the rule needs is already visible.
 
+   A COUNT is one too (D2, 2026-11-25): such a binding compared with a LENGTH (`n < s.len`) or
+   returned from a function declared `usize` takes the type its uses agree on, as an integer
+   literal's variable does in Rust or Swift. `var lines = 0` counted per byte of a `u8[]` stayed an
+   i32, whose increment can genuinely wrap (E086): the natural program was the wrong one. Such a
+   binding, reached by neither index use, is vetoed by a SUBTRACTION from it (`n - 1` goes below
+   zero in a usize where an i32 held -1); a return from a function of another type, an argument,
+   a binding to another variable veto as before.
+
    Deliberately narrow — it does not fire on a declared type, on a non-literal initialiser, on
    a negative literal, or on a binding never used as an index.
    ───────────────────────────────────────────────────────────────────────────────────────── */
-typedef struct { bool used_as_index; bool escapes; } IdxcUse;
+typedef struct { bool used_as_index; bool escapes; bool to_len, minus, ret_usize; } IdxcUse;
 static void idxc_scan_expr(Expr *e, Id *nm, IdxcUse *u);
 static void idxc_scan_stmt(Stmt *s, Id *nm, IdxcUse *u);
 
@@ -3626,6 +3634,11 @@ static bool idxc_is_name(Expr *e, Id *nm) {
     return e && e->kind == EXPR_IDENTIFIER && e->as.identifier_expr.id && nm &&
            e->as.identifier_expr.id->length == nm->length &&
            memcmp(e->as.identifier_expr.id->name, nm->name, (size_t)nm->length) == 0;
+}
+// `x.len`: a length, a usize (D2's comparison trigger)
+static bool idxc_is_len(Expr *e) {
+    return e && e->kind == EXPR_MEMBER && e->as.member_expr.member && e->as.member_expr.member->length == 3 &&
+           memcmp(e->as.member_expr.member->name, "len", 3) == 0;
 }
 static void idxc_scan_list(StmtList *l, Id *nm, IdxcUse *u) {
     for (StmtList *sl = l; sl; sl = sl->next) idxc_scan_stmt(sl->stmt, nm, u);
@@ -3653,9 +3666,19 @@ static void idxc_scan_expr(Expr *e, Id *nm, IdxcUse *u) {
             else idxc_scan_expr(a->expr, nm, u);
         }
         break;
-    case EXPR_BINARY: idxc_scan_expr(e->as.binary_expr.left, nm, u);
-                      idxc_scan_expr(e->as.binary_expr.right, nm, u); break;
-    case EXPR_UNARY:  idxc_scan_expr(e->as.unary_expr.right, nm, u); break;
+    case EXPR_BINARY: {
+        TokenKind op = e->as.binary_expr.op;
+        Expr *l = e->as.binary_expr.left, *r = e->as.binary_expr.right;
+        bool cmp = op == TOKEN_ANGLE_BRACKET_LEFT || op == TOKEN_ANGLE_BRACKET_LEFT_EQUAL || op == TOKEN_ANGLE_BRACKET_RIGHT ||
+                   op == TOKEN_ANGLE_BRACKET_RIGHT_EQUAL || op == TOKEN_EQUAL_EQUAL || op == TOKEN_BANG_EQUAL;
+        if (cmp && ((idxc_is_name(l, nm) && idxc_is_len(r)) || (idxc_is_name(r, nm) && idxc_is_len(l)))) u->to_len = true;
+        if (op == TOKEN_MINUS && idxc_is_name(l, nm)) u->minus = true;     // `n - 1`, `n -= 1`
+        idxc_scan_expr(l, nm, u);
+        idxc_scan_expr(r, nm, u);
+        break;
+    }
+    case EXPR_UNARY:  if (idxc_is_name(e->as.unary_expr.right, nm)) u->minus = true;   // `-n`, `!n`, `~n`: not a count
+                      idxc_scan_expr(e->as.unary_expr.right, nm, u); break;
     case EXPR_MEMBER: idxc_scan_expr(e->as.member_expr.target, nm, u); break;
     case EXPR_CAST:   idxc_scan_expr(e->as.cast_expr.expr, nm, u); break;
     case EXPR_MOVE:   idxc_scan_expr(e->as.move_expr.expr, nm, u); break;
@@ -3683,7 +3706,8 @@ static void idxc_scan_stmt(Stmt *s, Id *nm, IdxcUse *u) {
         break;
     case STMT_EXPR:   idxc_scan_expr(s->as.expr_stmt.expr, nm, u); break;
     case STMT_RETURN:
-        if (idxc_is_name(s->as.return_stmt.value, nm)) u->escapes = true;  // the return type wins
+        // the return type wins: a usize one says what the binding is (D2), any other vetoes
+        if (idxc_is_name(s->as.return_stmt.value, nm)) { if (u->ret_usize) u->to_len = true; else u->escapes = true; }
         else idxc_scan_expr(s->as.return_stmt.value, nm, u);
         break;
     case STMT_IF:     idxc_scan_expr(s->as.if_stmt.cond, nm, u);
@@ -3698,24 +3722,24 @@ static void idxc_scan_stmt(Stmt *s, Id *nm, IdxcUse *u) {
     default: break;
     }
 }
-static void idxc_apply(StmtList *body, StmtList *scope) {
+static void idxc_apply(StmtList *body, StmtList *scope, bool ret_usize) {
     for (StmtList *sl = scope; sl; sl = sl->next) {
         Stmt *s = sl->stmt;
         if (!s) continue;
         if (s->kind == STMT_VAR && !s->as.var_stmt.type && s->as.var_stmt.name &&
             s->as.var_stmt.expr && s->as.var_stmt.expr->kind == EXPR_LITERAL &&
             s->as.var_stmt.expr->as.literal_expr.value >= 0) {
-            IdxcUse u = {false, false};
+            IdxcUse u = {false, false, false, false, ret_usize};
             idxc_scan_list(body, s->as.var_stmt.name, &u);
-            if (u.used_as_index && !u.escapes)
+            if (!u.escapes && (u.used_as_index || (u.to_len && !u.minus)))
                 s->as.var_stmt.type = type_simple(sema_arena, id(sema_arena, 5, "usize"));
         }
         switch (s->kind) {
-        case STMT_IF:     idxc_apply(body, s->as.if_stmt.then_body);
-                          idxc_apply(body, s->as.if_stmt.else_branch); break;
-        case STMT_FOR:    idxc_apply(body, s->as.for_stmt.body); break;
-        case STMT_WHILE:  idxc_apply(body, s->as.while_stmt.body); break;
-        case STMT_UNSAFE: idxc_apply(body, s->as.unsafe_stmt.body); break;
+        case STMT_IF:     idxc_apply(body, s->as.if_stmt.then_body, ret_usize);
+                          idxc_apply(body, s->as.if_stmt.else_branch, ret_usize); break;
+        case STMT_FOR:    idxc_apply(body, s->as.for_stmt.body, ret_usize); break;
+        case STMT_WHILE:  idxc_apply(body, s->as.while_stmt.body, ret_usize); break;
+        case STMT_UNSAFE: idxc_apply(body, s->as.unsafe_stmt.body, ret_usize); break;
         default: break;
         }
     }
@@ -4579,7 +4603,12 @@ static void sema_resolve_module(DeclList *decls, const char *module_path,
 
         // Before RESOLUTION, not after: resolve creates the implicit local and gives it the
         // declared type, so a type decided later never reaches the symbol.
-        idxc_apply(d->as.function_decl.body, d->as.function_decl.body);
+        {   // D2: a function declared `usize` says what a counter it returns is
+            Type *rt = d->as.function_decl.return_type;
+            bool ru = rt && rt->kind == TYPE_SIMPLE && rt->base_type && rt->base_type->length == 5 &&
+                      memcmp(rt->base_type->name, "usize", 5) == 0;
+            idxc_apply(d->as.function_decl.body, d->as.function_decl.body, ru);
+        }
 
         for (StmtList *sl = d->as.function_decl.body; sl; sl = sl->next) {
             sema_resolve_stmt(sl->stmt);

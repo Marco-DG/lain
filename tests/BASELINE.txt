@@ -3007,6 +3007,13 @@ out=char as i32: 65
 out=newline as i32: 10
 out=tab as i32: 9
 ty=Slice_u8 scalar
+### tests/types/count_binding_infers_usize_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
 ### tests/types/destructuring_pass.ln
 rc=0
 out=Point: x=10, y=20

@@ -1,0 +1,37 @@
+// An untyped binding initialised from a non-negative literal takes the type its uses agree on
+// (D2): `var lines = 0` counted per byte of a `u8[]` and returned from a function declared `usize`
+// is a usize, and so is `var seen = 0` compared with the input's length. Both were i32, whose
+// increment can genuinely leave i32 on an input of 2^31 bytes (E086): the natural program was the
+// wrong one. A binding returned from an i32 function, passed to a call, or subtracted from keeps
+// the literal's i32, and its counts stay refused where they can wrap.
+func count_lines(text u8[]) usize {
+    var lines = 0
+    for i in 0..text.len {
+        if text[i] == 10 {
+            lines = lines + 1
+        }
+    }
+    return lines
+}
+
+func all_digits(text u8[]) bool {
+    var seen = 0
+    for i in 0..text.len {
+        if text[i] >= 48 and text[i] <= 57 {
+            seen = seen + 1
+        }
+    }
+    return seen == text.len
+}
+
+func main() i32 {
+    var s = "one\ntwo\nthree\n"
+    if count_lines(s[0..s.len]) != 3 {
+        return 1
+    }
+    var d = "2026"
+    if !all_digits(d[0..d.len]) or all_digits(s[0..s.len]) {
+        return 2
+    }
+    return 0
+}
