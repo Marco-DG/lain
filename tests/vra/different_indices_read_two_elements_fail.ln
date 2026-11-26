@@ -1,0 +1,17 @@
+// EXPECT: [E085]
+// Two reads of one slice at indices that may differ are two values: `s[i] == 35 and s[j] != 35`
+// holds for s = "a#b", i = 1, j = 2, so the branch runs and its index into `a` is unchecked. Read
+// congruence states `i != j or s[i] = s[j]`, which is no help here, and the check stays refused.
+func pick(s u8[], i usize, j usize, k usize) u8 {
+    if i < s.len and j < s.len {
+        var c = s[i]
+        if c == 35 and s[j] != 35 {
+            var a u8[2] = [0, 0]
+            return a[k]
+        }
+        return c
+    }
+    return 0
+}
+
+func main() i32 { return 0 }

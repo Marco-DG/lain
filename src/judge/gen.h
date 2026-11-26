@@ -1700,6 +1700,39 @@ static bool jg_block_writes(JG *g, IrBlock *b, int32_t from, int32_t to, const I
         if (k >= from && (to < 0 || k < to) && jg_may_write(i) && !jg_store_misses(g, i, ld)) return true;
     return false;
 }
+// No instruction that may write what `ld` reads (jg_block_writes) on any path from instruction tat of
+// block D to instruction at of block E, D dominating E: in one block, nothing between them; else no
+// write in D after tat, in E before at (or in all of E, where E reaches itself without passing D),
+// nor in any block reachable from D without re-entering it that reaches E without passing D.
+// (load.same's check, s9; read congruence's too, g39a.)
+static bool jg_no_write_between(JG *g, int32_t D, int32_t tat, int32_t E, int32_t at, const IrInstr *ld) {
+    if (D == E) { if (jg_block_writes(g, g->blk[E], tat + 1, at, ld)) return false; }
+    else {
+        if (jg_block_writes(g, g->blk[D], tat + 1, -1, ld) || jg_block_writes(g, g->blk[E], 0, at, ld)) return false;
+        // fwd: reachable from D's successors without entering D; bwd: reach E without passing D
+        uint8_t *fwd = JG_NEW(g, uint8_t, g->nb), *bwd = JG_NEW(g, uint8_t, g->nb), *cyc = JG_NEW(g, uint8_t, g->nb);
+        int32_t *st = JG_NEW(g, int32_t, g->nb + 1);
+        if (!fwd || !bwd || !cyc || !st) return false;
+        memset(fwd, 0, (size_t)g->nb); memset(bwd, 0, (size_t)g->nb); memset(cyc, 0, (size_t)g->nb);
+        int32_t sp = 0; IrBlock *s[66];
+        int ns = jg_succ(g->blk[D], s);
+        for (int q = 0; q < ns; q++) if (s[q]->id != D && !fwd[s[q]->id]) { fwd[s[q]->id] = 1; st[sp++] = s[q]->id; }
+        while (sp) { int32_t b = st[--sp]; ns = jg_succ(g->blk[b], s);
+            for (int q = 0; q < ns; q++) if (s[q]->id != D && !fwd[s[q]->id]) { fwd[s[q]->id] = 1; st[sp++] = s[q]->id; } }
+        bwd[E] = 1; st[sp++] = E;
+        while (sp) { int32_t b = st[--sp];
+            for (IrEdge *e = g->blk[b]->preds; e; e = e->next) { int32_t p = e->block->id;
+                if (p != D && !bwd[p]) { bwd[p] = 1; st[sp++] = p; } } }
+        ns = jg_succ(g->blk[E], s);                           // E reaches itself without D?
+        for (int q = 0; q < ns; q++) if (s[q]->id != D && !cyc[s[q]->id]) { cyc[s[q]->id] = 1; st[sp++] = s[q]->id; }
+        while (sp) { int32_t b = st[--sp]; ns = jg_succ(g->blk[b], s);
+            for (int q = 0; q < ns; q++) if (s[q]->id != D && !cyc[s[q]->id]) { cyc[s[q]->id] = 1; st[sp++] = s[q]->id; } }
+        if (cyc[E] && jg_block_writes(g, g->blk[E], 0, -1, ld)) return false;
+        for (int32_t b = 0; b < g->nb; b++)
+            if (b != E && b != D && fwd[b] && bwd[b] && g->blk[b] && jg_block_writes(g, g->blk[b], 0, -1, ld)) return false;
+    }
+    return true;
+}
 static int32_t jg_load_twin(JG *g, IrInstr *ld) {
     int32_t id = ld->result ? ld->result->id : -1;
     if (id < 0 || id >= g->nv || ld->n_operands < 1) return -1;
@@ -1722,31 +1755,7 @@ static int32_t jg_load_twin(JG *g, IrInstr *ld) {
         b = p;
     }
     if (!tw) return -1;
-    if (D == E) { if (jg_block_writes(g, g->blk[E], tat + 1, at, ld)) return -1; }
-    else {
-        if (jg_block_writes(g, g->blk[D], tat + 1, -1, ld) || jg_block_writes(g, g->blk[E], 0, at, ld)) return -1;
-        // fwd: reachable from D's successors without entering D; bwd: reach E without passing D
-        uint8_t *fwd = JG_NEW(g, uint8_t, g->nb), *bwd = JG_NEW(g, uint8_t, g->nb), *cyc = JG_NEW(g, uint8_t, g->nb);
-        int32_t *st = JG_NEW(g, int32_t, g->nb + 1);
-        if (!fwd || !bwd || !cyc || !st) return -1;
-        memset(fwd, 0, (size_t)g->nb); memset(bwd, 0, (size_t)g->nb); memset(cyc, 0, (size_t)g->nb);
-        int32_t sp = 0; IrBlock *s[66];
-        int ns = jg_succ(g->blk[D], s);
-        for (int q = 0; q < ns; q++) if (s[q]->id != D && !fwd[s[q]->id]) { fwd[s[q]->id] = 1; st[sp++] = s[q]->id; }
-        while (sp) { int32_t b = st[--sp]; ns = jg_succ(g->blk[b], s);
-            for (int q = 0; q < ns; q++) if (s[q]->id != D && !fwd[s[q]->id]) { fwd[s[q]->id] = 1; st[sp++] = s[q]->id; } }
-        bwd[E] = 1; st[sp++] = E;
-        while (sp) { int32_t b = st[--sp];
-            for (IrEdge *e = g->blk[b]->preds; e; e = e->next) { int32_t p = e->block->id;
-                if (p != D && !bwd[p]) { bwd[p] = 1; st[sp++] = p; } } }
-        ns = jg_succ(g->blk[E], s);                           // E reaches itself without D?
-        for (int q = 0; q < ns; q++) if (s[q]->id != D && !cyc[s[q]->id]) { cyc[s[q]->id] = 1; st[sp++] = s[q]->id; }
-        while (sp) { int32_t b = st[--sp]; ns = jg_succ(g->blk[b], s);
-            for (int q = 0; q < ns; q++) if (s[q]->id != D && !cyc[s[q]->id]) { cyc[s[q]->id] = 1; st[sp++] = s[q]->id; } }
-        if (cyc[E] && jg_block_writes(g, g->blk[E], 0, -1, ld)) return -1;
-        for (int32_t b = 0; b < g->nb; b++)
-            if (b != E && b != D && fwd[b] && bwd[b] && g->blk[b] && jg_block_writes(g, g->blk[b], 0, -1, ld)) return -1;
-    }
+    if (!jg_no_write_between(g, D, tat, E, at, ld)) return -1;
     return g->ltwin[id] = tw->result->id;
 }
 // An integer condition known at a point (`truth` its value there) narrowing v: a comparison of v
@@ -4153,6 +4162,56 @@ static JB jb_begin(JG *g, int32_t blk, int32_t idx, int32_t self) {
 // g38: every obligation's VC with every dominating fact and join (judge.h's second decision of a
 // not-implied obligation, the path's refutation among them); set around one jgen_func call
 static bool jg_force_allrel;
+// g39a: two element loads of one base whose indices may be equal: `j1 != j2 or v1 = v2`, the earlier
+// load dominating the later with no write between. Loads the VC already names; VC-wide only (a
+// disjunct holds no disjunction); the exact pair (one index value) is load.same's.
+static void jb_read_congruence(JB *B) {
+    JG *g = B->g;
+    if (B->jS >= 0 || B->fail) return;
+    int32_t L[64]; int nl = 0;
+    for (int32_t v = 0; v < B->nvars && nl < 64; v++) {
+        if (B->kind[v] != 0) continue;
+        int32_t id = B->key[v];
+        IrInstr *d = id >= 0 && id < g->nv ? g->def[id] : NULL;
+        if (!d || d->op != IR_LOAD || d->n_operands < 1 || !d->operands[0] || !d->result || !jg_is_int(d->result->type)) continue;
+        int32_t a = d->operands[0]->id;
+        IrInstr *ep = a >= 0 && a < g->nv ? g->def[a] : NULL;
+        if (!ep || ep->op != IR_ELEM_PTR || ep->n_operands < 2 || !ep->operands[0] || !ep->operands[1] || ep->unchecked) continue;
+        L[nl++] = v;
+    }
+    int pairs = 0;
+    for (int i = 0; i < nl && pairs < 16 && !B->fail; i++)
+        for (int j = i + 1; j < nl && pairs < 16 && !B->fail; j++) {
+            int32_t id1 = B->key[L[i]], id2 = B->key[L[j]];
+            IrInstr *d1 = g->def[id1], *d2 = g->def[id2];
+            IrInstr *e1 = g->def[d1->operands[0]->id], *e2 = g->def[d2->operands[0]->id];
+            if (!jg_same_int_type(d1->result->type, d2->result->type) || !jg_same_addr(g, e1->operands[0], e2->operands[0], 0)) continue;
+            if (jg_same_value(g, e1->operands[1], e2->operands[1])) continue;   // one index: load.same's
+            int32_t b1 = g->defblk[id1], b2 = g->defblk[id2], k1 = g->defidx[id1], k2 = g->defidx[id2];
+            IrInstr *later; int32_t D, tat, E, at;
+            if (b1 == b2) { if (k1 < k2) { D = b1; tat = k1; E = b2; at = k2; later = d2; } else { D = b2; tat = k2; E = b1; at = k1; later = d1; } }
+            else if (jg_dominates(g, b1, b2)) { D = b1; tat = k1; E = b2; at = k2; later = d2; }
+            else if (jg_dominates(g, b2, b1)) { D = b2; tat = k2; E = b1; at = k1; later = d1; }
+            else continue;
+            if (!jg_no_write_between(g, D, tat, E, at, later)) continue;
+            int32_t x1 = jb_val(B, e1->operands[1]), x2 = jb_val(B, e2->operands[1]);
+            if (B->fail) return;
+            JHyp *h = jb_hyp(B, jb_str(B, "congruence %%v%lld %%v%lld", id1, id2, 0));
+            if (!h) return;
+            h->disj = true; h->ndis = 3;
+            if (!(h->dis = JG_NEW(g, JConj, 3))) { B->fail = true; return; }
+            for (int q = 0; q < 3 && !B->fail; q++) {
+                JConj *cj = &h->dis[q];
+                cj->nc = 1;
+                if (!(cj->c = JG_NEW(g, JCons, 1))) { B->fail = true; return; }
+                JLT u[2];
+                if (q == 0) { u[0].var = x1; u[0].c = 1; u[1].var = x2; u[1].c = -1; jb_cons(B, u, 2, J_LE, -1, &cj->c[0]); }        // j1 < j2
+                else if (q == 1) { u[0].var = x2; u[0].c = 1; u[1].var = x1; u[1].c = -1; jb_cons(B, u, 2, J_LE, -1, &cj->c[0]); }   // j2 < j1
+                else { u[0].var = L[i]; u[0].c = 1; u[1].var = L[j]; u[1].c = -1; jb_cons(B, u, 2, J_EQ, 0, &cj->c[0]); }          // v1 = v2
+            }
+            pairs++;
+        }
+}
 static bool jb_finish(JB *B, IrInstr *at, const char *kind, int ordinal, JCons *goal, JObl *o) {
     // a goal of no variable holds only where its point is never reached (`return 5 /% 0` past a
     // test the path cannot pass): every dominating fact and join is about it, not only those that
@@ -4170,6 +4229,7 @@ static bool jb_finish(JB *B, IrInstr *at, const char *kind, int ordinal, JCons *
     }
     if (jg_force_allrel) B->allrel = true;
     jb_facts(B);
+    if (jg_force_allrel && !B->fail) { jb_read_congruence(B); jb_drain(B); }   // over the loads the facts named
     if (B->fail) return false;
     // a disjunction of ONE case is that case's conjunction, stated as plain hypotheses (the format
     // refuses a disjunction of fewer than two): a variable-index load of a one-element array, a

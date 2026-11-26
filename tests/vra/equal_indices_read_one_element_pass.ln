@@ -1,0 +1,24 @@
+// Two reads of one slice at indices the path proves equal read one element (the theory of arrays'
+// read-over-read): with `i == j`, `s[i] == 35 and s[j] != 35` cannot hold, and the index past the
+// end of `a` inside the branch is owed nothing. load.same equates two reads of ONE index value
+// only; an obligation not implied is now decided again with `i != j or s[i] = s[j]` for each pair
+// of reads of one base with no write between, and this one was E085.
+func pick(s u8[], i usize, j usize, k usize) u8 {
+    if i < s.len and j < s.len {
+        var c = s[i]
+        if i == j and c == 35 and s[j] != 35 {
+            var a u8[2] = [0, 0]
+            return a[k]
+        }
+        return c
+    }
+    return 0
+}
+
+func main() i32 {
+    var t = "a#b"
+    if pick(t[0..t.len], 1, 1, 9) != 35 or pick(t[0..t.len], 1, 2, 9) != 35 or pick(t[0..t.len], 5, 1, 9) != 0 {
+        return 1
+    }
+    return 0
+}
