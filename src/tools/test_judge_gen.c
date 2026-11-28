@@ -4281,7 +4281,7 @@ int main(void) {
                     r.coef[0][0] = 1; r.coef[0][1] = -1; r.coef[0][2] = 1; r.nedge = 1; r.from[0] = b4->id; break;
             case 2: cl.blk = b5->id; bad = "ENTRY term at a block that is no loop header"; break;
             case 3: bad = "ENTRY term at a loop entered by more than one edge"; break;
-            case 4: cl.key[2] = x0->id; bad = "ENTRY term is no integer cell"; break;
+            case 4: cl.key[2] = x0->id; bad = "ENTRY term is no integer or slice cell"; break;
             case 5: cl.nt = 1; cl.key[0] = x->id; cl.tk[0] = JTERM_ENTRY; cl.coef[0] = 1; cl.rhs = 100; bad = "no version its block makes afresh"; break;
             case 6: cl.nt = 2; cl.key[0] = x->id; cl.tk[0] = JTERM_ENTRY; cl.key[1] = x0->id; cl.tk[1] = JTERM_VALUE; cl.coef[1] = -1; bad = "no version its block makes afresh"; break;
             case 7: cl.tk[2] = JTERM_VALUE; bad = "naming one term twice"; break;
@@ -5465,10 +5465,10 @@ int main(void) {
     // 93. a guarded claim with a `when` (s21, B1: calc's `if peek(p) == 40 { p.pos = p.pos + 1 }`):
     // peek93(p *P) u8, P { src u8[], pos u64 }, its claim `ret >= 1 -> pre(p.pos) - pre(p.src) <= -1`
     // (a slice field named by its length); the caller tests r = peek93(p) == 40, then 100 / p.pos,
-    // whose VC names p.pos's version and never r. (0) the caller has no cell for p.src: the claim is
-    // stated where p.pos's version is (it is the call's PRE), len dropped for MAX_LEN: `or { r <= 0
-    // | pos <= 2^63 - 2 }`, once, though r is then described too, beside the guard on r; (1) the
-    // caller reads p.src.len first: the claim with len(p.src)'s version; (2) the call on one arm of
+    // whose VC names p.pos's version and never r. (0) the caller never names p.src, but hands p to
+    // the call, so p.src is a cell (C.1): the claim is stated where p.pos's version is (it is the
+    // call's PRE), with len(p.src)'s version, once, though r is then described too, beside the guard
+    // on r; (1) the caller reads p.src.len first: the same; (2) the call on one arm of
     // a branch, the division past the join: it dominates nothing there, so the claim is not stated
     {   IrType *mu64 = ir_type_int(&A, 64, false), *P = ir_type_new(&A, IRT_STRUCT), *su8 = slice_of(u8t);
         P->n_fields = 2; P->fields = arena_push_many_aligned(&A, IrType*, 2); P->fields[0] = su8; P->fields[1] = mu64;
@@ -5503,14 +5503,13 @@ int main(void) {
             snprintf(key, sizeof key, "bb%d.%d divzero", ub->id, idx_of(ub, qd));
             const char *v = t ? vc_of(t, key) : "";
             int r = call->result->id, n = count(v, " guarded #0 : ");
-            if (c == 0) snprintf(w, sizeof w, "contract %%v%d guarded #0 : or { 1*%%v%d <= 0 | 1*%%s%d.1@entry <= 9223372036854775806 }\n", r, r, mp->id);
-            else snprintf(w, sizeof w, "contract %%v%d guarded #0 : or { 1*%%v%d <= 0 | 1*%%s%d.1@entry + -1*len(%%s%d.0@entry) <= -1 }\n", r, r, mp->id, mp->id);
+            snprintf(w, sizeof w, "contract %%v%d guarded #0 : or { 1*%%v%d <= 0 | 1*%%s%d.1@entry + -1*len(%%s%d.0@entry) <= -1 }\n", r, r, mp->id, mp->id);
             if (c < 2) CHECK(n == 1 && strstr(v, w) && strstr(v, "guard bb0->bb1"), "93 case %d: once, %s\n%s", c, w, v);
             else CHECK(*v && n == 0, "93 case 2: no claim:\n%s", v);
             free(t); gen_mod = NULL; gen_gc = NULL; gen_ngc = 0;
         }
     }
-    printf("  a guarded claim with a `when`: stated where its PRE version is, an unnamed part for its bound\n");
+    printf("  a guarded claim with a `when`: stated where its PRE version is, a field handed to the call by its cell\n");
     // 95. a wrapping op on a join's path that the path's stores are not made of (MCW: wise's
     // `(y -% x) > 2` in a loop's guard): s = 1 where x > 2, else w = y -% x, s = 2 where w > 2, else
     // 3; 100 / s past the join. Each of the two paths through w holds w's definition inside its

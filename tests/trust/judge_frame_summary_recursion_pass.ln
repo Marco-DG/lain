@@ -1,0 +1,43 @@
+// C.1: frame summaries through a RECURSION. `list` and `item` call each other (a nested list,
+// `,(,,(,)),`); list's loop advances p.pos past each comma and calls item, so it ranks by
+// p.src.len - p.pos only if item never lowers p.pos and keeps p.src's length. item's summary rests
+// on list's at its call and list's on item's: proposed one function at a time, each bound was
+// computed under summaries not yet verified, and none held. Now the frame candidates are also
+// proposed FIXED (never falls, never rises, the length kept), as are the loops' monotone claims on a
+// parameter's field where the loop calls a function, and Houdini keeps the cycle's together.
+// judge_gate runs main under --check-hyps.
+type P {
+    src u8[]
+    pos usize
+}
+
+func skip(var p P) {
+    while p.pos < p.src.len and p.src[p.pos] == 32 { p.pos = p.pos + 1 }
+}
+
+func list(var p P, depth u32) u32 {
+    var n u32 = 0
+    while p.pos < p.src.len and p.src[p.pos] == 44 {
+        p.pos = p.pos + 1
+        n = n +| item(var p, depth)
+    }
+    return n
+}
+
+func item(var p P, depth u32) u32 {
+    skip(var p)
+    if depth > 8 { return 0 }
+    if p.pos < p.src.len and p.src[p.pos] == 40 {
+        p.pos = p.pos + 1
+        var n = list(var p, depth + 1)
+        if p.pos < p.src.len { p.pos = p.pos + 1 }
+        return n +| 1
+    }
+    return 1
+}
+
+func main() i32 {
+    var p = P(",(,,), ,", 0)
+    if list(var p, 0) != 5 { return 1 }
+    return 0
+}

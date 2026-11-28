@@ -1,0 +1,34 @@
+// C.1: a loop guarded by `peek(p) == 43 or peek(p) == 45` ranks by p.src.len - p.pos. The second
+// peek's block does not dominate the `or`'s join, so its call is stated only inside the join's
+// disjunct for the path through it, where peek's claim (`pre(p.pos) - pre(p.src) <= -1 where ret
+// >= 1`, a disjunction) could not be said: the disjunct is now SPLIT, once with `ret <= 0` and once
+// with the claim's sum. A call's claims of one `when` are one disjunction, stated once a call, and a
+// back edge whose cases multiply past the flattening room is flattened whole first, its dead
+// choices dropped: before, the `or`'s join was dropped for room, and with it which peek matched.
+type P {
+    src u8[]
+    pos usize
+    err bool
+}
+
+func peek(p P) u8 {
+    if p.pos < p.src.len { return p.src[p.pos] }
+    return 0
+}
+
+func signs(var p P) i64 {
+    var v i64 = 0
+    while (peek(p) == 43 or peek(p) == 45) and !p.err {
+        var op = peek(p)
+        p.pos = p.pos + 1
+        if op == 43 { v = v +| 1 } else { v = v -| 1 }
+    }
+    return v
+}
+
+func main() i32 {
+    var p = P("++-+a", 0, false)
+    if signs(var p) != 2 { return 1 }
+    if p.pos != 4 { return 2 }
+    return 0
+}

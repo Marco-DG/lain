@@ -98,7 +98,13 @@ struct IrFunc; struct IrType;
 // instance: it holds where g <= k or the sum holds, a prefix `for each k < g`. gen.h states and
 // owes them; nothing here is believed.
 enum { JCLAIM_RET = -1, JKEY_RET = -2, JCLAIM_MAXT = 4 };
-// JTERM_ENTRY: an integer cell's version on the claim's loop's single entry edge (fixed in the loop)
+// A PART key (C.1), at a cut point: field fld (0..255) of the function's reference parameter number
+// pi (0-based), key = JKEY_PART_BASE - (pi * 256 + fld), for a field no address in the function
+// names (its cell is gen.h's, the field of a `var` struct handed to a call): `len(p.src) -
+// entry(p.src) = 0` at a loop that reaches p.src only through calls.
+enum { JKEY_PART_BASE = -1000 };
+// JTERM_ENTRY: an integer cell's version on the claim's loop's single entry edge (fixed in the loop),
+// or a slice cell's, by its length (C.1: `len(p.src) - entry(p.src) = 0`, a loop that keeps it)
 // JTERM_HEAD: an integer cell's version at the header of the innermost loop around the claim's
 // block, the block's own loop excluded: what the cell held as the current trip of that loop began
 // (fixed in the trip; `head(i)` beside `i` at a join or an inner loop's header).
@@ -268,6 +274,10 @@ typedef struct {
     // g42: every VC and path built from now on with every dominating fact and join and the
     // congruences (the judge's second decision's VCs), until called with false
     void (*allrel)(void *ctx, bool on);
+    // C.1: every VC and path built from now on SPLITS a join's disjunct at a call's guarded `when`
+    // claim (D and `not when` | D and the claim's sums), as a VC built with allrel does, until called
+    // with false
+    void (*split)(void *ctx, bool on);
 } JudgeGen;
 
 #endif // LAIN_JUDGE_FORMAT_H

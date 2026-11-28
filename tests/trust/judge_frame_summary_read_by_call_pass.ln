@@ -1,0 +1,35 @@
+// C.1: a field the loop reads only through a CALL is a quantity a ranking may name. `skip_plus`
+// never loads p.src and nothing in its loop may write it: only peek(p) reads it, and peek's claim
+// says `p.pos < p.src.len` where it returns a byte above 0. A cell the loop only reads has one
+// version on every trip; a call handed its root now reads it as a load does, so the loop ranks by
+// p.src.len - p.pos (a loop of no field load had no pair for p.src, and no measure).
+type P {
+    src u8[]
+    pos usize
+}
+
+func peek(p P) u8 {
+    if p.pos < p.src.len { return p.src[p.pos] }
+    return 0
+}
+
+func clamp(v i64) i64 {
+    if v > 1000 or v < -1000 { return 0 }
+    return v
+}
+
+func skip_plus(var p P) i64 {
+    var v i64 = 0
+    while peek(p) == 43 {
+        p.pos = p.pos + 1
+        v = clamp(v + 1)
+    }
+    return v
+}
+
+func main() i32 {
+    var p = P("+++a", 0)
+    if skip_plus(var p) != 3 { return 1 }
+    if p.pos != 3 { return 2 }
+    return 0
+}

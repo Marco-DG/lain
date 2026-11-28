@@ -44,6 +44,7 @@ typedef struct {
     const char **rkstage;                // with fd_track_stages: the stage that ranked each (a label)
     struct FdMemo *memo;                 // during a call: the solver's answers by VC (fd_implied)
     bool keep_dead;                      // fd_loop_from keeps the paths the solver refutes (f64)
+    bool flat_whole, flat_dropped;       // C.1: every case asked, the product whole; a build dropped one
     bool flat_conj;                      // fd_loop_from keeps each path's conjunctive facts alone (f85)
     // during B1's last round: the guarded return claims every claim VC states at its calls (gc)
     const JGuardClaim *hgc; int32_t nhgc;
@@ -435,6 +436,7 @@ static int32_t houdini_module(JFinder *F, JClaim *cl, int32_t nc, int32_t nold, 
 // candidate, which costs precision only. Nothing here is believed: a ranking claim is owed on every
 // back edge, and a relation is a candidate Houdini keeps only if it is inductive.
 #define FD_MAXFLAT 32
+#define FD_FLAT_TRY (4 * FD_MAXFLAT)              // a product flattened whole first (its dead choices go)
 #define FD_MAXEDGES 64                      // a recursion cycle's calls, ranked jointly (fd_rank_cycle)
 typedef struct { JCons c; int32_t *v; } FdCons;              // a constraint over a raw path's variables
 typedef struct { bool disj, claim, upto, wrap; FdCons c; FdCons *dc; int32_t *dn; int32_t nd; } FdHyp;   // dn[k]: disjunct k's size; claim: a kept claim's; upto: a guarded EACH claim's cases; wrap: a wrapping operation's cases
@@ -697,15 +699,25 @@ static bool fd_loop_from(JFinder *F, IrFunc *f, int32_t H, const JPaths *Pp, FdL
                 for (int32_t d = 0; d < hy->ndis; d++) if (hy->dis[d].nc > mx) mx = hy->dis[d].nc;
                 JHyp *ph = malloc(sizeof *ph * (size_t)(ncj + mx + 1));
                 int32_t live = -1, nlive = 0;
-                for (int32_t d = 0; ph && d < hy->ndis && nlive < 2; d++) {
+                uint8_t *alive = hy->ndis >= 3 && F->flat_whole ? fd_bump(L, (size_t)hy->ndis) : NULL;   // every case asked
+                for (int32_t d = 0; ph && d < hy->ndis && (nlive < 2 || alive); d++) {
                     int32_t m = 0;
                     for (int32_t h2 = 0; h2 < v->nhyps; h2++) if (!v->hyps[h2].disj) ph[m++] = v->hyps[h2];
                     for (int32_t c = 0; c < hy->dis[d].nc; c++) { memset(&ph[m], 0, sizeof ph[m]); ph[m].cons = hy->dis[d].c[c]; ph[m].origin = "case"; m++; }
                     JVc q = *v; q.hyps = ph; q.nhyps = m;
                     memset(&q.goal, 0, sizeof q.goal); q.goal.op = J_LE; fd_jint(&q.goal.rhs, -1);
-                    if (lia_solve(&q, dlim, F->work, F->worksz).k != J_ANS_CERT) { live = d; nlive++; }
+                    if (lia_solve(&q, dlim, F->work, F->worksz).k != J_ANS_CERT) { if (nlive == 0) live = d; nlive++; if (alive) alive[d] = 1; }
                 }
                 free(ph);
+                if (ph && alive && nlive >= 2 && nlive < hy->ndis) {   // the live cases only, in order
+                    int32_t od = 0, oc = 0;
+                    for (int32_t d = 0, off = 0; d < hy->ndis; off += hy->dis[d].nc, d++) {
+                        if (!alive[d]) continue;
+                        for (int32_t c = 0; c < hy->dis[d].nc; c++) o->dc[oc + c] = o->dc[off + c];
+                        o->dn[od++] = hy->dis[d].nc; oc += hy->dis[d].nc;
+                    }
+                    o->nd = od;
+                }
                 if (nlive == 1) {                            // decided: that case alone, flattened as one
                     int32_t off = 0;
                     for (int32_t d = 0; d < live; d++) off += o->dn[d];
@@ -840,6 +852,22 @@ static bool fd_loop_from(JFinder *F, IrFunc *f, int32_t H, const JPaths *Pp, FdL
         uint8_t *ispost = fd_bump(L, (size_t)(w->nv ? w->nv : 1)), *capped = fd_bump(L, (size_t)(w->nh ? w->nh : 1));
         if (!ispost || !capped) return false;
         for (int32_t q = 0; q < npk; q++) if (w->post[q] >= 0 && w->post[q] < w->nv && w->post[q] != w->pre[q]) ispost[w->post[q]] = 1;
+        // the product WHOLE first, where it is above the room and at most FD_FLAT_TRY: its dead
+        // choices go below, and if its live ones still pass FD_MAXFLAT this raw path is taken back
+        // and its disjunctions dropped to the room, as before (C.1)
+        int64_t prod0 = 1;
+        for (int32_t h = 0; h < w->nh; h++) if (w->h[h].disj && !skip[h]) { prod0 *= w->h[h].nd; if (prod0 > (int64_t)1 << 30) prod0 = (int64_t)1 << 30; }
+        uint8_t *skip0 = fd_bump(L, (size_t)(w->nh ? w->nh : 1));
+        if (!skip0) return false;
+        memcpy(skip0, skip, (size_t)w->nh);
+        int32_t np0 = L->npaths, ndead0 = ndead; char *cur0 = L->cur;
+        for (int tryn = prod0 > left && prod0 <= FD_FLAT_TRY && !F->flat_conj && F->flat_whole ? 0 : 1; tryn < 2; tryn++) {
+        int32_t room = tryn == 0 ? FD_FLAT_TRY : left;
+        bool over = false;
+        if (tryn == 1 && (L->npaths != np0 || L->cur != cur0)) {   // the whole product's try, taken back
+            memcpy(skip, skip0, (size_t)w->nh); memset(capped, 0, (size_t)w->nh);
+            L->npaths = np0; ndead = ndead0; L->cur = cur0;
+        }
         for (;;) {
             int64_t prod = 1; int32_t widest = -1, widest_pre = -1;
             for (int32_t h = 0; h < w->nh; h++) {
@@ -856,13 +884,13 @@ static bool fd_loop_from(JFinder *F, IrFunc *f, int32_t H, const JPaths *Pp, FdL
                         }
                 if (!post && (widest_pre < 0 || o->nd > w->h[widest_pre].nd)) widest_pre = h;
             }
-            if (prod <= left) { nchoice = (int32_t)prod; break; }
+            if (prod <= room) { nchoice = (int32_t)prod; break; }
             int32_t dropped = widest_pre >= 0 ? widest_pre : widest;   // one is set: prod > left >= 0 needs one
-            skip[dropped] = 1; capped[dropped] = 1;
+            skip[dropped] = 1; capped[dropped] = 1; F->flat_dropped = true;
         }
         if (nchoice < 1) return false;
         for (int32_t ch = 0; ch < nchoice; ch++) {
-            if (L->npaths == FD_MAXFLAT) return false;
+            if (L->npaths == FD_MAXFLAT) { if (tryn == 0) { over = true; break; } return false; }
             int32_t nh = 0;
             for (int32_t h = 0; h < w->nh; h++) nh += 1;
             int32_t extra = 0, rest = ch;
@@ -948,6 +976,8 @@ static bool fd_loop_from(JFinder *F, IrFunc *f, int32_t H, const JPaths *Pp, FdL
             for (int32_t z = 0; z < L->npaths && !dup; z++) dup = L->edge[z] == w->from && fd_same_path(L->paths[z], vc);
             if (dup) continue;
             L->paths[L->npaths] = vc; L->edge[L->npaths] = w->from; L->wrapped[L->npaths] = wraps; L->npaths++;
+        }
+        if (!over) break;
         }
     }
     L->dead = L->npaths == 0 && ndead > 0;
@@ -3714,12 +3744,23 @@ static bool fd_frame_push(JCand **cd, int32_t *ncd, int32_t *ccd, IrFunc *f, int
     for (int32_t k = 0; k < nt; k++) { c->c.key[k] = key[k]; c->c.tk[k] = tk[k]; c->c.fld[k] = fld[k]; c->c.coef[k] = coef[k]; }
     return true;
 }
+// Are two FIELD_PTR results one field of one base (the same value, the same index)?
+static bool fd_same_field_addr(IrFunc *f, int32_t a, int32_t b) {
+    IrInstr *x = NULL, *y = NULL;
+    for (IrBlock *bb = f->blocks; bb && !(x && y); bb = bb->next)
+        for (IrInstr *i = bb->instrs; i; i = i->next) {
+            if (i->result && i->result->id == a) x = i;
+            if (i->result && i->result->id == b) y = i;
+        }
+    return x && y && x->op == IR_FIELD_PTR && y->op == IR_FIELD_PTR && x->n_operands >= 1 && y->n_operands >= 1 &&
+           x->operands[0] == y->operands[0] && x->aux.field_idx == y->aux.field_idx;
+}
 // Whether a function of the module calls f from inside one of its loops: where a frame summary can
 // keep a caller's loop invariant across the call (ring_buffer's pop). Called outside every loop, a
 // summary helps no invariant, and its candidates cost the callee's proof: zune.ln's convert_days
 // (`var t SystemTime`, four fields: 24 candidates, each bounded over its loop's VCs), which main
 // calls once, took the finder 162e6 -> 226e6 operations (+40%, 10.5 -> 15.6 s; TCW).
-static bool fd_called_in_loop(const JFinder *F, const IrFunc *f) {
+static bool fd_called_in_loop_direct(const JFinder *F, const IrFunc *f) {
     for (IrFunc *g = F->mod; g; g = g->next) {
         if (g->is_extern || !g->entry || !fd_same_module(g, f)) continue;
         FdNest NN; memset(&NN, 0, sizeof NN);
@@ -3732,6 +3773,42 @@ static bool fd_called_in_loop(const JFinder *F, const IrFunc *f) {
         if (hit) return true;
     }
     return false;
+}
+// C.1: ...or called, anywhere, by a function that is (transitively). A summary of g that a caller's
+// loop needs rests on the summaries of g's own callees: `prim(var p)` in term's loop keeps p.src
+// and never lowers p.pos only if prim2(var p), which prim calls once, is known to. The set is the
+// closure of the directly-called-in-a-loop functions over the call graph, computed once per module.
+#define FD_CIL_MAX 4096
+static const IrFunc *fd_cil_mod; static const IrFunc *fd_cil_fn[FD_CIL_MAX]; static uint8_t fd_cil_in[FD_CIL_MAX];
+static int32_t fd_cil_n = -1;
+static bool fd_called_in_loop(const JFinder *F, const IrFunc *f) {
+    bool same = fd_cil_mod == F->mod && fd_cil_n >= 0;      // the memo is this module's: its functions, in order
+    int32_t k = 0;
+    for (const IrFunc *g = F->mod; g && same; g = g->next, k++) same = k < fd_cil_n && fd_cil_fn[k] == g;
+    if (!same || k != fd_cil_n) {
+        fd_cil_mod = F->mod; fd_cil_n = 0;
+        for (IrFunc *g = F->mod; g && fd_cil_n < FD_CIL_MAX; g = g->next) {
+            fd_cil_fn[fd_cil_n] = g;
+            fd_cil_in[fd_cil_n++] = !g->is_extern && g->entry && fd_called_in_loop_direct(F, g);
+        }
+        if (fd_cil_n == FD_CIL_MAX) { fd_cil_n = -1; fd_cil_mod = NULL; return true; }   // too many to ask: as before
+        for (bool grew = true; grew; ) {                       // a callee of a member is a member
+            grew = false;
+            for (int32_t a = 0; a < fd_cil_n; a++) {
+                const IrFunc *g = fd_cil_fn[a];
+                if (!fd_cil_in[a] || g->is_extern || !g->entry) continue;
+                for (IrBlock *b = g->blocks; b; b = b->next)
+                    for (IrInstr *i = b->instrs; i; i = i->next) {
+                        IrFunc *h = i->op == IR_CALL ? fd_callee(F, i) : NULL;
+                        if (!h || !fd_same_module(h, g)) continue;
+                        for (int32_t c = 0; c < fd_cil_n; c++)
+                            if (fd_cil_fn[c] == h && !fd_cil_in[c]) { fd_cil_in[c] = 1; grew = true; }
+                    }
+            }
+        }
+    }
+    for (int32_t a = 0; a < fd_cil_n; a++) if (fd_cil_fn[a] == f) return fd_cil_in[a];
+    return fd_called_in_loop_direct(F, f);
 }
 static bool fd_frame_candidates(const JFinder *F, IrFunc *f, JCand **cd, int32_t *ncd, int32_t *ccd) {
     if (!fd_called_in_loop(F, f)) return true;
@@ -3772,6 +3849,10 @@ static bool fd_frame_candidates(const JFinder *F, IrFunc *f, JCand **cd, int32_t
             for (int sd = 1; sd >= -1; sd -= 2) {                // post - pre, each side
                 int16_t fld[3] = { parts[q], parts[q], 0 };
                 int coef[3] = { sd, -sd, 0 };
+                // ...and FIXED at 0 (never rises, never falls), for a recursion's members to be
+                // proposed together: a bounded one rests on summaries not yet verified (C.1)
+                if (!fd_frame_push(cd, ncd, ccd, f, 2, key, tk, fld, coef, 1)) return false;
+                (*cd)[*ncd - 1].c.rhs = 0; (*cd)[*ncd - 1].fixed = true;
                 if (!fd_frame_push(cd, ncd, ccd, f, 2, key, tk, fld, coef, span + 1)) return false;
                 for (int r = 0; r < nr; r++)                      // ...+- the result, each side
                     for (int sr = 1; sr >= -1; sr -= 2) {
@@ -4760,6 +4841,65 @@ static bool fd_karr_candidates(JFinder *F, IrFunc *f, int32_t H, const JClaim *a
 // own step keeps (HeizmannHoenickeLeikePodelski-ATVA2013-Fig5: y = (y + 1) / 2 from 2 keeps y >= 1,
 // and x - y then falls) has no comparison in the program to start from, and fd_iter_bound's
 // iteration from no bound finds none: y' = (y + 1) / 2 is unbounded below until y is.
+// C.1: a loop that keeps a slice field's length (term's loop over p, calling primary and skip, each
+// of which keeps p.src's length by its frame summary): at each header, for each slice cell named
+// through a field address that the header makes a version of, and whose ENTRY term the generator
+// takes, len(x) - entry(x) <= 0 and its negation, fixed. Only in the frame closure (a function some
+// caller's loop needs a summary of): elsewhere no summary reads it.
+static bool fd_slice_entry_candidates(JFinder *F, IrFunc *f, const JClaim *as, int32_t nv, JClaim **cl, int32_t *nc, int32_t *ccl) {
+    if (!fd_called_in_loop(F, f)) return true;
+    char err[200];
+    for (IrBlock *h = f->blocks; h; h = h->next) {
+        if (!h->is_loop_header) continue;
+        int32_t done[16]; int nd = 0;
+        for (IrBlock *b = f->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next) {
+                if (i->op != IR_FIELD_PTR || !i->result || !i->result->type || i->result->type->kind != IRT_PTR ||
+                    !i->result->type->elem || i->result->type->elem->kind != IRT_SLICE || nd >= 16) continue;
+                int32_t key = i->result->id;
+                int32_t keys[2] = { key, key }; uint8_t tk[2] = { JTERM_LEN, JTERM_ENTRY }, kind[2] = { 0, 0 };
+                if (!F->gen->term_kinds(F->gen->ctx, f, h->id, keys, tk, 2, kind, err, sizeof err)) continue;
+                if (kind[0] != 2 || kind[1] != 1) continue;
+                bool dup = false;                            // one cell, many addresses: its first only
+                for (int q = 0; q < nd && !dup; q++) dup = fd_same_field_addr(f, done[q], key);
+                if (dup) continue;
+                done[nd++] = key;
+                for (int sd = 1; sd >= -1; sd -= 2) {
+                    JClaim c; memset(&c, 0, sizeof c);
+                    c.blk = h->id; c.fn = f; c.nt = 2; c.rhs = 0;
+                    c.key[0] = key; c.tk[0] = JTERM_LEN; c.coef[0] = sd;
+                    c.key[1] = key; c.tk[1] = JTERM_ENTRY; c.coef[1] = -sd;
+                    if (!fd_push_claim(F, &c, as, nv, cl, nc, ccl)) return false;
+                }
+            }
+        // ...and a slice field of a `var` struct parameter no address here names, by its PART key
+        int32_t pi = 0;
+        for (IrParam *pp = f->params; pp; pp = pp->next, pi++) {
+            const IrType *pt = pp->value ? pp->value->type : NULL;
+            if (!pt || pt->kind != IRT_PTR || pt->is_raw || !pt->ptr_mut || !pt->elem || pt->elem->kind != IRT_STRUCT) continue;
+            for (int32_t k = 0; k < pt->elem->n_fields && k < 256 && pi < 64; k++) {
+                if (!pt->elem->fields[k] || pt->elem->fields[k]->kind != IRT_SLICE) continue;
+                bool named = false;                          // an address names it: offered above
+                for (IrBlock *b = f->blocks; b && !named; b = b->next)
+                    for (IrInstr *i = b->instrs; i && !named; i = i->next)
+                        named = i->op == IR_FIELD_PTR && i->n_operands >= 1 && i->operands[0] == pp->value && i->aux.field_idx == k;
+                if (named) continue;
+                int32_t key = JKEY_PART_BASE - (pi * 256 + k);
+                int32_t keys[2] = { key, key }; uint8_t tk[2] = { JTERM_LEN, JTERM_ENTRY }, kind[2] = { 0, 0 };
+                if (!F->gen->term_kinds(F->gen->ctx, f, h->id, keys, tk, 2, kind, err, sizeof err)) continue;
+                if (kind[0] != 2 || kind[1] != 1) continue;
+                for (int sd = 1; sd >= -1; sd -= 2) {
+                    JClaim c; memset(&c, 0, sizeof c);
+                    c.blk = h->id; c.fn = f; c.nt = 2; c.rhs = 0;
+                    c.key[0] = key; c.tk[0] = JTERM_LEN; c.coef[0] = sd;
+                    c.key[1] = key; c.tk[1] = JTERM_ENTRY; c.coef[1] = -sd;
+                    if (!fd_push_claim(F, &c, as, nv, cl, nc, ccl)) return false;
+                }
+            }
+        }
+    }
+    return true;
+}
 static bool fd_entry_candidates(JFinder *F, IrFunc *f, const JClaim *as, int32_t nv, JClaim **cl, int32_t *nc, int32_t *ccl) {
     char err[200];
     JSlot *s0 = NULL; int32_t ns = 0;
@@ -4943,6 +5083,25 @@ static bool fd_monotone_candidates(JFinder *F, IrFunc *f, const FdNest *N, const
                     all = lia_solve(&q, slim, F->work, F->worksz).k == J_ANS_CERT;
                 }
                 if (all) dir = sg;
+            }
+            bool callp = false;                              // the loop's body calls a function
+            if (!dir && fd_frame_cell(f, L.pkey[v]))
+                for (IrBlock *b = f->blocks; b && !callp; b = b->next) {
+                    bool inl = false;                        // b in h2's loop (N's row for h2)
+                    for (int32_t hh = 0; hh < N->nh && !inl; hh++)
+                        inl = N->hid[hh] == h2->id && b->id >= 0 && b->id < N->nbk && N->in[(size_t)hh * (size_t)N->nbk + (size_t)b->id];
+                    if (!inl) continue;
+                    for (IrInstr *i = b->instrs; i && !callp; i = i->next) callp = i->op == IR_CALL && fd_callee(F, i);
+                }
+            if (!dir && callp) {
+                for (int sg = 1; sg >= -1; sg -= 2) {
+                    JClaim c; memset(&c, 0, sizeof c);
+                    c.blk = h2->id; c.fn = f; c.nt = 2; c.rhs = 0;
+                    c.key[0] = L.pkey[v]; c.tk[0] = JTERM_VALUE; c.coef[0] = -sg;
+                    c.key[1] = L.pkey[v]; c.tk[1] = JTERM_ENTRY; c.coef[1] = sg;
+                    if (!fd_push_claim(F, &c, as, nv, cl, nc, ccl)) { free(L.mem); return false; }
+                }
+                continue;
             }
             if (!dir) continue;
             JClaim c; memset(&c, 0, sizeof c);               // +1: entry(v) - v <= 0; -1: v - entry(v) <= 0
@@ -5669,6 +5828,7 @@ static bool fd_fn_candidates(JFinder *F, IrFunc *f, FdNest *N, const JClaim *as,
     if (round == 1 && !fd_rate_candidates(F, f, as, nv, cl, nc, ccl)) return false;
     if (!fd_each_candidates(F, f, N, as, nv, cl, nc, ccl)) return false;
     if (!fd_entry_candidates(F, f, as, nv, cl, nc, ccl)) return false;
+    if (!fd_slice_entry_candidates(F, f, as, nv, cl, nc, ccl)) return false;
     if (!fd_sentinel_candidates(F, f, N, as, nv, cl, nc, ccl)) return false;
     if (!fd_sum_entry_candidates(F, f, as, nv, cl, nc, ccl)) return false;
     for (IrBlock *kb = f->blocks; kb; kb = kb->next)
@@ -5676,11 +5836,16 @@ static bool fd_fn_candidates(JFinder *F, IrFunc *f, FdNest *N, const JClaim *as,
     fd_nest_free(N);
     return true;
 }
+// A return claim that names a var parameter's part (POST or PRE): a frame summary (s15)
+static bool fd_frame_claim(const JClaim *c) {
+    for (int k = 0; k < c->nt; k++) if (c->tk[k] == JTERM_POST || c->tk[k] == JTERM_PRE) return true;
+    return false;
+}
 static JClaim *finder_propose_run(JFinder *F, int32_t *ncl) {
     IrFunc *mod = F->mod;
     JClaim *cl = NULL, *as = NULL;
     JCand *cd = NULL;
-    int32_t nc = 0, ccl = 0, nv = 0, ncd = 0, ccd = 0;
+    int32_t nc = 0, ccl = 0, nv = 0, ncd = 0, ccd = 0, nv_last = 0;
     FdNest N; memset(&N, 0, sizeof N);                       // the current function's loops
     *ncl = 0;
     F->oom = false;
@@ -5720,11 +5885,73 @@ static JClaim *finder_propose_run(JFinder *F, int32_t *ncl) {
             if (lost) { memcpy(cl, as, sizeof *cl * (size_t)nv); kept = nv; }   // cl holds nc >= nv
         }
         bool grew = kept > nv;
+        nv_last = nv;                                        // C.1: the claims new this round start here
         free(as); as = malloc(sizeof *as * (size_t)(kept ? kept : 1));
         if (!as) goto oom;
         memcpy(as, cl, sizeof *as * (size_t)kept);
         nv = kept;
         if (!grew) break;
+    }
+    // C.1: SUMMARY ROUNDS, after the module's: callers of the functions whose FRAME summaries grew
+    // (a claim about the result alone is stated at its calls in the round that verified it; a caller
+    // proposed again for one cost isqrt.ln's main 155e6 -> 281e6 operations for nothing)
+    {
+        int32_t nfn = 0;
+        for (IrFunc *f = mod; f; f = f->next) nfn++;
+        uint8_t *grown = calloc((size_t)(nfn ? nfn : 1), 1), *mark = calloc((size_t)(nfn ? nfn : 1), 1);
+        if (!grown || !mark) { free(grown); free(mark); goto oom; }
+        int32_t fk = -1;
+        for (IrFunc *f = mod; f; f = f->next) {              // first: a return claim new in the last round
+            fk++;
+            for (int32_t k = nv_last; k < nv && !grown[fk]; k++) grown[fk] = as[k].blk == JCLAIM_RET && as[k].fn == f && fd_frame_claim(&as[k]);
+        }
+        for (int sr = 0; sr < 6; sr++) {
+            bool any = false;
+            fk = -1;
+            for (IrFunc *g = mod; g; g = g->next) {
+                fk++; mark[fk] = 0;
+                if (g->is_extern || !g->entry) continue;
+                for (IrBlock *b = g->blocks; b && !mark[fk]; b = b->next)
+                    for (IrInstr *i = b->instrs; i && !mark[fk]; i = i->next) {
+                        const IrFunc *h = i->op == IR_CALL ? fd_callee(F, i) : NULL;
+                        int32_t hk = 0;
+                        for (IrFunc *q = mod; h && q && q != h; q = q->next) hk++;
+                        mark[fk] = h && h != g && hk < nfn && grown[hk];
+                    }
+                any |= mark[fk];
+            }
+            if (!any) break;
+            if (nv > ccl) { JClaim *x = realloc(cl, sizeof *x * (size_t)nv); if (!x) { free(grown); free(mark); goto oom; } cl = x; ccl = nv; }
+            if (nv) memcpy(cl, as, sizeof *cl * (size_t)nv);
+            nc = nv;
+            fk = -1;
+            for (IrFunc *f = mod; f; f = f->next) {
+                fk++;
+                if (!mark[fk]) continue;
+                if (!fd_fn_candidates(F, f, &N, as, nv, 1, &cd, &ncd, &ccd, &cl, &nc, &ccl)) { free(grown); free(mark); goto oom; }
+            }
+            if (nc == nv) break;                             // nothing new to verify
+            fd_meter_to(NULL, false);
+            int32_t kept = houdini_module(F, cl, nc, nv, mark);
+            if (kept < 0) { free(grown); free(mark); goto oom; }
+            bool all = kept >= nv;                           // the claims kept before lead, all of them
+            for (int32_t k = 0; k < nv && all; k++) all = fd_claim_same(&cl[k], &as[k]);
+            if (!all || kept == nv) break;
+            memset(grown, 0, (size_t)(nfn ? nfn : 1));
+            bool gr = false;
+            for (int32_t k = nv; k < kept; k++) {
+                if (cl[k].blk != JCLAIM_RET || !fd_frame_claim(&cl[k])) continue;
+                int32_t hk = 0;
+                for (IrFunc *q = mod; q && q != cl[k].fn; q = q->next) hk++;
+                if (hk < nfn) { grown[hk] = 1; gr = true; }
+            }
+            free(as); as = malloc(sizeof *as * (size_t)kept);
+            if (!as) { free(grown); free(mark); goto oom; }
+            memcpy(as, cl, sizeof *as * (size_t)kept);
+            nv = kept;
+            if (!gr) break;
+        }
+        free(grown); free(mark);
     }
     fd_meter_to(NULL, false);
     if (!fd_guarded_claims(F, as, nv)) goto oom;
@@ -5795,6 +6022,7 @@ static JClaim *finder_propose_run(JFinder *F, int32_t *ncl) {
         for (IrBlock *b = f->blocks; b; b = b->next) {
             if (!b->is_loop_header) continue;
             FdLoop L; JRank r;
+            F->flat_dropped = false;
             bool built = fd_loop_build(F, f, b->id, as, nv, &L);
             bool got = built && fd_rank(F, f, b->id, &L, &r);
             const char *stage = fd_stage;
@@ -5871,6 +6099,25 @@ static JClaim *finder_propose_run(JFinder *F, int32_t *ncl) {
                 uint64_t used = share - ls_meter_left;
                 ls_meter_left = left0 - used;
                 free(AL.mem);
+            }
+            // ...then (C.1) the same cascade over paths built WHOLE (flat_whole: every case of a
+            // disjunction of 3+ asked and only the live kept; a product past the room flattened whole
+            // first, its dead choices dropped), only where a build of this header dropped a
+            // disjunction for room and nothing above ranked, within an eighth of what is left: the
+            // questions cost utf8 +68% asked everywhere
+            if (!got && built && !F->oom && F->flat_dropped) {
+                FdLoop WL; memset(&WL, 0, sizeof WL);
+                uint64_t left0 = ls_meter_left, share = ls_meter_left / 8;
+                ls_meter_left = share;
+                F->flat_whole = true;
+                if (F->gen->split) F->gen->split(F->gen->ctx, true);   // and the guarded claims' splits
+                bool wb = fd_loop_build(F, f, b->id, as, nv, &WL);
+                if (wb && fd_rank(F, f, b->id, &WL, &r)) { got = true; stage = "whole"; }
+                if (F->gen->split) F->gen->split(F->gen->ctx, false);
+                F->flat_whole = false;
+                uint64_t used = share - ls_meter_left;
+                ls_meter_left = left0 - used;
+                free(WL.mem);
             }
             // ...then a disjunctive transition invariant (g37), once per loop: not among fd_rank's
             // templates, which every fd_rank asks again (karr-late's included), and only where nothing

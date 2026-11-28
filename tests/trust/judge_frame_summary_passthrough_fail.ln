@@ -1,0 +1,30 @@
+// EXPECT: [E011]
+// A pass-through callee's summary is the callee's: `pass` hands p to `back`, which LOWERS p.pos, so
+// no summary says pass never lowers it, and run's loop (p.pos + 1, then pass) never ends for "ab"
+// from p.pos = 1. The cells a passed `var` parameter now has (judge_frame_summary_passthrough_pass.ln)
+// are written by the call like any other.
+type P {
+    src u8[]
+    pos usize
+}
+
+func back(var p P) {
+    if p.pos > 0 { p.pos = p.pos - 1 }
+}
+
+func pass(var p P) {
+    back(var p)
+}
+
+func run(var p P) {
+    while p.pos < p.src.len {
+        p.pos = p.pos + 1
+        pass(var p)
+    }
+}
+
+func main() i32 {
+    var p = P("ab", 1)
+    run(var p)
+    return 0
+}

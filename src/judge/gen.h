@@ -667,6 +667,17 @@ static bool jg_field_at(JG *g, int32_t c, int32_t *root, int32_t *k) {
     *root = r; *k = (int32_t)kk;
     return true;
 }
+// A `var` struct parameter (a checked mutable pointer to a struct, a root) that some call of the
+// function is handed (C.1): its fields are cells even where no address names them.
+static bool jg_handed_struct(JG *g, IrValue *v) {
+    if (!v || v->id < 0 || v->id >= g->nv || g->aroot[v->id] != v->id || !v->type || v->type->kind != IRT_PTR ||
+        v->type->is_raw || !v->type->ptr_mut || !v->type->elem || v->type->elem->kind != IRT_STRUCT) return false;
+    for (IrBlock *b = g->f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next)
+            if (i->op == IR_CALL)
+                for (int k = 0; k < i->n_operands; k++) if (i->operands[k] == v) return true;
+    return false;
+}
 static bool jg_cells(JG *g) {
     IrFunc *f = g->f;
     int32_t nv = g->nv;
@@ -817,6 +828,8 @@ static bool jg_cells(JG *g) {
     for (int32_t r = 0; r < g->nrpo; r++)
         for (IrInstr *i = g->blk[g->rpo[r]]->instrs; i; i = i->next)
             if (jg_syn_array(g, i)) nsyn += (int32_t)i->aux.alloca_ty->array_len;
+    for (IrParam *p = f->params; p; p = p->next)               // ...and the handed fields below, at most
+        if (jg_handed_struct(g, p->value)) nsyn += p->value->type->elem->n_fields;
     int32_t ncap = nv + nsyn ? nv + nsyn : 1;
     if (!(g->cellv = JG_NEW(g, IrValue *, ncap)) || !(g->croot = JG_NEW(g, int32_t, ncap)) ||
         !(g->cpath = JG_NEW(g, const char *, ncap)) || !(g->cty = JG_NEW(g, const IrType *, ncap)) ||
@@ -859,6 +872,31 @@ static bool jg_cells(JG *g) {
                 g->cell[id] = c;
             }
         }
+    // C.1: each integer or slice field of a `var` struct parameter handed to a call, where no address
+    // names it: a location the call writes (jg_havoc_root over the root it is handed) and a frame
+    // summary's PRE and POST terms name (jb_ret_term looks a part up by root and path). No address:
+    // no key, as an element no address names (csyn, coff -1: no element either).
+    for (IrParam *p = f->params; p; p = p->next) {
+        if (!jg_handed_struct(g, p->value)) continue;
+        int32_t id = p->value->id;
+        const IrType *st = p->value->type->elem;
+        for (int32_t k = 0; k < st->n_fields; k++) {
+            const IrType *ft = st->fields[k];
+            if (!ft || (!jg_is_int(ft) && ft->kind != IRT_SLICE)) continue;
+            char pth[32]; snprintf(pth, sizeof pth, ".%lld", (long long)k);
+            bool have = false;
+            for (int32_t c2 = 0; c2 < g->ncells && !have; c2++) have = g->croot[c2] == id && !strcmp(g->cpath[c2], pth);
+            if (have) continue;
+            int32_t c = g->ncells++;
+            char *ps = JG_NEW(g, char, strlen(pth) + 1), nm[64];
+            snprintf(nm, sizeof nm, "%%s%lld%s", (long long)id, pth);
+            char *s2 = JG_NEW(g, char, strlen(nm) + 1);
+            if (!ps || !s2) return jg_fail(g, "out of memory");
+            strcpy(ps, pth); strcpy(s2, nm);
+            g->cellv[c] = p->value; g->croot[c] = id; g->cpath[c] = ps; g->cty[c] = ft; g->cname[c] = s2;
+            g->csyn[c] = 1; g->coff[c] = -1;
+        }
+    }
     for (int32_t r = 0; r < g->nrpo; r++)                       // the elements no address names
         for (IrInstr *i = g->blk[g->rpo[r]]->instrs; i; i = i->next) {
             if (!jg_syn_array(g, i)) continue;
@@ -991,6 +1029,11 @@ static bool jg_cells(JG *g) {
 
 // ── one VC ─────────────────────────────────────────────────────────────────────────────────
 typedef struct { int32_t var; __int128 c; } JLT;
+// A guarded claim's `not when | sums` at a call inside a join's disjunct (jb_split): the disjunct is
+// stated once with `not when` and once with the sums. One per call and `when`.
+enum { JSPLIT_MAX = 3, JSPLIT_MAXC = 4 };
+static bool jg_force_split;                // JudgeGen.split: splits in every VC and path (else allrel's only)
+typedef struct { int32_t code; int32_t gi[JSPLIT_MAXC]; JCons nw, cc[JSPLIT_MAXC]; int32_t ncc; } JSplit;
 typedef struct {
     JG *g; int32_t blk, idx;                 // the obligation's point
     int32_t *vval, *vver, *vlen, *vlenv;     // var of a value, a version, a slice's length, a version's; -1 none
@@ -1008,6 +1051,9 @@ typedef struct {
     // dominate the join is LOCAL to a path: on another path it is stale, so its facts may only be
     // stated inside this disjunct, never as hypotheses of their own.
     int32_t jS; JCons *sink; int32_t nsink, csink; int32_t *dsc; int32_t dgen;
+    JSplit *spl; int32_t nspl;               // the current disjunct's splits (jb_split)
+    int32_t *gsd, ngsd, cgsd;                // VC-wide: the (guarded claim, call) pairs stated, two a pair
+    int32_t *gwh, ngw, cgw;                  // VC-wide: each group's call, first claim and hypothesis, three
     int32_t to;                              // a claim's obligation: the edge's target block; else -1
     int32_t *jhyp, *jblk, **jpred; int32_t njr, cjr;
     bool allrel;                   // a goal of no variable that is false: every dominating fact is about it   // R7 hypotheses: index, join, disjuncts' predecessors
@@ -1895,9 +1941,40 @@ static bool jg_uns(const IrType *t) { return t && (t->kind == IRT_BOOL || (t->ki
 // A claim's term as a VC variable: a cell is its version in `row` (a block's entry state, or the
 // exit state of the predecessor an obligation is owed at), any other id that SSA value; of kind
 // JTERM_LEN, the length of that slice version or value.
+// A claim key's cell: a value id's (g->cell), or a PART key's (format.h: field fld of reference
+// parameter pi, the cell of root pi and path ".fld"); -1 where it names none.
+static int32_t jg_key_cell(JG *g, int32_t key) {
+    if (key >= 0 && key < g->nv) return g->cell[key];
+    if (key > JKEY_PART_BASE) return -1;
+    int32_t d = JKEY_PART_BASE - key, pi = d / 256, fld = d % 256;
+    IrParam *p = g->f->params;
+    for (int32_t q = 0; q < pi && p; q++) p = p->next;
+    if (!p || !p->value || p->value->id < 0 || p->value->id >= g->nv || g->aroot[p->value->id] != p->value->id) return -1;
+    char pth[16]; snprintf(pth, sizeof pth, ".%d", (int)fld);
+    for (int32_t c = 0; c < g->ncells; c++) if (g->croot[c] == p->value->id && !strcmp(g->cpath[c], pth)) return c;
+    return -1;
+}
+// The key a claim or a ranking names cell c by (jg_key_cell's inverse): an address's value id; for a
+// field of a `var` struct handed to a call that no address names (gen.h's, csyn with coff -1), its
+// PART key; -1 for an element no address names (its key would be its array's root).
+static int32_t jg_cell_key(JG *g, int32_t c) {
+    if (c < 0 || c >= g->ncells || !g->cellv[c]) return -1;
+    if (!g->csyn[c]) return g->cellv[c]->id;
+    if (g->coff[c] != -1 || !g->cpath[c] || g->cpath[c][0] != '.') return -1;
+    int32_t pi = 0;
+    IrParam *p = g->f->params;
+    while (p && p->value != g->cellv[c]) { p = p->next; pi++; }
+    char *e = NULL;
+    long fld = strtol(g->cpath[c] + 1, &e, 10);
+    if (!p || !e || *e || fld < 0 || fld > 255 || pi > 63) return -1;
+    int32_t key = JKEY_PART_BASE - (pi * 256 + (int32_t)fld);
+    return jg_key_cell(g, key) == c ? key : -1;
+}
 static int32_t jb_term(JB *B, int32_t key, uint8_t tk, const int32_t *row) {
     JG *g = B->g;
-    if (g->cell[key] >= 0) return tk == JTERM_LEN ? jb_cell_len(B, row[g->cell[key]]) : jb_ver(B, row[g->cell[key]]);
+    int32_t kc = jg_key_cell(g, key);
+    if (kc >= 0) return tk == JTERM_LEN ? jb_cell_len(B, row[kc]) : jb_ver(B, row[kc]);
+    if (key < 0 || key >= g->nv) { B->fail = true; return 0; }        // a part no cell answers: refused before
     return tk == JTERM_LEN ? jb_len(B, jg_value(g, key)) : jb_val(B, jg_value(g, key));
 }
 // Loop header H's ENTRY predecessor: its one predecessor that is no back edge (both arms of one
@@ -1919,10 +1996,12 @@ static int32_t jg_entry_pred(JG *g, int32_t H) {
 static bool jg_loop_header(JG *g, int32_t b);
 // Can an ENTRY term over `key` be stated at H: an integer cell, H a loop header with one entry
 // predecessor E, the cell with a version where E ends.
+// ...of an integer cell, or of a slice cell, whose ENTRY term is its length (C.1, jb_cterm)
 static bool jg_entry_ok(JG *g, int32_t H, int32_t key) {
-    if (key < 0 || key >= g->nv || g->cell[key] < 0 || !jg_is_int(g->cty[g->cell[key]]) || !jg_loop_header(g, H)) return false;
+    int32_t kc = jg_key_cell(g, key);
+    if (kc < 0 || !g->cty[kc] || (!jg_is_int(g->cty[kc]) && g->cty[kc]->kind != IRT_SLICE) || !jg_loop_header(g, H)) return false;
     int32_t E = jg_entry_pred(g, H);
-    return E >= 0 && g->outstate[(size_t)E * (size_t)g->ncells + (size_t)g->cell[key]] >= 0;
+    return E >= 0 && g->outstate[(size_t)E * (size_t)g->ncells + (size_t)kc] >= 0;
 }
 // A COUNTER (spec 13's available fact 4, the range of `for i in lo..hi`; s22): cell c at loop
 // header H, H's HEAD version of it, whose version on H's one entry edge is an exact store of a value
@@ -2382,6 +2461,7 @@ static void jb_ghost_def(JB *B, int32_t x, IrInstr *d, int32_t id) {
     t[0].var = x; t[0].c = 1;
     jb_atom(B, jb_str(B, "def %%v%lld ghost", id, 0, 0), t, n + 1, J_EQ, k);
 }
+static int32_t jb_part_term(JB *B, int32_t ver);
 static int32_t jb_cterm(JB *B, int32_t key, uint8_t tk, const int32_t *row, int32_t H, int32_t arg) {
     JG *g = B->g;
     if (tk == JTERM_GHOST) {                                   // jg_ghost_ok has checked it
@@ -2393,8 +2473,8 @@ static int32_t jb_cterm(JB *B, int32_t key, uint8_t tk, const int32_t *row, int3
     if (tk == JTERM_HEAD)                                      // jg_claims_ok has checked b has one
         return jb_ver(B, g->instate[(size_t)jg_head_of(g, H) * (size_t)g->ncells + (size_t)g->cell[key]]);
     if (tk != JTERM_ENTRY) return jb_term(B, key, tk, row);
-    int32_t E = jg_entry_pred(g, H);
-    return jb_ver(B, g->outstate[(size_t)E * (size_t)g->ncells + (size_t)g->cell[key]]);
+    int32_t E = jg_entry_pred(g, H);                         // a slice cell's: its length (C.1)
+    return jb_part_term(B, g->outstate[(size_t)E * (size_t)g->ncells + (size_t)jg_key_cell(g, key)]);
 }
 // A cut-point claim of the function being generated (block ids are per function: another
 // function's claim at the same id is none of this one's).
@@ -2436,7 +2516,7 @@ static void jb_claims(JB *B, const JVer *v) {
                 for (int q = 0; q < m->d; q++) if (m->c[q] == v->cell) about = true;
             } else {
                 if (c->tk[k] == JTERM_UPTO) gk = k;
-                if (g->cell[c->key[k]] == v->cell) about = true;
+                if (jg_key_cell(g, c->key[k]) == v->cell) about = true;
             }
         }
         if (!about) continue;
@@ -2865,12 +2945,62 @@ static bool jb_call_row(JB *B, IrInstr *d, IrFunc *h, int32_t cb, int32_t cx, in
 // Each term maps as a return claim's (jb_call_term), or the claim is unsaid here; a claim stated
 // VC-wide is stated once per VC and call (gst: its call's result and a version a PRE or POST term
 // names may both lead here).
+static bool jg_when_eq(const JClaim *a, const JClaim *b) {
+    if (a->nt != b->nt || a->rhs != b->rhs || a->blk != b->blk || a->fn != b->fn) return false;
+    for (int k = 0; k < a->nt; k++)
+        if (a->key[k] != b->key[k] || a->tk[k] != b->tk[k] || a->fld[k] != b->fld[k] || a->coef[k] != b->coef[k]) return false;
+    return true;
+}
+// Guarded claim gi at the call `code`, its `not when` (wt, nw <= wr) and its sum (u, nu <= ur), into
+// the GROUP of that call and `when` among G[0, *n), at most `cap` groups: the claims of one call and
+// one `when` are `not when | s1 and s2 ...` together, each claim's `not when | s` being one of them.
+// True where it is in a group (there already, or added); false past the caps (nothing changed).
+static bool jb_group_in(JB *B, JSplit *G, int32_t *n, int32_t cap, int32_t code, int32_t gi,
+                        JLT *wt, int nw, __int128 wr, JLT *u, int nu, __int128 ur) {
+    JG *g = B->g;
+    JSplit *s = NULL;
+    for (int32_t q = 0; q < *n && !s; q++)
+        if (G[q].code == code && jg_when_eq(&g->gc[G[q].gi[0]].when, &g->gc[gi].when)) s = &G[q];
+    if (s) {
+        for (int32_t q = 0; q < s->ncc; q++) if (s->gi[q] == gi) return true;   // stated there already
+        if (s->ncc >= JSPLIT_MAXC) return false;
+    } else {
+        if (*n >= cap) return false;
+        s = &G[*n]; memset(s, 0, sizeof *s); s->code = code;
+        if (!jb_cons(B, wt, nw, J_LE, wr, &s->nw)) { B->fail = true; return true; }
+        (*n)++;
+    }
+    if (!jb_cons(B, u, nu, J_LE, ur, &s->cc[s->ncc])) { B->fail = true; return true; }
+    s->gi[s->ncc++] = gi;
+    return true;
+}
+// Inside a join's disjunct, the group is a SPLIT of the disjunct (jb_join states one copy per choice);
+// past the caps the claim is unsaid there.
+static void jb_split(JB *B, int32_t code, int32_t gi, JLT *wt, int nw, __int128 wr, JLT *u, int nu, __int128 ur) {
+    if (!B->spl && !(B->spl = JG_NEW(B->g, JSplit, JSPLIT_MAX))) { B->fail = true; return; }
+    (void)jb_group_in(B, B->spl, &B->nspl, JSPLIT_MAX, code, gi, wt, nw, wr, u, nu, ur);
+}
+static bool jb_gstated(const JB *B, int32_t gi, int32_t code) {
+    for (int32_t q = 0; q < B->ngsd; q++) if (B->gsd[2 * q] == gi && B->gsd[2 * q + 1] == code) return true;
+    return false;
+}
+// n more int32_t entries of `w` each in *a (count *n, room *c), from the VC's arena
+static bool jb_grow(JB *B, int32_t **a, int32_t n, int32_t *c, int32_t w) {
+    if (n < *c) return true;
+    int32_t nc = *c ? *c * 2 : 8;
+    int32_t *x = JG_NEW(B->g, int32_t, (size_t)nc * (size_t)w);
+    if (!x) { B->fail = true; return false; }
+    if (n) memcpy(x, *a, sizeof *x * (size_t)n * (size_t)w);
+    *a = x; *c = nc;
+    return true;
+}
 static void jb_call_guarded(JB *B, IrInstr *d, IrFunc *h, int32_t cb, int32_t cx, int32_t only) {
     JG *g = B->g;
     int32_t code = -3 - (cb * 65536 + cx);
+    JSplit grp[JSPLIT_MAX]; const char *gorg[JSPLIT_MAX]; int32_t ngrp = 0;   // VC-wide, by `when` (C.1)
     for (int32_t gi = only < 0 ? 0 : only; gi < (only < 0 ? g->ngc : only + 1) && !B->fail; gi++) {
         const JGuardClaim *c = &g->gc[gi];
-        if (c->cut || c->fn != h || (B->jS < 0 && B->gst[gi] == code) || !d->result) continue;
+        if (c->cut || c->fn != h || (B->jS < 0 && jb_gstated(B, gi, code)) || !d->result) continue;
         int32_t x = jb_val(B, d->result);
         JLT u[JCLAIM_MAXT], wt[JCLAIM_MAXT]; int32_t ga[JGUARD_MAXP]; bool ok, lit = true, eq = true;
         int nu = 0, nw = 0; __int128 ur = c->rhs, wr = -(__int128)c->when.rhs - 1;   // `not when`: -w <= -r - 1
@@ -2889,9 +3019,16 @@ static void jb_call_guarded(JB *B, IrInstr *d, IrFunc *h, int32_t cb, int32_t cx
         }
         if (!ok || B->fail || (lit && !eq)) continue;
         const char *os = jb_str(B, "contract %%v%lld guarded #%lld", d->result->id, gi, 0);   // the call's result
-        if (B->jS < 0) B->gst[gi] = code;
+        if (B->jS < 0 && jb_grow(B, &B->gsd, B->ngsd, &B->cgsd, 2)) { B->gsd[2 * B->ngsd] = gi; B->gsd[2 * B->ngsd + 1] = code; B->ngsd++; }
         if (lit && !c->when.nt) { jb_atom(B, os, u, nu, J_LE, ur); continue; }
-        if (B->jS >= 0) continue;                              // a disjunct holds no disjunction
+        if (B->jS >= 0) {                                      // a disjunct holds no disjunction: a split
+            if (lit && c->when.nt && (B->allrel || jg_force_split)) jb_split(B, code, gi, wt, nw, wr, u, nu, ur);   // of it (C.1)
+            continue;
+        }
+        if (lit && c->when.nt) {                               // one disjunction a group (C.1)
+            int32_t n0 = ngrp;
+            if (jb_group_in(B, grp, &ngrp, JSPLIT_MAX, code, gi, wt, nw, wr, u, nu, ur)) { if (ngrp > n0) gorg[n0] = os; continue; }
+        }
         JCons cs[2 * JGUARD_MAXP + 2]; int n = 0;
         for (int k = 0; k < c->ng && !lit && !B->fail; k++) {
             JLT w[1];
@@ -2901,6 +3038,27 @@ static void jb_call_guarded(JB *B, IrInstr *d, IrFunc *h, int32_t cb, int32_t cx
         if (c->when.nt && !B->fail && !jb_cons(B, wt, nw, J_LE, wr, &cs[n++])) B->fail = true;
         if (B->fail || !jb_cons(B, u, nu, J_LE, ur, &cs[n++])) { B->fail = true; break; }
         jb_orn(B, os, cs, n);
+    }
+    for (int32_t q = 0; q < ngrp && !B->fail; q++) {          // each group: not when | its sums, into
+        int32_t hx = -1;                                       // the one this call and `when` have
+        for (int32_t r = 0; r < B->ngw && hx < 0; r++)
+            if (B->gwh[3 * r] == grp[q].code && jg_when_eq(&g->gc[B->gwh[3 * r + 1]].when, &g->gc[grp[q].gi[0]].when)) hx = B->gwh[3 * r + 2];
+        if (hx >= 0) {
+            JConj *d1 = &B->hyps[hx].dis[1];
+            JCons *nc = JG_NEW(g, JCons, d1->nc + grp[q].ncc);
+            if (!nc) { B->fail = true; break; }
+            memcpy(nc, d1->c, sizeof *nc * (size_t)d1->nc);
+            for (int32_t z = 0; z < grp[q].ncc; z++) nc[d1->nc + z] = grp[q].cc[z];
+            d1->c = nc; d1->nc += grp[q].ncc;
+            continue;
+        }
+        JCons cs[1 + JSPLIT_MAXC];
+        cs[0] = grp[q].nw;
+        for (int32_t z = 0; z < grp[q].ncc; z++) cs[1 + z] = grp[q].cc[z];
+        int32_t h0 = B->nhyps;
+        jb_or2(B, gorg[q], cs, 1, grp[q].ncc);
+        if (B->fail || B->nhyps != h0 + 1 || !jb_grow(B, &B->gwh, B->ngw, &B->cgw, 3)) continue;
+        B->gwh[3 * B->ngw] = grp[q].code; B->gwh[3 * B->ngw + 1] = grp[q].gi[0]; B->gwh[3 * B->ngw + 2] = h0; B->ngw++;
     }
 }
 // The calls whose guarded claims name a caller's version by a PRE or POST term (s21), once per
@@ -4048,14 +4206,14 @@ static bool jb_join(JB *B, int32_t s) {
     if (all) jb_join_wraps(B, d0, paths, &npath, &pw);       // past the caps, the paths as they were
     if (B->fail) return false;
     int32_t nd = all ? npath : np;
-    JConj *dis = JG_NEW(g, JConj, nd);
-    int32_t *dpred = JG_NEW(g, int32_t, nd);
-    if (!dis || !dpred) { B->fail = true; return false; }
+    JConj *dis = JG_NEW(g, JConj, (size_t)nd << JSPLIT_MAX);
+    int32_t *dpred = JG_NEW(g, int32_t, (size_t)nd << JSPLIT_MAX), *kpred = JG_NEW(g, int32_t, nd), nd2 = 0;
+    if (!dis || !dpred || !kpred) { B->fail = true; return false; }
     for (int32_t k = 0; k < nd && !B->fail; k++) {
-        B->jS = s; B->sink = NULL; B->nsink = B->csink = 0; B->dgen++;
+        B->jS = s; B->sink = NULL; B->nsink = B->csink = 0; B->dgen++; B->nspl = 0;
         if (all) {
             const JPathE *pe = &paths[k];
-            dpred[k] = pe->st[0].x;
+            kpred[k] = pe->st[0].x;
             if (pw) { B->wid = pw[k].wid; B->wk = pw[k].wk; B->nw = pw[k].nw; }
             for (int32_t i = 0; i < pe->n && !B->fail; i++) {
                 IrBlock *X = g->blk[pe->st[i].x], *Y = g->blk[pe->st[i].y];
@@ -4064,7 +4222,7 @@ static bool jb_join(JB *B, int32_t s) {
                     jb_condk(B, X->term.cond, X->term.a == Y, "", pe->st[i].cas);
             }
         } else {
-            dpred[k] = pr[k]->id;
+            kpred[k] = pr[k]->id;
             jb_join_eqs(B, s, pr[k]->id, true);
             IrBlock *Y = S, *X = pr[k];
             for (int hop = 0; hop < 64; hop++) {
@@ -4074,15 +4232,30 @@ static bool jb_join(JB *B, int32_t s) {
                 Y = X; X = X->preds->block;
             }
         }
-        dis[k].c = B->sink; dis[k].nc = B->nsink;
         B->jS = -1; B->nw = 0;
-        if (dis[k].nc == 0) return false;
+        if (B->nsink == 0) return false;
+        // one copy per choice of its splits (jb_split): `not when`, or the claims' sums
+        for (int32_t m = 0; m < (1 << B->nspl) && !B->fail; m++) {
+            JCons *cc = B->sink; int32_t n2 = B->nsink;
+            if (B->nspl) {
+                int32_t extra = 0;
+                for (int32_t q = 0; q < B->nspl; q++) extra += (m >> q & 1) ? B->spl[q].ncc : 1;
+                if (!(cc = JG_NEW(g, JCons, B->nsink + extra))) { B->fail = true; return false; }
+                memcpy(cc, B->sink, sizeof *cc * (size_t)B->nsink);
+                for (int32_t q = 0; q < B->nspl; q++) {
+                    if (m >> q & 1) for (int32_t z = 0; z < B->spl[q].ncc; z++) cc[n2++] = B->spl[q].cc[z];
+                    else cc[n2++] = B->spl[q].nw;
+                }
+            }
+            dis[nd2].c = cc; dis[nd2].nc = n2; dpred[nd2] = kpred[k]; nd2++;
+        }
+        B->nspl = 0;
     }
     B->jS = -1;
     if (B->fail) return false;
     JHyp *h = jb_hyp(B, jb_str(B, "join bb%lld", s, 0, 0));
     if (!h) return false;
-    h->disj = true; h->ndis = nd; h->dis = dis;
+    h->disj = true; h->ndis = nd2; h->dis = dis;
     if (B->njr == B->cjr) {                                  // which predecessor each disjunct is
         int32_t nc = B->cjr ? B->cjr * 2 : 8;
         int32_t *a = JG_NEW(g, int32_t, nc), *b = JG_NEW(g, int32_t, nc); int32_t **c = JG_NEW(g, int32_t *, nc);
@@ -4934,8 +5107,9 @@ static bool jg_term_kind(const IrType *t, uint8_t tk) {
     return tk == JTERM_LEN ? t && t->kind == IRT_SLICE : tk == JTERM_VALUE && jg_is_int(t);
 }
 static bool jg_term_ok(JG *g, int32_t b, int32_t key, uint8_t tk) {
+    int32_t kc = jg_key_cell(g, key);
+    if (kc >= 0) return jg_term_kind(g->cty[kc], tk);
     if (key < 0 || key >= g->nv) return false;
-    if (g->cell[key] >= 0) return jg_term_kind(g->cty[g->cell[key]], tk);
     IrValue *v = jg_value(g, key);
     if (!v || !jg_term_kind(v->type, tk)) return false;
     if (!g->def[key]) return true;                                // a parameter
@@ -5156,7 +5330,9 @@ static bool jg_cut_claim_ok(JG *g, const JClaim *c, bool need_made) {
             continue;
         }
         if (c->tk[k] == JTERM_ENTRY) {                   // a cell's version on the loop's entry edge
-            if (key < 0 || key >= g->nv || g->cell[key] < 0 || !jg_is_int(g->cty[g->cell[key]])) return jg_fail(g, "a claim's ENTRY term is no integer cell");
+            int32_t ekc = jg_key_cell(g, key);
+            if (ekc < 0 || !g->cty[ekc] || (!jg_is_int(g->cty[ekc]) && g->cty[ekc]->kind != IRT_SLICE))
+                return jg_fail(g, "a claim's ENTRY term is no integer or slice cell");
             if (!jg_loop_header(g, c->blk)) return jg_fail(g, "a claim's ENTRY term at a block that is no loop header");
             if (jg_entry_pred(g, c->blk) < 0) return jg_fail(g, "a claim's ENTRY term at a loop entered by more than one edge");
             if (!jg_entry_ok(g, c->blk, key)) return jg_fail(g, "a claim's ENTRY term of a cell with no version on the entry edge");
@@ -5172,7 +5348,7 @@ static bool jg_cut_claim_ok(JG *g, const JClaim *c, bool need_made) {
         }
         if (!jg_term_ok(g, c->blk, key, c->tk[k] == JTERM_UPTO ? JTERM_VALUE : c->tk[k]))
             return jg_fail(g, "a claim's term is not a cell or a value fixed at its block");
-        if (g->cell[key] >= 0 && jg_made_at(g, c->blk, g->cell[key])) made = true;
+        if (jg_key_cell(g, key) >= 0 && jg_made_at(g, c->blk, jg_key_cell(g, key))) made = true;
     }
     if (upto && !each) return jg_fail(g, "a claim's UPTO term without an EACH term");
     if (need_made && !made) return jg_fail(g, "a claim about no version its block makes afresh");
@@ -5789,14 +5965,15 @@ static bool jg_unroll_build(JG *g, IrBlock *H, int32_t k, JObl *o) {
     if (!pre || !post) return jg_fail(g, "out of memory building a VC");
     for (int32_t c = 0; c < g->ncells; c++) {
         int32_t jv = in[c];
-        if (jv < 0 || g->csyn[c] || g->ver[jv].blk != H->id || g->ver[jv].kind != JV_HEAD || !jg_head_live(g, H->id, c, jv)) continue;
+        int32_t ck = jg_cell_key(g, c);                       // a field no address names: its PART key
+        if (jv < 0 || ck == -1 || g->ver[jv].blk != H->id || g->ver[jv].kind != JV_HEAD || !jg_head_live(g, H->id, c, jv)) continue;
         const IrType *st = g->ver[jv].slot;
         uint8_t tk;
         if (jg_is_int(st)) tk = JTERM_VALUE;
         else if (st && st->kind == IRT_SLICE) tk = JTERM_LEN;  // its length
         else continue;
-        pre[nq] = jb_cterm(&B, g->cellv[c]->id, tk, in, H->id, 0);
-        post[nq] = jb_cterm(&B, g->cellv[c]->id, tk, out, H->id, 0);
+        pre[nq] = jb_cterm(&B, ck, tk, in, H->id, 0);
+        post[nq] = jb_cterm(&B, ck, tk, out, H->id, 0);
         nq++;
     }
     JLT none[1]; JCons g0; JObl po;
@@ -6757,8 +6934,9 @@ static bool jgen_term_kinds(JMem *m, IrFunc *f, IrFunc *mod, int32_t blk, const 
         if (tk && tk[i] == JTERM_MOD) { if (jg_mod_ok(&g, blk, keys[i])) kind[i] = 1; continue; }       // a ranking's (s27)
         if (!jg_term_ok(&g, blk, keys[i], tk && tk[i] != JTERM_UPTO ? tk[i] : JTERM_VALUE)) continue;
         kind[i] = 1;
-        if (g.cell[keys[i]] < 0) continue;
-        int32_t jv = g.instate[(size_t)blk * (size_t)g.ncells + (size_t)g.cell[keys[i]]];
+        int32_t kc = jg_key_cell(&g, keys[i]);
+        if (kc < 0) continue;
+        int32_t jv = g.instate[(size_t)blk * (size_t)g.ncells + (size_t)kc];
         if (jv >= 0 && (g.ver[jv].kind == JV_JOIN || g.ver[jv].kind == JV_HEAD) && g.ver[jv].blk == blk) kind[i] = 2;
     }
     return true;
@@ -6784,8 +6962,8 @@ static bool jg_head_live(JG *g, int32_t H, int32_t c, int32_t v) {
     }
     for (int32_t j = 0; j < g->nver; j++)                                               // (3)
         if (g->ver[j].kind == JV_HAVOC && g->ver[j].cell == c && g->ver[j].blk >= 0 && Lh[g->ver[j].blk]) return true;
-    int32_t key = g->cellv[c]->id;
-    for (int32_t ci = 0; ci < g->ncl; ci++) {                                           // (4)
+    int32_t key = jg_cell_key(g, c);
+    for (int32_t ci = 0; ci < g->ncl && key != -1; ci++) {                              // (4)
         const JClaim *cl = &g->cl[ci];
         if (!jg_mine(g, cl) || cl->nt < 2) continue;                                // a cut point's, not a return's
         for (int32_t k = 0; k < cl->nt; k++) if (cl->key[k] == key) return true;
@@ -6865,24 +7043,31 @@ static bool jg_paths(JMem *m, IrFunc *f, IrFunc *mod, const JClaim *cl, int32_t 
     const uint8_t *Lh = g.inloop + (size_t)header * (size_t)g.nb;
     for (int32_t c = 0; c < g.ncells; c++) {
         int32_t jv = g.instate[(size_t)header * (size_t)g.ncells + (size_t)c];
-        if (jv < 0 || g.csyn[c]) continue;
+        int32_t ck = jg_cell_key(&g, c);                    // a field no address names: its PART key (C.1)
+        if (jv < 0 || ck == -1) continue;
         bool head = g.ver[jv].blk == header && g.ver[jv].kind == JV_HEAD, read = false;
         for (int32_t b = 0; b < g.nb && !head && !read; b++) {
             if (!Lh[b] || !g.blk[b]) continue;                 // a loop's blocks are reachable ones
-            for (IrInstr *i = g.blk[b]->instrs; i && !read; i = i->next)
+            for (IrInstr *i = g.blk[b]->instrs; i && !read; i = i->next) {
                 read = i->result && g.loadver[i->result->id] >= 0 && g.ver[g.loadver[i->result->id]].cell == c;
+                // ...or a call handed its root reads it (a callee's claim names it: peek(p), C.1)
+                for (int32_t k = 0; !read && i->op == IR_CALL && k < i->n_operands; k++) {
+                    const IrValue *o = i->operands[k];
+                    read = o && o->id >= 0 && o->id < g.nv && g.aroot[o->id] >= 0 && g.aroot[o->id] == g.croot[c];
+                }
+            }
         }
         if (!head && !read) continue;
         if (head && !jg_head_live(&g, header, c, jv)) continue;   // dead: no trip uses it, no pair (c45)
         const IrType *st = g.ver[jv].slot;
-        if (jg_is_int(st)) { tks[nk] = JTERM_VALUE; keys[nk++] = g.cellv[c]->id; }
-        else if (st && st->kind == IRT_SLICE) { tks[nk] = JTERM_LEN; keys[nk++] = g.cellv[c]->id; }   // its length
+        if (jg_is_int(st)) { tks[nk] = JTERM_VALUE; keys[nk++] = ck; }
+        else if (st && st->kind == IRT_SLICE) { tks[nk] = JTERM_LEN; keys[nk++] = ck; }   // its length
     }
     // and each integer cell the loop WRITES at its ENTRY value (a header of one entry edge): fixed in
     // the loop, its pre and post one variable on a back edge, what an equality relative to the
     // entry (Karr) is about; a cell only read is its header version already
     for (int32_t q = 0, n0 = nk; q < n0; q++) {
-        int32_t c = g.cell[keys[q]], jv = c >= 0 ? g.instate[(size_t)header * (size_t)g.ncells + (size_t)c] : -1;
+        int32_t c = jg_key_cell(&g, keys[q]), jv = c >= 0 ? g.instate[(size_t)header * (size_t)g.ncells + (size_t)c] : -1;
         if (tks[q] != JTERM_VALUE || jv < 0 || g.ver[jv].blk != header || g.ver[jv].kind != JV_HEAD || !jg_entry_ok(&g, header, keys[q])) continue;
         tks[nk] = JTERM_ENTRY; keys[nk++] = keys[q];
     }
@@ -7091,10 +7276,11 @@ static void jgo_guarded(void *ctx, const JGuardClaim *gc, int32_t ngc) {
     x->gc = gc; x->ngc = gc ? ngc : 0;
 }
 static void jgo_allrel(void *ctx, bool on) { (void)ctx; jg_force_allrel = on; }
+static void jgo_split(void *ctx, bool on) { (void)ctx; jg_force_split = on; }
 static JudgeGen jgen_offer(JGenOffer *x) {
     JudgeGen g; g.ctx = x; g.claim_vcs = jgo_claim_vcs; g.slots = jgo_slots; g.terms = jgo_terms; g.term_kinds = jgo_term_kinds;
     g.paths = jgo_paths; g.paths_mod = jgo_paths_mod; g.paths_ghost = jgo_paths_ghost; g.call_paths = jgo_call_paths; g.measure = jgo_measure;
-    g.unroll = jgo_unroll; g.guarded = jgo_guarded; g.allrel = jgo_allrel;
+    g.unroll = jgo_unroll; g.guarded = jgo_guarded; g.allrel = jgo_allrel; g.split = jgo_split;
     return g;
 }
 

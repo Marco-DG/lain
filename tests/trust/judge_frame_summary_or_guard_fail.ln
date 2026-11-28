@@ -1,0 +1,30 @@
+// EXPECT: [E011]
+// EXPECT-TEXT: Error Ln 18, Col 20: this loop is not provably terminating
+// The guarded claim's split (C.1) states only what peek's returns give: `peek(p) == 0` holds past
+// the end of p.src, where the loop stops advancing, so it runs forever on "+" and must not rank.
+type P {
+    src u8[]
+    pos usize
+    err bool
+}
+
+func peek(p P) u8 {
+    if p.pos < p.src.len { return p.src[p.pos] }
+    return 0
+}
+
+func spin(var p P) i64 {
+    var v i64 = 0
+    while (peek(p) == 43 or peek(p) == 0) and !p.err {
+        var op = peek(p)
+        if p.pos < p.src.len { p.pos = p.pos + 1 }
+        if op == 43 { v = 1 } else { v = 2 }
+    }
+    return v
+}
+
+func main() i32 {
+    var p = P("+", 0, true)
+    if spin(var p) != 0 { return 1 }
+    return 0
+}

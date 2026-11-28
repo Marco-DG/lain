@@ -1,0 +1,36 @@
+// C.1: a summary through a chain of calls. `step` is called in run's loop; it calls `skip`, which has
+// a loop of its own, once. skip's summary (keeps p.src's length, never lowers p.pos) rests on its
+// loop's claim (p.pos >= its value at the loop's entry), and step's on skip's at its call: a round
+// per level. Frame candidates were proposed only for a function called inside a loop, so skip got
+// none; and the module's three rounds stopped before step's. Now the candidates' functions are the
+// closure over the call graph, and later rounds propose again for the callers of a function whose
+// return claims grew. judge_gate runs main under --check-hyps.
+type P {
+    src u8[]
+    pos usize
+}
+
+func skip(var p P) {
+    while p.pos < p.src.len and p.src[p.pos] == 32 { p.pos = p.pos + 1 }
+}
+
+func step(var p P) i64 {
+    skip(var p)
+    return 1
+}
+
+func run(var p P) i64 {
+    var v i64 = 0
+    while p.pos < p.src.len and p.src[p.pos] == 42 {
+        p.pos = p.pos + 1
+        v = step(var p)
+    }
+    return v
+}
+
+func main() i32 {
+    var p = P("*  *x", 0)
+    if run(var p) != 1 { return 1 }
+    if p.pos != 4 { return 2 }
+    return 0
+}
