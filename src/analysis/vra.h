@@ -5258,6 +5258,35 @@ static bool vra_accum_entry(Vra *V, int cell, IrBlock *H, IrBlock **L, bool *bet
     return ok;
 }
 
+// ★ A FIELD IS A RUNNING TOTAL TOO (D.2). `r.idents = r.idents + 1` reads and writes through two
+// fresh field_ptrs, and `var r = Counts(0, 0, 0)` writes the field's first value by storing the WHOLE
+// struct: keyed by the load's own address, no store matched and no start was found, so a counter
+// kept in a struct got no running-total note at all (the real tokenizer's five refusals). The cell
+// is the canonical one, and its struct is the base this returns. The rule takes a field only where
+// every write of it is an IR_STORE it can see: a one-level field (a nested one is also written by a
+// store of each struct on its path) of a local struct that does not escape (a call or an opaque
+// writes only escaped cells). -1: not a field; -2: a field the rule does not take.
+static int vra_accum_field_base(Vra *V, int cell) {
+    IrInstr *d = (cell >= 0 && cell < V->nvar) ? V->def[cell] : NULL;
+    if (!d || d->op != IR_FIELD_PTR) return -1;
+    int base = vra_field_cell_base(V, cell);
+    if (base < 0 || d->n_operands < 1 || d->operands[0]->id != base) return -2;
+    IrInstr *bd = V->def[base];
+    if (!bd || bd->op != IR_ALLOCA || !V->escaped || V->escaped[base]) return -2;
+    if (!d->result || !d->result->type || d->result->type->kind != IRT_PTR ||
+        !d->result->type->elem || d->result->type->elem->kind != IRT_INT) return -2;
+    return base;
+}
+// Does a block of `in` store the whole struct `base`?
+static bool vra_accum_whole_store_in(Vra *V, int base, int nbb, const char *in) {
+    for (IrBlock *b = V->f->blocks; b; b = b->next) {
+        if (!(b->id >= 0 && b->id < nbb && in[b->id])) continue;
+        for (IrInstr *st = b->instrs; st; st = st->next)
+            if (st->op == IR_STORE && st->n_operands >= 1 && st->operands[0]->id == base) return true;
+    }
+    return false;
+}
+
 // Is `val` a running total in a loop, and what does one iteration add?
 static bool vra_accum_delta(Vra *V, Octagon *W, IrValue *val, IrBlock **H,
                             int64_t *s0lo, int64_t *s0hi, int64_t *dlo, int64_t *dhi) {
@@ -5266,7 +5295,9 @@ static bool vra_accum_delta(Vra *V, Octagon *W, IrValue *val, IrBlock **H,
     if (!add || (add->op!=IR_ADD && add->op!=IR_SUB) || add->n_operands<2) return false;
     IrInstr *ld = V->def[add->operands[0]->id];
     if (!ld || ld->op!=IR_LOAD || ld->n_operands<1) return false;
-    int cell = ld->operands[0]->id;
+    int cell = vra_canon_cell(V, ld->operands[0]->id);
+    int fbase = vra_accum_field_base(V, cell);            // D.2: a field of a local struct
+    if (fbase == -2) return false;
 
     int blk = V->defblk[val->id]; if (blk < 0) return false;
     int nbb = V->f->next_block_id > 0 ? V->f->next_block_id : 1;
@@ -5306,6 +5337,8 @@ static bool vra_accum_delta(Vra *V, Octagon *W, IrValue *val, IrBlock **H,
     }
     vra_natural_loop(V, found, nbb, body);
     if (vra_cell_opaque_write(V, cell, nbb, body)) { free(body); return false; }
+    // a store of the whole struct inside the loop writes the field with no `s = s + d` to see
+    if (fbase >= 0 && vra_accum_whole_store_in(V, fbase, nbb, body)) { free(body); return false; }
     *H = found;
     // ★ s0 IS THE VALUE ON ENTRY TO THE LOOP, and it must be read from the stores that happen
     // OUTSIDE it. This used to read the cell's octagon interval at the check point — inside
@@ -5328,12 +5361,22 @@ static bool vra_accum_delta(Vra *V, Octagon *W, IrValue *val, IrBlock **H,
     for (IrBlock *b2=V->f->blocks; b2; b2=b2->next) {
         if (b2->id>=0 && b2->id<nbb && body[b2->id]) continue;      // inside the loop: not s0
         for (IrInstr *st=b2->instrs; st; st=st->next) {
-            if (st->op!=IR_STORE || st->n_operands<2 || st->operands[0]->id!=cell) continue;
+            if (st->op!=IR_STORE || st->n_operands<2) continue;
             IrValue *sv = st->operands[1];
+            const IrType *fty = NULL;
+            if (fbase >= 0 && st->operands[0]->id == fbase) {
+                // D.2: the whole struct. The field's value is the constructor's operand for it;
+                // any other struct value is the field type's whole range.
+                IrInstr *sn = sv ? V->def[sv->id] : NULL;
+                int fi = V->def[cell]->aux.field_idx;
+                if (sn && sn->op == IR_STRUCT_NEW && fi >= 0 && fi < sn->n_operands) sv = sn->operands[fi];
+                else { sv = NULL; fty = V->def[cell]->result->type->elem; }
+            } else if (vra_canon_cell(V, st->operands[0]->id) != cell) continue;
             int64_t vlo, vhi;
             if (sv && sv->id>=0 && sv->id<V->nvar && V->cknown[sv->id]) {
                 vlo = vhi = V->cval[sv->id];
-            } else if (!sv || !sv->type || !irtype_int_range(sv->type, &vlo, &vhi)) {
+            } else if (sv ? (!sv->type || !irtype_int_range(sv->type, &vlo, &vhi))
+                          : (!fty || !irtype_int_range(fty, &vlo, &vhi))) {
                 free(body); return false;
             }
             if (vlo < s_lo) s_lo = vlo;

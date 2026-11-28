@@ -1,0 +1,26 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 17, Col 25: this running total can overflow the type it is stored in
+// EXPECT-TEXT: it starts in [0, 0] and each iteration adds between 1 and 1
+// A count kept in a FIELD is a running total like one kept in a local: a u32 count of the bytes
+// of a slice wraps once the slice is longer than 4294967295, which the object-size model admits.
+// The field is reached through a fresh field_ptr at each mention and its first value is written by
+// a store of the whole struct (`Counts(0, 0)`), so the rule found no start and the refusal said
+// only "arithmetic is not provably free of overflow" (the real tokenizer's five refusals).
+type Counts {
+    spaces u32
+    others u32
+}
+
+func count(s u8[]) Counts {
+    var r = Counts(0, 0)
+    for i in 0..s.len {
+        if s[i] == 32 { r.spaces = r.spaces + 1 } else { r.others = r.others + 1 }
+    }
+    return r
+}
+
+func main() i32 {
+    var c = count("a b c")
+    if c.spaces != 2 { return 1 }
+    return 0
+}

@@ -3974,6 +3974,12 @@ at=const 2
 rc=0
 out=
 at=const 4
+### tests/vra/running_total_field_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Tot struct
 ### tests/vra/shl_u64_top_bit_vra_pass.ln
 rc=0
 out=

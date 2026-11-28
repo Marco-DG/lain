@@ -1,0 +1,23 @@
+// LAINFLAGS: --judge=vra
+// EXPECT: [E086]
+// EXPECT-TEXT: this running total can overflow the type it is stored in
+// EXPECT-TEXT: over up to 260 iterations
+// 260 trips of at most 255 is 66300, past a u16: the bound the rule computes for a field does not
+// fit, and the refusal says so (running_total_field_pass.ln is the same sum over 50 trips).
+type Tot {
+    sum u16
+    seen u16
+}
+
+func total(a u8[260]) u16 {
+    var r = Tot(0, 0)
+    for i in 0..260 { r.sum = r.sum + (a[i] as u16) }
+    return r.sum
+}
+
+func main() i32 {
+    var a u8[260]
+    for k in 0..260 { a[k] = 255 }
+    if total(a) != 127260 { return 1 }
+    return 0
+}

@@ -1,0 +1,23 @@
+// LAINFLAGS: --judge=vra
+// EXPECT: [E086]
+// EXPECT-NO-TEXT: running total
+// A struct handed to a callee by address can have its fields written with no store here to see:
+// `bump` sets n to 255, and the next `+ 1` overflows. Read as a running total from its start (0)
+// over one trip, the field fits; the rule takes a field only of a struct that does not escape.
+type C {
+    n u8
+    m u8
+}
+
+func bump(c var C) { c.n = 255 }
+
+func g() u8 {
+    var r = C(0, 0)
+    for i in 0..1 { bump(var r); r.n = r.n + 1 }
+    return r.n
+}
+
+func main() i32 {
+    if g() != 0 { return 1 }
+    return 0
+}

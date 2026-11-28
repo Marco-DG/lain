@@ -1,0 +1,21 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: this running total can overflow the type it is stored in
+// EXPECT-TEXT: it starts in [0, 255] and each iteration adds between 1 and 1
+// A struct copied whole from a parameter starts each of its fields anywhere in the field's type:
+// q.n = 255 and one trip overflow the u8. The start is read from the whole-struct store, and
+// with no constructor to read the field from, it is the type's range, never 0.
+type C {
+    n u8
+    m u8
+}
+
+func g(q C) u8 {
+    var r = q
+    for i in 0..1 { r.n = r.n + 1 }
+    return r.n
+}
+
+func main() i32 {
+    if g(C(3, 0)) != 4 { return 1 }
+    return 0
+}

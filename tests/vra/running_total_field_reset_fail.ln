@@ -1,0 +1,22 @@
+// LAINFLAGS: --judge=vra
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 15, Col 34: arithmetic is not provably free of overflow
+// EXPECT-NO-TEXT: running total
+// A store of the WHOLE struct inside the loop writes the field with no `r.n = r.n + d` to see.
+// Read as a running total from its start before the loop (0) over one trip (+1), the field fits a
+// u8 and the check would be discharged; it overflows for g(255). The rule refuses the field.
+type C {
+    n u8
+    m u8
+}
+
+func g(x u8) u8 {
+    var r = C(0, 0)
+    for i in 0..1 { r = C(x, 0); r.n = r.n + 1 }
+    return r.n
+}
+
+func main() i32 {
+    if g(3) != 4 { return 1 }
+    return 0
+}

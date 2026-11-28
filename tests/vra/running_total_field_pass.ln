@@ -1,0 +1,22 @@
+// LAINFLAGS: --judge=vra
+// A sum kept in a field is bounded like one kept in a local: 50 trips of at most 255 is 12750,
+// which a u16 holds. The range analysis alone (--judge=vra) bounds it only by the trip count times
+// the element's range, the running-total rule; running_total_field_bound_fail.ln is the same sum
+// over 260 trips, past the u16.
+type Tot {
+    sum u16
+    seen u16
+}
+
+func total(a u8[50]) u16 {
+    var r = Tot(0, 0)
+    for i in 0..50 { r.sum = r.sum + (a[i] as u16) }
+    return r.sum
+}
+
+func main() i32 {
+    var a u8[50]
+    for k in 0..50 { a[k] = 255 }
+    if total(a) != 12750 { return 1 }
+    return 0
+}
