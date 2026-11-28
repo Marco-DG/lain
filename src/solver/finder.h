@@ -5854,6 +5854,24 @@ static JClaim *finder_propose_run(JFinder *F, int32_t *ncl) {
                 }
             }
             free(L.mem);
+            // ...then the same cascade over the loop's ALLREL paths (g42): each edge's facts not sliced
+            // by relevance, with read and call congruence (`c = s[i]` before an inner loop, its exit
+            // test's s[i] after it), which only an allrel VC states; only where nothing above ranked
+            // ...within a share of the function's account, an eighth of what is left (as the
+            // transition invariants' stage): egcd2-both-t's outer loop, which nothing ranks, spent
+            // 155e6 here uncapped, and its inner loop, ranked after it, lost its ranking to the meter
+            if (!got && built && !F->oom && F->gen->allrel) {
+                FdLoop AL; memset(&AL, 0, sizeof AL);
+                uint64_t left0 = ls_meter_left, share = ls_meter_left / 8;
+                ls_meter_left = share;
+                F->gen->allrel(F->gen->ctx, true);
+                bool ab = fd_loop_build(F, f, b->id, as, nv, &AL);
+                F->gen->allrel(F->gen->ctx, false);
+                if (ab && fd_rank(F, f, b->id, &AL, &r)) { got = true; stage = "allrel"; }
+                uint64_t used = share - ls_meter_left;
+                ls_meter_left = left0 - used;
+                free(AL.mem);
+            }
             // ...then a disjunctive transition invariant (g37), once per loop: not among fd_rank's
             // templates, which every fd_rank asks again (karr-late's included), and only where nothing
             // else ranked, so its search costs no loop another stage ranks

@@ -1,0 +1,68 @@
+// A lexer for a tiny config language: identifiers, integers, '=' and ';', skipping spaces and
+// '#' comments to the end of the line. Counts each token kind. Its outer loop ends: every branch
+// moves i, the comment's and the token loops' because each is entered at a character it accepts
+// (c = s[i], tested before it: read and call congruence). The comment branch returns to the loop's
+// header directly (`continue`), with no join after its loop to hold `i >= head(i) + 1`, and its
+// path's facts, sliced by relevance, do not reach c's read: the loop is ranked over its paths with
+// every dominating fact and the congruences (the finder's "allrel" stage). The counters are usize:
+// a u32 one could pass 2^32 tokens on a long enough input, and is refused.
+type Kind {
+    Ident,
+    Number,
+    Assign,
+    Semi,
+    Bad
+}
+
+type Counts {
+    idents usize
+    numbers usize
+    assigns usize
+    semis usize
+    bad usize
+}
+
+func is_alpha(c u8) bool { return (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or c == 95 }
+func is_digit(c u8) bool { return c >= 48 and c <= 57 }
+
+func lex(s u8[]) Counts {
+    var r = Counts(0, 0, 0, 0, 0)
+    var i usize = 0
+    while i < s.len {
+        var c = s[i]
+        if c == 32 or c == 10 or c == 9 { i = i + 1; continue }
+        if c == 35 {
+            while i < s.len and s[i] != 10 { i = i + 1 }
+            continue
+        }
+        var k = Kind.Bad
+        if is_alpha(c) {
+            while i < s.len and (is_alpha(s[i]) or is_digit(s[i])) { i = i + 1 }
+            k = Kind.Ident
+        } else if is_digit(c) {
+            while i < s.len and is_digit(s[i]) { i = i + 1 }
+            k = Kind.Number
+        } else {
+            if c == 61 { k = Kind.Assign } else if c == 59 { k = Kind.Semi }
+            i = i + 1
+        }
+        case k {
+            Ident: r.idents = r.idents + 1
+            Number: r.numbers = r.numbers + 1
+            Assign: r.assigns = r.assigns + 1
+            Semi: r.semis = r.semis + 1
+            Bad: r.bad = r.bad + 1
+        }
+    }
+    return r
+}
+
+func main() i32 {
+    var src = "port = 8080; # the port\nhost_name = web01 ;\nretries=3;!"
+    var c = lex(src[0..src.len])
+    if c.idents != 4 { return 1 }
+    if c.numbers != 2 { return 2 }
+    if c.assigns != 3 or c.semis != 3 { return 3 }
+    if c.bad != 1 { return 4 }
+    return 0
+}

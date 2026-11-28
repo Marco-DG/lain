@@ -7090,10 +7090,11 @@ static void jgo_guarded(void *ctx, const JGuardClaim *gc, int32_t ngc) {
     JGenOffer *x = ctx;
     x->gc = gc; x->ngc = gc ? ngc : 0;
 }
+static void jgo_allrel(void *ctx, bool on) { (void)ctx; jg_force_allrel = on; }
 static JudgeGen jgen_offer(JGenOffer *x) {
     JudgeGen g; g.ctx = x; g.claim_vcs = jgo_claim_vcs; g.slots = jgo_slots; g.terms = jgo_terms; g.term_kinds = jgo_term_kinds;
     g.paths = jgo_paths; g.paths_mod = jgo_paths_mod; g.paths_ghost = jgo_paths_ghost; g.call_paths = jgo_call_paths; g.measure = jgo_measure;
-    g.unroll = jgo_unroll; g.guarded = jgo_guarded;
+    g.unroll = jgo_unroll; g.guarded = jgo_guarded; g.allrel = jgo_allrel;
     return g;
 }
 

@@ -265,6 +265,9 @@ typedef struct {
     // the guarded return claims (s7, s21) that paths, paths_mod and call_paths state from now on, at
     // calls as a VC states them, or none (NULL); `gc` must live until the next call of this
     void (*guarded)(void *ctx, const JGuardClaim *gc, int32_t ngc);
+    // g42: every VC and path built from now on with every dominating fact and join and the
+    // congruences (the judge's second decision's VCs), until called with false
+    void (*allrel)(void *ctx, bool on);
 } JudgeGen;
 
 #endif // LAIN_JUDGE_FORMAT_H
