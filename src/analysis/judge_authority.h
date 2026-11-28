@@ -460,6 +460,255 @@ static void jau_rec_witness(IrFunc *mod, IrFunc *f) {
         return;
     }
 }
+// ── D.1: a refused check's EVIDENCE ─────────────────────────────────────────────────────────
+// An input f fails a refused check on (an overflow, a value its type cannot hold, an index out of
+// bounds, a division by zero), found by RUNNING f (ir_interpret_witness_taped, no loop watched).
+// f's integer and bool parameters, and the integer and bool fields of a struct a parameter points
+// to, take small and boundary values: 0 (or the least value the type admits), then one slot at a
+// time at its greatest and least value, 1, 2, -1 and the integer constants f computes with, give
+// or take one; then two slots, then three. The run is the trusted semantics: a note is written
+// only when the interpreter's own check fails AT an obligation the judge refused, on an input the
+// types admit (widths and refinements; a relation between fields is assumed where it is read, and
+// a run that breaks it fails at that assume, which no record is). Untrusted search, confirmed by
+// the run, within an allowance of steps and runs per function. Refused programs only.
+// the instruction a record's check is at: its own, or a return's value (a `return x * k`'s narrow)
+static IrInstr *jau_rec_at(const JauRec *q) {
+    if (q->at) return q->at;
+    if (q->fn && q->blk && q->blk->term.kind == IR_TERM_RET && q->blk->term.cond) return jau_def(q->fn, q->blk->term.cond);
+    return NULL;
+}
+#define JAU_FSLOT 8
+#define JAU_FVAL 12
+typedef struct { int k, j; const IrType *t; } JauSlot;
+static bool jau_check_kind(const char *k) {
+    return !strncmp(k, "bounds", 6) || !strncmp(k, "narrow", 6) || !strcmp(k, "shift") ||
+           !strcmp(k, "divovf") || !strcmp(k, "divzero") || !strcmp(k, "nonzero");
+}
+static bool jau_enum(const IrType *t) { return t && t->kind == IRT_SUM && t->n_fields > 0 && ir_layout_of((IrType *)t).all_empty; }
+static bool jau_fits(const IrType *t, __int128 v) {
+    if (!t) return false;
+    if (jau_enum(t)) return v >= 0 && v < t->n_fields;
+    if (t->kind == IRT_BOOL) return v == 0 || v == 1;
+    if (t->kind != IRT_INT || !it_fits(v, t)) return false;
+    if (t->has_refine && (v < t->refine_lo || v > t->refine_hi)) return false;
+    return !(t->has_ne && v == t->refine_ne);
+}
+// the values slot type t is tried at besides its base: extremes first, then f's constants
+static int jau_fvals(const IrType *t, __int128 base, const int64_t *ks, int nk, __int128 *out) {
+    if (t->kind == IRT_BOOL) { if (base == 0) out[0] = 1; else out[0] = 0; return 1; }
+    if (jau_enum(t)) { int n = 0; for (int v = 0; v < t->n_fields && n < JAU_FVAL; v++) if (v != base) out[n++] = v; return n; }
+    __int128 lo = it_min(t), hi = it_max(t);
+    if (t->has_refine) { if ((__int128)t->refine_lo > lo) lo = t->refine_lo; if ((__int128)t->refine_hi < hi) hi = t->refine_hi; }
+    __int128 c[6 + 3 * 16]; int nc = 0, n = 0;
+    c[nc++] = hi; c[nc++] = lo; c[nc++] = 1; c[nc++] = hi - 1; c[nc++] = 2; c[nc++] = -1;
+    for (int q = 0; q < nk; q++) { c[nc++] = ks[q]; c[nc++] = (__int128)ks[q] + 1; c[nc++] = (__int128)ks[q] - 1; }
+    for (int q = 0; q < nc && n < JAU_FVAL; q++) {
+        if (c[q] == base || !jau_fits(t, c[q])) continue;
+        bool dup = false;
+        for (int r = 0; r < n && !dup; r++) dup = out[r] == c[q];
+        if (!dup) out[n++] = c[q];
+    }
+    return n;
+}
+static void jau_fval_text(const IrType *t, __int128 v, char *b, size_t n) {
+    if (jau_enum(t) && v >= 0 && v < t->n_fields && t->field_names && t->field_names[v] && t->sname)
+        jau_put(b, n, "%.*s.%.*s", (int)t->sname->length, t->sname->name, (int)t->field_names[v]->length, t->field_names[v]->name);
+    else if (t && t->kind == IRT_BOOL) jau_put(b, n, "%s", v ? "true" : "false");
+    else if (t && t->kind == IRT_INT && !t->is_signed) jau_put(b, n, "%llu", (unsigned long long)v);
+    else jau_put(b, n, "%lld", (long long)v);
+}
+// "this overflows for coin(m, 5), with m.credit = 1000 and m.change_out = 4294967295": the call
+// with each integer or bool argument by value and any other by its parameter's name; then what
+// those hold: a struct's fields that are not 0 (one with none, "m zeroed"), a slice's elements
+static void jau_fail_note(IrFunc *f, const JauRec *q, const JauSlot *sl, int ns, const __int128 *cur, char *b, size_t n) {
+    const char *verb;
+    const IrInstr *qa = jau_rec_at(q);
+    int op = qa ? (int)qa->op : -1;
+    if (!strncmp(q->kind, "bounds", 6)) verb = "this index is out of bounds";
+    else if (!strcmp(q->kind, "divzero")) verb = "this divides by 0";
+    else if (!strcmp(q->kind, "nonzero")) verb = "this argument is 0";
+    else if (!strcmp(q->kind, "shift") || op == IR_SHL) verb = "this shift loses bits";
+    else if (!strcmp(q->kind, "divovf")) verb = "this division overflows";
+    else if (op == IR_CAST) verb = "this value does not fit its target type";
+    else verb = "this overflows";
+    const IrName *fnm = f->src_name ? f->src_name : f->name;
+    char call[160] = "", part[8][64]; int np = 0, k = 0;
+    jau_put(call, sizeof call, "%s for %.*s(", verb, (int)fnm->length, fnm->name);
+    for (IrParam *p = f->params; p; p = p->next, k++) {
+        const IrType *ty = p->value ? p->value->type : NULL;
+        const IrName *pn = p->value ? p->value->src_name : NULL;
+        int pl = pn ? (int)pn->length : 1; const char *ps = pn ? pn->name : "_";
+        if (ty && (ty->kind == IRT_INT || ty->kind == IRT_BOOL || jau_enum(ty))) {
+            __int128 v = 0;
+            for (int s = 0; s < ns; s++) if (sl[s].k == k && sl[s].j == -1) v = cur[s];
+            char t[48]; jau_fval_text(ty, v, t, sizeof t);
+            jau_cat(call, sizeof call, "%s%s", k ? ", " : "", t);
+            continue;
+        }
+        jau_cat(call, sizeof call, "%s%.*s", k ? ", " : "", pl, ps);
+        if (ty && ty->kind == IRT_SLICE) {
+            __int128 L = 0;
+            for (int s = 0; s < ns; s++) if (sl[s].k == k && sl[s].j == -2) L = cur[s];
+            if (np < 8) {
+                jau_put(part[np], sizeof part[np], "%.*s = [", pl, ps);
+                for (int e = 0; e < (int)L; e++) jau_cat(part[np], sizeof part[np], "%s0", e ? ", " : "");
+                jau_cat(part[np], sizeof part[np], "]");
+                np++;
+            }
+            continue;
+        }
+        const IrType *st = ty && ty->kind == IRT_PTR ? ty->elem : ty;
+        bool any = false;
+        for (int s = 0; s < ns && np < 8; s++) {
+            if (sl[s].k != k || sl[s].j < 0 || cur[s] == 0 || !st || !st->field_names) continue;
+            const IrName *fl = st->field_names[sl[s].j];
+            char t[48]; jau_fval_text(sl[s].t, cur[s], t, sizeof t);
+            jau_put(part[np++], sizeof part[0], "%.*s.%.*s = %s", pl, ps, fl ? (int)fl->length : 1, fl ? fl->name : "?", t);
+            any = true;
+        }
+        if (!any && np < 8) jau_put(part[np++], sizeof part[0], "%.*s zeroed", pl, ps);
+    }
+    jau_cat(call, sizeof call, ")");
+    jau_put(b, n, "%s", call);
+    for (int q2 = 0; q2 < np; q2++)
+        jau_cat(b, n, "%s%s", q2 == 0 ? ", with " : q2 == np - 1 ? " and " : ", ", part[q2]);
+}
+// a run's failure is at record q: the same instruction; a returned value that does not fit, at the
+// return (its check's place is the return's: interp.h ii_land); or (an access checked at its load)
+// the same place and the same class of check. fa is compared, never read (iw_fail_at).
+static bool jau_fail_matches(const JauRec *q, const IrInstr *fa) {
+    const IrInstr *qa = jau_rec_at(q);
+    if (!qa || !fa) return false;
+    if (qa == fa) return true;
+    if (!q->at && q->blk && q->blk->term.kind == IR_TERM_RET && !strncmp(q->kind, "narrow", 6))
+        return iw_fail_line && iw_fail_line == (long long)q->blk->term.line && iw_fail_col == (long long)q->blk->term.col &&
+               strstr(ii_why, "lands in") != NULL;
+    if (!iw_fail_line || iw_fail_line != (long long)qa->line || iw_fail_col != (long long)qa->col) return false;
+    if (!strncmp(q->kind, "bounds", 6)) return strstr(ii_why, "access at index") != NULL;
+    if (!strcmp(q->kind, "divzero")) return strstr(ii_why, "by zero") != NULL;
+    return false;
+}
+static void jau_fail_witness(IrFunc *mod, IrFunc *f) {
+    JauSlot sl[JAU_FSLOT]; int ns = 0, k = 0, np = 0;
+    for (IrParam *p = f->params; p; p = p->next, k++) {
+        np++;
+        const IrType *ty = p->value ? p->value->type : NULL;
+        if (ty && (ty->kind == IRT_INT || ty->kind == IRT_BOOL || jau_enum(ty))) {
+            if (k < FD_WMAXP && ns < JAU_FSLOT) sl[ns++] = (JauSlot){ k, -1, ty };
+            continue;
+        }
+        const IrType *st = ty && ty->kind == IRT_PTR ? ty->elem : ty;
+        if (st && st->kind == IRT_STRUCT && !(ty->kind == IRT_STRUCT && ir_struct_layout(st).packed)) {
+            for (int j = 0; j < st->n_fields && ns < JAU_FSLOT; j++) {
+                const IrType *ft = st->fields ? st->fields[j] : NULL;
+                if (ft && (ft->kind == IRT_INT || ft->kind == IRT_BOOL || jau_enum(ft))) sl[ns++] = (JauSlot){ k, j, ft };
+            }
+            continue;
+        }
+        if (ty && ty->kind == IRT_PTR && ty->elem && (ty->elem->kind == IRT_INT || ty->elem->kind == IRT_BOOL ||
+                                                     (ty->elem->kind == IRT_ARRAY && ty->elem->array_len >= 0))) continue;
+        if (ty && ty->kind == IRT_ARRAY && ty->array_len >= 0) continue;   // by value, zeroed
+        if (ty && ty->kind == IRT_SLICE && ty->elem) {     // its length a slot (j = -2), its elements 0
+            if (ns < JAU_FSLOT) sl[ns++] = (JauSlot){ k, -2, ty };
+            continue;
+        }
+        return;                                          // a parameter the runner cannot give
+    }
+    int64_t ks[16]; int nk = 0;                           // the constants f computes with
+    for (IrBlock *b = f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next) {
+            if (i->n_operands < 2 || (i->op != IR_ICMP && i->op != IR_ADD && i->op != IR_SUB && i->op != IR_MUL)) continue;
+            for (int o = 0; o < 2; o++) {
+                IrInstr *d = fd_def_in(f, i->operands[o]);
+                if (!d || d->op != IR_CONST) continue;
+                __int128 cv = fd_const(d);
+                if (cv > INT64_MAX || cv < INT64_MIN) continue;
+                bool have = false;
+                for (int q = 0; q < nk && !have; q++) have = ks[q] == (int64_t)cv;
+                if (!have && nk < 16) ks[nk++] = (int64_t)cv;
+            }
+        }
+    __int128 base[JAU_FSLOT], vals[JAU_FSLOT][JAU_FVAL]; int nv[JAU_FSLOT];
+    for (int s = 0; s < ns; s++) {
+        base[s] = 0;
+        if (sl[s].j == -2) { nv[s] = 3; vals[s][0] = 1; vals[s][1] = 2; vals[s][2] = 3; continue; }   // a slice's length
+        if (!jau_fits(sl[s].t, 0)) {
+            __int128 lo = sl[s].t->has_refine && (__int128)sl[s].t->refine_lo > it_min(sl[s].t) ? sl[s].t->refine_lo : it_min(sl[s].t);
+            if (!jau_fits(sl[s].t, lo)) return;
+            base[s] = lo;
+        }
+        nv[s] = jau_fvals(sl[s].t, base[s], ks, nk, vals[s]);
+    }
+    int want = 0;
+    for (int64_t j = 0; j < jau_n; j++) {
+        const JauRec *q = &jau_r[j];
+        if (q->fn == f && q->k != JREC_PROVED && jau_rec_at(q) && jau_check_kind(q->kind)) want++;
+    }
+    long long left = 10000000LL;                          // the steps all of f's runs may spend
+    int runs = 0;
+    __int128 cur[JAU_FSLOT];
+    int pick[3], at[3];
+    for (int depth = 0; depth <= 3 && depth <= ns && want > 0 && left > 0 && runs < 4000; depth++) {
+        for (int d = 0; d < depth; d++) pick[d] = d;
+        for (;;) {                                       // each set of `depth` slots...
+            int lim[3];
+            for (int d = 0; d < depth; d++) { lim[d] = nv[pick[d]] < (depth == 3 ? 6 : JAU_FVAL) ? nv[pick[d]] : (depth == 3 ? 6 : JAU_FVAL); at[d] = 0; }
+            bool empty = false;
+            for (int d = 0; d < depth; d++) empty = empty || lim[d] == 0;
+            while (!empty && want > 0 && left > 0 && runs < 4000) {   // ...at each choice of values
+                for (int s = 0; s < ns; s++) cur[s] = base[s];
+                for (int d = 0; d < depth; d++) cur[pick[d]] = vals[pick[d]][at[d]];
+                __int128 val[FD_WMAXP]; uint8_t given[FD_WMAXP];
+                memset(val, 0, sizeof val); memset(given, 0, sizeof given);
+                iw_nfields = 0;
+                for (int s = 0; s < ns; s++) {
+                    if (sl[s].j == -1) { val[sl[s].k] = cur[s]; given[sl[s].k] = 1; }
+                    else if (iw_nfields < 16) iw_fields[iw_nfields++] = (IwField){ sl[s].k, sl[s].j, cur[s] };   // a field, or a slice's length (j = -2)
+                }
+                runs++;
+                int r = ir_interpret_witness_taped(f, mod, INT32_MAX, val, given, np < FD_WMAXP ? np : FD_WMAXP,
+                                                   200000LL, 1, NULL, 0, NULL, NULL, &left);
+                iw_nfields = 0;
+                const IrInstr *fa = iw_fail_at;
+                for (int64_t j = 0; r == IW_FAILED && j < jau_n; j++) {
+                    const JauRec *q = &jau_r[j];
+                    if (q->fn != f || q->k == JREC_PROVED || !jau_check_kind(q->kind) || !jau_fail_matches(q, fa)) continue;
+                    bool done = false;
+                    for (int32_t w = 0; w < jau_nw && !done; w++) done = jau_w[w].fn == f && jau_w[w].header == -2 && jau_w[w].at == jau_rec_at(q);
+                    if (done) continue;
+                    JauWit *x = realloc(jau_w, sizeof *x * (size_t)(jau_nw + 1));
+                    if (!x) return;
+                    jau_w = x;
+                    JauWit *w = &jau_w[jau_nw++]; memset(w, 0, sizeof *w);
+                    w->fn = f; w->header = -2; w->at = jau_rec_at(q);
+                    jau_fail_note(f, q, sl, ns, cur, w->note, sizeof w->note);
+                    for (int64_t j2 = 0; j2 < jau_n; j2++)            // bounds.lo and .hi at one access: one note
+                        if (jau_r[j2].fn == f && jau_rec_at(&jau_r[j2]) == jau_rec_at(q) && jau_r[j2].k != JREC_PROVED && jau_check_kind(jau_r[j2].kind)) want--;
+                }
+                int d = depth - 1;                           // the next choice of values
+                while (d >= 0 && ++at[d] == lim[d]) { at[d] = 0; d--; }
+                if (d < 0) break;
+            }
+            int d = depth - 1;                               // the next set of slots
+            while (d >= 0 && pick[d] == ns - depth + d) d--;
+            if (d < 0) break;
+            pick[d]++;
+            for (int e = d + 1; e < depth; e++) pick[e] = pick[e - 1] + 1;
+        }
+    }
+}
+static void jau_fail_witnesses(IrFunc *mod) {
+    IrFunc *tried[64]; int32_t ntried = 0;
+    for (int64_t j = 0; j < jau_n && ntried < 64; j++) {
+        const JauRec *q = &jau_r[j];
+        if (q->k == JREC_PROVED || !q->fn || q->fn->is_extern || !jau_check_kind(q->kind) || !jau_rec_at(q)) continue;
+        bool seen = false;
+        for (int32_t t = 0; t < ntried && !seen; t++) seen = tried[t] == q->fn;
+        if (seen) continue;
+        tried[ntried++] = q->fn;
+        jau_fail_witness(mod, q->fn);
+    }
+}
 static void jau_witnesses(IrFunc *mod, JFinder *F, char *region, size_t cap, const JClaim *cl, int32_t ncl) {
     JGenOffer offer; memset(&offer, 0, sizeof offer);
     offer.buf = region; offer.cap = cap; offer.mod = mod;
@@ -607,6 +856,7 @@ static bool judge_authority_run(IrFunc *mod) {
     if (jau_oom && !jau_internal[0]) snprintf(jau_internal, sizeof jau_internal, "out of memory keeping the judge's records");
     if (ran && jau_dump_measures) jau_print_measures(jc.last_rk, jc.last_rk ? F.nrk : 0);
     if (ran && !jau_internal[0]) jau_witnesses(mod, &F, buf, cap, jc.last, jc.last ? jc.nlast : 0);
+    if (ran && !jau_internal[0]) jau_fail_witnesses(mod);      // D.1
     jau_nout_fn = F.nout_fn; jau_out_more = F.out_more; jau_out_module = F.out_module;
     for (int32_t i = 0; i < F.nout_fn; i++) jau_out_fn[i] = F.out_fn[i];
     free(buf); free(work); free(jc.last); free(jc.last_rk); free(jc.last_gc);
@@ -798,6 +1048,9 @@ static int judge_authority_report(IrFunc *f, const char *file, Vra *V) {
             for (int32_t w = 0; H && w < jau_nw && !c.wit_input; w++)
                 if (jau_w[w].fn == f && jau_w[w].header == H->id) { c.wit_input = jau_w[w].note; c.wit_pre = jau_w[w].pre[0] ? jau_w[w].pre : NULL; }
         }
+        if (!loop && (c.kind == VRA_OVERFLOW || c.kind == VRA_BOUNDS || c.kind == VRA_DIVZERO) && jau_rec_at(q))   // D.1
+            for (int32_t w = 0; w < jau_nw && !c.wit_input; w++)
+                if (jau_w[w].fn == f && jau_w[w].header == -2 && jau_w[w].at == jau_rec_at(q)) c.wit_input = jau_w[w].note;
         c.by_judge = true;
         // I.159: a running total in a loop the judge did not show to end is a consequence of that
         // E011, not a second error (Zune's `year = year + 1`); the loop's E011 is reported

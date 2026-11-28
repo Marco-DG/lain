@@ -1,0 +1,12 @@
+// EXPECT: [E085]
+// EXPECT-TEXT: this index is out of bounds for get(a, 255), with a zeroed
+// A fixed array is given zeroed; a u8 index reaches 255, past its 8 elements.
+func get(a i32[8], i u8) i32 {
+    return a[i]
+}
+
+func main() i32 {
+    var a i32[8] = [0, 1, 2, 3, 4, 5, 6, 7]
+    if get(a, 3) == 3 { return 0 }
+    return 1
+}

@@ -1,0 +1,20 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: this overflows for tick(m), with m.total = 4294967295 and m.step = 100
+// A refused check's evidence (D.1): the compiler RAN tick on inputs the types admit (m.step at most
+// 100, its refinement) and the run overflowed at this addition, so the note is a fact about the
+// program, not about the prover. A running total kept in a field has no bound but its type's.
+type Meter {
+    total u32
+    step u32 <= 100
+}
+
+func tick(var m Meter) {
+    m.total = m.total + m.step
+}
+
+func main() i32 {
+    var m = Meter(0, 5)
+    tick(var m)
+    if m.total == 5 { return 0 }
+    return 1
+}

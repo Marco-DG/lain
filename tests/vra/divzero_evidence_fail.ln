@@ -1,0 +1,11 @@
+// EXPECT: [E015]
+// EXPECT-TEXT: this divides by 0 for ratio(2147483647, 0)
+// The guard bounds a, not b: a run with b = 0 past the guard divides by zero.
+func ratio(a i32, b i32) i32 {
+    if a < 10 { return 0 }
+    return a / b
+}
+
+func main() i32 {
+    return ratio(20, 2) - 10
+}

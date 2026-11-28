@@ -1,0 +1,12 @@
+// EXPECT: [E085]
+// EXPECT-TEXT: this index is out of bounds for first(s, 0), with s = []
+// A slice is given at a small length, its elements 0: the empty slice has no element 0.
+func first(s u8[], k usize) u8 {
+    if k > 4 { return 0 }
+    return s[k]
+}
+
+func main() i32 {
+    if first("abc", 1) == 98 { return 0 }
+    return 1
+}

@@ -1,0 +1,12 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: this overflows for scale(2147483647, -2147483648)
+// The product is computed exactly and must land in the i32 result: the obligation is the return's.
+// The run that overflows it is found among the extreme values of x and k (k > 3 returns early).
+func scale(x i32, k i32) i32 {
+    if k > 3 { return 0 }
+    return x * k
+}
+
+func main() i32 {
+    return scale(7, 2) - 14
+}

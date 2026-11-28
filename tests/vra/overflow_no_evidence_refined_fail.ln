@@ -1,0 +1,24 @@
+// EXPECT: [E086]
+// EXPECT-NO-TEXT: overflows for
+// x is at most 1000 * 2^3 = 8000, which a u32 holds; the prover does not bound the doubling and
+// refuses, and no input the types admit overflows. a.n = 4294967295 or k = 40 would, and neither is
+// an input (a.n is refined to <= 1000, k to <= 3): a run on one would break a refinement, which the
+// interpreter checks where the value is used, so no note can claim it. The refusal stays unexplained.
+type Acc {
+    n u32 <= 1000
+}
+
+func bump(a Acc, k u32 <= 3) u32 {
+    var x = a.n
+    var i u32 = 0
+    while i < k {
+        x = x * 2
+        i = i + 1
+    }
+    return x
+}
+
+func main() i32 {
+    if bump(Acc(5), 2) == 20 { return 0 }
+    return 1
+}

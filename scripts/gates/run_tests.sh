@@ -190,6 +190,15 @@ run_test() {
                 return
             fi
         done < <(grep -oE '// EXPECT-TEXT: .*' "$file" | sed 's|^// EXPECT-TEXT: ||')
+        # ...and an optional `// EXPECT-NO-TEXT: <text>` must NOT: a note the compiler must not write
+        # (D.1: an overflow's evidence where no input the types admit overflows).
+        while IFS= read -r etext; do
+            if [[ -n "$etext" ]] && echo "$out" | grep -qF -- "$etext"; then
+                FAIL_COUNT=$((FAIL_COUNT + 1))
+                FAILED_TESTS+=("$file (expected the message not to say: $etext)")
+                return
+            fi
+        done < <(grep -oE '// EXPECT-NO-TEXT: .*' "$file" | sed 's|^// EXPECT-NO-TEXT: ||')
         # ★ THE FIRST CODED ERROR SAYS WHERE IT IS: a line, or at least the function (I.68). This
         # MEASURES what check_build_warnings can only grep for: that gate looked for a literal
         # `"[E086] Error:"`, while report.h's ir_diag passes the code as a format argument, so six

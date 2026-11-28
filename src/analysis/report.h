@@ -327,6 +327,8 @@ static int ir_report_check(const char *file, Vra *V, VraCheck *c) {
             }
             n++; break;
     }
+    // D.1: a refused check's evidence, an input the function was run on and failed it here
+    if (n && c->wit_input && c->kind != VRA_TERMINATION) fprintf(stderr, "       %s\n", c->wit_input);
     return n;
 }
 

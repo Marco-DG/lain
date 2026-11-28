@@ -1,0 +1,26 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: this overflows for press(m), with m.state = Mode.On and m.count = 4294967295
+// An enumeration field is given each of its variants: only Mode.On reaches the addition.
+type Mode {
+    Off,
+    On
+}
+
+type Lamp {
+    state Mode
+    count u32
+}
+
+func press(var m Lamp) {
+    case m.state {
+        Off: return
+        On: m.count = m.count + 1
+    }
+}
+
+func main() i32 {
+    var m = Lamp(Mode.On, 0)
+    press(var m)
+    if m.count == 1 { return 0 }
+    return 1
+}

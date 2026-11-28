@@ -1,0 +1,16 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: this overflows for end_of(f), with f.start = 18446744073709551615 and f.len = 18446744073709551615
+// A struct passed by value is given field by field, as one a parameter points to.
+type Field {
+    start usize
+    len usize
+}
+
+func end_of(f Field) usize {
+    return f.start + f.len
+}
+
+func main() i32 {
+    if end_of(Field(1, 2)) == 3 { return 0 }
+    return 1
+}

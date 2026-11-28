@@ -4000,6 +4000,21 @@ func narrowed(a i32, b i32) i32 {
 }
 ```
 
+```
+[E086] Error Ln 2, Col 5: arithmetic is not provably free of overflow
+   |
+ 2 |     var s i32 = a + b     // ERROR [E086]: the sum may not fit an i32
+   |     ^
+       this overflows for narrowed(2147483647, 2147483647)
+```
+
+The last line is an input the compiler found by running the function: on it, this addition does
+not fit. A line like it is printed only when such a run fails the check at this place, on an input
+the parameters' types admit, their refinements included; an integer or bool argument is shown by
+value, a struct (passed or pointed to) by its fields that are not 0 (`m zeroed` when none is), a
+slice by its elements. `[E085]` and `[E015]` get the same line (`this index is out of bounds for
+...`, `this divides by 0 for ...`). Without one, the error means only that no proof was found.
+
 ### 17.2 A policy operator computes in one type
 
 An operator carrying a policy cannot widen, because wrapping and saturation are only defined

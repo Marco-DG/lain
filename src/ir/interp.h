@@ -245,6 +245,14 @@ static bool iw_tape_fits(const IrType *t, int64_t v) {
     return !(t->has_ne && v == t->refine_ne);
 }
 static IWit *ii_wit = NULL;
+// D.1: where a witness's run failed, and whether a CHECK failed there (a PROOF FAILED, not a
+// budget, a model's limit or memory): a refused obligation's evidence is a run that fails AT it.
+// iw_fail_at is compared, never read: a landing's check passes a stand-in on the stack (a return's)
+static const IrInstr *iw_fail_at; static bool iw_fail_check; static long long iw_fail_line, iw_fail_col;
+// D.1: the integer and bool fields a witness gives the struct a parameter points to (param k,
+// field j); every other field stays 0. Set by the caller around one run, then cleared.
+typedef struct { int k, j; __int128 v; } IwField;
+static IwField iw_fields[16]; static int iw_nfields;
 
 // ── stopping ─────────────────────────────────────────────────────────────────────────────
 static IrFunc *ii_cur_f = NULL;
@@ -293,6 +301,8 @@ static void ii_fail(int status, const char *kind, IrInstr *at, const char *fmt, 
         snprintf(ii_why + n, sizeof ii_why - (size_t)n, ": ");
         vsnprintf(ii_why + n + 2, sizeof ii_why - (size_t)n - 2, fmt, ap); va_end(ap);
     }
+    if (ii_wit) { iw_fail_at = at; iw_fail_line = at ? (long long)at->line : 0; iw_fail_col = at ? (long long)at->col : 0;
+                  iw_fail_check = status == 99 && !strcmp(kind, "PROOF FAILED"); }
     if (ii_on_fail) ii_on_fail(status, at);
     if (ii_quiet) ii_stop(status);
     fprintf(stderr, "%s: %s", ist->who ? ist->who : "lain --interpret", kind);
@@ -1621,13 +1631,37 @@ static int ir_interpret_call(IrFunc *f, IrFunc *mod, const char *file, IVal *arg
 // step budget all end the run unconfirmed (IW_STOPPED), as do a call to an extern (IW_EXTERN) and
 // more than `maxlaps` visits of the header without a repeat (IW_LAPS). IW_HANG only when a visit's
 // state equals an earlier one's. The states kept are capped at 64 MB (IW_STOPPED past it).
-enum { IW_HANG = 1, IW_RETURNED, IW_STOPPED, IW_EXTERN, IW_LAPS, IW_ARGS };
+// IW_FAILED (D.1): a check failed (iw_fail_at, the instruction; ii_why, what failed).
+enum { IW_HANG = 1, IW_RETURNED, IW_STOPPED, IW_EXTERN, IW_LAPS, IW_ARGS, IW_FAILED };
 static void iw_zero(IVal *v, const IrType *t) {
     if (!t) return;
     if (t->kind == IRT_INT || t->kind == IRT_BOOL) { iv_int(v, 0); return; }
+    // D.1: a plain enumeration (every variant payload-less) starts at its first variant
+    if (t->kind == IRT_SUM && t->n_fields > 0 && ir_layout_of((IrType *)t).all_empty) { memset(v, 0, sizeof *v); v->k = IV_SUM; v->n = 0; return; }
     if (t->kind == IRT_FLOAT) { memset(v, 0, sizeof *v); v->k = IV_FLT; return; }
     if ((t->kind == IRT_STRUCT || (t->kind == IRT_ARRAY && t->array_len >= 0)) && v->k == IV_AGG)
         for (int k = 0; v->e && k < v->n; k++) iw_zero(&v->e[k], t->kind == IRT_STRUCT ? t->fields[k] : t->elem);
+}
+// D.1: give the fields iw_fields names for parameter k to sv, a value of struct type st (zeroed
+// by iw_zero first); false when one is not an integer or bool field or its type does not admit the
+// value (its width, its refinement, its excluded value).
+static bool iw_give_fields(IVal *sv, const IrType *st, int k) {
+    for (int g = 0; g < iw_nfields; g++) {
+        if (iw_fields[g].k != k) continue;
+        int j = iw_fields[g].j;
+        const IrType *ft = st && st->kind == IRT_STRUCT && j >= 0 && j < st->n_fields && st->fields ? st->fields[j] : NULL;
+        __int128 x = iw_fields[g].v;
+        if (!ft || sv->k != IV_AGG || !sv->e || j >= sv->n) return false;
+        if (ft->kind == IRT_SUM) {                       // a plain enumeration: its variant's index
+            if (ft->n_fields <= 0 || !ir_layout_of((IrType *)ft).all_empty || x < 0 || x >= ft->n_fields) return false;
+            memset(&sv->e[j], 0, sizeof sv->e[j]); sv->e[j].k = IV_SUM; sv->e[j].n = (int32_t)x;
+            continue;
+        }
+        if (ft->kind == IRT_BOOL ? (x != 0 && x != 1) : ft->kind != IRT_INT || !it_fits(x, ft) ||
+            (ft->has_refine && (x < ft->refine_lo || x > ft->refine_hi)) || (ft->has_ne && x == ft->refine_ne)) return false;
+        iv_int(&sv->e[j], x);
+    }
+    return true;
 }
 // At IW_HANG, kval[q] receives the bits the cell (or value) keys[q] holds in the repeated state, and
 // kgot[q] 1, for an integer one; the rest 0.
@@ -1641,6 +1675,7 @@ static int ir_interpret_witness(IrFunc *f, IrFunc *mod, int32_t header, const __
     w.f = f; w.header = header; w.maxlaps = maxlaps; w.rec = header < 0;   // < 0: a recursion's run (w5)
     memset(&iw_rep, 0, sizeof iw_rep);
     memset(iw_tape.used, 0, sizeof iw_tape.used); iw_tape.stopped = NULL; iw_tape.steps = 0;
+    iw_fail_at = NULL; iw_fail_check = false; iw_fail_line = iw_fail_col = 0;
     w.keys = keys; w.nkeys = keys ? nkeys : 0; w.kval = kval; w.kgot = kgot;
     for (int q = 0; q < w.nkeys; q++) { kval[q] = 0; kgot[q] = 0; }
     w.snap = calloc((size_t)(maxlaps > 0 ? maxlaps : 1), sizeof *w.snap);
@@ -1650,9 +1685,10 @@ static int ir_interpret_witness(IrFunc *f, IrFunc *mod, int32_t header, const __
     for (IrParam *p = f->params; p; p = p->next) na++;
     IVal *args = calloc((size_t)(na ? na : 1), sizeof *args);
     IObj **made = calloc((size_t)(na ? na : 1), sizeof *made);   // the arguments' objects: no frame frees them
+    static uint8_t *byval; byval = calloc((size_t)(na ? na : 1), 1);   // D.1: args[k] owns its tree (static: read after a longjmp)
     int32_t nlap = f->next_value_id > 0 ? f->next_value_id : 1;
     uint8_t *lap = calloc((size_t)nlap, 1);
-    if (!w.snap || !w.slen || !w.shash || !args || !made || !lap) { free(w.snap); free(w.slen); free(w.shash); free(args); free(made); free(lap); return IW_STOPPED; }
+    if (!w.snap || !w.slen || !w.shash || !args || !made || !lap || !byval) { free(w.snap); free(w.slen); free(w.shash); free(args); free(made); free(lap); free(byval); return IW_STOPPED; }
     const IrBlock *hb = NULL;
     for (const IrBlock *b = f->blocks; b && !hb; b = b->next) if (b->id == header) hb = b;
     if (ir_lap_only(f, hb, lap)) { w.lap = lap; w.nlap = nlap; }
@@ -1664,7 +1700,7 @@ static int ir_interpret_witness(IrFunc *f, IrFunc *mod, int32_t header, const __
     volatile int r = IW_ARGS;
     if (setjmp(s.stop)) {                                    // as ir_interpret_call: the frames are gone
         ii_frame = NULL; ii_cur_f = NULL; ii_frame_allocs = NULL; ii_open_seal = 0;
-        r = w.status ? w.status : IW_STOPPED;
+        r = w.status ? w.status : iw_fail_check && iw_fail_at ? IW_FAILED : IW_STOPPED;
         goto out;
     }
     {
@@ -1683,7 +1719,40 @@ static int ir_interpret_witness(IrFunc *f, IrFunc *mod, int32_t header, const __
                 IObj *o = ii_new_obj(ty->elem, 1, "a witness's argument");
                 made[k] = o;
                 iw_zero(&o->root.e[0], ty->elem);
+                if (!iw_give_fields(&o->root.e[0], ty->elem, k)) goto out;   // IW_ARGS (D.1)
                 args[k].k = IV_PTR; args[k].p = ip_of(o, 0);
+                continue;
+            }
+            if (ty && ty->kind == IRT_SUM && ty->n_fields > 0 && ir_layout_of((IrType *)ty).all_empty) {   // D.1: a plain enumeration
+                __int128 x = k < nparam && given && given[k] ? val[k] : 0;
+                if (x < 0 || x >= ty->n_fields) goto out;     // IW_ARGS
+                memset(&args[k], 0, sizeof args[k]); args[k].k = IV_SUM; args[k].n = (int32_t)x;
+                continue;
+            }
+            if (ty && ty->kind == IRT_SLICE && ty->elem) {      // D.1: a slice of the given length, its integers 0
+                int64_t L = 0;
+                for (int g = 0; g < iw_nfields; g++) if (iw_fields[g].k == k && iw_fields[g].j == -2) L = (int64_t)iw_fields[g].v;
+                if (L < 0 || L > 64) goto out;                 // IW_ARGS
+                int32_t cnt = (int32_t)L + (ty->sentinel ? 1 : 0);   // a sentinel slice's 0 after its last element
+                if (cnt < 1) cnt = 1;
+                IObj *o = ii_new_obj(ty->elem, cnt, "a witness's argument");
+                made[k] = o;
+                for (int32_t e = 0; e < cnt && e < o->root.n; e++) iw_zero(&o->root.e[e], ty->elem);
+                args[k].k = IV_SLICE; args[k].p = ip_of(o, 0); args[k].p.hi = (int32_t)L; args[k].len = L;
+                continue;
+            }
+            if (ty && ty->kind == IRT_ARRAY && ty->array_len >= 0) {   // D.1: a fixed array is passed as its storage
+                IObj *o = ii_new_obj((IrType *)ty, 1, "a witness's argument");
+                made[k] = o;
+                iw_zero(&o->root.e[0], ty);
+                args[k].k = IV_PTR; args[k].p = ip_of(o, 0);
+                continue;
+            }
+            if (ty && ty->kind == IRT_STRUCT && !ir_struct_layout(ty).packed) {
+                iv_shape(&args[k], (IrType *)ty, true);      // D.1: a struct by value, its integers 0
+                byval[k] = 1;
+                iw_zero(&args[k], ty);
+                if (!iw_give_fields(&args[k], ty, k)) goto out;
                 continue;
             }
             goto out;                                        // IW_ARGS: a parameter the witness cannot give
@@ -1701,7 +1770,8 @@ out:
     free(w.cs); free(w.cslen); free(w.cshash); free(w.csf);
     iw_tape.steps = s.steps;
     for (int i = 0; i < na; i++) if (made[i]) { iv_free_owned(&made[i]->root); free(made[i]); }
-    free(w.snap); free(w.slen); free(w.shash); free(args); free(made); free(lap);
+    for (int i = 0; i < na; i++) if (byval[i]) iv_free_owned(&args[i]);
+    free(w.snap); free(w.slen); free(w.shash); free(args); free(made); free(lap); free(byval);
     return r;
 }
 // PE.12 w6: ir_interpret_witness, and when an extern a tape can stand for stops the run, again with
