@@ -709,6 +709,39 @@ static void jau_fail_witnesses(IrFunc *mod) {
         jau_fail_witness(mod, q->fn);
     }
 }
+// D.3: a refused narrowing `as` of a PARAMETER slice's length, with no run-based note, says how long
+// the slice can be: any length up to MAX_LEN(T) (jg_len_max, the object-size model) is an input the
+// types admit, and D.1 cannot run on one past the target type (2^32 bytes and more). The note states
+// the type-level fact only; the refusal is the judge's.
+static void jau_len_notes(void) {
+    for (int64_t j = 0; j < jau_n; j++) {
+        const JauRec *q = &jau_r[j];
+        if (q->k == JREC_PROVED || !q->fn || q->fn->is_extern || strncmp(q->kind, "narrow", 6)) continue;
+        IrInstr *at = jau_rec_at(q);
+        if (!at || at->op != IR_CAST || at->n_operands < 1 || !at->result || !at->result->type ||
+            at->result->type->kind != IRT_INT) continue;
+        bool done = false;
+        for (int32_t w = 0; w < jau_nw && !done; w++) done = jau_w[w].fn == q->fn && jau_w[w].header == -2 && jau_w[w].at == at;
+        if (done) continue;
+        IrInstr *ln = jau_def(q->fn, at->operands[0]);
+        if (!ln || ln->op != IR_SLICE_LEN || ln->n_operands < 1) continue;
+        IrValue *s = ln->operands[0];
+        bool param = false;
+        for (IrParam *p = q->fn->params; p && !param; p = p->next) param = p->value == s;
+        if (!param || !s->type || s->type->kind != IRT_SLICE) continue;
+        int64_t mx = jg_len_max(s->type);
+        if ((__int128)mx <= it_max(at->result->type)) continue;
+        JauWit *x = realloc(jau_w, sizeof *x * (size_t)(jau_nw + 1));
+        if (!x) return;
+        jau_w = x;
+        JauWit *w = &jau_w[jau_nw++]; memset(w, 0, sizeof *w);
+        w->fn = q->fn; w->header = -2; w->at = at;
+        int nl = s->src_name && s->src_name->length > 0 && s->src_name->length < 40 ? (int)s->src_name->length : 0;
+        snprintf(w->note, sizeof w->note, "`%.*s.len` can be up to %lld (a slice holds at most "
+                 "ISIZE_MAX / sizeof(element) elements), past the target type",
+                 nl ? nl : 1, nl ? s->src_name->name : "s", (long long)mx);
+    }
+}
 static void jau_witnesses(IrFunc *mod, JFinder *F, char *region, size_t cap, const JClaim *cl, int32_t ncl) {
     JGenOffer offer; memset(&offer, 0, sizeof offer);
     offer.buf = region; offer.cap = cap; offer.mod = mod;
@@ -857,6 +890,7 @@ static bool judge_authority_run(IrFunc *mod) {
     if (ran && jau_dump_measures) jau_print_measures(jc.last_rk, jc.last_rk ? F.nrk : 0);
     if (ran && !jau_internal[0]) jau_witnesses(mod, &F, buf, cap, jc.last, jc.last ? jc.nlast : 0);
     if (ran && !jau_internal[0]) jau_fail_witnesses(mod);      // D.1
+    if (ran && !jau_internal[0]) jau_len_notes();              // D.3
     jau_nout_fn = F.nout_fn; jau_out_more = F.out_more; jau_out_module = F.out_module;
     for (int32_t i = 0; i < F.nout_fn; i++) jau_out_fn[i] = F.out_fn[i];
     free(buf); free(work); free(jc.last); free(jc.last_rk); free(jc.last_gc);

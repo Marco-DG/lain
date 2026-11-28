@@ -1,0 +1,23 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: `text.len` can be up to 9223372036854775807 (a slice holds at most ISIZE_MAX / sizeof(element) elements), past the target type
+// EXPECT-TEXT: `words.len` can be up to 2305843009213693951
+// A slice's length is a usize bounded only by the object-size model: a slice of T holds at most
+// ISIZE_MAX / sizeof(T) elements, 2^63 - 1 bytes or 2^61 - 1 four-byte words, so `.len as u32`
+// loses the value of a slice of 2^32 elements. No run can build one, so the refusal names the
+// length's largest value instead of an input it ran.
+func bytes(text u8[]) u32 {
+    return text.len as u32
+}
+
+func count(words i32[]) u32 {
+    return words.len as u32
+}
+
+func main() i32 {
+    if bytes("abc") != 3 { return 1 }
+    var w i32[2]
+    w[0] = 1
+    w[1] = 2
+    if count(w[0..2]) != 2 { return 2 }
+    return 0
+}
