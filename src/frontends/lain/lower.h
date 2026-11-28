@@ -1324,13 +1324,17 @@ static IrValue *ir_contract_rhs_in_callee(LowerCtx *c, Expr *rhs, IrType *ty) {
 static void ir_lower_return_ensures_assert(LowerCtx *c, IrValue *v) {
     Decl *fn = c->fdecl;
     if (!fn || fn->kind==DECL_STRUCT || !v || !v->type || v->type->kind!=IRT_INT) return;
+    // The right-hand side and the comparison are the DECLARED return type's, as at the call site
+    // (the call result's type): a returned literal is lowered at i32, and `return 0` from an i64
+    // function typed `-1000000000000` as an i32 constant, an internal error.
+    IrType *rt = c->f->ret_type && c->f->ret_type->kind==IRT_INT ? c->f->ret_type : v->type;
     for (ExprList *rc = fn->as.function_decl.return_constraints; rc; rc = rc->next) {
         Expr *con = rc->expr;
         if (!con || con->kind!=EXPR_BINARY) continue;
         Expr *rhs = con->as.binary_expr.right;
-        IrValue *rv = ir_contract_rhs_in_callee(c, rhs, v->type);
+        IrValue *rv = ir_contract_rhs_in_callee(c, rhs, rt);
         IrCmp cmp;
-        if (!ir_tok_cmp(con->as.binary_expr.op, v->type->is_signed, &cmp)) continue;
+        if (!ir_tok_cmp(con->as.binary_expr.op, rt->is_signed, &cmp)) continue;
         if (rv && rv->type && rv->type->kind==IRT_INT)
             ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur, cmp, v, rv), 86);   // return refinement
         else

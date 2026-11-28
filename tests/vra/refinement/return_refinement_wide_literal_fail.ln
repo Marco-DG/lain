@@ -1,0 +1,16 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 9, Col 17: return value cannot be proven to satisfy the function's return refinement
+// The literal returned is checked against the declared return type's refinement like any other
+// value (return_refinement_wide_literal_pass.ln): 6000000000 is not <= 5000000000, and the other
+// return, which the refinement does bound, is proved.
+func cap(v u64) u64 <= 5000000000 {
+    if v > 5000000000 { return 1 }
+    if v == 0 { return 5000000000 }
+    if v == 1 { return 6000000000 }
+    return v
+}
+
+func main() i32 {
+    if cap(3) != 3 { return 1 }
+    return 0
+}

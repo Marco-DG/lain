@@ -1,0 +1,22 @@
+// A return refinement past the i32 range on a function that returns a literal. A literal is
+// lowered at i32, and the callee's check of its refinement typed the right-hand side from the
+// returned value: `return 0` below stopped the compiler with "the integer constant -1000000000000
+// does not fit its type i32". The check is the declared return type's, as the caller's assume is.
+func clamp(v i64) i64 >= -1000000000000 and <= 1000000000000 {
+    if v > 1000000000000 or v < -1000000000000 { return 0 }
+    return v
+}
+
+func cap(v u64) u64 <= 5000000000 {
+    if v > 5000000000 { return 7 }
+    return v
+}
+
+func main() i32 {
+    if clamp(-7000000000000) != 0 { return 1 }
+    if clamp(-5) != -5 { return 2 }
+    if cap(6000000000) != 7 { return 3 }
+    var x = cap(4000000000) + 1                 // the caller learns <= 5000000000: no overflow
+    if x != 4000000001 { return 4 }
+    return 0
+}
