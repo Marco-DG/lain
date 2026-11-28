@@ -1694,10 +1694,42 @@ static bool jg_store_misses(JG *g, const IrInstr *st, const IrInstr *ld) {
     int32_t rl = g->aroot[l] >= 0 ? g->aroot[l] : g->iroot[l];
     return rl != rs;
 }
+// A FUNCTION call (g41): direct, every argument an integer or a bool, its callee's ROW without IO
+// or allocation. The row: the declared one; else an extern's is everything (E.5) and a
+// definition's nothing (sema holds a body to its row: `a func is pure and total by default`).
+// IrFunc.effects is the effects pass's, unset where it has not run (an extern's never): read only
+// to refuse. Its result is a function of its arguments (no mutable globals, a trusted premise
+// above), and it writes no more than jg_changes havocs for any call handed no reference: the
+// LEAKED class.
+static bool jg_fn_call(JG *g, IrInstr *i) {
+    IrFunc *cf = jg_callee(g, i);
+    if (!cf || !i->result || !jg_is_int(i->result->type)) return false;
+    IrEffect row = cf->has_declared_row ? cf->declared_row : cf->is_extern ? IR_EFFECT_TOP : 0;
+    if (row & (IR_EFFECT_IO | IR_EFFECT_ALLOC)) return false;
+    if (cf->effects & (IR_EFFECT_UNMODELLED_WRITE | IR_EFFECT_IO | IR_EFFECT_ALLOC)) return false;
+    for (int k = 0; k < i->n_operands; k++) if (!i->operands[k] || !jg_is_int(i->operands[k]->type)) return false;
+    return true;
+}
+// A call load `ld` cannot read the writes of: a function call (above), the load's address rooted
+// below LEAKED, or an element of a slice PARAMETER's data (a parameter's pointee is written by a
+// store not attributable or a call handed what may carry a raw pointer, the frame rule above; a
+// function call is handed integers). g41: `var c = s[i]; is_alpha(c); s[i]` reads one element twice.
+static bool jg_call_misses(JG *g, IrInstr *call, const IrInstr *ld) {
+    if (call->op != IR_CALL || !ld || ld->n_operands < 1 || !ld->operands[0] || !jg_fn_call(g, call)) return false;
+    int32_t l = ld->operands[0]->id;
+    if (l < 0 || l >= g->nv) return false;
+    int32_t rl = g->aroot[l] >= 0 ? g->aroot[l] : g->iroot[l];
+    if (rl >= 0) return g->rclass[rl] < JR_LEAKED;
+    IrInstr *ep = g->def[l], *sd = ep && ep->op == IR_ELEM_PTR && ep->n_operands >= 1 && ep->operands[0] && ep->operands[0]->id >= 0 &&
+                                   ep->operands[0]->id < g->nv ? g->def[ep->operands[0]->id] : NULL;
+    if (!sd || sd->op != IR_SLICE_DATA || sd->n_operands < 1 || !sd->operands[0]) return false;
+    for (IrParam *p = g->f->params; p; p = p->next) if (p->value == sd->operands[0]) return true;
+    return false;
+}
 static bool jg_block_writes(JG *g, IrBlock *b, int32_t from, int32_t to, const IrInstr *ld) {   // instructions [from, to)
     int32_t k = 0;
     for (IrInstr *i = b->instrs; i; i = i->next, k++)
-        if (k >= from && (to < 0 || k < to) && jg_may_write(i) && !jg_store_misses(g, i, ld)) return true;
+        if (k >= from && (to < 0 || k < to) && jg_may_write(i) && !jg_store_misses(g, i, ld) && !jg_call_misses(g, i, ld)) return true;
     return false;
 }
 // No instruction that may write what `ld` reads (jg_block_writes) on any path from instruction tat of
@@ -4168,6 +4200,46 @@ static bool jg_force_allrel;
 static void jb_read_congruence(JB *B) {
     JG *g = B->g;
     if (B->jS >= 0 || B->fail) return;
+    int pairs = 0;
+    // g41: CALL congruence, before read congruence (it names the loads its arguments are): two
+    // function calls of one callee, an argument differs or the results are equal (2n + 1
+    // disjuncts, n <= 3 arguments)
+    int32_t C[32]; int nc = 0;
+    for (int32_t v = 0; v < B->nvars && nc < 32; v++) {
+        if (B->kind[v] != 0) continue;
+        int32_t id = B->key[v];
+        IrInstr *d = id >= 0 && id < g->nv ? g->def[id] : NULL;
+        if (!d || d->op != IR_CALL || d->n_operands < 1 || d->n_operands > 3 || !jg_fn_call(g, d)) continue;
+        C[nc++] = v;
+    }
+    for (int i = 0; i < nc && pairs < 16 && !B->fail; i++)
+        for (int j = i + 1; j < nc && pairs < 16 && !B->fail; j++) {
+            IrInstr *d1 = g->def[B->key[C[i]]], *d2 = g->def[B->key[C[j]]];
+            if (jg_callee(g, d1) != jg_callee(g, d2) || d1->n_operands != d2->n_operands) continue;
+            int na = d1->n_operands; bool same = true;
+            for (int k = 0; k < na; k++) same = same && jg_same_value(g, d1->operands[k], d2->operands[k]);
+            int32_t a1[3], a2[3];
+            for (int k = 0; k < na && !B->fail; k++) { a1[k] = jb_val(B, d1->operands[k]); a2[k] = jb_val(B, d2->operands[k]); }
+            if (B->fail) return;
+            JHyp *h = jb_hyp(B, jb_str(B, "congruence call %%v%lld %%v%lld", B->key[C[i]], B->key[C[j]], 0));
+            if (!h) return;
+            int nd = same ? 1 : 2 * na + 1;
+            h->disj = true; h->ndis = nd;
+            if (!(h->dis = JG_NEW(g, JConj, nd))) { B->fail = true; return; }
+            for (int q = 0; q < nd && !B->fail; q++) {
+                JConj *cj = &h->dis[q];
+                cj->nc = 1;
+                if (!(cj->c = JG_NEW(g, JCons, 1))) { B->fail = true; return; }
+                JLT u[2];
+                if (q == nd - 1) { u[0].var = C[i]; u[0].c = 1; u[1].var = C[j]; u[1].c = -1; jb_cons(B, u, 2, J_EQ, 0, &cj->c[0]); }   // r1 = r2
+                else {                                                                    // argument q/2 below, or above
+                    int k = q / 2;
+                    u[0].var = q % 2 ? a2[k] : a1[k]; u[0].c = 1; u[1].var = q % 2 ? a1[k] : a2[k]; u[1].c = -1;
+                    jb_cons(B, u, 2, J_LE, -1, &cj->c[0]);
+                }
+            }
+            pairs++;
+        }
     int32_t L[64]; int nl = 0;
     for (int32_t v = 0; v < B->nvars && nl < 64; v++) {
         if (B->kind[v] != 0) continue;
@@ -4179,7 +4251,6 @@ static void jb_read_congruence(JB *B) {
         if (!ep || ep->op != IR_ELEM_PTR || ep->n_operands < 2 || !ep->operands[0] || !ep->operands[1] || ep->unchecked) continue;
         L[nl++] = v;
     }
-    int pairs = 0;
     for (int i = 0; i < nl && pairs < 16 && !B->fail; i++)
         for (int j = i + 1; j < nl && pairs < 16 && !B->fail; j++) {
             int32_t id1 = B->key[L[i]], id2 = B->key[L[j]];

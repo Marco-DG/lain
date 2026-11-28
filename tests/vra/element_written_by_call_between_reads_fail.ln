@@ -1,0 +1,24 @@
+// EXPECT: [E085]
+// A call between two reads of one element that is handed the array by reference may write it:
+// `c = a[i]`, then `mark(var a, i)` stores 7 there, then `c == 35 and a[i] != 35` holds whenever c
+// was 35. The branch runs, and its index into `z` is unchecked. Only a call of integer arguments
+// and an empty row is read as a function that writes nothing: this one stays a write.
+func mark(var a u8[4], i usize) {
+    if i < 4 {
+        a[i] = 7
+    }
+}
+
+func f(var a u8[4], i usize, k usize) u8 {
+    if i < 4 {
+        var c = a[i]
+        mark(var a, i)
+        if c == 35 and a[i] != 35 {
+            var z u8[2] = [0, 0]
+            return z[k]
+        }
+    }
+    return 0
+}
+
+func main() i32 { return 0 }

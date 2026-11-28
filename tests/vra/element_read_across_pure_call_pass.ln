@@ -1,0 +1,27 @@
+// A call between two reads of one element: `c = s[i]`, then `is_hash(c)`, then `is_hash(s[i])`.
+// The callee takes an integer and its row is empty (a `func` is pure by default), so it writes
+// nothing a slice parameter's elements are (Lain has no mutable globals), and it is a function of
+// its argument: the two reads are one value (load.same no longer stops at the call), the two calls
+// on it one result (call congruence), `is_hash(c) and !is_hash(s[i])` cannot hold, and the index
+// past the end of `z` inside the branch is owed nothing. It was E085.
+func is_hash(c u8) bool { return c == 35 }
+
+func f(s u8[], i usize, k usize) u8 {
+    if i < s.len {
+        var c = s[i]
+        if is_hash(c) and !is_hash(s[i]) {
+            var z u8[2] = [0, 0]
+            return z[k]
+        }
+        return c
+    }
+    return 0
+}
+
+func main() i32 {
+    var t = "a#"
+    if f(t[0..t.len], 1, 9) != 35 or f(t[0..t.len], 0, 9) != 97 {
+        return 1
+    }
+    return 0
+}

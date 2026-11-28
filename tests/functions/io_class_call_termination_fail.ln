@@ -1,0 +1,23 @@
+// EXPECT: [E011]
+// The identifier loop of skip_identifier_termination_pass.ln, with the character class an extern
+// that does IO: two calls on one character may answer differently (it may read a file each time),
+// so `classify(c)` true says nothing of `classify(s[i])` at the same i. The inner loop may stop
+// before its first trip, i stays, and the outer loop may run forever: no call congruence for it.
+extern func classify(c u8) bool effects io
+
+func count_words(s u8[]) usize effects io {
+    var n usize = 0
+    var i usize = 0
+    while i < s.len {
+        var c = s[i]
+        if classify(c) {
+            while i < s.len and classify(s[i]) { i = i + 1 }
+            n = n +% 1
+        } else {
+            i = i + 1
+        }
+    }
+    return n
+}
+
+func main() i32 { return 0 }

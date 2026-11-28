@@ -575,6 +575,14 @@ at=access 2
 at=nonnull 2
 at=pure 2
 ty=Slice_u8 scalar
+### tests/functions/skip_identifier_termination_pass.ln
+rc=0
+out=
+at=access 2
+at=const 4
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
 ### tests/functions/string_return_pass.ln
 rc=0
 out=[hi there]
@@ -3445,6 +3453,14 @@ at=const 4
 rc=0
 out=
 ty=Slice_i32 scalar
+### tests/vra/element_read_across_pure_call_pass.ln
+rc=0
+out=
+at=access 2
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
 ### tests/vra/element_read_twice_dead_branch_pass.ln
 rc=0
 out=
