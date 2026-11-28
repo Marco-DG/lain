@@ -1,0 +1,29 @@
+// A lexer that skips a comment: `#` to the end of the line. The outer loop ends because the inner
+// one moves i at least once whenever it is entered: it is entered at s[i] == 35 (c, read before
+// it), and it stops only at the end of s or at s[i] == 10, which c's index cannot hold, since c
+// was read from that same element and nothing writes s. So after it, i is past where the trip
+// began, and the outer loop falls by s.len - i on every trip. The judge relates the two reads of s
+// across the inner loop by read congruence (`i0 != i or c = s[i]`, i0 the index c was read at), and
+// the claim at the join after the inner loop (`i >= head(i) + 1`) is kept by that second decision.
+func count_comments(s u8[]) usize {
+    var n usize = 0
+    var i usize = 0
+    while i < s.len {
+        var c = s[i]
+        if c == 35 {
+            while i < s.len and s[i] != 10 { i = i + 1 }
+            n = n +% 1
+        } else {
+            i = i + 1
+        }
+    }
+    return n
+}
+
+func main() i32 {
+    var t = "a # b\nc #\n#"
+    if count_comments(t[0..t.len]) != 3 {
+        return 1
+    }
+    return 0
+}

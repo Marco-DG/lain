@@ -6955,7 +6955,11 @@ static bool jgo_claim_vcs(void *ctx, struct IrFunc *f, const JClaim *cl, int32_t
                           int32_t only, JClaimVc **out, int32_t *nout, char *err, uint32_t errcap) {
     JGenOffer *x = ctx; JMem m = jmem_over(x->buf, x->cap);
     JObl *o; int32_t n;
-    if (!jgen_func(&m, f, x->mod, cl, ncl, gc, ngc, NULL, 0, NULL, only, &o, &n, err, errcap)) return false;
+    bool all = only == JGEN_CLAIMS_ALLREL;                  // g40: the claims' VCs as a second decision reads them
+    if (all) { only = JGEN_CLAIMS; jg_force_allrel = true; }
+    bool ok = jgen_func(&m, f, x->mod, cl, ncl, gc, ngc, NULL, 0, NULL, only, &o, &n, err, errcap);
+    if (all) jg_force_allrel = false;
+    if (!ok) return false;
     JClaimVc *v = JMEM_NEW(&m, JClaimVc, n ? n : 1);
     if (!v) { snprintf(err, errcap, "out of memory"); return false; }
     for (int32_t i = 0; i < n; i++) { v[i].vc = o[i].vc; v[i].claim = o[i].claim; }

@@ -284,17 +284,56 @@ static LMax fd_max_goal(JFinder *F, const JVc *v) {
 // solving every function's VCs again.
 // `first`: the functions whose VCs can have changed (B1's last round: its candidates' functions),
 // in the module's order, or NULL for every function.
+// g40: may f's allrel VCs state a congruence its sliced ones lack? Two element loads of one base
+// (a slice's data or an address, by value), or two direct calls of one callee: a filter only (the
+// generator decides what holds), so Houdini's second decision is paid where it can help. On
+// houdini_round_falls_back_fail.ln, every failed candidate decided twice cost 148e6 -> 227e6.
+static bool fd_congruent_pair(IrFunc *f) {
+    int32_t nv = f->next_value_id > 0 ? f->next_value_id : 1;
+    IrInstr **def = calloc((size_t)nv, sizeof *def);
+    if (!def) return true;                                      // no room to look: decide twice
+    for (IrBlock *b = f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next)
+            if (i->result && i->result->id >= 0 && i->result->id < nv) def[i->result->id] = i;
+    const void *seen[128]; int ns = 0; bool hit = false;
+    for (IrBlock *b = f->blocks; b && !hit; b = b->next)
+        for (IrInstr *i = b->instrs; i && !hit; i = i->next) {
+            const void *k = NULL;
+            if (i->op == IR_LOAD && i->n_operands >= 1 && i->operands[0] && i->operands[0]->id >= 0 && i->operands[0]->id < nv) {
+                IrInstr *ep = def[i->operands[0]->id];
+                if (!ep || ep->op != IR_ELEM_PTR || ep->n_operands < 1 || !ep->operands[0]) continue;
+                IrValue *base = ep->operands[0];
+                IrInstr *sd = base->id >= 0 && base->id < nv ? def[base->id] : NULL;
+                k = sd && sd->op == IR_SLICE_DATA && sd->n_operands >= 1 ? (const void *)sd->operands[0] : (const void *)base;
+            } else if (i->op == IR_CALL && i->aux.callee) k = (const void *)i->aux.callee;
+            if (!k) continue;
+            for (int q = 0; q < ns && !hit; q++) hit = seen[q] == k;
+            if (ns < 128) seen[ns++] = k;
+        }
+    // calls by callee NAME (two IrNames may spell one function)
+    for (IrBlock *b = f->blocks; b && !hit; b = b->next)
+        for (IrInstr *i = b->instrs; i && !hit; i = i->next) {
+            if (i->op != IR_CALL || !i->aux.callee) continue;
+            for (IrBlock *b2 = b; b2 && !hit; b2 = b2->next)
+                for (IrInstr *j = b2 == b ? i->next : b2->instrs; j && !hit; j = j->next)
+                    hit = j->op == IR_CALL && j->aux.callee && j->aux.callee->length == i->aux.callee->length &&
+                          !memcmp(j->aux.callee->name, i->aux.callee->name, (size_t)i->aux.callee->length);
+        }
+    free(def);
+    return hit;
+}
 static int32_t houdini_module(JFinder *F, JClaim *cl, int32_t nc, int32_t nold, const uint8_t *first) {
     char err[200];
     int32_t nfn = 0;
     for (IrFunc *f = F->mod; f; f = f->next) nfn++;
     uint8_t *dirty = malloc((size_t)(nfn ? nfn : 1)), *lost = calloc((size_t)(nfn ? nfn : 1), 1);
-    if (!dirty || !lost) { free(dirty); free(lost); return -1; }
+    uint8_t *congf = calloc((size_t)(nfn ? nfn : 1), 1);          // g40: fd_congruent_pair, 0 unasked
+    if (!dirty || !lost || !congf) { free(dirty); free(lost); free(congf); return -1; }
     if (first) memcpy(dirty, first, (size_t)nfn); else memset(dirty, 1, (size_t)(nfn ? nfn : 1));
     for (bool again = nc > 0; again; ) {
         again = false;
         uint8_t *bad = calloc((size_t)nc, 1);
-        if (!bad) { free(dirty); free(lost); return -1; }
+        if (!bad) { free(dirty); free(lost); free(congf); return -1; }
         int32_t fk = -1;
         for (IrFunc *f = F->mod; f; f = f->next) {
             fk++;
@@ -324,8 +363,30 @@ static int32_t houdini_module(JFinder *F, JClaim *cl, int32_t nc, int32_t nold, 
                 if (!fresh) for (int32_t ci = 0; ci < nc; ci++) if (cl[ci].fn == f) bad[ci] = 1;
                 continue;
             }
-            for (int32_t q = 0; q < n; q++)                  // a guarded claim's own (hgc) is owed apart
-                if (o[q].claim < nc && !bad[o[q].claim] && !fd_implied(F, &o[q].vc)) bad[o[q].claim] = 1;
+            // a guarded claim's own (hgc) is owed apart. g40: a VC not implied is decided once more
+            // over the function's allrel claim VCs (the judge's second decision) before its claim goes;
+            // `again` marks those, the claims whose first VC failed and which nothing else dropped
+            uint8_t *again1 = NULL; int32_t nre = 0;
+            if (!congf[fk]) congf[fk] = fd_congruent_pair(f) ? 1 : 2;     // once a Houdini run
+            bool cong = congf[fk] == 1;
+            for (int32_t q = 0; q < n; q++) {
+                if (o[q].claim >= nc || bad[o[q].claim] || fd_implied(F, &o[q].vc)) continue;
+                if (!cong || (!again1 && !(again1 = calloc((size_t)n, 1)))) { bad[o[q].claim] = 1; continue; }
+                again1[q] = 1; nre++;
+            }
+            if (nre) {
+                int32_t n1 = n, *cq = malloc(sizeof *cq * (size_t)n1);
+                for (int32_t q = 0; cq && q < n1; q++) cq[q] = o[q].claim;
+                JClaimVc *o2; int32_t n2;
+                bool ok2 = cq && F->gen->claim_vcs(F->gen->ctx, f, cl, nc, F->hgc, F->nhgc, JGEN_CLAIMS_ALLREL, &o2, &n2, err, sizeof err) && n2 == n1;
+                for (int32_t q = 0; q < n1; q++) {
+                    if (!again1[q]) continue;
+                    // the same obligation at the same position (one claim's VCs in one order), else gone
+                    if (!ok2 || o2[q].claim != cq[q] || !fd_implied(F, &o2[q].vc)) bad[cq[q]] = 1;
+                }
+                free(cq);
+            }
+            free(again1);
         }
         // the functions that lost a claim, then next iteration's: those and their callers
         memset(lost, 0, (size_t)(nfn ? nfn : 1));
@@ -361,7 +422,7 @@ static int32_t houdini_module(JFinder *F, JClaim *cl, int32_t nc, int32_t nold, 
         nc = keep; nold = kold;                              // the earlier rounds' still lead
         free(bad);
     }
-    free(dirty); free(lost);
+    free(dirty); free(lost); free(congf);
     return nc;
 }
 // ── PE.5, PE.7: a loop's paths, merged into one variable list for rank.h ─────────────────────

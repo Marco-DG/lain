@@ -1,0 +1,21 @@
+// EXPECT: [E011]
+// The comment skipper of skip_comment_termination_pass.ln, where the comment starts at the
+// character that ends it: at s[i] == 10 the inner loop stops before its first trip, i stays, and
+// the outer loop reads the same s[i] forever ("a\n" from i = 1). Read congruence says the inner
+// loop's exit test reads c's element: here that is the reason it does NOT move i.
+func count_lines(s u8[]) usize {
+    var n usize = 0
+    var i usize = 0
+    while i < s.len {
+        var c = s[i]
+        if c == 10 {
+            while i < s.len and s[i] != 10 { i = i + 1 }
+            n = n +% 1
+        } else {
+            i = i + 1
+        }
+    }
+    return n
+}
+
+func main() i32 { return 0 }

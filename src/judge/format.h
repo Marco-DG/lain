@@ -223,7 +223,7 @@ typedef struct {
 typedef struct { const JPath *p; int32_t n; const char *refused; } JPaths;
 // What a claim VC generation covers: every claim's VCs and every obligation (ALL), the claims'
 // only (CLAIMS), the function's return claims' only (POST), or a block id's claims only.
-enum { JGEN_ALL = -1, JGEN_CLAIMS = -2, JGEN_POST = -3 };
+enum { JGEN_ALL = -1, JGEN_CLAIMS = -2, JGEN_POST = -3, JGEN_CLAIMS_ALLREL = -4 };   // -4: the claims' VCs, every one with every dominating fact and join (g38's second decision, g40)
 // The judge's generator, offered to the proposer as calls (gen.h's jgen_offer). Each answer lives
 // in the judge's region until the next call. False with `err` when the generator refuses.
 typedef struct {

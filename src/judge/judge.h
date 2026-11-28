@@ -215,11 +215,32 @@ static bool judge_module(IrFunc *mod, const JudgeLimits *lim, const JudgeCalls *
             snprintf(ubuf, sizeof ubuf, "the generator refuses the claims in %.*s: %s", (int)f->name->length, f->name->name, why);
             unstable = ubuf; break;
         }
+        JObl *o2 = NULL; int32_t n2 = -1;                     // g40: the allrel claim VCs, built once if asked
         for (int32_t i = 0; i < n && !unstable; i++) {
             JRecord r; memset(&r, 0, sizeof r);
             r.fn = f; r.id = &o[i].vc.id; r.at = o[i].at; r.blk = o[i].blk; r.idx = o[i].idx; r.vc = &o[i].vc;
             JModel md;
             r.k = jj_decide(calls, lim, &o[i].vc, kbuf, kcap, &r, &md, why, sizeof why);
+            // not implied: decided once more over the same claim VC with every dominating fact and
+            // join (g38's second decision, g40); the generator's own, and either certificate discharges it
+            if (r.k == JREC_NOT_IMPLIED) {
+                if (n2 < 0) {
+                    char why2[200];
+                    jg_force_allrel = true;
+                    if (!jgen_func(region, f, mod, cl, ncl, gc, ngc, NULL, 0, NULL, JGEN_CLAIMS, &o2, &n2, why2, sizeof why2)) n2 = 0;
+                    jg_force_allrel = false;
+                }
+                for (int32_t j = 0; j < n2; j++) {
+                    const JId *a = &o[i].vc.id, *b = &o2[j].vc.id;
+                    if (o2[j].claim != o[i].claim || strcmp(a->point, b->point) || strcmp(a->kind, b->kind) || strcmp(a->ordinal, b->ordinal)) continue;
+                    JRecord r2 = r;
+                    r2.vc = &o2[j].vc; r2.id = &o2[j].vc.id; r2.model = NULL; r2.reason = NULL;
+                    JModel md2;
+                    r2.k = jj_decide(calls, lim, &o2[j].vc, kbuf, kcap, &r2, &md2, why, sizeof why);
+                    if (r2.k == JREC_PROVED) r = r2;
+                    break;
+                }
+            }
             sink(sink_ctx, &r);                               // a claim's VC is a record too
             if (r.k != JREC_PROVED) {
                 snprintf(ubuf, sizeof ubuf, "the claim VC %s %s %s %s is not certified", o[i].vc.id.fn, o[i].vc.id.point, o[i].vc.id.kind, o[i].vc.id.ordinal);

@@ -568,6 +568,13 @@ at=nonnull 10
 at=pure 8
 ty=Cursor struct
 ty=Slice_u8 scalar
+### tests/functions/skip_comment_termination_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
 ### tests/functions/string_return_pass.ln
 rc=0
 out=[hi there]
