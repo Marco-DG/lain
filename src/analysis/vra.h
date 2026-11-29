@@ -1437,6 +1437,32 @@ static void vra_div_facts(Vra *V, Octagon *W, int r, int a, int64_t D, int64_t a
     }
 }
 
+// ★ The AVERAGE identity: r = (a + b) / 2 over an exact `a + b` that is >= 0, so the division is
+// floor division. Then r - b = floor((a - b)/2) exactly (b is an integer), and likewise for a:
+//   r - b <= floor(ub(a - b)/2)    b - r <= ceil(ub(b - a)/2)
+//   r - a <= floor(ub(b - a)/2)    a - r <= ceil(ub(a - b)/2)
+// Under a binary search's `lo < hi` (lo - hi <= -1) the first is `mid <= hi - 1`, the fact the
+// midpoint identity gives `lo + (hi - lo)/2`. Without it `var mid = (lo + hi) / 2`, the spelling
+// that cannot overflow in Lain (a checked `+`), was refused at `a[mid]`: the octagon lost
+// `hi <= a.len` at the header, since `hi = mid` kept nothing relating mid to hi. The operands are
+// SSA values, so the relation holds wherever r does (no dominance question, I.144).
+static int64_t vra_fdiv2(int64_t c) { return c >= 0 ? c / 2 : -((-(c + 1)) / 2) - 1; }   // floor(c/2)
+static void vra_avg_facts(Vra *V, Octagon *W, int r, int x) {
+    IrInstr *ad = (x >= 0 && x < V->nvar) ? V->def[x] : NULL;
+    if (!ad || ad->op != IR_ADD || ad->n_operands < 2 || !vra_zexact(V, ad)) return;
+    int a = ad->operands[0]->id, b = ad->operands[1]->id;
+    if (a < 0 || a >= V->nvar || b < 0 || b >= V->nvar || V->cknown[a] || V->cknown[b]) return;
+    int64_t ab = vra_diff_ub(V, W, a, b), ba = vra_diff_ub(V, W, b, a);   // a - b <= ab, b - a <= ba
+    if (ab < OCT_INF && ab > -OCT_INF) {
+        vra_add_diff_le(V, W, r, b, vra_fdiv2(ab));                      // r - b <= floor(ab/2)
+        vra_add_diff_le(V, W, a, r, -vra_fdiv2(-ab));                    // a - r <= ceil(ab/2)
+    }
+    if (ba < OCT_INF && ba > -OCT_INF) {
+        vra_add_diff_le(V, W, r, a, vra_fdiv2(ba));                      // r - a <= floor(ba/2)
+        vra_add_diff_le(V, W, b, r, -vra_fdiv2(-ba));                    // b - r <= ceil(ba/2)
+    }
+}
+
 // ★ The MIDPOINT identity, derived rather than pattern-matched. `mid = lo + (hi−lo)/D` is
 // the canonical binary-search index, and no octagon can prove `mid < hi`: that needs
 // `q < hi − lo`, a THREE-variable relation, and eliminating `lo` between `mid − lo = q` and
@@ -2299,7 +2325,11 @@ static void vra_transfer_instr(Vra *V, Octagon *W, IrInstr *ins) {
             oct_close(W);                                  // the dividend's interval, relationally
             int64_t alo,ahi; bool hl,hh; vra_interval(V, W,a,&alo,&hl,&ahi,&hh);
             oct_forget(W, r);
-            if (V->cknown[b] && V->cval[b]>0) { vra_div_facts(V, W, r, a, V->cval[b], alo,hl,ahi,hh); break; }
+            if (V->cknown[b] && V->cval[b]>0) {
+                vra_div_facts(V, W, r, a, V->cval[b], alo,hl,ahi,hh);
+                if (V->cval[b] == 2) vra_avg_facts(V, W, r, a);   // unsigned: the dividend is >= 0
+                break;
+            }
             // ★ A DIVISOR THAT IS NOT A CONSTANT. This passed 1 as the divisor, and vra_div_facts
             // states both bounds for EXACTLY that divisor: `r ≤ hi(x)/1` holds for every divisor
             // ≥ 1, but `r ≥ lo(x)/1` holds for 1 alone, so `15 / y` with y = 39 was "at least
@@ -2324,6 +2354,7 @@ static void vra_transfer_instr(Vra *V, Octagon *W, IrInstr *ins) {
             oct_forget(W, r);
             if (hl && alo>=0 && V->cknown[b] && V->cval[b]>0) {
                 vra_div_facts(V, W, r, a, V->cval[b], alo,hl,ahi,hh);
+                if (V->cval[b] == 2) vra_avg_facts(V, W, r, a);   // alo >= 0: truncation is floor
                 break;
             }
             // ★ ANY OTHER SIGNED QUOTIENT (DECIDE-M). It was UNKNOWN, which cost nothing while a

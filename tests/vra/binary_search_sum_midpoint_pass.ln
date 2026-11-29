@@ -1,0 +1,25 @@
+// A binary search whose midpoint is spelled `(lo + hi) / 2`. In Lain the `+` is checked, so the
+// sum cannot wrap, and this is as safe as `lo + (hi - lo) / 2`, which was accepted while this was
+// refused at `a[mid]` (E085). The octagon cannot hold `mid = (lo + hi)/2`, so `hi = mid` kept no
+// relation of mid to hi and the header lost `hi <= a.len`. VRA's average identity states
+// `mid - hi <= floor(ub(lo - hi)/2)`, which under `lo < hi` is `mid <= hi - 1`. The refusing
+// twin, `while lo <= hi`, is binary_search_sum_midpoint_le_fail.ln.
+func find(a i32[], x i32) usize {
+    var lo usize = 0
+    var hi usize = a.len
+    while lo < hi {
+        var mid usize = (lo + hi) / 2
+        if a[mid] < x { lo = mid + 1 } else { hi = mid }
+    }
+    return lo
+}
+func main() i32 {
+    var a i32[4]
+    a[0] = 1
+    a[1] = 3
+    a[2] = 5
+    a[3] = 7
+    if find(a[0..4], 5) != 2 { return 1 }
+    if find(a[0..4], 9) != 4 { return 2 }
+    return 0
+}
