@@ -1,0 +1,24 @@
+// A product of two variables bounded over BOXES of its factors (McCormick). v and r are clamp's
+// results, in [-1e12, 1e12] by its return claims, and the guard refuses them both large: on each
+// path one of them is in [-1e6, 1e6], so v * r is in [-1e18, 1e18], within i64, though neither
+// factor is small on every path. Over a box x in [a1, a2], y in [b1, b2] the product lies between
+// four planes ((x - a1)(y - b1) >= 0 and its mirrors), one disjunction a box; the boxes come from the
+// comparisons the function makes of each factor and the bounds its claims give it.
+func clamp(v i64) i64 {
+    if v > 1000000000000 or v < -1000000000000 { return 0 }
+    return v
+}
+
+func mul(a i64, b i64) i64 {
+    var v = clamp(a)
+    var r = clamp(b)
+    if (v > 1000000 or v < -1000000) and (r > 1000000 or r < -1000000) { return 0 }
+    return v * r
+}
+
+func main() i32 {
+    if mul(3, -4) != -12 { return 1 }
+    if mul(1000000, 1000000000000) != 1000000000000000000 { return 2 }
+    if mul(2000000, 2000000) != 0 { return 3 }
+    return 0
+}

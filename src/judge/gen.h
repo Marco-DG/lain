@@ -66,7 +66,8 @@
 // integers, or of a slice (a local fixed array of at most JELEM_MAXN has a cell per element); a raw
 // pointer's pointee (its loads are fresh variables); a loop invariant no claim proposes, or of five
 // terms or more; another module's callee's contract; an ABI layout's size; a product of two
-// variables whose corners leave its type (`outside`; within them, its hull is stated). The
+// variables whose corners leave its type and no box of its factors bounds (`outside`; within them,
+// its hull is stated; over a box, its McCormick planes). The
 // obligations mirror VRA's final pass for bounds, division, overflow, integer casts, shifts, bit
 // counts, landings (P2.3) and ASSERTs (P2.6), so the two can be compared obligation by obligation.
 //
@@ -251,6 +252,7 @@ typedef struct {
     uint8_t *gnamed;               // by header block id: something here names a ghost (jg_ghost_named), NULL not asked
     struct JPoly **pform; int32_t pfH; uint8_t *pfst;   // s31: forms of values over header pfH's versions, and their state
     int32_t *sqkey; __int128 *sqpt; int32_t nsq; bool sqdone;   // s29: squares' candidate points (jg_sq_points)
+    int32_t *mckey; __int128 *mcv; uint8_t *mcd; int32_t nmc; bool mcdone;   // products' cuts (jg_mc_cuts)
     int8_t wraps;                  // s5: f has a wrapping ADD or SUB of two or three cases, or an AND whose hull is two
                                    // cases (s16), (2), none (1), not asked yet (0)
 } JG;
@@ -3160,6 +3162,161 @@ static bool jg_sq_points(JG *g) {
         }
     return true;
 }
+// A PRODUCT's boxes (McCormick): the cuts each factor's key is given, once a function. mcd: bit 0
+// a lower bound (else upper), bit 1 a claim's (else a comparison's).
+enum { JMC_MAX = 64, JMC_IV = 6, JMC_BOX = 8 };
+static void jg_mc_add(JG *g, int32_t key, __int128 v, uint8_t d) {
+    if (v > ((__int128)1 << 62) || v < -((__int128)1 << 62)) return;
+    for (int32_t q = 0; q < g->nmc; q++) if (g->mckey[q] == key && g->mcv[q] == v && g->mcd[q] == d) return;
+    if (g->nmc < JMC_MAX) { g->mckey[g->nmc] = key; g->mcv[g->nmc] = v; g->mcd[g->nmc] = d; g->nmc++; }
+}
+// a claim's single term (coef +-1, a VALUE) as a cut on `key`
+static void jg_mc_claim(JG *g, int32_t key, const JClaim *c) {
+    if (c->nt != 1 || c->tk[0] != JTERM_VALUE || (c->coef[0] != 1 && c->coef[0] != -1)) return;
+    if (c->coef[0] == 1) jg_mc_add(g, key, c->rhs, 2); else jg_mc_add(g, key, -c->rhs, 3);
+}
+static bool jg_mc_cuts(JG *g) {
+    if (g->mcdone) return g->mckey != NULL;
+    g->mcdone = true; g->nmc = 0;
+    if (!(g->mckey = JG_NEW(g, int32_t, JMC_MAX)) || !(g->mcv = JG_NEW(g, __int128, JMC_MAX)) || !(g->mcd = JG_NEW(g, uint8_t, JMC_MAX))) { g->mckey = NULL; return false; }
+    for (int32_t r = 0; r < g->nrpo; r++)
+        for (IrInstr *i = g->blk[g->rpo[r]]->instrs; i; i = i->next) {
+            if (i->op == IR_ICMP && i->n_operands >= 2)
+                for (int k = 0; k < 2; k++) {                    // x op K, either side taken
+                    __int128 K; IrValue *x = i->operands[k];
+                    if (!x || !jg_is_int(x->type) || !jg_const_of(g, i->operands[1 - k], &K)) continue;
+                    IrCmp p = i->aux.cmp;
+                    if (k == 1)                                  // K op x is x op' K
+                        switch (p) {
+                            case IR_CMP_SLT: p = IR_CMP_SGT; break; case IR_CMP_SLE: p = IR_CMP_SGE; break;
+                            case IR_CMP_SGT: p = IR_CMP_SLT; break; case IR_CMP_SGE: p = IR_CMP_SLE; break;
+                            case IR_CMP_ULT: p = IR_CMP_UGT; break; case IR_CMP_ULE: p = IR_CMP_UGE; break;
+                            case IR_CMP_UGT: p = IR_CMP_ULT; break; case IR_CMP_UGE: p = IR_CMP_ULE; break;
+                            default: break;
+                        }
+                    int32_t key = jg_sq_key(g, x);
+                    switch (p) {
+                        case IR_CMP_SGT: case IR_CMP_UGT: jg_mc_add(g, key, K + 1, 1); jg_mc_add(g, key, K, 0); break;
+                        case IR_CMP_SGE: case IR_CMP_UGE: jg_mc_add(g, key, K, 1); jg_mc_add(g, key, K - 1, 0); break;
+                        case IR_CMP_SLT: case IR_CMP_ULT: jg_mc_add(g, key, K - 1, 0); jg_mc_add(g, key, K, 1); break;
+                        case IR_CMP_SLE: case IR_CMP_ULE: jg_mc_add(g, key, K, 0); jg_mc_add(g, key, K + 1, 1); break;
+                        default: jg_mc_add(g, key, K, 1); jg_mc_add(g, key, K, 0); break;
+                    }
+                }
+            IrFunc *h = i->op == IR_CALL ? jg_callee(g, i) : NULL;   // a callee's return claims: its result's
+            if (h && i->result && jg_is_int(i->result->type)) {
+                int32_t keys[2] = { -(i->result->id + 2), -1 }, nk = 1;
+                for (int32_t r2 = 0; r2 < g->nrpo && nk < 2; r2++)  // ...and the cell it is stored to
+                    for (IrInstr *s = g->blk[g->rpo[r2]]->instrs; s && nk < 2; s = s->next)
+                        if (s->op == IR_STORE && s->n_operands >= 2 && s->operands[1] == i->result && s->operands[0] &&
+                            s->operands[0]->id >= 0 && s->operands[0]->id < g->nv && g->cell[s->operands[0]->id] >= 0) keys[nk++] = g->cell[s->operands[0]->id];
+                for (int32_t ci = 0; ci < g->ncl; ci++) {
+                    const JClaim *c = &g->cl[ci];
+                    if (c->blk != JCLAIM_RET || c->fn != h || c->nt != 1 || c->key[0] != JKEY_RET) continue;
+                    for (int32_t q = 0; q < nk; q++) {
+                        JClaim c2 = *c; c2.tk[0] = JTERM_VALUE;
+                        jg_mc_claim(g, keys[q], &c2);
+                    }
+                }
+            }
+        }
+    for (int32_t ci = 0; ci < g->ncl; ci++) {                   // the function's cut-point claims on a cell
+        const JClaim *c = &g->cl[ci];
+        if (!jg_mine(g, c) || c->nt != 1) continue;
+        int32_t kc = jg_key_cell(g, c->key[0]);
+        if (kc >= 0) jg_mc_claim(g, kc, c);
+    }
+    return true;
+}
+// A factor's intervals: its widest (its type within the tightest claim cuts) first, then each
+// comparison interval inside it; at most JMC_IV
+static int32_t jg_mc_ivs(JG *g, IrValue *x, __int128 *lo, __int128 *hi) {
+    JRange t;
+    if (!jg_range(x->type, &t)) return 0;
+    int32_t key = jg_sq_key(g, x);
+    __int128 L = t.lo, U = t.hi;
+    for (int32_t q = 0; q < g->nmc; q++) {
+        if (g->mckey[q] != key || !(g->mcd[q] & 2)) continue;
+        if ((g->mcd[q] & 1) && g->mcv[q] > L) L = g->mcv[q];
+        if (!(g->mcd[q] & 1) && g->mcv[q] < U) U = g->mcv[q];
+    }
+    if (L > U) return 0;
+    int32_t n = 0;
+    lo[n] = L; hi[n] = U; n++;
+    for (int32_t a = 0; a < g->nmc && n < JMC_IV; a++) {
+        if (g->mckey[a] != key || (g->mcd[a] & 2)) continue;
+        __int128 l = (g->mcd[a] & 1) ? g->mcv[a] : L, u0 = (g->mcd[a] & 1) ? U : g->mcv[a];
+        for (int32_t b = -1; b < g->nmc && n < JMC_IV; b++) {    // b -1: the bound alone
+            __int128 u = u0, l2 = l;
+            if (b >= 0) {
+                if (g->mckey[b] != key || (g->mcd[b] & 2) || (g->mcd[b] & 1) == (g->mcd[a] & 1)) continue;
+                if (g->mcd[b] & 1) l2 = g->mcv[b]; else u = g->mcv[b];
+            }
+            if (l2 < L) l2 = L;
+            if (u > U) u = U;
+            if (l2 > u) continue;
+            bool have = false;
+            for (int32_t q = 0; q < n && !have; q++) have = lo[q] == l2 && hi[q] == u;
+            if (!have) { lo[n] = l2; hi[n] = u; n++; }
+        }
+    }
+    return n;
+}
+// The boxes of product d (two variable factors) whose corners lie in rr; at most JMC_BOX
+static int32_t jg_mc_boxes(JG *g, const IrInstr *d, const JRange *rr, __int128 (*bx)[4]) {
+    if (!d || d->op != IR_MUL || d->n_operands < 2 || !jg_is_int(d->operands[0]->type) || !jg_is_int(d->operands[1]->type) ||
+        jg_same_value(g, d->operands[0], d->operands[1]) || !jg_mc_cuts(g)) return 0;
+    __int128 al[JMC_IV], ah[JMC_IV], bl[JMC_IV], bh[JMC_IV];
+    int32_t na = jg_mc_ivs(g, d->operands[0], al, ah), nb = jg_mc_ivs(g, d->operands[1], bl, bh), n = 0;
+    for (int32_t i = 0; i < na; i++)
+        for (int32_t j = 0; j < nb && n < JMC_BOX; j++) {
+            JRange A = { al[i], ah[i], false, 0 }, B = { bl[j], bh[j], false, 0 }, h;
+            if (!jr_mul(&A, &B, &h) || h.lo < rr->lo || h.hi > rr->hi) continue;
+            bx[n][0] = al[i]; bx[n][1] = ah[i]; bx[n][2] = bl[j]; bx[n][3] = bh[j]; n++;
+        }
+    return n;
+}
+// x = a * b's planes over each box, VC-wide (a disjunct holds no disjunction), in its range's VC: `a <= a1 - 1 | a >=
+// a2 + 1 | b <= b1 - 1 | b >= b2 + 1 | the four planes` (a side at its type's end left out)
+static void jb_mul_box(JB *B, int32_t x, IrInstr *d, int32_t id) {
+    JG *g = B->g;
+    JRange rr, ta, tb;
+    // only in the VC of the product's own range (its narrowing): planes of 1e12 coefficients and
+    // 1e24 constants push the solver to its wide arithmetic, and stated in every VC that names the
+    // product (36 return-claim VCs of a test's `mul`) they cost 0.1 s -> 66 s
+    if (B->jS >= 0 || B->self != id || !d->result || !jg_range(d->result->type, &rr) || !jg_range(d->operands[0]->type, &ta) || !jg_range(d->operands[1]->type, &tb)) return;
+    __int128 bx[JMC_BOX][4];
+    int32_t nbx = jg_mc_boxes(g, d, &rr, bx);
+    if (!nbx) return;
+    int32_t a = jb_val(B, d->operands[0]), b = jb_val(B, d->operands[1]);
+    if (a == b || B->fail) return;
+    const char *o = jb_str(B, "def %%v%lld mul.box", id, 0, 0);
+    for (int32_t k = 0; k < nbx && !B->fail; k++) {
+        __int128 a1 = bx[k][0], a2 = bx[k][1], b1 = bx[k][2], b2 = bx[k][3];
+        JCons out[4], pl[4]; int n = 0; JLT u[3];
+        if (a1 > ta.lo) { u[0].var = a; u[0].c = 1;  if (!jb_cons(B, u, 1, J_LE, a1 - 1, &out[n++])) { B->fail = true; return; } }
+        if (a2 < ta.hi) { u[0].var = a; u[0].c = -1; if (!jb_cons(B, u, 1, J_LE, -(a2 + 1), &out[n++])) { B->fail = true; return; } }
+        if (b1 > tb.lo) { u[0].var = b; u[0].c = 1;  if (!jb_cons(B, u, 1, J_LE, b1 - 1, &out[n++])) { B->fail = true; return; } }
+        if (b2 < tb.hi) { u[0].var = b; u[0].c = -1; if (!jb_cons(B, u, 1, J_LE, -(b2 + 1), &out[n++])) { B->fail = true; return; } }
+        // (a - a1)(b - b1) >= 0, (a2 - a)(b2 - b) >= 0: under; (a - a1)(b2 - b) >= 0, (a2 - a)(b - b1) >= 0: over
+        __int128 ca[4] = { b1, b2, -b2, -b1 }, cb[4] = { a1, a2, -a1, -a2 }, cx[4] = { -1, -1, 1, 1 }, rh[4] = { a1 * b1, a2 * b2, -a1 * b2, -a2 * b1 };
+        for (int q = 0; q < 4; q++) {
+            u[0].var = x; u[0].c = cx[q]; u[1].var = a; u[1].c = ca[q]; u[2].var = b; u[2].c = cb[q];
+            if (!jb_cons(B, u, 3, J_LE, rh[q], &pl[q])) { B->fail = true; return; }
+        }
+        if (n == 0) { for (int q = 0; q < 4; q++) { JHyp *h = jb_hyp(B, o); if (!h) return; h->cons = pl[q]; } continue; }
+        JHyp *h = jb_hyp(B, o);
+        if (!h) return;
+        h->disj = true; h->ndis = n + 1;
+        if (!(h->dis = JG_NEW(g, JConj, n + 1))) { B->fail = true; return; }
+        for (int q = 0; q < n; q++) {
+            if (!(h->dis[q].c = JG_NEW(g, JCons, 1))) { B->fail = true; return; }
+            h->dis[q].nc = 1; h->dis[q].c[0] = out[q];
+        }
+        if (!(h->dis[n].c = JG_NEW(g, JCons, 4))) { B->fail = true; return; }
+        h->dis[n].nc = 4; memcpy(h->dis[n].c, pl, sizeof pl);
+    }
+}
 static bool jg_instr_dominates(JG *g, IrInstr *e, IrInstr *d) {
     int32_t eb, ei, db, di;
     if (!jg_instr_at(g, e, &eb, &ei) || !jg_instr_at(g, d, &db, &di)) return false;
@@ -3426,6 +3583,7 @@ static void jb_state(JB *B, int32_t x) {
             if (!lin && jg_mul_hull(g, d, &h)) jb_range(B, x, &h, jb_str(B, "def %%v%lld mul.hull", id, 0, 0));
             if (!lin) jb_mul_mono(B, x, d, id);
             if (!lin) jb_mul_rel(B, x, d, id);                // a square's, or a quotient bound's (s29)
+            if (!lin) jb_mul_box(B, x, d, id);                // over its factors' boxes (McCormick)
             if (!lin) jb_ghost_def(B, x, d, id);              // a loop's product as its ghosts (s31)
             // two factors >= 0 by their static ranges (u64 * u64): the product is >= 0 (s29: the
             // hull says it where the corners fit, and nothing did where they leave the type)
@@ -4947,8 +5105,8 @@ static bool jg_obligations(JG *g, JObls *L) {
                         // (its narrowing then follows from them), or where a relational fact may bound
                         // it (jg_mul_rel, s29: a square compared to a constant, a quotient bound), else
                         // outside
-                        JRange h;
-                        if (!c0 && !c1 && (!jg_mul_hull(g, i, &h) || h.lo < rr.lo || h.hi > rr.hi) && !jg_mul_rel(g, i)) {
+                        JRange h; __int128 bx[JMC_BOX][4];
+                        if (!c0 && !c1 && (!jg_mul_hull(g, i, &h) || h.lo < rr.lo || h.hi > rr.hi) && !jg_mul_rel(g, i) && !jg_mc_boxes(g, i, &rr, bx)) {
                             if (!jg_outside(g, L, i, b->id, k, "narrow.lo", "atom.mul: a product of two variables whose corners leave its type")) return false;
                             break;
                         }

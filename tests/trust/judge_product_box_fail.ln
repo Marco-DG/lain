@@ -1,0 +1,20 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 14, Col 12: arithmetic is not provably free of overflow
+// The boxes bound only what is true: v in [-1e7, 1e7] and r in [-1e12, 1e12] put v * r up to 1e19,
+// past i64 (9.2e18), and it overflows at v = 1e7, r = 1e12.
+func clamp(v i64) i64 {
+    if v > 1000000000000 or v < -1000000000000 { return 0 }
+    return v
+}
+
+func mul(a i64, b i64) i64 {
+    var v = clamp(a)
+    var r = clamp(b)
+    if v > 10000000 or v < -10000000 { return 0 }
+    return v * r
+}
+
+func main() i32 {
+    if mul(3, 4) != 12 { return 1 }
+    return 0
+}

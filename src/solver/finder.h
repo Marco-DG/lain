@@ -439,7 +439,7 @@ static int32_t houdini_module(JFinder *F, JClaim *cl, int32_t nc, int32_t nold, 
 #define FD_FLAT_TRY (4 * FD_MAXFLAT)              // a product flattened whole first (its dead choices go)
 #define FD_MAXEDGES 64                      // a recursion cycle's calls, ranked jointly (fd_rank_cycle)
 typedef struct { JCons c; int32_t *v; } FdCons;              // a constraint over a raw path's variables
-typedef struct { bool disj, claim, upto, wrap; FdCons c; FdCons *dc; int32_t *dn; int32_t nd; } FdHyp;   // dn[k]: disjunct k's size; claim: a kept claim's; upto: a guarded EACH claim's cases; wrap: a wrapping operation's cases
+typedef struct { bool disj, claim, upto, wrap, box; FdCons c; FdCons *dc; int32_t *dn; int32_t nd; } FdHyp;   // dn[k]: disjunct k's size; claim: a kept claim's; upto: a guarded EACH claim's cases; wrap: a wrapping operation's cases
 typedef struct { int32_t nv, *val, nh; FdHyp *h; int32_t from, *pre, *post; } FdRaw;
 typedef struct {
     char *mem, *cur, *end;
@@ -670,6 +670,7 @@ static bool fd_loop_from(JFinder *F, IrFunc *f, int32_t H, const JPaths *Pp, FdL
             size_t ol = hy->origin ? strlen(hy->origin) : 0;
             o->upto = hy->disj && ol >= 5 && !strncmp(hy->origin, "claim bb", 8) && !strcmp(hy->origin + ol - 5, " upto");
             o->wrap = hy->disj && ol >= 5 && !strcmp(hy->origin + ol - 5, ".wrap");   // gen.h's `def %vN add.wrap`, ...
+            o->box = hy->disj && ol >= 8 && !strcmp(hy->origin + ol - 8, " mul.box");   // gen.h's `def %vN mul.box`
             if (!hy->disj) { if (!fd_copy_cons(L, &hy->cons, &o->c)) return false; continue; }
             int32_t tot = 0;
             for (int32_t d = 0; d < hy->ndis; d++) tot += hy->dis[d].nc;
@@ -842,7 +843,7 @@ static bool fd_loop_from(JFinder *F, IrFunc *f, int32_t H, const JPaths *Pp, FdL
             // them, and sixteen two-way choices a claim crowd every other choice out (a loop that
             // keeps `each(a) upto(i)` at its own header lost its ranking to them); and every one
             // under flat_conj (fd_rank_ghost's first try)
-            skip[h] = !touch || o->upto || F->flat_conj;
+            skip[h] = !touch || o->upto || o->box || F->flat_conj;
         }
         int32_t left = FD_MAXFLAT - L->npaths, nchoice;
         // past FD_MAXFLAT, the widest disjunction of the start state alone goes first (it only
