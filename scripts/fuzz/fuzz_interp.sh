@@ -33,7 +33,12 @@
 #                   or more (or past 20 s). -O2 can fold the work away: fuzz_cycles seed 3776866001,
 #                   an exponential recursion whose every result is 0, takes 0.03 s at -O2 and 1.2 s
 #                   (1.5e8 calls) at -O0; until 2026-10-25 a BUDGET. -O0 cannot fold it, so a C
-#                   that is quick even at -O0 still points at the interpreter.
+#                   that is quick even at -O0 still points at the interpreter;
+#                 - or the same where the C is quick even at -O0, but run again with 8 times the
+#                   steps (under a 4 GB address-space limit) the interpreter ends, with the C's exit
+#                   status and output. A call costs the interpreter about 15 steps: fuzz_cycles seed
+#                   3858820014, 4.4e6 calls of a mutual recursion, 0.05 s of -O0 C, past 5e7 steps
+#                   (until 2026-11-29 a BUDGET; it agrees at 4e8, in 6 s).
 #                 Out of steps with output that is NOT the start of the C's is a DIFFER, and so is the
 #                 depth limit where the C FINISHED. Under the judge (PE.9) the default
 #                 accepts recursions VRA refused, some exponential: fuzz_cycles' `T(x, y) = T(x, y+1)
@@ -71,6 +76,12 @@ slow_at_O0() {
   o0ms=$(( ($(date +%s%N) - t0) / 1000000 )); o0st=$(cat "$SC/c0.st")
   [ "$o0st" -le 124 ] && [ $o0ms -ge 1000 ]
 }
+# The interpreter run again in the same mode ($imode) with 8 times the steps, under a 4 GB address
+# space and 360 s: true when it then exits as the C did and prints what the C printed.
+agrees_at_8x() {
+  LAIN_INTERP_STEPS=400000000 prlimit --as=4294967296 timeout 360 "$LAIN" "$f" $imode > "$SC/i8.out" 2>/dev/null
+  [ "$?" = "$(cat "$SC/c.st")" ] && cmp -s "$SC/c.out" "$SC/i8.out"
+}
 for g in "$HERE"/fuzz_*.py; do
   gn=$(basename "$g" .py)
   # Not every fuzz_*.py is a program generator. fuzz_malformed.py MUTATES a corpus program (a source,
@@ -90,10 +101,12 @@ for g in "$HERE"/fuzz_*.py; do
     t0=$(date +%s%N)
     ( cd "$SC" && timeout 20 ./x > c.out 2>/dev/null; echo $? > c.st ) 2>/dev/null
     cms=$(( ($(date +%s%N) - t0) / 1000000 )); o0ms=
-    LAIN_INTERP_STEPS=50000000 timeout 60 "$LAIN" "$f" --check-invariants --judge=vra > "$SC/i.out" 2>"$SC/i.err"; is=$?
+    imode="--check-invariants --judge=vra"
+    LAIN_INTERP_STEPS=50000000 timeout 60 "$LAIN" "$f" $imode > "$SC/i.out" 2>"$SC/i.err"; is=$?
     if grep -q '^\[E[0-9]*\] Error' "$SC/i.err"; then      # VRA refuses what the judge accepted
       jonly=$((jonly+1))
-      LAIN_INTERP_STEPS=50000000 timeout 360 "$LAIN" "$f" --interpret > "$SC/i.out" 2>"$SC/i.err"; is=$?
+      imode="--interpret"
+      LAIN_INTERP_STEPS=50000000 timeout 360 "$LAIN" "$f" $imode > "$SC/i.out" 2>"$SC/i.err"; is=$?
     fi
     m=$(grep -m1 'lain --interpret' "$SC/i.err")
     if   echo "$m" | grep -q "INVARIANT VIOLATED";   then inv=$((inv+1)); echo "── INVARIANT  $gn seed=$seed :: $m"
@@ -108,6 +121,8 @@ for g in "$HERE"/fuzz_*.py; do
       long=$((long+1)); echo "── LONG  $gn seed=$seed (C finished in $((cms/1000)).$((cms%1000/100)) s; the interpreter ran out of steps, all it printed the C's)"
     elif echo "$m" | grep -q "STEP BUDGET" && [ "$(cat "$SC/c.st")" -lt 124 ] && slow_at_O0; then
       long=$((long+1)); echo "── LONG  $gn seed=$seed (C finished in $((cms/1000)).$((cms%1000/100)) s at -O2, exit $o0st in $((o0ms/1000)).$((o0ms%1000/100)) s at -O0; the interpreter ran out of steps, all it printed the C's)"
+    elif echo "$m" | grep -q "STEP BUDGET" && [ "$(cat "$SC/c.st")" -lt 124 ] && agrees_at_8x; then
+      long=$((long+1)); echo "── LONG  $gn seed=$seed (C exit $(cat "$SC/c.st") in $((cms/1000)).$((cms%1000/100)) s, quick at -O0 too; the interpreter ran out of steps, and with 8 times as many agreed with the C)"
     elif echo "$m" | grep -q "STEP BUDGET";          then crash=$((crash+1)); echo "── BUDGET  $gn seed=$seed (C exit $(cat "$SC/c.st") in $((cms/1000)).$((cms%1000/100)) s${o0ms:+, exit $o0st in $((o0ms/1000)).$((o0ms%1000/100)) s at -O0})"
     elif [ "$is" = "$(cat "$SC/c.st")" ] && cmp -s "$SC/c.out" "$SC/i.out"; then agree=$((agree+1))
     elif [ "$is" -ge 124 ] && [ "$is" != "$(cat "$SC/c.st")" ]; then crash=$((crash+1)); echo "── CRASH($is)  $gn seed=$seed"
