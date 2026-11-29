@@ -1,0 +1,11 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 9, Col 28: arithmetic is not provably free of overflow
+// A fill bounds the elements it writes by the value it writes: a table filled with the largest u32
+// overflows on its first count.
+func main() i32 {
+    var data = "abracadabra"
+    var hist u32[256]
+    for k in 0..256 { hist[k] = 4294967295 }
+    for i in 0..data.len { hist[data[i]] = hist[data[i]] + 1 }
+    return 0
+}

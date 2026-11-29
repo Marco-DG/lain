@@ -5842,6 +5842,54 @@ static bool fd_pop_candidates(JFinder *F, IrFunc *f, const FdNest *N, const JCla
     }
     return true;
 }
+// C.7: at a header whose loop stores into a large local array of unsigned integers (FD_FILL_MINLEN
+// elements or more: gen.h's max cell; fewer have a cell each) at an index a load gives, per GHOST
+// pair of paths_ghost about the array (gen.h's FILL ghost, keyed by the array's ALLOCA): `fill <=
+// c` where the stored value is a constant c, and `fill - k <= 0`, k the cell the index is loaded
+// from. Houdini's to keep: a zero fill keeps the first, `a[k] = k` the second.
+#define FD_FILL_MINLEN 17
+static bool fd_fill_candidates(JFinder *F, IrFunc *f, const FdNest *N, const JClaim *as, int32_t nv, JClaim **cl, int32_t *nc, int32_t *ccl) {
+    if (!F->gen->paths_ghost) return true;
+    char err[200];
+    for (IrBlock *h = f->blocks; h; h = h->next) {
+        if (!h->is_loop_header) continue;
+        const uint8_t *body = fd_nest_body(N, h->id);
+        int32_t ak[4], kk[4], na = 0; __int128 sc[4]; bool hasc[4];
+        for (IrBlock *b = f->blocks; b && na < 4; b = b->next) {
+            if (!body || b->id < 0 || b->id >= N->nbk || !body[b->id]) continue;
+            for (IrInstr *i = b->instrs; i && na < 4; i = i->next) {
+                if (i->op != IR_STORE || i->n_operands < 2) continue;
+                IrInstr *ep = fd_def_in(f, i->operands[0]);
+                if (!ep || ep->op != IR_ELEM_PTR || ep->n_operands < 2 || !ep->operands[0]) continue;
+                IrInstr *al = fd_def_in(f, ep->operands[0]), *ld = fd_def_in(f, ep->operands[1]);
+                const IrType *at = al && al->op == IR_ALLOCA ? al->aux.alloca_ty : NULL;
+                if (!at || at->kind != IRT_ARRAY || at->array_len < FD_FILL_MINLEN || !at->elem || at->elem->kind != IRT_INT ||
+                    at->elem->is_signed || !ld || ld->op != IR_LOAD || ld->n_operands < 1 || !ld->operands[0]) continue;
+                bool have = false;
+                for (int32_t q = 0; q < na && !have; q++) have = ak[q] == ep->operands[0]->id;
+                if (have) continue;
+                IrInstr *sv = fd_def_in(f, i->operands[1]);
+                ak[na] = ep->operands[0]->id; kk[na] = ld->operands[0]->id;
+                hasc[na] = sv && sv->op == IR_CONST; sc[na] = hasc[na] ? fd_const(sv) : 0; na++;
+            }
+        }
+        if (na == 0) continue;
+        JPaths P;
+        if (!F->gen->paths_ghost(F->gen->ctx, f, as, nv, h->id, &P, err, sizeof err) || P.refused || P.n < 1) continue;
+        for (int32_t q = 0; q < P.p[0].npairs; q++) {
+            if (P.p[0].pairs[q].tk != JTERM_GHOST) continue;
+            int32_t a = -1;
+            for (int32_t z = 0; z < na && a < 0; z++) if (P.p[0].pairs[q].key == ak[z]) a = z;
+            if (a < 0) continue;
+            JClaim c; memset(&c, 0, sizeof c);
+            c.blk = h->id; c.fn = f; c.nt = 1; c.key[0] = ak[a]; c.tk[0] = JTERM_GHOST; c.coef[0] = 1; c.targ[0] = P.p[0].pairs[q].arg;
+            if (hasc[a] && sc[a] >= 0) { c.rhs = sc[a]; if (!fd_push_claim(F, &c, as, nv, cl, nc, ccl)) return false; }
+            c.nt = 2; c.rhs = 0; c.key[1] = kk[a]; c.tk[1] = JTERM_VALUE; c.coef[1] = -1;
+            if (!fd_push_claim(F, &c, as, nv, cl, nc, ccl)) return false;
+        }
+    }
+    return true;
+}
 // C.3: a bound PER TRIP of a short counted loop. utf8's `for k in 1..need + 1 { cp = (cp << 6) | (d &
 // 63) as u32 }`, need <= 3, cp <= 127 on entry: no bound on cp holds at the header for every k (it
 // grows 64-fold a trip), but where k <= 1 cp is at most 127, where k <= 2 at most 8191, and inside
@@ -6141,17 +6189,35 @@ static bool fd_sentinel_candidates(JFinder *F, IrFunc *f, const FdNest *N, const
 // One round's candidates for f, then pushed to cl[0..nc): its cut points' and returns' bounded
 // under the verified claims `as`, then every other kind (some from the second round on); f's facts'
 // account pays. False when memory ran out.
+// C.7: a large array's max cell (its slots) and its FILL ghosts (fd_fill_candidates) are proposed
+// lazily: in a function with such an array some obligation of which is not implied with the claims
+// verified so far (once every obligation is, a table costs no more search; offered in every round
+// before that, ascii 10M -> 18M and rpn 9M -> 16M of finder work). From the first round: histogram's
+// total needs its bound, then the rate over it, two rounds later. Asked before the slots are fetched:
+// the question runs the generator, whose region holds them.
+static bool fd_max_open(JFinder *F, IrFunc *f, const JClaim *as, int32_t nv) {
+    bool big = false;
+    for (IrBlock *b = f->blocks; b && !big; b = b->next)
+        for (IrInstr *i = b->instrs; i && !big; i = i->next)
+            big = i->op == IR_ALLOCA && i->n_operands == 0 && i->aux.alloca_ty && i->aux.alloca_ty->kind == IRT_ARRAY &&
+                  i->aux.alloca_ty->array_len >= FD_FILL_MINLEN && i->aux.alloca_ty->elem && i->aux.alloca_ty->elem->kind == IRT_INT;
+    return big && fd_gc_decides(F, f, as, nv, F->hgc, F->nhgc, NULL, 0);
+}
 static bool fd_fn_candidates(JFinder *F, IrFunc *f, FdNest *N, const JClaim *as, int32_t nv, int round,
                              JCand **cd, int32_t *ncd, int32_t *ccd, JClaim **cl, int32_t *nc, int32_t *ccl) {
     char err[200];
     fd_meter_to(f, false);                                   // f's candidates: its facts' account
+    bool mopen = fd_max_open(F, f, as, nv);                  // C.7: before the slots (see there)
     JSlot *s0; int32_t ns = 0;
     JSlot *sl = NULL;
     if (!fd_nest_build(f, N)) return false;
     if (F->gen->slots(F->gen->ctx, f, &s0, &ns, err, sizeof err) && ns > 0) {
         if (!(sl = malloc(sizeof *sl * (size_t)ns))) return false;
         int32_t m = 0;                                       // a header's dead temporaries: no pairs
-        for (int32_t k = 0; k < ns; k++) if (!(s0[k].head && fd_dead_temp(f, s0[k].blk, s0[k].key))) sl[m++] = s0[k];
+        for (int32_t k = 0; k < ns; k++) {
+            if (s0[k].key <= JKEY_MAX_BASE && !mopen) continue;   // C.7
+            if (!(s0[k].head && fd_dead_temp(f, s0[k].blk, s0[k].key))) sl[m++] = s0[k];
+        }
         ns = m;
     }
     // the cut points, block by block, then the returns; each under the verified claims
@@ -6200,6 +6266,7 @@ static bool fd_fn_candidates(JFinder *F, IrFunc *f, FdNest *N, const JClaim *as,
     if (round == 1 && !fd_rate_candidates(F, f, as, nv, cl, nc, ccl)) return false;
     if (!fd_each_candidates(F, f, N, as, nv, cl, nc, ccl)) return false;
     if (!fd_pop_candidates(F, f, N, as, nv, cl, nc, ccl)) return false;   // C.6
+    if (mopen && !fd_fill_candidates(F, f, N, as, nv, cl, nc, ccl)) return false;   // C.7
     if (!fd_entry_candidates(F, f, as, nv, cl, nc, ccl)) return false;
     if (!fd_slice_entry_candidates(F, f, as, nv, cl, nc, ccl)) return false;
     if (!fd_sentinel_candidates(F, f, N, as, nv, cl, nc, ccl)) return false;

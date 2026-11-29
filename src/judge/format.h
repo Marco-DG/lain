@@ -103,6 +103,10 @@ enum { JCLAIM_RET = -1, JKEY_RET = -2, JCLAIM_MAXT = 4 };
 // names (its cell is gen.h's, the field of a `var` struct handed to a call): `len(p.src) -
 // entry(p.src) = 0` at a loop that reaches p.src only through calls.
 enum { JKEY_PART_BASE = -1000 };
+// A MAX key (C.7), at a cut point: the largest element of the local fixed array of more than
+// JELEM_MAXN integers whose ALLOCA is value r, key = JKEY_MAX_BASE - r (gen.h's max cell; no address
+// names it): histogram's `max(hist) - i <= 0` at the loop that counts into hist.
+enum { JKEY_MAX_BASE = -(1 << 24) };
 // JTERM_ENTRY: an integer cell's version on the claim's loop's single entry edge (fixed in the loop),
 // or a slice cell's, by its length (C.1: `len(p.src) - entry(p.src) = 0`, a loop that keeps it)
 // JTERM_HEAD: an integer cell's version at the header of the innermost loop around the claim's
@@ -124,7 +128,9 @@ enum { JKEY_PART_BASE = -1000 };
 // factor's cell: what the loop computes as `y *? y`, followed across a trip through its factors'
 // exact updates. mannadiv's `y1*x2 + y2 + y3 - x1 = 0` is a claim at its header. A ghost may also be
 // the POPCOUNT of an unsigned cell the loop stores Kernighan's `x & (x - 1)` to (C.6), in [0, w],
-// one less after such a trip where x was not 0: bitset's `pop(x) + n - entry(n) <= 64`.
+// one less after such a trip where x was not 0: bitset's `pop(x) + n - entry(n) <= 64`. Or a FILL
+// ghost (C.7): over a large unsigned array the loop stores into at a counter k's index (key the
+// array's ALLOCA), max(0, a[0], .., a[k - 1]) at the header's k: histogram's `fill(hist) <= 0`.
 enum { JTERM_VALUE = 0, JTERM_LEN = 1, JTERM_EACH = 2, JTERM_UPTO = 3, JTERM_ENTRY = 4, JTERM_HEAD = 5, JTERM_POST = 6, JTERM_PRE = 7,
        JTERM_MOD = 8, JTERM_MODMAX = 1 << 20, JTERM_GHOST = 9 };
 typedef struct { int32_t blk, nt; int32_t key[JCLAIM_MAXT]; uint8_t tk[JCLAIM_MAXT]; __int128 coef[JCLAIM_MAXT]; __int128 rhs;

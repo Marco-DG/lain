@@ -1,0 +1,13 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 11, Col 23: this running total can overflow the type it is stored in
+// A fill that starts at 1 leaves hist[0] as storage left it (no initialisation check covers an
+// array of 63 elements or more), and the running total over the whole table reads it: any value.
+func main() i32 {
+    var data = "abracadabra"
+    var hist u32[256]
+    for k in 1..256 { hist[k] = 0 }
+    for i in 0..data.len { hist[data[i]] = hist[data[i]] + 1 }
+    var run u32 = 0
+    for k in 0..256 { run = run + hist[k] }
+    return 0
+}

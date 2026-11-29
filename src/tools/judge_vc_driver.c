@@ -218,6 +218,26 @@ static const IrFunc *hk_curf;                            // the function whose f
 #define HK_SNAP (1 << 14)
 static HkSnap hk_snap[HK_SNAP];
 static long long snaps;
+// C.7: the largest element of the array c points at (JCOFF_MAXU / MAXS, gen.h's max cell), or of its
+// first k (k >= 0) with 0 below them all; false where one is not an integer (unwritten)
+static bool hk_arr_max(const IVal *c, int32_t off, int64_t k, IVal *out) {
+    if (c->k != IV_PTR || !c->p.o || !c->p.o->live) return false;
+    const IVal *par = &c->p.o->root;
+    for (int q = 0; q < c->p.d - 1; q++) { if (par->k != IV_AGG || c->p.p[q] < 0 || c->p.p[q] >= par->n) return false; par = &par->e[c->p.p[q]]; }
+    if (par->k != IV_AGG) return false;
+    int64_t n = k >= 0 && k < par->n ? k : par->n;
+    bool sg = off == -3, any = false;
+    IVal best; memset(&best, 0, sizeof best); best.k = IV_INT;
+    for (int64_t q = 0; q < n; q++) {
+        const IVal *e = &par->e[q];
+        if (e->k != IV_INT) return false;
+        if (!any || (sg ? (int64_t)e->i > (int64_t)best.i : e->i > best.i)) best = *e;
+        any = true;
+    }
+    if (!any && k < 0) return false;                     // an array of no elements has no largest
+    *out = best;
+    return true;
+}
 static uint32_t hk_snap_slot(const IVal *v, const IrFunc *fn, int32_t H, int32_t cell, int32_t off, int32_t fld) {
     uint64_t x = (uint64_t)(uintptr_t)v * 0x9E3779B97F4A7C15ull ^ (uint64_t)(uintptr_t)fn * 0x94D049BB133111EBull ^
                  (uint64_t)(uint32_t)(fld + 1) * 0xD6E8FEB86659FD93ull ^ (uint64_t)(uint32_t)H * 0xC2B2AE3D27D4EB4Full ^
@@ -277,6 +297,12 @@ static bool hk_var(JObl *o, int32_t x, IVal *v, int nv, __int128 *out) {
         if (o->vcur[x]) {
             if (c->k != IV_PTR || !c->p.o || !c->p.o->live) { hk_why = HKW_DEAD; return false; }
             IPtr p = c->p;                             // an element no address names: its root's + k
+            if (o->voff && (o->voff[x] == -2 || o->voff[x] == -3)) {   // a max cell (C.7): the largest element
+                static IVal mx;
+                if (!hk_arr_max(c, o->voff[x], -1, &mx)) return false;
+                c = &mx;
+                goto hk_read_cell;
+            }
             if (o->voff && o->voff[x] >= 0) p.p[p.d - 1] += o->voff[x];
             if (o->vfld && o->vfld[x] >= 0) {          // a field below its root: appended (s15)
                 if (p.d + 1 > IP_MAX || !ip_cell(&p, NULL)) return false;
@@ -297,6 +323,7 @@ static bool hk_var(JObl *o, int32_t x, IVal *v, int nv, __int128 *out) {
             c = (IVal *)&s->iv;                        // read as any version, by its type below
         }
     }
+hk_read_cell:
     if (k == 2 || k == 4) { if (c->k != IV_SLICE) return false; *out = c->len; return true; }
     if (k == 3) {                                      // a fresh variable: its recipe
         const JRecipe *r = o->vrec ? o->vrec[x] : NULL;
@@ -317,6 +344,19 @@ static bool hk_var(JObl *o, int32_t x, IVal *v, int nv, __int128 *out) {
             __int128 y0, y1, pr;
             if (r->n != 2 || !hk_var(o, r->var[0], v, nv, &y0) || !hk_var(o, r->var[1], v, nv, &y1) || __builtin_mul_overflow(y0, y1, &pr)) return false;
             *out = pr; return true;
+        }
+        if (r->pmax) {                                 // a FILL ghost's prefix max (C.7)
+            if (r->pmarr < 0 || r->pmarr >= nv) return false;
+            if (r->pmH >= 0) {                         // at its header: as the header was entered
+                const HkSnap *sn = &hk_snap[hk_snap_slot(v, hk_curf, hk_snap_key(r->pmH, -1), r->pmarr, -4, r->pmk)];
+                if (!sn->ok || sn->v != v || sn->fn != hk_curf || sn->H != hk_snap_key(r->pmH, -1) || sn->cell != r->pmarr ||
+                    sn->off != -4 || sn->fld != r->pmk) { hk_why = HKW_MISSED; return false; }
+                *out = (__int128)sn->iv.i; return true;
+            }
+            __int128 y0; IVal mx;
+            if (r->n != 1 || !hk_var(o, r->var[0], v, nv, &y0)) return false;
+            if (!hk_arr_max(&v[r->pmarr], -2, y0 < 0 ? 0 : y0 > (__int128)INT32_MAX ? INT32_MAX : (int64_t)y0, &mx)) return false;
+            *out = (__int128)mx.i; return true;
         }
         if (r->pop) {                                  // a POPCOUNT of an unsigned value (a ghost's, C.6)
             __int128 y0;
@@ -358,6 +398,8 @@ static const char *hk_recipe_bad(const JObl *o, int32_t x) {
     if (r->fdiv && (r->den <= 0 || r->mm || r->fval >= 0)) return "a floor division by no positive number, or beside another kind";
     if (r->prod && (r->n != 2 || r->fdiv || r->mm || r->fval >= 0)) return "a product of other than two variables, or beside another kind";
     if (r->pop && (r->n != 1 || r->prod || r->fdiv || r->mm || r->fval >= 0)) return "a popcount of other than one variable, or beside another kind";
+    if (r->pmax && (r->n != (r->pmH >= 0 ? 0 : 1) || r->pmarr < 0 || r->pmk < 0 || r->pop || r->prod || r->fdiv || r->mm || r->fval >= 0))
+        return "a fill ghost's prefix max not over one counter (or its header's), or beside another kind";
     if (!r->mm) return NULL;
     const JMinMax *mf = r->mmf;
     if (r->fval >= 0) return "a max or min with a float part";
@@ -507,6 +549,23 @@ static void hk_snap_take(const HkEnt *en, IVal *v, int nv) {
     if (en->cell < 0 || en->cell >= nv) return;
     IVal *c = &v[en->cell];
     if (c->k != IV_PTR || !c->p.o || !c->p.o->live) return;
+    if (en->off == -2 || en->off == -3) {              // a max cell (C.7): the largest element now
+        s->ok = hk_arr_max(c, en->off, -1, &s->iv);
+        if (s->ok) snaps++;
+        return;
+    }
+    if (en->off == -4) {                               // a fill ghost (C.7): the prefix the counter names now
+        const IVal *kp = en->fld >= 0 && en->fld < nv ? &v[en->fld] : NULL;
+        if (!kp || kp->k != IV_PTR || !kp->p.o || !kp->p.o->live) return;
+        IPtr q = kp->p;
+        const IVal *kv = ip_cell(&q, NULL);
+        if (!kv || kv->k != IV_INT) return;
+        int64_t k = (int64_t)kv->i;
+        if (k <= 0) { memset(&s->iv, 0, sizeof s->iv); s->iv.k = IV_INT; s->ok = true; snaps++; return; }
+        s->ok = hk_arr_max(c, -2, k, &s->iv);
+        if (s->ok) snaps++;
+        return;
+    }
     IPtr p = c->p;
     if (en->off >= 0) p.p[p.d - 1] += en->off;
     if (en->fld >= 0) { if (p.d + 1 > IP_MAX || !ip_cell(&p, NULL)) return; p.p[p.d++] = en->fld; p.lo = 0; p.hi = -1; }
@@ -922,6 +981,9 @@ int main(int argc, char **argv) {
                 else { hk[nhk].at = o[i].at; hk[nhk].o = &o[i]; nhk++; }
                 for (int32_t x = 0; o[i].vent && x < o[i].vc.nvars; x++)
                     if (o[i].vent[x] >= 0) hk_ent_add(f, o[i].vent[x], o[i].vente[x], o[i].vkey[x], o[i].voff ? o[i].voff[x] : -1, o[i].vfld ? o[i].vfld[x] : -1);
+                for (int32_t x = 0; o[i].vrec && x < o[i].vc.nvars; x++)   // a fill ghost at its header (C.7)
+                    if (o[i].vrec[x] && o[i].vrec[x]->pmax && o[i].vrec[x]->pmH >= 0)
+                        hk_ent_add(f, o[i].vrec[x]->pmH, -1, o[i].vrec[x]->pmarr, -4, o[i].vrec[x]->pmk);
                 for (int32_t x = 0; x < o[i].vc.nvars; x++) {   // a recipe the generator stored malformed
                     const char *bad = hk_recipe_bad(&o[i], x);
                     if (bad) { fprintf(stderr, "ERROR %.*s: %s %s %s, variable %s: %s\n", (int)f->name->length, f->name->name,

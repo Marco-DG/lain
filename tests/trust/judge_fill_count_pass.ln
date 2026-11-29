@@ -1,0 +1,21 @@
+// A table of more than 16 cells has no cell per element: the judge follows its LARGEST element. A
+// fill `hist[k] = 0` over every k leaves it 0 (a ghost, the largest of the first k elements: 0 on
+// entry, at most 0 after each trip, the whole table at k = 256), and a count `hist[x] + 1` raises
+// it by at most 1 a trip, so every element is at most i while counting and at most the input's
+// length after; the running total over the table then stays at most 256 times that.
+func main() i32 {
+    var data = "abracadabra"
+    var hist u32[256]
+    for k in 0..256 { hist[k] = 0 }
+    for i in 0..data.len { hist[data[i]] = hist[data[i]] + 1 }
+    var run u32 = 0
+    for k in 0..256 { run = run + hist[k] }
+    if run != 11 { return 1 }
+    if hist[97] != 5 { return 2 }
+    var tbl u16[300]
+    for k in 0..300 { tbl[k] = k as u16 }
+    var s u32 = 0
+    for i in 0..300 { s = s + (tbl[i] * 200) as u32 }
+    if s != 8970000 { return 3 }
+    return 0
+}

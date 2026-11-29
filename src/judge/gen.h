@@ -62,8 +62,9 @@
 // entry store's, lo; each after it a join of versions at least lo, or one of them plus k >= 0 under
 // CHECK (an add that would leave the type traps); lo is made outside the loop: one value in it.
 //
-// Not stated yet, each costing precision only: the elements of an array of more than JELEM_MAXN
-// integers, or of a slice (a local fixed array of at most JELEM_MAXN has a cell per element); a raw
+// Not stated yet, each costing precision only: each element of an array of more than JELEM_MAXN
+// integers (only its largest is a cell, C.7), or of a slice (a local fixed array of at most
+// JELEM_MAXN has a cell per element); a raw
 // pointer's pointee (its loads are fresh variables); a loop invariant no claim proposes, or of five
 // terms or more; another module's callee's contract; an ABI layout's size; a product of two
 // variables whose corners leave its type and no box of its factors bounds (`outside`; within them,
@@ -97,7 +98,11 @@ typedef struct {
     __int128 fcoef[JRANK_MAXC][JRANK_MAXT], fc0[JRANK_MAXC];
 } JMinMax;
 typedef struct { int32_t n; int32_t var[4]; __int128 coef[4]; __int128 den; int32_t fval; int8_t mm; const JMinMax *mmf;
-                 bool fdiv; bool prod; bool pop; } JRecipe;                 // pop: the POPCOUNT of var[0] (n 1, C.6)
+                 bool fdiv; bool prod; bool pop;                              // pop: the POPCOUNT of var[0] (n 1, C.6)
+                 // pmax (C.7): max(0, the first k elements) of the array at ALLOCA value pmarr: at header
+                 // pmH >= 0 (n 0), k the value of the counter cell at ALLOCA pmk as pmH was entered; else
+                 // (n 1) k = var[0], the elements as they are at the point
+                 bool pmax; int32_t pmH, pmarr, pmk; } JRecipe;
 
 // A claim at a cut point, `sum(coef * term) <= rhs`, over one to four terms by value id: a cell's
 // ALLOCA id is the version the cell has as block `blk` is entered, any other id that integer value.
@@ -199,6 +204,8 @@ static __int128 jg_const(const IrInstr *ins) {
 
 // ── the function's structure ────────────────────────────────────────────────────────────────
 enum { JV_ENTRY, JV_STORE, JV_JOIN, JV_HEAD, JV_HAVOC };
+// C.7: a max cell's coff (its array's signedness), and the ek of its version a store makes
+enum { JCOFF_MAXU = -2, JCOFF_MAXS = -3, JEK_MAX = -2 };
 // A HAVOC version made by a store through a variable index into an array of element cells (es: that
 // store, ek: this element's index, eprev: its version before) is that element with or without the
 // value stored (jg_elem_store); any other havoc version is es NULL. A havoc version a CALL makes
@@ -239,6 +246,7 @@ typedef struct {
     int32_t *outstate;             // by block id * ncells: the version at the block's exit
     int32_t *loadver;              // by value id: the version a LOAD reads, or -1
     struct JELoad **eload;         // by value id: a LOAD through a variable index into cells, or NULL
+    int32_t *mload;                // C.7: by value id: a LOAD of a large array's element, the max cell's version then (-1)
     uint8_t *inloop;               // by header id * nb: block in the header's natural loop
     uint8_t *writes;               // by header id * ncells: the loop stores the cell
     uint32_t hash;
@@ -249,6 +257,7 @@ typedef struct {
     const JGuardClaim *gc; int32_t ngc;   // guarded return claims (untrusted input, owed as return claims are)
     struct JGSite *gs; int32_t ngs; bool gsdone;   // s21: their calls' PRE and POST versions (jg_gsites)
     struct JGhosts **ghost;        // s31: by header block id, its ghost monomials (jg_ghosts), NULL not asked
+    void **fills;                  // C.7: by header block id, its ghosts' FILL flags (a JFills, beside ghost)
     uint8_t *gnamed;               // by header block id: something here names a ghost (jg_ghost_named), NULL not asked
     struct JPoly **pform; int32_t pfH; uint8_t *pfst;   // s31: forms of values over header pfH's versions, and their state
     int32_t *sqkey; __int128 *sqpt; int32_t nsq; bool sqdone;   // s29: squares' candidate points (jg_sq_points)
@@ -431,6 +440,32 @@ static int32_t jg_elem_store(JG *g, IrInstr *st, int32_t *cells) {
     }
     return (int32_t)t->array_len;
 }
+// C.7: an access through a CHECKED index straight into the root of max cell c (an ELEM_PTR on the
+// array's ALLOCA itself): the element it reaches is one of the array's
+static bool jg_max_addr(JG *g, IrValue *a, int32_t c) {
+    IrInstr *d = a && a->id >= 0 && a->id < g->nv ? g->def[a->id] : NULL;
+    if (!d || d->op != IR_ELEM_PTR || d->n_operands < 2 || !d->operands[0] || d->unchecked || g->iunsafe[a->id]) return false;
+    return d->operands[0]->id == g->croot[c];
+}
+// C.7: a STORE of an integer landing exactly in an element of max cell c's array (jg_max_addr)
+static bool jg_max_store(JG *g, IrInstr *st, int32_t c) {
+    if (!st || st->op != IR_STORE || st->n_operands < 2 || !st->operands[1]) return false;
+    return jg_max_addr(g, st->operands[0], c) && jg_lands_exact(st->operands[1]->type, g->cty[c]);
+}
+// C.7: can a fact bound max version `ver` from above? The cell starts at its type's bound (no fact
+// at the entry, none after a havoc of the root), and a store's version is at most the stored value or
+// the version before it, so only a header's or a join's version (its claims, the fill link) can carry
+// a bound. A version whose stores go back to neither has none, and the facts naming it would only add
+// disjunctions to a VC: a 64-element initializer put 64 of them in every VC that read the array
+static bool jg_max_bounded(const JG *g, int32_t ver) {
+    for (int32_t n = 0; ver >= 0 && ver < g->nver && n <= g->nver; n++) {
+        const JVer *v = &g->ver[ver];
+        if (v->kind == JV_HEAD || v->kind == JV_JOIN) return true;
+        if (v->kind != JV_HAVOC || !v->es || v->ek != JEK_MAX) return false;
+        ver = v->eprev;
+    }
+    return false;
+}
 static bool jg_pushver(JG *g, int kind, int32_t cell, int32_t blk, int32_t idx, IrValue *stored) {
     if (g->nver == g->cver) {
         JVer *nv = JG_NEW(g, JVer, g->cver * 2);
@@ -515,6 +550,26 @@ static bool jg_elem_const(JG *g, int32_t base, IrInstr *i, __int128 *k) {
 }
 static bool jg_leaf(const IrType *t) { return t && (jg_is_int(t) || t->kind == IRT_SLICE); }
 // Does path `p` lie inside path `q` (q a prefix at a field boundary)?
+// C.7: a local FIXED array of more than JELEM_MAXN integers of at most 64 bits, a root (as
+// jg_syn_array's, past the cap): it has one cell, its largest element (the MAX cell)
+static bool jg_big_array(JG *g, IrInstr *i) {
+    const IrType *t = i->op == IR_ALLOCA ? i->aux.alloca_ty : NULL;
+    return t && !i->data && i->n_operands == 0 && i->result && i->result->id >= 0 && i->result->id < g->nv &&
+           g->aroot[i->result->id] == i->result->id && t->kind == IRT_ARRAY && t->array_len > JELEM_MAXN &&
+           t->elem && t->elem->kind == IRT_INT && t->elem->bits >= 1 && t->elem->bits <= 64;
+}
+// C.7: root r's max cell, or -1
+static int32_t jg_max_cell(JG *g, int32_t r) {
+    for (int32_t c = 0; c < g->ncells; c++) if (g->csyn[c] && g->coff[c] <= JCOFF_MAXU && g->croot[c] == r) return c;
+    return -1;
+}
+static void jg_eff(JG *g, int32_t c, IrValue *val);
+// C.7: a change at path `under` of root r reaches its max cell where it is (or holds) an element
+static void jg_max_touch(JG *g, int32_t r, const char *under) {
+    if (under[0] && under[0] != '[') return;
+    int32_t m = jg_max_cell(g, r);
+    if (m >= 0) jg_eff(g, m, NULL);
+}
 static bool jg_inside(const char *p, const char *q) {
     size_t n = strlen(q);
     return !strncmp(p, q, n) && (p[n] == 0 || p[n] == '.' || p[n] == '[');
@@ -527,6 +582,7 @@ static void jg_eff(JG *g, int32_t c, IrValue *val) {
 }
 static void jg_havoc_root(JG *g, int32_t r, const char *under) {
     for (int32_t c = 0; c < g->ncells; c++) if (g->croot[c] == r && jg_inside(g->cpath[c], under)) jg_eff(g, c, NULL);
+    jg_max_touch(g, r, under);                                 // C.7
 }
 static void jg_havoc_class(JG *g, int cls) {
     for (int32_t c = 0; c < g->ncells; c++) if (g->rclass[g->croot[c]] >= cls) jg_eff(g, c, NULL);
@@ -596,6 +652,7 @@ static void jg_changes(JG *g, IrInstr *i) {
                     g->eff_spv[g->neff - 1] = i->operands[1]; g->eff_spart[g->neff - 1] = k;
                 }
             }
+            jg_max_touch(g, g->aroot[a], g->apath[a]);            // C.7: an element's store, the max's too
         } else if (g->iroot[a] >= 0) {                        // any element of the array it indexes
             jg_havoc_root(g, g->iroot[a], g->iunsafe[a] ? "" : g->ipath[a]);
         } else jg_havoc_rawable(g);
@@ -830,6 +887,7 @@ static bool jg_cells(JG *g) {
     for (int32_t r = 0; r < g->nrpo; r++)
         for (IrInstr *i = g->blk[g->rpo[r]]->instrs; i; i = i->next)
             if (jg_syn_array(g, i)) nsyn += (int32_t)i->aux.alloca_ty->array_len;
+            else if (jg_big_array(g, i)) nsyn++;                       // C.7: its max cell
     for (IrParam *p = f->params; p; p = p->next)               // ...and the handed fields below, at most
         if (jg_handed_struct(g, p->value)) nsyn += p->value->type->elem->n_fields;
     int32_t ncap = nv + nsyn ? nv + nsyn : 1;
@@ -917,6 +975,18 @@ static bool jg_cells(JG *g) {
                 g->cellv[c] = i->result; g->croot[c] = id; g->cpath[c] = ps; g->cty[c] = i->aux.alloca_ty->elem; g->cname[c] = s2;
                 g->csyn[c] = 1; g->coff[c] = k;
             }
+        }
+    for (int32_t r = 0; r < g->nrpo; r++)                       // C.7: a large array's max cell
+        for (IrInstr *i = g->blk[g->rpo[r]]->instrs; i; i = i->next) {
+            if (!jg_big_array(g, i) || jg_max_cell(g, i->result->id) >= 0) continue;
+            int32_t id = i->result->id, c = g->ncells++;
+            const IrType *et = i->aux.alloca_ty->elem;
+            char nm[64]; snprintf(nm, sizeof nm, "%%s%lld[max]", (long long)id);
+            char *s2 = JG_NEW(g, char, strlen(nm) + 1);
+            if (!s2) return jg_fail(g, "out of memory");
+            strcpy(s2, nm);
+            g->cellv[c] = i->result; g->croot[c] = id; g->cpath[c] = "[max]"; g->cty[c] = et; g->cname[c] = s2;
+            g->csyn[c] = 1; g->coff[c] = et->is_signed ? JCOFF_MAXS : JCOFF_MAXU;
         }
     if (!(g->eff_cell = JG_NEW(g, int32_t, g->ncells ? g->ncells : 1)) || !(g->eff_val = JG_NEW(g, IrValue *, g->ncells ? g->ncells : 1)) ||
         !(g->eff_stamp = JG_NEW(g, int32_t, g->ncells ? g->ncells : 1)) ||
@@ -1011,6 +1081,14 @@ static bool jg_cells(JG *g) {
                     for (int32_t v = 0; v < g->nv; v++) g->eload[v] = NULL;
                 }
                 if (el) g->eload[i->result->id] = el;
+                int32_t mc = el ? -1 : jg_max_cell(g, g->iroot[a->id]);   // C.7: the max cell's version then
+                if (mc >= 0 && jg_max_addr(g, a, mc)) {
+                    if (!g->mload) {
+                        if (!(g->mload = JG_NEW(g, int32_t, g->nv))) return jg_fail(g, "out of memory");
+                        for (int32_t v = 0; v < g->nv; v++) g->mload[v] = -1;
+                    }
+                    g->mload[i->result->id] = o[mc];
+                }
                 continue;                                      // a load changes nothing
             }
             jg_changes(g, i);
@@ -1023,6 +1101,9 @@ static bool jg_cells(JG *g) {
                 if (!g->eff_val[e] && g->eff_spv[e]) { g->ver[o[c]].spv = g->eff_spv[e]; g->ver[o[c]].spart = g->eff_spart[e]; }
                 for (int32_t q = 0; q < en && !g->eff_val[e]; q++)
                     if (ecell[q] == c) { g->ver[o[c]].es = i; g->ver[o[c]].ek = q; g->ver[o[c]].eprev = prev; }
+                if (!g->eff_val[e] && g->csyn[c] && g->coff[c] <= JCOFF_MAXU && jg_max_store(g, i, c)) {   // C.7
+                    g->ver[o[c]].es = i; g->ver[o[c]].ek = JEK_MAX; g->ver[o[c]].eprev = prev;
+                }
             }
         }
     }
@@ -1318,6 +1399,7 @@ static int32_t jb_fresh(JB *B, const char *what, int32_t id, const JLT *t, int n
     if (!s || !r) { B->fail = true; return 0; }
     strcpy(s, nm);
     r->n = n; r->den = den; r->fval = -1; r->mm = 0; r->mmf = NULL; r->fdiv = false; r->prod = false; r->pop = false;
+    r->pmax = false; r->pmH = r->pmarr = r->pmk = -1;
     for (int i = 0; i < n; i++) { r->var[i] = t[i].var; r->coef[i] = t[i].c; }
     int32_t x = jb_newvar(B, s, 3, id, NULL);
     B->qt--;                                                   // nothing to state for it
@@ -1947,6 +2029,10 @@ static bool jg_uns(const IrType *t) { return t && (t->kind == IRT_BOOL || (t->ki
 // parameter pi, the cell of root pi and path ".fld"); -1 where it names none.
 static int32_t jg_key_cell(JG *g, int32_t key) {
     if (key >= 0 && key < g->nv) return g->cell[key];
+    if (key <= JKEY_MAX_BASE) {                                // C.7: a large array's max cell
+        int64_t r = (int64_t)JKEY_MAX_BASE - key;
+        return r >= 0 && r < g->nv ? jg_max_cell(g, (int32_t)r) : -1;
+    }
     if (key > JKEY_PART_BASE) return -1;
     int32_t d = JKEY_PART_BASE - key, pi = d / 256, fld = d % 256;
     IrParam *p = g->f->params;
@@ -1962,6 +2048,7 @@ static int32_t jg_key_cell(JG *g, int32_t key) {
 static int32_t jg_cell_key(JG *g, int32_t c) {
     if (c < 0 || c >= g->ncells || !g->cellv[c]) return -1;
     if (!g->csyn[c]) return g->cellv[c]->id;
+    if (g->coff[c] <= JCOFF_MAXU) return JKEY_MAX_BASE - g->croot[c];   // C.7: a max cell
     if (g->coff[c] != -1 || !g->cpath[c] || g->cpath[c][0] != '.') return -1;
     int32_t pi = 0;
     IrParam *p = g->f->params;
@@ -2123,6 +2210,9 @@ enum { JPOLY_DEG = 6, JPOLY_T = 24, JGHOST_MAX = 12 };
 typedef struct { uint8_t d; int32_t c[JPOLY_DEG]; } JMono;                 // cells ascending; d 0: 1
 typedef struct JPoly { int n; JMono m[JPOLY_T]; __int128 k[JPOLY_T]; } JPoly;
 typedef struct JGhosts { int32_t n; JMono m[JGHOST_MAX]; uint8_t pop[JGHOST_MAX]; } JGhosts;   // pop[i]: m[i] (d 1) is its cell's POPCOUNT (C.6)
+// C.7: pmx[i]: m[i] (d 1) is the FILL ghost of a max cell, over counter cell pk[i] (a second table:
+// JGhosts stays as c26 left it for every reader that does not ask)
+typedef struct { uint8_t pmx[JGHOST_MAX]; int32_t pk[JGHOST_MAX]; } JFills;
 static bool jm_eq(const JMono *a, const JMono *b) {
     if (a->d != b->d) return false;
     for (int i = 0; i < a->d; i++) if (a->c[i] != b->c[i]) return false;
@@ -2297,6 +2387,26 @@ static bool jg_kernighan(JG *g, int32_t H, IrValue *v, int32_t c) {
     }
     return false;
 }
+// C.7: the counter cell of a FILL at loop header H into the array of unsigned max cell c: the cell k
+// whose header version is the index of a store into the array in the loop (jg_max_store; the index's
+// form at H exactly k), an integer cell H versions, a plain slot (a snapshot reads it), or -1
+static bool jg_made_at(JG *g, int32_t blk, int32_t cell);   // below
+static int32_t jg_fill_counter(JG *g, int32_t H, int32_t c) {
+    if (c < 0 || !g->csyn[c] || g->coff[c] != JCOFF_MAXU || !jg_loop_header(g, H)) return -1;
+    const uint8_t *L = g->inloop + (size_t)H * (size_t)g->nb;
+    for (int32_t b = 0; b < g->nb; b++) {
+        if (!L[b] || !g->blk[b]) continue;
+        for (IrInstr *i = g->blk[b]->instrs; i; i = i->next) {
+            if (!jg_max_store(g, i, c)) continue;
+            IrInstr *ep = g->def[i->operands[0]->id];
+            const JPoly *f = jg_form(g, H, ep->operands[1], 0);
+            for (int32_t k = 0; f && k < g->ncells; k++)
+                if (!g->csyn[k] && g->cpath[k] && !g->cpath[k][0] && g->cty[k] && g->cty[k]->kind == IRT_INT &&
+                    jg_made_at(g, H, k) && jg_form_is(f, k, 0)) return k;
+        }
+    }
+    return -1;
+}
 // H's GHOSTS: the monomials of degree >= 2 in the forms of the checked products its loop computes,
 // closed under expansion: each one's expansion on every back edge has its monomials of degree >= 2
 // ghosts too (y*y*y after `y = y + 1` brings y*y), at most JGHOST_MAX, those that are not dropped
@@ -2305,8 +2415,8 @@ static bool jg_kernighan(JG *g, int32_t H, IrValue *v, int32_t c) {
 static const JGhosts *jg_ghosts(JG *g, int32_t H) {
     if (H < 0 || H >= g->nb || !jg_loop_header(g, H)) return NULL;
     if (!g->ghost) {                                         // the region is not zeroed
-        if (!(g->ghost = JG_NEW(g, JGhosts *, g->nb))) return NULL;
-        for (int32_t h = 0; h < g->nb; h++) g->ghost[h] = NULL;
+        if (!(g->ghost = JG_NEW(g, JGhosts *, g->nb)) || !(g->fills = JG_NEW(g, void *, g->nb))) return NULL;
+        for (int32_t h = 0; h < g->nb; h++) { g->ghost[h] = NULL; g->fills[h] = NULL; }
     }
     if (!g->ghost[H]) {
         JGhosts *G = JG_NEW(g, JGhosts, 1);
@@ -2357,9 +2467,23 @@ static const JGhosts *jg_ghosts(JG *g, int32_t H) {
                 G->m[G->n].d = 1; G->m[G->n].c[0] = c; G->pop[G->n] = 1; G->n++;
             }
         }
+        JFills *Fl = JG_NEW(g, JFills, 1);                     // C.7: a FILL ghost per large unsigned array filled
+        if (!Fl) return NULL;
+        memset(Fl, 0, sizeof *Fl);
+        for (int32_t c = 0; c < g->ncells && G->n < JGHOST_MAX; c++) {
+            int32_t kc = jg_fill_counter(g, H, c);
+            if (kc < 0) continue;
+            G->m[G->n].d = 1; G->m[G->n].c[0] = c; Fl->pmx[G->n] = 1; Fl->pk[G->n] = kc; G->n++;
+        }
+        g->fills[H] = Fl;
         g->ghost[H] = G;
     }
     return g->ghost ? g->ghost[H] : NULL;
+}
+// C.7: ghost i of H a FILL ghost: its counter cell, else -1
+static int32_t jg_fill_of(JG *g, int32_t H, int i) {
+    const JFills *Fl = g->fills && H >= 0 && H < g->nb ? (const JFills *)g->fills[H] : NULL;
+    return Fl && i >= 0 && i < JGHOST_MAX && Fl->pmx[i] ? Fl->pk[i] : -1;
 }
 static int jg_ghost_at(const JGhosts *G, const JMono *m) {
     for (int i = 0; G && i < G->n; i++) if (jm_eq(&G->m[i], m)) return i;
@@ -2438,6 +2562,86 @@ static int32_t jb_pop_post(JB *B, int32_t H, int32_t P, int32_t c) {
     hy->dis[0].nc = 1; hy->dis[0].c[0] = a; hy->dis[1].nc = 1; hy->dis[1].c[0] = b;
     return x;
 }
+// C.7: the FILL ghost of max cell c over counter cell kc on row `row`: a fresh
+// `ghost.fill.<c>@<where>`, in [0, hi]; `k >= 1 | P <= 0` (the prefix empty), k kc's version on the
+// row. Its recipe: at header Hs (>= 0, the row H's own), the snapshot as Hs was entered; else the
+// elements as they are and k's version. Once a VC.
+static int32_t jb_fill_var(JB *B, const int32_t *row, const char *where, int32_t c, int32_t kc, int32_t Hs) {
+    JG *g = B->g;
+    char nm[160]; snprintf(nm, sizeof nm, "ghost.fill.%s@%s", g->cname[c], where);
+    for (int32_t v = 0; v < B->nvars; v++) if (B->kind[v] == 3 && !strcmp(B->names[v], nm)) return v;
+    int32_t kv = row[kc] >= 0 ? jb_ver(B, row[kc]) : -1;
+    char *s = JG_NEW(g, char, strlen(nm) + 1); JRecipe *r = JG_NEW(g, JRecipe, 1);
+    if (!s || !r || B->fail) { B->fail = true; return 0; }
+    strcpy(s, nm); memset(r, 0, sizeof *r);
+    r->fval = -1; r->den = 1; r->pmax = true; r->pmH = Hs; r->pmarr = g->cellv[c]->id; r->pmk = g->cellv[kc]->id;
+    if (Hs < 0) { r->n = 1; r->var[0] = kv; }
+    int32_t x = jb_newvar(B, s, 3, g->cellv[c]->id, NULL); B->qt--;
+    if (B->fail) return x;
+    if (Hs >= 0 || kv >= 0) B->vrec[x] = r;
+    const char *o = jb_str(B, "def ghost fill range", 0, 0, 0);
+    JLT t[1]; t[0].var = x; t[0].c = -1; jb_atom(B, o, t, 1, J_LE, 0);
+    JRange rg;
+    if (jg_range(g->cty[c], &rg)) { JLT t1[1]; t1[0].var = x; t1[0].c = 1; jb_atom(B, o, t1, 1, J_LE, rg.hi); }
+    if (kv >= 0 && B->jS < 0) {
+        JCons cs[2]; JLT u0[1], u1[1];
+        u0[0].var = kv; u0[0].c = -1; u1[0].var = x; u1[0].c = 1;
+        if (!jb_cons(B, u0, 1, J_LE, -1, &cs[0]) || !jb_cons(B, u1, 1, J_LE, 0, &cs[1])) { B->fail = true; return x; }
+        jb_orn(B, jb_str(B, "def ghost fill empty", 0, 0, 0), cs, 2);
+    }
+    return x;
+}
+// C.7: the FILL ghost of max cell c (counter kc) at the end of edge P into H: on a back edge whose
+// version of c is the havoc a store `a[i] = s` makes right from H's (the trip's one change to the
+// array), `i - k@H != 0 | k@P - k@H != 1 | P@P <= P@H | P@P <= s` (the prefix one element longer, that
+// element s); else (and on an entry edge) the variable with its range and empty-prefix fact only
+static int32_t jb_fill_post(JB *B, int32_t H, int32_t P, int32_t c, int32_t kc) {
+    JG *g = B->g;
+    char wh[32]; snprintf(wh, sizeof wh, "bb%d", (int)P);
+    char hw[32]; snprintf(hw, sizeof hw, "head.bb%d", (int)H);
+    const int32_t *row = g->outstate + (size_t)P * (size_t)g->ncells, *in = g->instate + (size_t)H * (size_t)g->ncells;
+    int32_t x = jb_fill_var(B, row, wh, c, kc, -1);
+    if (!jg_back_edge(g, P, H)) return x;
+    const JVer *vr = row[c] >= 0 ? &g->ver[row[c]] : NULL;
+    if (B->fail || B->jS >= 0 || in[c] < 0 || in[kc] < 0 || row[kc] < 0 || !vr || vr->kind != JV_HAVOC || vr->ek != JEK_MAX ||
+        !vr->es || vr->eprev != in[c]) return x;
+    int32_t h = jb_fill_var(B, in, hw, c, kc, H);
+    IrInstr *ep = g->def[vr->es->operands[0]->id];
+    int32_t iv = jb_val(B, ep->operands[1]), sv = jb_val(B, vr->es->operands[1]), k0 = jb_ver(B, in[kc]), k1 = jb_ver(B, row[kc]);
+    if (B->fail) return x;
+    JCons cs[6]; JLT u[6][2];
+    u[0][0].var = iv; u[0][0].c = 1;  u[0][1].var = k0; u[0][1].c = -1;     // i - k <= -1
+    u[1][0].var = k0; u[1][0].c = 1;  u[1][1].var = iv; u[1][1].c = -1;     // k - i <= -1
+    u[2][0].var = k1; u[2][0].c = 1;  u[2][1].var = k0; u[2][1].c = -1;     // k' - k <= 0
+    u[3][0].var = k0; u[3][0].c = 1;  u[3][1].var = k1; u[3][1].c = -1;     // k - k' <= -2
+    u[4][0].var = x;  u[4][0].c = 1;  u[4][1].var = h;  u[4][1].c = -1;     // P' - P <= 0
+    u[5][0].var = x;  u[5][0].c = 1;  u[5][1].var = sv; u[5][1].c = -1;     // P' - s <= 0
+    const __int128 rhs[6] = { -1, -1, 0, -2, 0, 0 };
+    for (int d = 0; d < 6; d++)
+        if (!jb_cons(B, u[d], 2, J_LE, rhs[d], &cs[d])) { B->fail = true; return x; }
+    jb_orn(B, jb_str(B, "def ghost fill bb%lld", P, 0, 0), cs, 6);
+    return x;
+}
+// C.7: at fill header H, wherever the max cell's version H makes is named: `k@H <= n - 1 | M@H <=
+// P@H` (k at n or past it: the prefix is the whole array)
+static void jb_fill_link(JB *B, int32_t x, const JVer *v) {
+    JG *g = B->g;
+    int32_t H = v->blk, c = v->cell;
+    const JGhosts *G = jg_ghosts(g, H);
+    int32_t kc = -1;
+    for (int i = 0; G && i < G->n && kc < 0; i++) if (G->m[i].c[0] == c) kc = jg_fill_of(g, H, i);
+    if (kc < 0) return;
+    const int32_t *in = g->instate + (size_t)H * (size_t)g->ncells;
+    const IrInstr *al = g->def[g->croot[c]];
+    if (in[kc] < 0 || !al || al->op != IR_ALLOCA || !al->aux.alloca_ty) return;
+    char hw[32]; snprintf(hw, sizeof hw, "head.bb%d", (int)H);
+    int32_t p = jb_fill_var(B, in, hw, c, kc, H), k = jb_ver(B, in[kc]);
+    if (B->fail) return;
+    JCons cs[2]; JLT u0[1], u1[2];
+    u0[0].var = k; u0[0].c = 1; u1[0].var = x; u1[0].c = 1; u1[1].var = p; u1[1].c = -1;
+    if (!jb_cons(B, u0, 1, J_LE, (__int128)al->aux.alloca_ty->array_len - 1, &cs[0]) || !jb_cons(B, u1, 2, J_LE, 0, &cs[1])) { B->fail = true; return; }
+    jb_orn(B, jb_str(B, "def ghost fill whole bb%lld", H, 0, 0), cs, 2);
+}
 // A form as linear terms over H's header variables (degree 1: cell versions; >= 2: the ghosts, each
 // in H's list), into t (k the constant); false where a monomial is no ghost or t is full
 static bool jb_form_terms(JB *B, int32_t H, const JGhosts *G, const JPoly *f, JLT *t, int *n, int cap, __int128 *k) {
@@ -2463,6 +2667,7 @@ static int32_t jb_ghost_post(JB *B, int32_t H, int32_t P, int i) {
     const JGhosts *G = jg_ghosts(g, H);
     if (!G || i < 0 || i >= G->n) { B->fail = true; return 0; }
     if (G->pop[i]) return jb_pop_post(B, H, P, G->m[i].c[0]);   // a POPCOUNT (C.6)
+    if (jg_fill_of(g, H, i) >= 0) return jb_fill_post(B, H, P, G->m[i].c[0], jg_fill_of(g, H, i));   // a FILL (C.7)
     const JMono *m = &G->m[i];
     char wh[32]; snprintf(wh, sizeof wh, "bb%d", (int)P);
     const int32_t *row = g->outstate + (size_t)P * (size_t)g->ncells;
@@ -2555,6 +2760,7 @@ static int32_t jb_cterm(JB *B, int32_t key, uint8_t tk, const int32_t *row, int3
         const int32_t *in = g->instate + (size_t)H * (size_t)g->ncells;
         if (row == in) {
             char wh[32]; snprintf(wh, sizeof wh, "head.bb%d", (int)H); const JGhosts *G = jg_ghosts(g, H);
+            if (jg_fill_of(g, H, arg) >= 0) return jb_fill_var(B, in, wh, G->m[arg].c[0], jg_fill_of(g, H, arg), H);   // C.7
             return G->pop[arg] ? jb_pop_var(B, in, wh, G->m[arg].c[0]) : jb_ghost_var(B, H, in, wh, &G->m[arg]);
         }
         return jb_ghost_post(B, H, (int32_t)((row - g->outstate) / g->ncells), arg);
@@ -3537,7 +3743,21 @@ static void jb_state(JB *B, int32_t x) {
             if (os) strcpy(os, o); else B->fail = true;
             jb_def(B, x, t, 1, os);
         }
-        if (v->kind == JV_HAVOC && v->es && v->eprev >= 0 && B->jS < 0) {
+        if (v->kind == JV_HAVOC && v->es && v->ek == JEK_MAX && v->eprev >= 0 && B->jS < 0 && jg_max_bounded(g, v->eprev)) {
+            // C.7: the largest element after a store `a[i] = s`: at least s, and at most s or the
+            // largest before (every other element is as it was); stated where the largest before
+            // can be bounded (jg_max_bounded)
+            int32_t sv = jb_val(B, v->es->operands[1]), pv = jb_ver(B, v->eprev);
+            const char *o = jb_str(B, "store max@havoc.bb%lld.%lld", v->blk, v->idx, 0);
+            JLT t[2]; t[0].var = sv; t[0].c = 1; t[1].var = x; t[1].c = -1;
+            jb_atom(B, o, t, 2, J_LE, 0);
+            JCons cs[2]; JLT u0[2], u1[2];
+            u0[0].var = x; u0[0].c = 1; u0[1].var = pv; u0[1].c = -1;
+            u1[0].var = x; u1[0].c = 1; u1[1].var = sv; u1[1].c = -1;
+            if (!jb_cons(B, u0, 2, J_LE, 0, &cs[0]) || !jb_cons(B, u1, 2, J_LE, 0, &cs[1])) { B->fail = true; return; }
+            jb_orn(B, o, cs, 2);
+        }
+        if (v->kind == JV_HAVOC && v->es && v->ek >= 0 && v->eprev >= 0 && B->jS < 0) {
             // an element a store `a[i] = s` may have written (jg_elem_store): i = k and it is s, or
             // i is another index and it is what it was (one case per side; not inside a disjunct)
             IrInstr *ep = g->def[v->es->operands[0]->id];
@@ -3558,6 +3778,7 @@ static void jb_state(JB *B, int32_t x) {
             }
         }
         if (v->kind == JV_JOIN || v->kind == JV_HEAD) jb_claims(B, v);
+        if (v->kind == JV_HEAD && g->csyn[v->cell] && g->coff[v->cell] == JCOFF_MAXU && B->jS < 0) jb_fill_link(B, x, v);   // C.7
         if (g->ngc) jb_ver_guarded(B, B->key[x]);             // a call's guarded claims about it (s21)
         if (B->fail) return;
         IrValue *lo = v->kind == JV_HEAD ? jg_counter(g, v->blk, v->cell, false) : NULL;
@@ -3645,6 +3866,10 @@ static void jb_state(JB *B, int32_t x) {
                 if (tw >= 0 && jg_is_int(v->type)) {
                     t[0].var = jb_val(B, jg_value(g, tw)); t[0].c = 1;
                     jb_def(B, x, t, 1, jb_str(B, "def %%v%lld load.same", id, 0, 0));
+                }
+                if (g->mload && g->mload[id] >= 0 && jg_max_bounded(g, g->mload[id])) {   // C.7: at most the array's largest element
+                    JLT u[2]; u[0].var = x; u[0].c = 1; u[1].var = jb_ver(B, g->mload[id]); u[1].c = -1;
+                    jb_atom(B, jb_str(B, "def %%v%lld max.elem", id, 0, 0), u, 2, J_LE, 0);
                 }
                 break;
             }
@@ -7161,10 +7386,11 @@ static bool jgen_slots(JMem *m, IrFunc *f, IrFunc *mod, JSlot **out, int32_t *no
             if (!head && !jg_forward_join(&g, b)) continue;
             for (int32_t c = 0; c < g.ncells; c++) {
                 int32_t jv = g.instate[(size_t)b * (size_t)g.ncells + (size_t)c];
-                if (g.csyn[c]) continue;                       // no address: no key (an EACH term names it)
+                bool mx = g.csyn[c] && g.coff[c] <= JCOFF_MAXU;  // C.7: a max cell, by its MAX key
+                if (g.csyn[c] && !mx) continue;                // no address: no key (an EACH term names it)
                 if (jv < 0 || g.ver[jv].blk != b || !jg_is_int(g.ver[jv].slot)) continue;
                 if (g.ver[jv].kind != (head ? JV_HEAD : JV_JOIN)) continue;
-                if (S) { S[n].blk = b; S[n].key = g.cellv[c]->id; S[n].type = g.ver[jv].slot; S[n].head = head; }
+                if (S) { S[n].blk = b; S[n].key = mx ? jg_cell_key(&g, c) : g.cellv[c]->id; S[n].type = g.ver[jv].slot; S[n].head = head; }
                 n++;
             }
         }
@@ -7189,6 +7415,12 @@ static bool jgen_terms(JMem *m, IrFunc *f, IrFunc *mod, int32_t blk, JSlot **out
     memset(seen, 0, (size_t)g.nv);
     for (int32_t c = 0; c < g.ncells; c++) {
         int32_t id = g.cellv[c]->id;
+        if (g.csyn[c] && g.coff[c] <= JCOFF_MAXU) {            // C.7: a max cell, by its MAX key
+            if (n < g.nv && jg_term_ok(&g, blk, jg_cell_key(&g, c), JTERM_VALUE)) {
+                K[n].blk = blk; K[n].key = jg_cell_key(&g, c); K[n].type = g.cty[c]; K[n].head = false; n++;
+            }
+            continue;
+        }
         if (!jg_term_ok(&g, blk, id, JTERM_VALUE)) continue;   // an unnamed element's key (its root) is no term
         K[n].blk = blk; K[n].key = id; K[n].type = g.cty[c]; K[n].head = false; n++; seen[id] = 1;
     }
@@ -7344,7 +7576,7 @@ static bool jg_paths(JMem *m, IrFunc *f, IrFunc *mod, const JClaim *cl, int32_t 
     for (int32_t c = 0; c < g.ncells; c++) {
         int32_t jv = g.instate[(size_t)header * (size_t)g.ncells + (size_t)c];
         int32_t ck = jg_cell_key(&g, c);                    // a field no address names: its PART key (C.1)
-        if (jv < 0 || ck == -1) continue;
+        if (jv < 0 || ck == -1 || ck <= JKEY_MAX_BASE) continue;   // C.7: a max cell is no path pair
         bool head = g.ver[jv].blk == header && g.ver[jv].kind == JV_HEAD, read = false;
         for (int32_t b = 0; b < g.nb && !head && !read; b++) {
             if (!Lh[b] || !g.blk[b]) continue;                 // a loop's blocks are reachable ones
