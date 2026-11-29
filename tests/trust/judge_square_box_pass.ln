@@ -1,0 +1,31 @@
+// A SQUARE bounded over a box of its factor. isqrt's check `(r + 1) * (r + 1) <= n`, r a u32 root
+// widened to u64: no u32 root reaches 2^32 - 1 here (its function never returns it), so r + 1 is at
+// most 2^32 - 1 and the square fits u64, though the corners of r + 1's static range, 2^32, do not.
+// The box comes from the callee's return claim, through the widening and the `+ 1`; over [a1, a2]
+// the square is at most the chord (a1 + a2) a - a1 a2. And an i64 square of a value in [-3e9, 3e9]
+// is at most 9e18, within i64.
+func root(n u32) u32 {
+    if n == 4294967295 { return 0 }
+    return n
+}
+
+func next_square(n u32) u64 {
+    var r = root(n) as u64
+    return (r + 1) * (r + 1)
+}
+
+func clamp(v i64) i64 {
+    if v > 3000000000 or v < -3000000000 { return 0 }
+    return v
+}
+
+func square(a i64) i64 {
+    var x = clamp(a)
+    return x * x
+}
+
+func main() i32 {
+    if next_square(3) != 16 { return 1 }
+    if square(-3) != 9 { return 2 }
+    return 0
+}

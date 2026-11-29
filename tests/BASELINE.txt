@@ -2126,6 +2126,10 @@ at=const 2
 rc=0
 out=
 at=const 4
+### tests/trust/judge_square_box_pass.ln
+rc=0
+out=
+at=const 8
 ### tests/trust/judge_static_eval_pass.ln
 rc=0
 out=
