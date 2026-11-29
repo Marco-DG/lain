@@ -484,12 +484,27 @@ static bool lw_model_fits(const JVc *vc, const JModel *m) {
 // 0.2 s. One cut off answers the 128-bit search's CAPACITY.
 #define LS_WIDE_WORK ((uint64_t)1 << 24)
 #define LS_WIDE_MIN 32
+// A.1: the entry updates every wide retry may still spend, shared by the queries of one
+// lia_maximize (UINT64_MAX outside one: lia_solve alone keeps its own cap). lia_maximize asks up to
+// about 130 queries, and a compile thousands of maximizations; near 2^64 each query paid the whole
+// retry (lcm's `q * b`: 3228 wide searches, 19 s). None inside a maximization: a bound past 128 bits
+// is a candidate the finder does without.
+#define LS_WIDE_MAX_WORK 0
+static uint64_t ls_wide_shared = UINT64_MAX;
 static JWork ls_wide_limit(const JVc *vc, JWork left) {
     uint64_t m = (uint64_t)vc->nhyps + 1, w = (uint64_t)(vc->nvars > 0 ? vc->nvars : 0) + m;
-    uint64_t cap = LS_WIDE_WORK / (m * w);
-    if (cap < LS_WIDE_MIN) cap = LS_WIDE_MIN;
+    uint64_t work = LS_WIDE_WORK < ls_wide_shared ? LS_WIDE_WORK : ls_wide_shared;
+    uint64_t cap = work / (m * w);
+    if (cap < LS_WIDE_MIN) cap = work ? LS_WIDE_MIN : 0;
     if (left.pivot > cap) left.pivot = cap;
     return left;
+}
+// what a wide retry spent, out of the shared allowance
+static void ls_wide_spent(const JVc *vc, JWork used) {
+    if (ls_wide_shared == UINT64_MAX) return;
+    uint64_t m = (uint64_t)vc->nhyps + 1, w = (uint64_t)(vc->nvars > 0 ? vc->nvars : 0) + m;
+    uint64_t c = (uint64_t)used.pivot * m * w;
+    ls_wide_shared = c < ls_wide_shared ? ls_wide_shared - c : 0;
 }
 
 // The wide search, in the first three quarters of the region (its answer at their top), its
@@ -515,8 +530,10 @@ static JAnswer lia_solve(const JVc *vc, JWork limit, void *mem, size_t size) {
     if (B.k == J_ANS_CERT) { B.used = used; return B; }
     if (ovf) {
         JWork left = { ls_left(limit.pivot, used.pivot), ls_left(limit.node, used.node), ls_left(limit.leaf, used.leaf) };
-        if (left.pivot && left.node && left.leaf) {
-            JAnswer W = ls_wide(vc, false, ls_wide_limit(vc, left), mem, size);
+        JWork wl = ls_wide_limit(vc, left);                 // A.1: 0 once a maximization's allowance is spent
+        if (left.pivot && left.node && left.leaf && wl.pivot) {
+            JAnswer W = ls_wide(vc, false, wl, mem, size);
+            ls_wide_spent(vc, W.used);
             used.pivot += W.used.pivot; used.node += W.used.node; used.leaf += W.used.leaf;
             if (W.k == J_ANS_CERT || W.k == J_ANS_MODEL) { W.used = used; return W; }
         }
@@ -596,7 +613,14 @@ static LSi lmax_eval(LSol *S, const JTerm *t, int32_t nt, const JModel *m) {
 
 // `hyps` supplies the variables and hypotheses (its goal is not read). `obj` is a canonical sum
 // over its variables: ascending, each once, coefficients nonzero.
+static LMax lia_maximize_in(const JVc *hyps, const JTerm *obj, int32_t nt, JWork limit, void *mem, size_t size);
 static LMax lia_maximize(const JVc *hyps, const JTerm *obj, int32_t nt, JWork limit, void *mem, size_t size) {
+    uint64_t wide0 = ls_wide_shared;
+    LMax R = lia_maximize_in(hyps, obj, nt, limit, mem, size);
+    ls_wide_shared = wide0;
+    return R;
+}
+static LMax lia_maximize_in(const JVc *hyps, const JTerm *obj, int32_t nt, JWork limit, void *mem, size_t size) {
     LMax R; memset(&R, 0, sizeof R);
     LSol N; memset(&N, 0, sizeof N);                        // checked arithmetic only
     int32_t nv = hyps->nvars;
@@ -616,6 +640,7 @@ static LMax lia_maximize(const JVc *hyps, const JTerm *obj, int32_t nt, JWork li
     q.goal.op = J_LE;
     ls_to_j(-1, &q.goal.rhs);                                // first: are the hypotheses satisfiable?
     JWork left = limit;
+    if (ls_wide_shared > LS_WIDE_MAX_WORK) ls_wide_shared = LS_WIDE_MAX_WORK;   // A.1: one wide allowance for all its queries
     #define LMAX_ASK(region, rsz) do {                                                        \
         A = lia_solve(&q, left, (region), (rsz));                                               \
         R.used.pivot += A.used.pivot; R.used.node += A.used.node; R.used.leaf += A.used.leaf;   \
