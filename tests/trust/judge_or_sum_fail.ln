@@ -1,0 +1,11 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 6, Col 35: arithmetic is not provably free of overflow
+// An or of two values >= 0 is at most their sum, never at least it: (a | b) - a - b falls below 0
+// wherever a and b share a bit (1 | 1 = 1). Nor is an xor at least either operand: (a ^ b) - a
+// falls below 0 at a = 3, b = 1.
+func g(a u32, b u32) u32 { return (a | b) - a - b }
+
+func main() i32 {
+    if g(1, 2) != 0 { return 1 }
+    return 0
+}

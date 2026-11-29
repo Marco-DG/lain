@@ -1,14 +1,15 @@
 // EXPECT: [E086]
 // EXPECT-NO-TEXT: overflows for
-// x is at most 1000 * 2^3 = 8000, which a u32 holds; the prover does not bound the doubling and
-// refuses, and no input the types admit overflows. a.n = 4294967295 or k = 40 would, and neither is
-// an input (a.n is refined to <= 1000, k to <= 3): a run on one would break a refinement, which the
-// interpreter checks where the value is used, so no note can claim it. The refusal stays unexplained.
+// x is at most 1000 * 2^20 = 1048576000, which a u32 holds; the prover bounds the doubling trip by
+// trip only for a few trips (a loop of at most 3 it proves), refuses this one, and no input the types
+// admit overflows. a.n = 4294967295 or k = 40 would, and neither is an input (a.n is refined to <=
+// 1000, k to <= 20): a run on one would break a refinement, which the interpreter checks where the
+// value is used, so no note can claim it. The refusal stays unexplained.
 type Acc {
     n u32 <= 1000
 }
 
-func bump(a Acc, k u32 <= 3) u32 {
+func bump(a Acc, k u32 <= 20) u32 {
     var x = a.n
     var i u32 = 0
     while i < k {

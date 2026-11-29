@@ -3753,8 +3753,24 @@ static void jb_state(JB *B, int32_t x) {
         // AND with a non-negative constant c: in [0, c] whatever x is (two's complement), and at
         // most x when x is unsigned (L-bit's exact half)
         case IR_OR: case IR_XOR: {                             // between bounds from the static ranges
-            JRange h;
+            JRange h, ra, rb;
             if (jg_op_range(g, d, &h, -1)) jb_range(B, x, &h, jb_str(B, d->op == IR_OR ? "def %%v%lld or.hull" : "def %%v%lld xor.hull", id, 0, 0));
+            // C.3: of two operands >= 0, an or is at least each and at most their sum (x | y = x + y -
+            // (x & y), and 0 <= x & y <= min(x, y)), an xor at most their sum (x ^ y = x + y - 2(x & y))
+            if (d->n_operands >= 2 && jg_nonneg(g, d->operands[0], &ra) && jg_nonneg(g, d->operands[1], &rb)) {
+                int32_t a = jb_val(B, d->operands[0]), b = jb_val(B, d->operands[1]);
+                const char *o = jb_str(B, d->op == IR_OR ? "def %%v%lld or.sum" : "def %%v%lld xor.sum", id, 0, 0);
+                if (a != b && a != x && b != x) {                  // fresh arrays: jb_atom sorts its terms
+                    JLT u[3]; u[0].var = x; u[0].c = 1; u[1].var = a; u[1].c = -1; u[2].var = b; u[2].c = -1;
+                    jb_atom(B, o, u, 3, J_LE, 0);
+                }
+                for (int k = 0; d->op == IR_OR && k < 2; k++) {
+                    int32_t y = k ? b : a;
+                    if (y == x) continue;
+                    JLT u[2]; u[0].var = y; u[0].c = 1; u[1].var = x; u[1].c = -1;
+                    jb_atom(B, o, u, 2, J_LE, 0);
+                }
+            }
             break;
         }
         case IR_AND: {

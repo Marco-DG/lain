@@ -1,0 +1,23 @@
+// A bound PER TRIP of a short counted loop: a UTF-8 decoder shifts its code point left by 6 a
+// continuation byte, at most 3 of them, from a lead byte's low 3 bits. No bound on cp holds at the
+// loop's header for every k (it grows 64-fold a trip), but where k <= 1 it is at most 7, where k <= 2
+// at most 511, where k <= 3 at most 32767, and inside the loop k <= need <= 3, so `cp << 6` keeps
+// every bit. An or of two values >= 0 is at least each and at most their sum.
+func pack(s u8[], need usize) u32 {
+    if need > 3 or need >= s.len { return 0 }
+    var cp u32 = (s[0] & 7) as u32
+    for k in 1..need + 1 {
+        cp = (cp << 6) | (s[k] & 63) as u32
+    }
+    return cp
+}
+
+func or_less(a u32, b u32) u32 { return (a | b) - a }
+
+func main() i32 {
+    var b u8[4] = [240, 159, 152, 128]
+    if pack(b[0..4], 3) != 128512 { return 1 }
+    if pack(b[0..4], 0) != 0 { return 2 }
+    if or_less(1, 2) != 2 { return 3 }
+    return 0
+}

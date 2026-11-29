@@ -2134,6 +2134,14 @@ at=const 2
 rc=0
 out=
 at=const 14
+### tests/trust/judge_trip_bound_pass.ln
+rc=0
+out=
+at=access 2
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
 ### tests/trust/judge_wrap_facts_pass.ln
 rc=0
 out=
