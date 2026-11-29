@@ -1647,7 +1647,7 @@ static void iw_zero(IVal *v, const IrType *t) {
 // value (its width, its refinement, its excluded value).
 static bool iw_give_fields(IVal *sv, const IrType *st, int k) {
     for (int g = 0; g < iw_nfields; g++) {
-        if (iw_fields[g].k != k) continue;
+        if (iw_fields[g].k != k || iw_fields[g].j < 0) continue;   // a slice's length, an array's fill: not fields
         int j = iw_fields[g].j;
         const IrType *ft = st && st->kind == IRT_STRUCT && j >= 0 && j < st->n_fields && st->fields ? st->fields[j] : NULL;
         __int128 x = iw_fields[g].v;
@@ -1660,6 +1660,18 @@ static bool iw_give_fields(IVal *sv, const IrType *st, int k) {
         if (ft->kind == IRT_BOOL ? (x != 0 && x != 1) : ft->kind != IRT_INT || !it_fits(x, ft) ||
             (ft->has_refine && (x < ft->refine_lo || x > ft->refine_hi)) || (ft->has_ne && x == ft->refine_ne)) return false;
         iv_int(&sv->e[j], x);
+    }
+    return true;
+}
+// D.4: every integer element of parameter k's array or slice (e[0 .. n)) the value an iw_fields entry
+// with j = -3 gives it; false when the element type does not admit it
+static bool iw_fill_elems(IVal *e, int32_t n, const IrType *et, int k) {
+    for (int g = 0; g < iw_nfields; g++) {
+        if (iw_fields[g].k != k || iw_fields[g].j != -3) continue;
+        __int128 x = iw_fields[g].v;
+        if (!et || et->kind != IRT_INT || !it_fits(x, et) || (et->has_refine && (x < et->refine_lo || x > et->refine_hi)) ||
+            (et->has_ne && x == et->refine_ne)) return false;
+        for (int32_t q = 0; e && q < n; q++) iv_int(&e[q], x);
     }
     return true;
 }
@@ -1713,9 +1725,18 @@ static int ir_interpret_witness(IrFunc *f, IrFunc *mod, int32_t header, const __
                 iv_int(&args[k], x);
                 continue;
             }
+            if (ty && ty->kind == IRT_PTR && ty->elem && ty->elem->kind == IRT_ARRAY && ty->elem->array_len >= 0 && ty->elem->elem) {
+                // a `var` array: its storage, array_len elements as a frame's (D.4), filled
+                const IrType *at = ty->elem;
+                IObj *o = ii_new_obj(at->elem, at->array_len > 0 ? at->array_len : 1, "a witness's argument");
+                made[k] = o;
+                for (int32_t e = 0; e < o->root.n; e++) iw_zero(&o->root.e[e], at->elem);
+                if (!iw_fill_elems(o->root.e, at->array_len < o->root.n ? (int32_t)at->array_len : o->root.n, at->elem, k)) goto out;   // IW_ARGS
+                args[k].k = IV_PTR; args[k].p = ip_of(o, 0);
+                continue;
+            }
             if (ty && ty->kind == IRT_PTR && ty->elem &&
-                (ty->elem->kind == IRT_STRUCT || ty->elem->kind == IRT_INT || ty->elem->kind == IRT_BOOL ||
-                 (ty->elem->kind == IRT_ARRAY && ty->elem->array_len >= 0))) {
+                (ty->elem->kind == IRT_STRUCT || ty->elem->kind == IRT_INT || ty->elem->kind == IRT_BOOL)) {
                 IObj *o = ii_new_obj(ty->elem, 1, "a witness's argument");
                 made[k] = o;
                 iw_zero(&o->root.e[0], ty->elem);
@@ -1738,13 +1759,15 @@ static int ir_interpret_witness(IrFunc *f, IrFunc *mod, int32_t header, const __
                 IObj *o = ii_new_obj(ty->elem, cnt, "a witness's argument");
                 made[k] = o;
                 for (int32_t e = 0; e < cnt && e < o->root.n; e++) iw_zero(&o->root.e[e], ty->elem);
+                if (!iw_fill_elems(o->root.e, (int32_t)L < o->root.n ? (int32_t)L : o->root.n, ty->elem, k)) goto out;   // IW_ARGS (D.4)
                 args[k].k = IV_SLICE; args[k].p = ip_of(o, 0); args[k].p.hi = (int32_t)L; args[k].len = L;
                 continue;
             }
             if (ty && ty->kind == IRT_ARRAY && ty->array_len >= 0) {   // D.1: a fixed array is passed as its storage
-                IObj *o = ii_new_obj((IrType *)ty, 1, "a witness's argument");
+                IObj *o = ii_new_obj(ty->elem, ty->array_len > 0 ? ty->array_len : 1, "a witness's argument");
                 made[k] = o;
-                iw_zero(&o->root.e[0], ty);
+                for (int32_t e = 0; e < o->root.n; e++) iw_zero(&o->root.e[e], ty->elem);
+                if (!iw_fill_elems(o->root.e, ty->array_len < o->root.n ? (int32_t)ty->array_len : o->root.n, ty->elem, k)) goto out;   // IW_ARGS (D.4)
                 args[k].k = IV_PTR; args[k].p = ip_of(o, 0);
                 continue;
             }

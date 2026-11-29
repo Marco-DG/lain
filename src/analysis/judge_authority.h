@@ -510,6 +510,23 @@ static int jau_fvals(const IrType *t, __int128 base, const int64_t *ks, int nk, 
     }
     return n;
 }
+// D.4: the values an array's or slice's elements are filled with besides 0: the type's extremes,
+// then middle magnitudes (+-2^(3w/4), +-2^(w/2), +-2^(w/4): a product of two of them, or a sum of
+// a few, may fit where the extremes' overflow first), 1 and -1
+static int jau_fill_vals(const IrType *t, __int128 base, __int128 *out) {
+    if (!t || t->kind != IRT_INT || t->bits < 4 || t->bits > 64) return 0;
+    __int128 c[12]; int nc = 0, n = 0;
+    c[nc++] = it_max(t); c[nc++] = it_min(t);
+    for (int q = 3; q >= 1; q--) { __int128 p = (__int128)1 << (t->bits * q / 4); c[nc++] = p; c[nc++] = -p; }
+    c[nc++] = 1; c[nc++] = -1;
+    for (int q = 0; q < nc && n < JAU_FVAL; q++) {
+        if (c[q] == base || !jau_fits(t, c[q])) continue;
+        bool dup = false;
+        for (int r = 0; r < n && !dup; r++) dup = out[r] == c[q];
+        if (!dup) out[n++] = c[q];
+    }
+    return n;
+}
 static void jau_fval_text(const IrType *t, __int128 v, char *b, size_t n) {
     if (jau_enum(t) && v >= 0 && v < t->n_fields && t->field_names && t->field_names[v] && t->sname)
         jau_put(b, n, "%.*s.%.*s", (int)t->sname->length, t->sname->name, (int)t->field_names[v]->length, t->field_names[v]->name);
@@ -546,15 +563,22 @@ static void jau_fail_note(IrFunc *f, const JauRec *q, const JauSlot *sl, int ns,
             continue;
         }
         jau_cat(call, sizeof call, "%s%.*s", k ? ", " : "", pl, ps);
+        __int128 fv = 0;                                 // D.4: the elements' fill
+        for (int s = 0; s < ns; s++) if (sl[s].k == k && sl[s].j == -3) fv = cur[s];
         if (ty && ty->kind == IRT_SLICE) {
             __int128 L = 0;
             for (int s = 0; s < ns; s++) if (sl[s].k == k && sl[s].j == -2) L = cur[s];
             if (np < 8) {
+                char t[48]; jau_fval_text(ty->elem, fv, t, sizeof t);
                 jau_put(part[np], sizeof part[np], "%.*s = [", pl, ps);
-                for (int e = 0; e < (int)L; e++) jau_cat(part[np], sizeof part[np], "%s0", e ? ", " : "");
+                for (int e = 0; e < (int)L; e++) jau_cat(part[np], sizeof part[np], "%s%s", e ? ", " : "", t);
                 jau_cat(part[np], sizeof part[np], "]");
                 np++;
             }
+            continue;
+        }
+        if (ty && (ty->kind == IRT_ARRAY || (ty->kind == IRT_PTR && ty->elem && ty->elem->kind == IRT_ARRAY)) && fv != 0) {
+            if (np < 8) { char t[48]; jau_fval_text(ty->elem, fv, t, sizeof t); jau_put(part[np++], sizeof part[0], "every element of %.*s = %s", pl, ps, t); }
             continue;
         }
         const IrType *st = ty && ty->kind == IRT_PTR ? ty->elem : ty;
@@ -590,6 +614,7 @@ static bool jau_fail_matches(const JauRec *q, const IrInstr *fa) {
 }
 static void jau_fail_witness(IrFunc *mod, IrFunc *f) {
     JauSlot sl[JAU_FSLOT]; int ns = 0, k = 0, np = 0;
+    JauSlot fl[JAU_FSLOT]; int nfl = 0;                   // D.4: the fill slots, after every other
     for (IrParam *p = f->params; p; p = p->next, k++) {
         np++;
         const IrType *ty = p->value ? p->value->type : NULL;
@@ -605,15 +630,24 @@ static void jau_fail_witness(IrFunc *mod, IrFunc *f) {
             }
             continue;
         }
-        if (ty && ty->kind == IRT_PTR && ty->elem && (ty->elem->kind == IRT_INT || ty->elem->kind == IRT_BOOL ||
-                                                     (ty->elem->kind == IRT_ARRAY && ty->elem->array_len >= 0))) continue;
-        if (ty && ty->kind == IRT_ARRAY && ty->array_len >= 0) continue;   // by value, zeroed
-        if (ty && ty->kind == IRT_SLICE && ty->elem) {     // its length a slot (j = -2), its elements 0
+        if (ty && ty->kind == IRT_PTR && ty->elem && ty->elem->kind == IRT_ARRAY && ty->elem->array_len >= 0) {   // an array's storage: a fill (D.4)
+            if (ty->elem->elem && ty->elem->elem->kind == IRT_INT && nfl < JAU_FSLOT) fl[nfl++] = (JauSlot){ k, -3, ty->elem->elem };
+            continue;
+        }
+        if (ty && ty->kind == IRT_PTR && ty->elem && (ty->elem->kind == IRT_INT || ty->elem->kind == IRT_BOOL)) continue;
+        if (ty && ty->kind == IRT_ARRAY && ty->array_len >= 0) {   // by value: its elements one fill slot (D.4)
+            if (ty->elem && ty->elem->kind == IRT_INT && nfl < JAU_FSLOT) fl[nfl++] = (JauSlot){ k, -3, ty->elem };
+            continue;
+        }
+        if (ty && ty->kind == IRT_SLICE && ty->elem) {     // its length a slot (j = -2), its elements a fill
             if (ns < JAU_FSLOT) sl[ns++] = (JauSlot){ k, -2, ty };
+            if (ty->elem->kind == IRT_INT && nfl < JAU_FSLOT) fl[nfl++] = (JauSlot){ k, -3, ty->elem };
             continue;
         }
         return;                                          // a parameter the runner cannot give
     }
+    int nold = ns;                                       // the slots D.1 searched; the fills after
+    for (int q = 0; q < nfl && ns < JAU_FSLOT; q++) sl[ns++] = fl[q];
     int64_t ks[16]; int nk = 0;                           // the constants f computes with
     for (IrBlock *b = f->blocks; b; b = b->next)
         for (IrInstr *i = b->instrs; i; i = i->next) {
@@ -632,6 +666,7 @@ static void jau_fail_witness(IrFunc *mod, IrFunc *f) {
     for (int s = 0; s < ns; s++) {
         base[s] = 0;
         if (sl[s].j == -2) { nv[s] = 3; vals[s][0] = 1; vals[s][1] = 2; vals[s][2] = 3; continue; }   // a slice's length
+        if (sl[s].j == -3) { nv[s] = jau_fill_vals(sl[s].t, 0, vals[s]); continue; }                      // its elements' fill
         if (!jau_fits(sl[s].t, 0)) {
             __int128 lo = sl[s].t->has_refine && (__int128)sl[s].t->refine_lo > it_min(sl[s].t) ? sl[s].t->refine_lo : it_min(sl[s].t);
             if (!jau_fits(sl[s].t, lo)) return;
@@ -648,14 +683,19 @@ static void jau_fail_witness(IrFunc *mod, IrFunc *f) {
     int runs = 0;
     __int128 cur[JAU_FSLOT];
     int pick[3], at[3];
-    for (int depth = 0; depth <= 3 && depth <= ns && want > 0 && left > 0 && runs < 4000; depth++) {
+    // pass 0: the slots D.1 searched, as it did; pass 1 (D.4), for what is still wanted: every choice
+    // that sets a fill slot
+    for (int pass = 0; pass < 2; pass++) {
+    int nsl = pass ? ns : nold;
+    if (pass && (nsl == nold || want <= 0)) break;
+    for (int depth = pass; depth <= 3 && depth <= nsl && want > 0 && left > 0 && runs < 4000; depth++) {
         for (int d = 0; d < depth; d++) pick[d] = d;
         for (;;) {                                       // each set of `depth` slots...
             int lim[3];
             for (int d = 0; d < depth; d++) { lim[d] = nv[pick[d]] < (depth == 3 ? 6 : JAU_FVAL) ? nv[pick[d]] : (depth == 3 ? 6 : JAU_FVAL); at[d] = 0; }
-            bool empty = false;
-            for (int d = 0; d < depth; d++) empty = empty || lim[d] == 0;
-            while (!empty && want > 0 && left > 0 && runs < 4000) {   // ...at each choice of values
+            bool empty = false, fill = !pass;
+            for (int d = 0; d < depth; d++) { empty = empty || lim[d] == 0; fill = fill || pick[d] >= nold; }
+            while (!empty && fill && want > 0 && left > 0 && runs < 4000) {   // ...at each choice of values
                 for (int s = 0; s < ns; s++) cur[s] = base[s];
                 for (int d = 0; d < depth; d++) cur[pick[d]] = vals[pick[d]][at[d]];
                 __int128 val[FD_WMAXP]; uint8_t given[FD_WMAXP];
@@ -690,11 +730,12 @@ static void jau_fail_witness(IrFunc *mod, IrFunc *f) {
                 if (d < 0) break;
             }
             int d = depth - 1;                               // the next set of slots
-            while (d >= 0 && pick[d] == ns - depth + d) d--;
+            while (d >= 0 && pick[d] == nsl - depth + d) d--;
             if (d < 0) break;
             pick[d]++;
             for (int e = d + 1; e < depth; e++) pick[e] = pick[e - 1] + 1;
         }
+    }
     }
 }
 static void jau_fail_witnesses(IrFunc *mod) {
