@@ -106,8 +106,25 @@ if command -v latexmk >/dev/null 2>&1 || command -v pdflatex >/dev/null 2>&1; th
       D='^(January|February|March|April|May|June|July|August|September|October|November|December) [0-9]{1,2}, [0-9]{4}$'
       pdftotext -q "$STMP/spec/lain-spec.pdf" - | grep -vE "$D" > "$STMP/built.txt"
       pdftotext -q spec/lain-spec.pdf - 2>/dev/null | grep -vE "$D" > "$STMP/committed.txt"
+      # ★ A BUILD SHORT OF ITS FIXPOINT IS NOT A STALE PDF. Chain 13's build, under load, lost 94
+      # text lines (running headers) and read the committed PDF as STALE. A clean copy's text settles
+      # only at the third pdflatex pass (pass 1: 2086 lines differ, pass 2: 4, pass 3: 0), and the
+      # Makefile's fallback, where latexmk fails, ran two. So where the texts differ, the copy gets
+      # more passes until its text stops changing (at most four), and only the SETTLED text is
+      # compared: stopping at the first pass that matched let a two-pass committed PDF hold.
+      again=0
+      if ! cmp -s "$STMP/built.txt" "$STMP/committed.txt"; then
+        while [ "$again" -lt 4 ]; do
+          (cd "$STMP/spec" && pdflatex -interaction=nonstopmode lain-spec.tex >> "$STMP/build.out" 2>&1)
+          pdftotext -q "$STMP/spec/lain-spec.pdf" - | grep -vE "$D" > "$STMP/built.next"
+          again=$((again + 1))
+          if cmp -s "$STMP/built.next" "$STMP/built.txt"; then break; fi
+          mv -f "$STMP/built.next" "$STMP/built.txt"
+        done
+      fi
+      passes=""; [ "$again" -gt 0 ] && passes=", after $again more pdflatex pass(es)"
       if cmp -s "$STMP/built.txt" "$STMP/committed.txt"; then
-        bs="holds ($(grep -c . "$STMP/built.txt") text lines; the committed PDF is the build of these sources)"
+        bs="holds ($(grep -c . "$STMP/built.txt") text lines; the committed PDF is the build of these sources$passes)"
         mkdir -p "$BCACHE" && printf '%s\n' "$bs" > "$BCACHE/$bkey.$$" && mv -f "$BCACHE/$bkey.$$" "$BCACHE/$bkey"
       else
         bfail=1; bs="STALE — spec/lain-spec.pdf is not the build of the sources: run make -C spec"
