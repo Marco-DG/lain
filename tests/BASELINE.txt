@@ -4040,6 +4040,11 @@ at=const 4
 rc=0
 out=
 ty=Config struct
+### tests/vra/refinement/var_param_inline_refinement_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
 ### tests/vra/refinement/within_bound_pass.ln
 rc=0
 out=

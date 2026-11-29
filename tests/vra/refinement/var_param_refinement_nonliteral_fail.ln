@@ -1,0 +1,12 @@
+// EXPECT: [E100]
+// A `var` parameter's refinement is its type, and a type's bound is a literal: `var x usize <= n`
+// names a value. Read the alias way, the clause is skipped (it is per-value), and the writes
+// through x would be checked against nothing; refused instead.
+func cap(var x usize <= n, n usize) {
+    x = n + 1
+}
+func main() i32 {
+    var y usize = 1
+    cap(var y, 4)
+    return 0
+}

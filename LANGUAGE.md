@@ -1456,6 +1456,39 @@ func main() i32 {
 the function — and the call site states the last two again, which is §4.6. See §4.1 for full
 semantics.
 
+A refinement on a `var` parameter is part of its type, written inline or as an alias: every write
+through the parameter must land in it, and the callee may assume it. Because the place is shared
+with the caller, the place lent must be refined the same way, as an array's elements behind a
+reference are. `var y Small` lent to `var x i32` is `[E012]` (the callee could write -5), and so
+is `var y i32` lent to `var x Small` (the callee would read any i32 as at most 10). A bound must be
+a literal; name a shared bound with an alias.
+
+```lain
+// VERIFY: exit 0
+type Small = i32 >= 0 and <= 10
+
+func clamp3(var x i32 >= 0 and <= 10) {
+    if x > 3 { x = 3 }            // a write through x lands in [0, 10]
+}
+
+func main() i32 {
+    var y Small = 9               // the same set as the parameter
+    clamp3(var y)
+    if y != 3 { return 1 }
+    return 0
+}
+```
+
+```lain
+type Small = i32 >= 0 and <= 10
+func reset(var x i32) { x = 0 - 5 }
+func main() i32 {
+    var y Small = 5
+    reset(var y)                  // ERROR [E012]: refined differently
+    return y
+}
+```
+
 > [!WARNING]
 > **A parameter list must currently be on one line.** Breaking it across lines is `[E100] Expected
 > parameter name`, and so is breaking a call's arguments. This is a **known limitation being

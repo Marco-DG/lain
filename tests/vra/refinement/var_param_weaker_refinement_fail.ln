@@ -1,0 +1,16 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: is refined differently
+// A `var` parameter refined more weakly than the place lent: the callee writes -5, which `i32`
+// admits, into a `Small`, and the caller then indexes with it. This compiled (alias or inline),
+// and `lain --interpret` read index -5. A `var` refinement is invariant, as an element's behind a
+// reference is.
+type Small = i32 >= 0 and <= 10
+func reset(var x i32) {
+    x = 0 - 5
+}
+func main() i32 {
+    var t u8[11] = [0 for k in 0..11]
+    var y Small = 5
+    reset(var y)
+    return t[y] as i32
+}

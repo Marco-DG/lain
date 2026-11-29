@@ -3003,6 +3003,34 @@ void sema_infer_expr(Expr *e) {
                     buf[n] = '\0';
                     check_conversion(parg->type, ptype, r, parg, parg->line, parg->col,
                         "argument to parameter", buf);
+                    // ★ A `var` INTEGER PARAMETER IS A REFERENCE, so its refinement is
+                    // INVARIANT, as an element's behind a pointer is (types_equal_refined, I.191).
+                    // check_conversion reads the argument as a VALUE narrowing into the
+                    // parameter, which is the wrong question for a place: the callee READS it
+                    // under the parameter's refinement and WRITES it under the same, and the
+                    // caller then reads it under its own. Both must be the same set. `var y Small`
+                    // lent to `var x i32` came back -5; `var y i32 = 50` lent to `var x Small` was
+                    // read as at most 10 and indexed past an array's end (both accepted).
+                    Type *pr = ptype; while (pr && pr->kind == TYPE_COMPTIME) pr = pr->element_type;
+                    if (pr && pr->mode == MODE_MUTABLE && is_integer_type(resolve_type_alias(pr)) && parg->type) {
+                        SemaRefine rp, ra;
+                        bool ip = sema_refine_of(pr, p->decl->as.variable_decl.constraints, &rp);
+                        bool ia = sema_refine_of(parg->type, NULL, &ra);
+                        if (ip && ia && !(rp.lo == ra.lo && rp.hi == ra.hi && rp.has_ne == ra.has_ne &&
+                                          (!rp.has_ne || rp.ne == ra.ne))) {
+                            char pb[96], ab[96];
+                            sema_refine_text(&rp, pb, sizeof pb); sema_refine_text(&ra, ab, sizeof ab);
+                            fprintf(stderr,
+                                "[E012] Error Ln %li, Col %li: argument to `var` parameter '%s' is refined "
+                                "differently: the parameter holds %s and the place lent holds %s. The callee "
+                                "reads and writes the place under its parameter's refinement and the caller "
+                                "under its own, so they must be the same set; declare the place with the "
+                                "parameter's type.\n",
+                                (long)parg->line, (long)parg->col, buf, pb, ab);
+                            diagnostic_show_line(parg->line, parg->col);
+                            exit(1);
+                        }
+                    }
                     // An immutable array handed to an ARRAY parameter: the callee may write it
                     // as an output reference. The IR decides, from the callee's write footprint
                     // (ir_check_readonly_args).

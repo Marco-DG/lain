@@ -1,0 +1,13 @@
+// EXPECT: [E086]
+// A refinement is a TYPE, inline or aliased: a write through a `var` parameter refined inline
+// must land in it. The inline form was lowered as nothing (its entry assumes take a value
+// parameter, and this one is an address), so `x = 11` compiled; `var x Small` was always [E086].
+type Small = i32 >= 0 and <= 10
+func bump(var x i32 >= 0 and <= 10) {
+    x = 11
+}
+func main() i32 {
+    var y Small = 5
+    bump(var y)
+    return y
+}

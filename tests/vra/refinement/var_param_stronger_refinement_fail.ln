@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: is refined differently
+// The other direction: a place that holds any i32 lent to a `var Small` parameter. The callee
+// reads x as at most 10, so `t[x]` was proven, and with y = 50 it read past the table's end
+// (accepted, `lain --interpret`: index 50 outside [0, 11)).
+type Small = i32 >= 0 and <= 10
+func peek(var x Small) i32 {
+    var t u8[11] = [0 for k in 0..11]
+    return t[x] as i32
+}
+func main() i32 {
+    var y i32 = 50
+    return peek(var y)
+}

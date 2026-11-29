@@ -1,0 +1,19 @@
+// The pair of var_param_inline_write_fail.ln: a write that lands in the parameter's refinement is
+// allowed, and the callee may READ the parameter as refined (`t[x]` on an 11-element table; this
+// was E085, since the inline refinement reached the callee as nothing). The place lent is
+// refined the same way, as a `var` parameter requires.
+type Small = i32 >= 0 and <= 10
+func clamp3(var x i32 >= 0 and <= 10) {
+    if x > 3 { x = 3 }
+}
+func peek(var x i32 >= 0 and <= 10) i32 {
+    var t u8[11] = [7 for k in 0..11]
+    return t[x] as i32
+}
+func main() i32 {
+    var y Small = 9
+    clamp3(var y)
+    if y != 3 { return 1 }
+    if peek(var y) != 7 { return 2 }
+    return 0
+}

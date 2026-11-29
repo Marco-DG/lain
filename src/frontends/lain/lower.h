@@ -4695,6 +4695,24 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
         bool p_owns = pty && pty->mode == MODE_OWNED;
         bool mut_addr = ir_mut_by_address(pt) && pty && pty->mode == MODE_MUTABLE;
         bool shr_addr = ir_shared_agg_by_address(pt, pty);
+        // ★ A REFINEMENT IS A TYPE (contracts decision 3, 2026-11-29), inline or aliased. On a
+        // `var` integer parameter the inline form (`var x i32 <= 10`) was lowered as nothing at
+        // all: the entry assumes below take a VALUE parameter, and this one is an address. So
+        // `x = 11` in the callee was never checked, while `var x Small` (the same set as an
+        // alias) was [E086]. It refines the pointee here, exactly as the alias does: every write
+        // through x is a landing in it and every read assumes it. A clause whose bound is not a
+        // literal (`var n usize <= m`) is per-value, not the type's, and refine_apply_clauses
+        // skips it, which here would be the same fail-open: refused instead.
+        if (mut_addr && pt->kind == IRT_INT && p->decl->as.variable_decl.constraints) {
+            for (ExprList *cn = p->decl->as.variable_decl.constraints; cn; cn = cn->next) {
+                Expr *ce = cn->expr;
+                Expr *cr = (ce && ce->kind == EXPR_BINARY) ? ce->as.binary_expr.right : NULL;
+                if (!cr || cr->kind != EXPR_LITERAL)
+                    ir_incomplete(&cc, "a `var` parameter's refinement whose bound is not a literal "
+                                       "(a refinement is a type; name the bound with a type alias)");
+            }
+            pt = ir_refine_int_type_from(&cc, pt, p->decl->as.variable_decl.constraints);
+        }
         if (mut_addr || shr_addr) {
             // A BORROW OF A COPIED TYPE TRAVELS AS AN ADDRESS, mutable or shared.
             //   mutable — so the callee's writes reach the caller's storage;
