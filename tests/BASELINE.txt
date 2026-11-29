@@ -2110,6 +2110,13 @@ out=
 rc=0
 out=
 at=const 6
+### tests/trust/judge_popcount_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 4
+ty=Bits struct
+ty=Bits3 struct
 ### tests/trust/judge_product_box_pass.ln
 rc=0
 out=

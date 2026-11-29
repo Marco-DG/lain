@@ -1,0 +1,24 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 15, Col 13: arithmetic is not provably free of overflow
+// A per-set-bit bound holds only for the bits there are: four u64 words hold up to 256 set bits, and
+// a u8 counter overflows on the 256th, for every word all ones.
+type Bits {
+    w u64[4]
+}
+
+func popcount8(b Bits) u8 {
+    var n u8 = 0
+    for k in 0..4 {
+        var x = b.w[k]
+        while x != 0 {
+            x = x & (x - 1)
+            n = n + 1
+        }
+    }
+    return n
+}
+
+func main() i32 {
+    if popcount8(Bits([1, 3, 0, 0])) != 3 { return 1 }
+    return 0
+}

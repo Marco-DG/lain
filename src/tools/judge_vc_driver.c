@@ -318,6 +318,11 @@ static bool hk_var(JObl *o, int32_t x, IVal *v, int nv, __int128 *out) {
             if (r->n != 2 || !hk_var(o, r->var[0], v, nv, &y0) || !hk_var(o, r->var[1], v, nv, &y1) || __builtin_mul_overflow(y0, y1, &pr)) return false;
             *out = pr; return true;
         }
+        if (r->pop) {                                  // a POPCOUNT of an unsigned value (a ghost's, C.6)
+            __int128 y0;
+            if (r->n != 1 || !hk_var(o, r->var[0], v, nv, &y0) || y0 < 0 || y0 > (__int128)UINT64_MAX) return false;
+            *out = __builtin_popcountll((unsigned long long)y0); return true;
+        }
         if (r->fdiv) {                                 // the FLOOR of the quotient (a residue's, s27)
             if (r->den <= 0) return false;
             __int128 q = s / r->den;
@@ -352,6 +357,7 @@ static const char *hk_recipe_bad(const JObl *o, int32_t x) {
     if ((r->mm != 0) != (r->mmf != NULL)) return "mm and its forms disagree";
     if (r->fdiv && (r->den <= 0 || r->mm || r->fval >= 0)) return "a floor division by no positive number, or beside another kind";
     if (r->prod && (r->n != 2 || r->fdiv || r->mm || r->fval >= 0)) return "a product of other than two variables, or beside another kind";
+    if (r->pop && (r->n != 1 || r->prod || r->fdiv || r->mm || r->fval >= 0)) return "a popcount of other than one variable, or beside another kind";
     if (!r->mm) return NULL;
     const JMinMax *mf = r->mmf;
     if (r->fval >= 0) return "a max or min with a float part";

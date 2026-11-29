@@ -1,0 +1,42 @@
+// A loop that runs once per SET BIT (Kernighan's popcount): `x = x & (x - 1)` clears x's lowest set
+// bit, so the inner loop runs at most 64 times a u64 word, and no linear function of the cells
+// bounds its trips below 2^64. The judge follows x's popcount as a ghost: at most 64 on entry, one
+// less a trip, never below 0; so `pop(x) + n - entry(n) <= 64` holds at the inner loop's header,
+// four words count at most 256, and a u8 counter over three words at most 192.
+type Bits {
+    w u64[4]
+}
+
+func popcount(b Bits) u32 {
+    var n u32 = 0
+    for k in 0..4 {
+        var x = b.w[k]
+        while x != 0 {
+            x = x & (x - 1)
+            n = n + 1
+        }
+    }
+    return n
+}
+
+type Bits3 {
+    w u64[3]
+}
+
+func popcount8(b Bits3) u8 {
+    var n u8 = 0
+    for k in 0..3 {
+        var x = b.w[k]
+        while x != 0 {
+            x = x & (x - 1)
+            n = n + 1
+        }
+    }
+    return n
+}
+
+func main() i32 {
+    if popcount(Bits([1, 3, 7, 18446744073709551615])) != 70 { return 1 }
+    if popcount8(Bits3([255, 0, 1])) != 9 { return 2 }
+    return 0
+}

@@ -97,7 +97,7 @@ typedef struct {
     __int128 fcoef[JRANK_MAXC][JRANK_MAXT], fc0[JRANK_MAXC];
 } JMinMax;
 typedef struct { int32_t n; int32_t var[4]; __int128 coef[4]; __int128 den; int32_t fval; int8_t mm; const JMinMax *mmf;
-                 bool fdiv; bool prod; } JRecipe;
+                 bool fdiv; bool prod; bool pop; } JRecipe;                 // pop: the POPCOUNT of var[0] (n 1, C.6)
 
 // A claim at a cut point, `sum(coef * term) <= rhs`, over one to four terms by value id: a cell's
 // ALLOCA id is the version the cell has as block `blk` is entered, any other id that integer value.
@@ -1317,7 +1317,7 @@ static int32_t jb_fresh(JB *B, const char *what, int32_t id, const JLT *t, int n
     JRecipe *r = JG_NEW(B->g, JRecipe, 1);
     if (!s || !r) { B->fail = true; return 0; }
     strcpy(s, nm);
-    r->n = n; r->den = den; r->fval = -1; r->mm = 0; r->mmf = NULL; r->fdiv = false; r->prod = false;
+    r->n = n; r->den = den; r->fval = -1; r->mm = 0; r->mmf = NULL; r->fdiv = false; r->prod = false; r->pop = false;
     for (int i = 0; i < n; i++) { r->var[i] = t[i].var; r->coef[i] = t[i].c; }
     int32_t x = jb_newvar(B, s, 3, id, NULL);
     B->qt--;                                                   // nothing to state for it
@@ -2122,7 +2122,7 @@ static int32_t jb_mod(JB *B, int32_t x, int32_t k) {
 enum { JPOLY_DEG = 6, JPOLY_T = 24, JGHOST_MAX = 12 };
 typedef struct { uint8_t d; int32_t c[JPOLY_DEG]; } JMono;                 // cells ascending; d 0: 1
 typedef struct JPoly { int n; JMono m[JPOLY_T]; __int128 k[JPOLY_T]; } JPoly;
-typedef struct JGhosts { int32_t n; JMono m[JGHOST_MAX]; } JGhosts;
+typedef struct JGhosts { int32_t n; JMono m[JGHOST_MAX]; uint8_t pop[JGHOST_MAX]; } JGhosts;   // pop[i]: m[i] (d 1) is its cell's POPCOUNT (C.6)
 static bool jm_eq(const JMono *a, const JMono *b) {
     if (a->d != b->d) return false;
     for (int i = 0; i < a->d; i++) if (a->c[i] != b->c[i]) return false;
@@ -2272,6 +2272,31 @@ static bool jg_ghost_need(const JPoly *p, JMono *cand, bool *bad, int *nc, bool 
     }
     return true;
 }
+// C.6: whether form p is exactly the cell c's monomial plus k0
+static bool jg_form_is(const JPoly *p, int32_t c, __int128 k0) {
+    if (!p) return false;
+    bool mono = false, konst = k0 == 0;
+    for (int i = 0; i < p->n; i++) {
+        if (p->m[i].d == 1 && p->m[i].c[0] == c && p->k[i] == 1 && !mono) mono = true;
+        else if (p->m[i].d == 0 && p->k[i] == k0 && !konst) konst = true;
+        else return false;
+    }
+    return mono && konst;
+}
+// C.6: v is Kernighan's `x & (x - 1)` over H's version of cell c: an AND whose operands' forms are c
+// and c - 1, c an unsigned integer cell of at most 64 bits
+static bool jg_kernighan(JG *g, int32_t H, IrValue *v, int32_t c) {
+    IrInstr *d = v && v->id >= 0 && v->id < g->nv ? g->def[v->id] : NULL;
+    const IrType *ct = c >= 0 && c < g->ncells ? g->cty[c] : NULL;
+    if (!d || d->op != IR_AND || d->n_operands < 2 || !ct || ct->kind != IRT_INT || ct->is_signed || ct->bits < 1 || ct->bits > 64) return false;
+    for (int k = 0; k < 2; k++) {
+        const JPoly *a = jg_form(g, H, d->operands[k], 0);
+        if (!jg_form_is(a, c, 0)) continue;
+        const JPoly *b = jg_form(g, H, d->operands[1 - k], 0);
+        if (jg_form_is(b, c, -1)) return true;
+    }
+    return false;
+}
 // H's GHOSTS: the monomials of degree >= 2 in the forms of the checked products its loop computes,
 // closed under expansion: each one's expansion on every back edge has its monomials of degree >= 2
 // ghosts too (y*y*y after `y = y + 1` brings y*y), at most JGHOST_MAX, those that are not dropped
@@ -2286,7 +2311,7 @@ static const JGhosts *jg_ghosts(JG *g, int32_t H) {
     if (!g->ghost[H]) {
         JGhosts *G = JG_NEW(g, JGhosts, 1);
         if (!G) return NULL;
-        G->n = 0;
+        G->n = 0; memset(G->pop, 0, sizeof G->pop);
         JMono cand[2 * JGHOST_MAX]; int nc = 0; bool bad[2 * JGHOST_MAX];
         const uint8_t *L = g->inloop + (size_t)H * (size_t)g->nb;
         for (int32_t b = 0; b < g->nb; b++) {
@@ -2319,6 +2344,19 @@ static const JGhosts *jg_ghosts(JG *g, int32_t H) {
             }
         }
         for (int q = 0; q < nc && G->n < JGHOST_MAX; q++) if (!bad[q]) G->m[G->n++] = cand[q];
+        // C.6: a POPCOUNT ghost per cell the loop stores Kernighan's `x & (x - 1)` to
+        for (int32_t b = 0; b < g->nb && G->n < JGHOST_MAX; b++) {
+            if (!L[b] || !g->blk[b]) continue;
+            for (IrInstr *i = g->blk[b]->instrs; i && G->n < JGHOST_MAX; i = i->next) {
+                if (i->op != IR_STORE || i->n_operands < 2 || !i->operands[0] || i->operands[0]->id < 0 || i->operands[0]->id >= g->nv) continue;
+                int32_t c = g->cell[i->operands[0]->id];
+                if (c < 0 || !jg_kernighan(g, H, i->operands[1], c)) continue;
+                bool have = false;
+                for (int q = 0; q < G->n && !have; q++) have = G->pop[q] && G->m[q].c[0] == c;
+                if (have) continue;
+                G->m[G->n].d = 1; G->m[G->n].c[0] = c; G->pop[G->n] = 1; G->n++;
+            }
+        }
         g->ghost[H] = G;
     }
     return g->ghost ? g->ghost[H] : NULL;
@@ -2354,6 +2392,52 @@ static int32_t jb_ghost_var(JB *B, int32_t H, const int32_t *row, const char *wh
     if (!B->fail) B->vrec[x] = r;
     return x;
 }
+// C.6: the POPCOUNT ghost of cell c on row `row`: a fresh `ghost.pop.<c>@<where>` (recipe: the
+// popcount of c's version there), in [0, w]. Once a VC.
+static int32_t jb_pop_var(JB *B, const int32_t *row, const char *where, int32_t c) {
+    JG *g = B->g;
+    char nm[160]; snprintf(nm, sizeof nm, "ghost.pop.%s@%s", g->cname[c], where);
+    for (int32_t v = 0; v < B->nvars; v++) if (B->kind[v] == 3 && !strcmp(B->names[v], nm)) return v;
+    int32_t xv = row[c] >= 0 ? jb_ver(B, row[c]) : -1;
+    char *s = JG_NEW(g, char, strlen(nm) + 1); JRecipe *r = JG_NEW(g, JRecipe, 1);
+    if (!s || !r || B->fail) { B->fail = true; return 0; }
+    strcpy(s, nm); memset(r, 0, sizeof *r);
+    r->fval = -1; r->den = 1;
+    if (xv >= 0) { r->n = 1; r->var[0] = xv; r->pop = true; }
+    int32_t x = jb_newvar(B, s, 3, g->cellv[c]->id, NULL); B->qt--;
+    if (B->fail) return x;
+    if (xv >= 0) B->vrec[x] = r;
+    const char *o = jb_str(B, "def ghost pop range", 0, 0, 0);
+    JLT t[1]; t[0].var = x; t[0].c = -1; jb_atom(B, o, t, 1, J_LE, 0);
+    t[0].var = x; t[0].c = 1; jb_atom(B, o, t, 1, J_LE, g->cty[c]->bits);
+    return x;
+}
+// C.6: the POPCOUNT ghost of c at the end of edge P into H: on a back edge whose version of c is
+// Kernighan's store, `c@head <= 0 | pop@P - pop@head = -1`; where c is H's own version, the head's
+// variable; else (and on an entry edge) its range only
+static int32_t jb_pop_post(JB *B, int32_t H, int32_t P, int32_t c) {
+    JG *g = B->g;
+    char wh[32]; snprintf(wh, sizeof wh, "bb%d", (int)P);
+    char hw[32]; snprintf(hw, sizeof hw, "head.bb%d", (int)H);
+    const int32_t *row = g->outstate + (size_t)P * (size_t)g->ncells, *in = g->instate + (size_t)H * (size_t)g->ncells;
+    if (!jg_back_edge(g, P, H)) return jb_pop_var(B, row, wh, c);
+    if (row[c] >= 0 && row[c] == in[c]) return jb_pop_var(B, in, hw, c);
+    int32_t x = jb_pop_var(B, row, wh, c);
+    const JVer *vr = row[c] >= 0 ? &g->ver[row[c]] : NULL;
+    if (B->fail || B->jS >= 0 || in[c] < 0 || !vr || vr->kind != JV_STORE || !jg_store_exact(vr) || !jg_kernighan(g, H, vr->stored, c)) return x;
+    int32_t h = jb_pop_var(B, in, hw, c);
+    JCons a, b; JLT u[2];
+    u[0].var = jb_ver(B, in[c]); u[0].c = 1;
+    if (B->fail || !jb_cons(B, u, 1, J_LE, 0, &a)) { B->fail = true; return x; }
+    u[0].var = x; u[0].c = 1; u[1].var = h; u[1].c = -1;         // fresh array: jb_cons sorts its terms
+    if (!jb_cons(B, u, 2, J_EQ, -1, &b)) { B->fail = true; return x; }
+    JHyp *hy = jb_hyp(B, jb_str(B, "def ghost pop bb%lld", P, 0, 0));
+    if (!hy) return x;
+    hy->disj = true; hy->ndis = 2;
+    if (!(hy->dis = JG_NEW(g, JConj, 2)) || !(hy->dis[0].c = JG_NEW(g, JCons, 1)) || !(hy->dis[1].c = JG_NEW(g, JCons, 1))) { B->fail = true; return x; }
+    hy->dis[0].nc = 1; hy->dis[0].c[0] = a; hy->dis[1].nc = 1; hy->dis[1].c[0] = b;
+    return x;
+}
 // A form as linear terms over H's header variables (degree 1: cell versions; >= 2: the ghosts, each
 // in H's list), into t (k the constant); false where a monomial is no ghost or t is full
 static bool jb_form_terms(JB *B, int32_t H, const JGhosts *G, const JPoly *f, JLT *t, int *n, int cap, __int128 *k) {
@@ -2378,6 +2462,7 @@ static int32_t jb_ghost_post(JB *B, int32_t H, int32_t P, int i) {
     JG *g = B->g;
     const JGhosts *G = jg_ghosts(g, H);
     if (!G || i < 0 || i >= G->n) { B->fail = true; return 0; }
+    if (G->pop[i]) return jb_pop_post(B, H, P, G->m[i].c[0]);   // a POPCOUNT (C.6)
     const JMono *m = &G->m[i];
     char wh[32]; snprintf(wh, sizeof wh, "bb%d", (int)P);
     const int32_t *row = g->outstate + (size_t)P * (size_t)g->ncells;
@@ -2468,7 +2553,10 @@ static int32_t jb_cterm(JB *B, int32_t key, uint8_t tk, const int32_t *row, int3
     JG *g = B->g;
     if (tk == JTERM_GHOST) {                                   // jg_ghost_ok has checked it
         const int32_t *in = g->instate + (size_t)H * (size_t)g->ncells;
-        if (row == in) { char wh[32]; snprintf(wh, sizeof wh, "head.bb%d", (int)H); const JGhosts *G = jg_ghosts(g, H); return jb_ghost_var(B, H, in, wh, &G->m[arg]); }
+        if (row == in) {
+            char wh[32]; snprintf(wh, sizeof wh, "head.bb%d", (int)H); const JGhosts *G = jg_ghosts(g, H);
+            return G->pop[arg] ? jb_pop_var(B, in, wh, G->m[arg].c[0]) : jb_ghost_var(B, H, in, wh, &G->m[arg]);
+        }
         return jb_ghost_post(B, H, (int32_t)((row - g->outstate) / g->ncells), arg);
     }
     if (tk == JTERM_MOD) return jb_mod(B, jb_term(B, key, JTERM_VALUE, row), arg);   // jg_mod_ok has checked it

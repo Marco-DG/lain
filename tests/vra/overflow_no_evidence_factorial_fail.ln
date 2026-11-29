@@ -1,0 +1,18 @@
+// EXPECT: [E086]
+// EXPECT-NO-TEXT: overflows for
+// n is at most 20 and 20! < 2^64, so f never overflows; the prover cannot bound a running product
+// of two variables over twenty trips and refuses. The runs on boundary inputs find no overflow, so
+// no evidence is printed.
+func fact(n u64) u64 {
+    if n > 20 { return 0 }
+    var f u64 = 1
+    for i in 1..n + 1 {
+        f = f * i
+    }
+    return f
+}
+
+func main() i32 {
+    if fact(5) == 120 { return 0 }
+    return 1
+}

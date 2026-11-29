@@ -122,7 +122,9 @@ enum { JKEY_PART_BASE = -1000 };
 // one), a PRODUCT of the header's versions of integer cells, the monomial at index targ of the
 // header's ghost list (paths_ghost offers them in that order; y*y, y*y*y, y1*x2), key its first
 // factor's cell: what the loop computes as `y *? y`, followed across a trip through its factors'
-// exact updates. mannadiv's `y1*x2 + y2 + y3 - x1 = 0` is a claim at its header.
+// exact updates. mannadiv's `y1*x2 + y2 + y3 - x1 = 0` is a claim at its header. A ghost may also be
+// the POPCOUNT of an unsigned cell the loop stores Kernighan's `x & (x - 1)` to (C.6), in [0, w],
+// one less after such a trip where x was not 0: bitset's `pop(x) + n - entry(n) <= 64`.
 enum { JTERM_VALUE = 0, JTERM_LEN = 1, JTERM_EACH = 2, JTERM_UPTO = 3, JTERM_ENTRY = 4, JTERM_HEAD = 5, JTERM_POST = 6, JTERM_PRE = 7,
        JTERM_MOD = 8, JTERM_MODMAX = 1 << 20, JTERM_GHOST = 9 };
 typedef struct { int32_t blk, nt; int32_t key[JCLAIM_MAXT]; uint8_t tk[JCLAIM_MAXT]; __int128 coef[JCLAIM_MAXT]; __int128 rhs;

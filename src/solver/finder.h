@@ -5779,6 +5779,69 @@ static bool fd_param_when_claims(JFinder *F, IrCallGraph *G, const JClaim *as, i
     fd_meter_to(NULL, false);
     return true;
 }
+// C.6: at a header whose loop stores Kernighan's `x & (x - 1)` to a cell x, per GHOST pair of
+// paths_ghost about x (its popcount, gen.h's C.6, beside any product x*y) and per other integer cell n
+// a trip moves with an ENTRY version: `ghost + n - entry(n) <= w`, w x's width. True for a counter
+// n that a trip raises by 1 (the popcount falls by 1 a trip and is at most w on entry); Houdini's.
+static bool fd_kernighan_store(IrFunc *f, IrInstr *st) {
+    if (!st || st->op != IR_STORE || st->n_operands < 2) return false;
+    IrInstr *a = fd_def_in(f, st->operands[1]);
+    if (!a || a->op != IR_AND || a->n_operands < 2) return false;
+    for (int k = 0; k < 2; k++) {
+        IrInstr *s = fd_def_in(f, a->operands[1 - k]), *l = fd_def_in(f, a->operands[k]);
+        if (!s || s->op != IR_SUB || s->n_operands < 2 || !l || l->op != IR_LOAD || l->n_operands < 1 || l->operands[0] != st->operands[0]) continue;
+        IrInstr *l2 = fd_def_in(f, s->operands[0]), *one = fd_def_in(f, s->operands[1]);
+        if (l2 && l2->op == IR_LOAD && l2->n_operands >= 1 && l2->operands[0] == st->operands[0] && one && one->op == IR_CONST && fd_const(one) == 1) return true;
+    }
+    return false;
+}
+static bool fd_pop_candidates(JFinder *F, IrFunc *f, const FdNest *N, const JClaim *as, int32_t nv, JClaim **cl, int32_t *nc, int32_t *ccl) {
+    if (!F->gen->paths_ghost) return true;
+    char err[200];
+    for (IrBlock *h = f->blocks; h; h = h->next) {
+        if (!h->is_loop_header) continue;
+        const uint8_t *body = fd_nest_body(N, h->id);
+        int32_t xk[4], nx = 0; int bits[4];
+        for (IrBlock *b = f->blocks; b && nx < 4; b = b->next) {
+            if (!body || b->id < 0 || b->id >= N->nbk || !body[b->id]) continue;
+            for (IrInstr *i = b->instrs; i && nx < 4; i = i->next) {
+                if (!fd_kernighan_store(f, i)) continue;
+                IrInstr *al = fd_def_in(f, i->operands[0]);
+                if (!al || al->op != IR_ALLOCA || !al->aux.alloca_ty || al->aux.alloca_ty->kind != IRT_INT || al->aux.alloca_ty->is_signed) continue;
+                xk[nx] = i->operands[0]->id; bits[nx] = al->aux.alloca_ty->bits; nx++;
+            }
+        }
+        if (nx == 0) continue;
+        JPaths P;
+        if (!F->gen->paths_ghost(F->gen->ctx, f, as, nv, h->id, &P, err, sizeof err) || P.refused || P.n < 1) continue;
+        int32_t gq[8], gx[8], ng = 0;                          // the ghost pairs about each x
+        for (int32_t q = 0; q < P.p[0].npairs && ng < 8; q++)
+            for (int32_t a = 0; a < nx && ng < 8; a++)
+                if (P.p[0].pairs[q].tk == JTERM_GHOST && P.p[0].pairs[q].key == xk[a]) { gq[ng] = P.p[0].pairs[q].arg; gx[ng] = a; ng++; }
+        if (ng == 0) continue;
+        FdLoop L;
+        if (!fd_loop_build(F, f, h->id, as, nv, &L)) { free(L.mem); if (F->oom) return false; continue; }
+        int32_t cv[FD_PW_CELLS], ncv = 0;
+        for (int32_t v = 0; v < L.npk && ncv < FD_PW_CELLS; v++) {
+            if (L.ptk[v] != JTERM_VALUE || !L.moves || !L.moves[v]) continue;
+            bool isx = false, ent = false;
+            for (int32_t a = 0; a < nx && !isx; a++) isx = L.pkey[v] == xk[a];
+            for (int32_t z = 0; z < L.npk && !ent; z++) ent = L.ptk[z] == JTERM_ENTRY && L.pkey[z] == L.pkey[v];
+            if (!isx && ent) cv[ncv++] = L.pkey[v];
+        }
+        free(L.mem);
+        for (int32_t q = 0; q < ng; q++)
+            for (int32_t a = 0; a < ncv; a++) {
+                JClaim c; memset(&c, 0, sizeof c);
+                c.blk = h->id; c.fn = f; c.nt = 3; c.rhs = bits[gx[q]];
+                c.key[0] = xk[gx[q]]; c.tk[0] = JTERM_GHOST; c.coef[0] = 1; c.targ[0] = gq[q];
+                c.key[1] = cv[a]; c.tk[1] = JTERM_VALUE; c.coef[1] = 1;
+                c.key[2] = cv[a]; c.tk[2] = JTERM_ENTRY; c.coef[2] = -1;
+                if (!fd_push_claim(F, &c, as, nv, cl, nc, ccl)) return false;
+            }
+    }
+    return true;
+}
 // C.3: a bound PER TRIP of a short counted loop. utf8's `for k in 1..need + 1 { cp = (cp << 6) | (d &
 // 63) as u32 }`, need <= 3, cp <= 127 on entry: no bound on cp holds at the header for every k (it
 // grows 64-fold a trip), but where k <= 1 cp is at most 127, where k <= 2 at most 8191, and inside
@@ -6136,6 +6199,7 @@ static bool fd_fn_candidates(JFinder *F, IrFunc *f, FdNest *N, const JClaim *as,
     if (round > 0 && !fd_sum_monotone_candidates(F, f, as, nv, cl, nc, ccl)) return false;
     if (round == 1 && !fd_rate_candidates(F, f, as, nv, cl, nc, ccl)) return false;
     if (!fd_each_candidates(F, f, N, as, nv, cl, nc, ccl)) return false;
+    if (!fd_pop_candidates(F, f, N, as, nv, cl, nc, ccl)) return false;   // C.6
     if (!fd_entry_candidates(F, f, as, nv, cl, nc, ccl)) return false;
     if (!fd_slice_entry_candidates(F, f, as, nv, cl, nc, ccl)) return false;
     if (!fd_sentinel_candidates(F, f, N, as, nv, cl, nc, ccl)) return false;
