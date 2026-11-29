@@ -6194,13 +6194,26 @@ static bool fd_sentinel_candidates(JFinder *F, IrFunc *f, const FdNest *N, const
 // verified so far (once every obligation is, a table costs no more search; offered in every round
 // before that, ascii 10M -> 18M and rpn 9M -> 16M of finder work). From the first round: histogram's
 // total needs its bound, then the rate over it, two rounds later. Asked before the slots are fetched:
-// the question runs the generator, whose region holds them.
+// the question runs the generator, whose region holds them. Only for an array an element of which f
+// LOADS (an IR_ELEM_PTR on the array itself, gen.h's jg_max_addr): that load's atom is the one fact
+// reading the cell, and without it the cell's claims bound nothing (kw_match's main fills a 4096-byte
+// buffer and only passes it on: 0.5M -> 16M of finder work for one kept claim).
+static bool fd_max_read(IrFunc *f, const IrValue *a) {
+    for (IrBlock *b = f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next) {
+            if (i->op != IR_LOAD || i->n_operands < 1 || !i->result || !i->result->type || i->result->type->kind != IRT_INT) continue;
+            IrInstr *ep = fd_def_in(f, i->operands[0]);
+            if (ep && ep->op == IR_ELEM_PTR && ep->n_operands >= 2 && ep->operands[0] == a) return true;
+        }
+    return false;
+}
 static bool fd_max_open(JFinder *F, IrFunc *f, const JClaim *as, int32_t nv) {
     bool big = false;
     for (IrBlock *b = f->blocks; b && !big; b = b->next)
         for (IrInstr *i = b->instrs; i && !big; i = i->next)
             big = i->op == IR_ALLOCA && i->n_operands == 0 && i->aux.alloca_ty && i->aux.alloca_ty->kind == IRT_ARRAY &&
-                  i->aux.alloca_ty->array_len >= FD_FILL_MINLEN && i->aux.alloca_ty->elem && i->aux.alloca_ty->elem->kind == IRT_INT;
+                  i->aux.alloca_ty->array_len >= FD_FILL_MINLEN && i->aux.alloca_ty->elem && i->aux.alloca_ty->elem->kind == IRT_INT &&
+                  i->result && fd_max_read(f, i->result);
     return big && fd_gc_decides(F, f, as, nv, F->hgc, F->nhgc, NULL, 0);
 }
 static bool fd_fn_candidates(JFinder *F, IrFunc *f, FdNest *N, const JClaim *as, int32_t nv, int round,
