@@ -1,0 +1,641 @@
+{
+ "generated": "2026-11-25 14:37",
+ "machine": "Linux 7.0.0-42-generic x86_64",
+ "lainCommit": "c19ac56d",
+ "timeoutSeconds": 3,
+ "days": [
+  10592,
+  10593,
+  10594
+ ],
+ "versions": {
+  "gcc": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "g++": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+  "clang++": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+  "rustc": "rustc 1.89.0 (29483883e 2025-08-04)",
+  "clippy": "clippy 0.1.89 (29483883ee 2025-08-04)",
+  "clang-tidy": "clang-tidy, LLVM version 22.1.8",
+  "cppcheck": "Cppcheck 2.13.0",
+  "ultimate": "Ultimate Automizer 0.3.1, build 35a84365",
+  "lain": "lain, built from the compiler repository at commit c19ac56d"
+ },
+ "languages": [
+  {
+   "id": "c",
+   "label": "C",
+   "files": [
+    "zune.c"
+   ],
+   "loopLines": [
+    42,
+    57
+   ],
+   "steps": [
+    {
+     "tool": "gcc",
+     "version": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+     "command": "gcc -O2 -Wall -Wextra -o zune_gcc zune.c",
+     "exit": 0,
+     "output": "",
+     "binary": "zune_gcc",
+     "runLabel": "gcc",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false
+    },
+    {
+     "tool": "gcc",
+     "version": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+     "command": "gcc -O2 -Wall -Wextra -fanalyzer -c -o zune_analyzer.o zune.c",
+     "exit": 0,
+     "output": "",
+     "binary": null,
+     "runLabel": "gcc",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false,
+     "analyzer": "GCC static analyzer"
+    },
+    {
+     "tool": "clang",
+     "version": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+     "command": "clang -O2 -Weverything -o zune_clang zune.c",
+     "exit": 0,
+     "output": "zune.c:60:26: warning: cast from 'const unsigned char *' to 'unsigned char *' drops const qualifier [-Wcast-qual]\n   60 |     month_tab = (UINT8 *)((IsLeapYear(year))? monthtable_leap : monthtable);\n      |                          ^\nzune.c:71:20: warning: implicit conversion loses integer precision: 'UINT32' (aka 'unsigned int') to 'WORD' (aka 'unsigned short') [-Wimplicit-int-conversion]\n   71 |     lpTime->wDay = days;\n      |                  ~ ^~~~\nzune.c:72:26: warning: implicit conversion loses integer precision: 'int' to 'WORD' (aka 'unsigned short') [-Wimplicit-int-conversion]\n   72 |     lpTime->wDayOfWeek = dayofweek;\n      |                        ~ ^~~~~~~~~\nzune.c:73:22: warning: implicit conversion loses integer precision: 'int' to 'WORD' (aka 'unsigned short') [-Wimplicit-int-conversion]\n   73 |     lpTime->wMonth = month;\n      |                    ~ ^~~~~\nzune.c:74:21: warning: implicit conversion loses integer precision: 'int' to 'WORD' (aka 'unsigned short') [-Wimplicit-int-conversion]\n   74 |     lpTime->wYear = year;\n      |                   ~ ^~~~\nzune.c:32:6: warning: no previous prototype for function 'ConvertDays' [-Wmissing-prototypes]\n   32 | BOOL ConvertDays(UINT32 days, SYSTEMTIME* lpTime)\n      |      ^\nzune.c:32:1: note: declare 'static' if the function is not intended to be used outside of this translation unit\n   32 | BOOL ConvertDays(UINT32 days, SYSTEMTIME* lpTime)\n      | ^\n      | static \nzune.c:10:9: warning: macro is not used [-Wunused-macros]\n   10 | #define MAXYEAR    (ORIGINYEAR + 100)    // the maxium year\n      |         ^\nzune.c:64:21: warning: unsafe buffer access [-Wunsafe-buffer-usage]\n   64 |         if (days <= month_tab[month])\n      |                     ^~~~~~~~~\nzune.c:66:17: warning: unsafe buffer access [-Wunsafe-buffer-usage]\n   66 |         days -= month_tab[month];\n      |                 ^~~~~~~~~\nzune.c:83:33: warning: unsafe buffer access [-Wunsafe-buffer-usage]\n   83 |     ConvertDays((UINT32)strtoul(argv[1], 0, 10), &t);\n      |                                 ^~~~\n10 warnings generated.",
+     "binary": "zune_clang",
+     "runLabel": "clang",
+     "diagnostics": 10,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false
+    },
+    {
+     "tool": "clang",
+     "version": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+     "command": "clang --analyze zune.c",
+     "exit": 0,
+     "output": "",
+     "binary": null,
+     "runLabel": "clang",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false,
+     "analyzer": "Clang Static Analyzer"
+    },
+    {
+     "tool": "clang-tidy",
+     "version": "clang-tidy, LLVM version 22.1.8",
+     "command": "clang-tidy -checks='-*,bugprone-*,clang-analyzer-*' zune.c -- -std=c99",
+     "exit": 0,
+     "output": "zune.c:12:28: warning: macro argument should be enclosed in parentheses [bugprone-macro-parentheses]\n   12 | #define GetDayOfWeek(X) (((X-1)+JAN1WEEK)%7)\n      |                            ^\n      |                            ()\n1 warning generated.",
+     "binary": null,
+     "runLabel": "clang-tidy",
+     "diagnostics": 1,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false,
+     "analyzer": "clang-tidy"
+    },
+    {
+     "tool": "cppcheck",
+     "version": "Cppcheck 2.13.0",
+     "command": "cppcheck --enable=all --inconclusive zune.c",
+     "exit": 0,
+     "output": "Checking zune.c ...\nzune.c:1:0: information: Include file: <stdio.h> not found. Please note: Cppcheck does not need standard library headers to get proper results. [missingIncludeSystem]\n#include <stdio.h>\n^\nzune.c:2:0: information: Include file: <stdlib.h> not found. Please note: Cppcheck does not need standard library headers to get proper results. [missingIncludeSystem]\n#include <stdlib.h>\n^\nzune.c:35:12: style: Variable 'month_tab' can be declared as pointer to const [constVariablePointer]\n    UINT8 *month_tab;\n           ^\nzune.c:6:56: style: struct member 'SYSTEMTIME::wHour' is never used. [unusedStructMember]\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n                                                       ^\nzune.c:6:63: style: struct member 'SYSTEMTIME::wMinute' is never used. [unusedStructMember]\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n                                                              ^\nzune.c:6:72: style: struct member 'SYSTEMTIME::wSecond' is never used. [unusedStructMember]\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n                                                                       ^\nzune.c:6:81: style: struct member 'SYSTEMTIME::wMilliseconds' is never used. [unusedStructMember]\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n                                                                                ^\nnofile:0:0: information: Active checkers: 113/592 (use --checkers-report=<filename> to see details) [checkersReport]",
+     "binary": null,
+     "runLabel": "cppcheck",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false,
+     "analyzer": "cppcheck"
+    }
+   ],
+   "sources": {
+    "zune.c": "#include <stdio.h>\n#include <stdlib.h>\n\ntypedef int BOOL; typedef unsigned int UINT32; typedef unsigned char UINT8; typedef unsigned short WORD;\n#define TRUE 1\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n\n\n#define ORIGINYEAR 1980                  // the begin year\n#define MAXYEAR    (ORIGINYEAR + 100)    // the maxium year\n#define JAN1WEEK   2                     // Jan 1 1980 is a Tuesday\n#define GetDayOfWeek(X) (((X-1)+JAN1WEEK)%7)\n\nstatic const UINT8 monthtable[12] = {31,28,31,30,31,30,31,31,30,31,30,31};\nstatic const UINT8 monthtable_leap[12] = {31,29,31,30,31,30,31,31,30,31,30,31};\n\nstatic int IsLeapYear(int Year)\n{\n    int Leap;\n\n    Leap = 0;\n    if ((Year % 4) == 0) {\n        Leap = 1;\n        if ((Year % 100) == 0) {\n            Leap = (Year%400) ? 0 : 1;\n        }\n    }\n\n    return (Leap);\n}\n\nBOOL ConvertDays(UINT32 days, SYSTEMTIME* lpTime)\n{\n    int dayofweek, month, year;\n    UINT8 *month_tab;\n\n    //Calculate current day of the week\n    dayofweek = GetDayOfWeek(days);\n\n    year = ORIGINYEAR;\n\n    while (days > 365)\n    {\n        if (IsLeapYear(year))\n        {\n            if (days > 366)\n            {\n                days -= 366;\n                year += 1;\n            }\n        }\n        else\n        {\n            days -= 365;\n            year += 1;\n        }\n    }\n\n    // Determine whether it is a leap year\n    month_tab = (UINT8 *)((IsLeapYear(year))? monthtable_leap : monthtable);\n\n    for (month=0; month<12; month++)\n    {\n        if (days <= month_tab[month])\n            break;\n        days -= month_tab[month];\n    }\n\n    month += 1;\n\n    lpTime->wDay = days;\n    lpTime->wDayOfWeek = dayofweek;\n    lpTime->wMonth = month;\n    lpTime->wYear = year;\n\n    return TRUE;\n}\n\nint main(int argc, char **argv)\n{\n    SYSTEMTIME t;\n    if (argc < 2) return 2;\n    ConvertDays((UINT32)strtoul(argv[1], 0, 10), &t);\n    printf(\"%04d-%02d-%02d\\n\", t.wYear, t.wMonth, t.wDay);\n    return 0;\n}\n"
+   },
+   "loops": {
+    "zune.c": [
+     42,
+     57
+    ]
+   },
+   "runs": [
+    {
+     "label": "gcc",
+     "binary": "zune_gcc",
+     "program": "zune.c",
+     "results": [
+      {
+       "day": 10592,
+       "command": "timeout 3 ./zune_gcc 10592",
+       "stdout": "2008-12-30",
+       "exit": 0,
+       "timedOut": false
+      },
+      {
+       "day": 10593,
+       "command": "timeout 3 ./zune_gcc 10593",
+       "stdout": "",
+       "exit": 124,
+       "timedOut": true
+      },
+      {
+       "day": 10594,
+       "command": "timeout 3 ./zune_gcc 10594",
+       "stdout": "2009-01-01",
+       "exit": 0,
+       "timedOut": false
+      }
+     ]
+    },
+    {
+     "label": "clang",
+     "binary": "zune_clang",
+     "program": "zune.c",
+     "results": [
+      {
+       "day": 10592,
+       "command": "timeout 3 ./zune_clang 10592",
+       "stdout": "2008-12-30",
+       "exit": 0,
+       "timedOut": false
+      },
+      {
+       "day": 10593,
+       "command": "timeout 3 ./zune_clang 10593",
+       "stdout": "",
+       "exit": 124,
+       "timedOut": true
+      },
+      {
+       "day": 10594,
+       "command": "timeout 3 ./zune_clang 10594",
+       "stdout": "2009-01-01",
+       "exit": 0,
+       "timedOut": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cpp",
+   "label": "C++",
+   "files": [
+    "zune.cpp"
+   ],
+   "loopLines": [
+    42,
+    57
+   ],
+   "steps": [
+    {
+     "tool": "g++",
+     "version": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+     "command": "g++ -O2 -Wall -Wextra -o zune_gpp zune.cpp",
+     "exit": 0,
+     "output": "",
+     "binary": "zune_gpp",
+     "runLabel": "g++",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false
+    },
+    {
+     "tool": "clang++",
+     "version": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+     "command": "clang++ -O2 -Weverything -o zune_clangpp zune.cpp",
+     "exit": 0,
+     "output": "zune.cpp:60:17: warning: use of old-style cast [-Wold-style-cast]\n   60 |     month_tab = (UINT8 *)((IsLeapYear(year))? monthtable_leap : monthtable);\n      |                 ^        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\nzune.cpp:60:26: warning: cast from 'const unsigned char *' to 'unsigned char *' drops const qualifier [-Wcast-qual]\n   60 |     month_tab = (UINT8 *)((IsLeapYear(year))? monthtable_leap : monthtable);\n      |                          ^\nzune.cpp:71:20: warning: implicit conversion loses integer precision: 'UINT32' (aka 'unsigned int') to 'WORD' (aka 'unsigned short') [-Wimplicit-int-conversion]\n   71 |     lpTime->wDay = days;\n      |                  ~ ^~~~\nzune.cpp:72:26: warning: implicit conversion loses integer precision: 'int' to 'WORD' (aka 'unsigned short') [-Wimplicit-int-conversion]\n   72 |     lpTime->wDayOfWeek = dayofweek;\n      |                        ~ ^~~~~~~~~\nzune.cpp:73:22: warning: implicit conversion loses integer precision: 'int' to 'WORD' (aka 'unsigned short') [-Wimplicit-int-conversion]\n   73 |     lpTime->wMonth = month;\n      |                    ~ ^~~~~\nzune.cpp:74:21: warning: implicit conversion loses integer precision: 'int' to 'WORD' (aka 'unsigned short') [-Wimplicit-int-conversion]\n   74 |     lpTime->wYear = year;\n      |                   ~ ^~~~\nzune.cpp:32:6: warning: no previous prototype for function 'ConvertDays' [-Wmissing-prototypes]\n   32 | BOOL ConvertDays(UINT32 days, SYSTEMTIME* lpTime)\n      |      ^\nzune.cpp:32:1: note: declare 'static' if the function is not intended to be used outside of this translation unit\n   32 | BOOL ConvertDays(UINT32 days, SYSTEMTIME* lpTime)\n      | ^\n      | static \nzune.cpp:83:42: warning: zero as null pointer constant [-Wzero-as-null-pointer-constant]\n   83 |     ConvertDays((UINT32)strtoul(argv[1], 0, 10), &t);\n      |                                          ^\n      |                                          nullptr\nzune.cpp:83:17: warning: use of old-style cast [-Wold-style-cast]\n   83 |     ConvertDays((UINT32)strtoul(argv[1], 0, 10), &t);\n      |                 ^       ~~~~~~~~~~~~~~~~~~~~~~~\nzune.cpp:10:9: warning: macro is not used [-Wunused-macros]\n   10 | #define MAXYEAR    (ORIGINYEAR + 100)    // the maxium year\n      |         ^\nzune.cpp:64:21: warning: unsafe buffer access [-Wunsafe-buffer-usage]\n   64 |         if (days <= month_tab[month])\n      |                     ^~~~~~~~~\nzune.cpp:66:17: warning: unsafe buffer access [-Wunsafe-buffer-usage]\n   66 |         days -= month_tab[month];\n      |                 ^~~~~~~~~\nzune.cpp:83:33: warning: unsafe buffer access [-Wunsafe-buffer-usage]\n   83 |     ConvertDays((UINT32)strtoul(argv[1], 0, 10), &t);\n      |                                 ^~~~\n13 warnings generated.",
+     "binary": "zune_clangpp",
+     "runLabel": "clang++",
+     "diagnostics": 13,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false
+    },
+    {
+     "tool": "clang++",
+     "version": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+     "command": "clang++ --analyze zune.cpp",
+     "exit": 0,
+     "output": "",
+     "binary": null,
+     "runLabel": "clang++",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false
+    },
+    {
+     "tool": "clang-tidy",
+     "version": "clang-tidy, LLVM version 22.1.8",
+     "command": "clang-tidy -checks='-*,bugprone-*,clang-analyzer-*' zune.cpp -- -std=c++17",
+     "exit": 0,
+     "output": "zune.cpp:12:28: warning: macro argument should be enclosed in parentheses [bugprone-macro-parentheses]\n   12 | #define GetDayOfWeek(X) (((X-1)+JAN1WEEK)%7)\n      |                            ^\n      |                            ()\n4 warnings generated.\nSuppressed 3 warnings (3 in non-user code).\nUse -header-filter=.* or leave it as default to display errors from all non-system headers. Use -system-headers to display errors from system headers as well.",
+     "binary": null,
+     "runLabel": "clang-tidy",
+     "diagnostics": 1,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false
+    },
+    {
+     "tool": "cppcheck",
+     "version": "Cppcheck 2.13.0",
+     "command": "cppcheck --enable=all --inconclusive zune.cpp",
+     "exit": 0,
+     "output": "Checking zune.cpp ...\nzune.cpp:1:0: information: Include file: <stdio.h> not found. Please note: Cppcheck does not need standard library headers to get proper results. [missingIncludeSystem]\n#include <stdio.h>\n^\nzune.cpp:2:0: information: Include file: <stdlib.h> not found. Please note: Cppcheck does not need standard library headers to get proper results. [missingIncludeSystem]\n#include <stdlib.h>\n^\nzune.cpp:60:17: style: C-style pointer casting [cstyleCast]\n    month_tab = (UINT8 *)((IsLeapYear(year))? monthtable_leap : monthtable);\n                ^\nzune.cpp:35:12: style: Variable 'month_tab' can be declared as pointer to const [constVariablePointer]\n    UINT8 *month_tab;\n           ^\nzune.cpp:6:56: style: struct member 'SYSTEMTIME::wHour' is never used. [unusedStructMember]\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n                                                       ^\nzune.cpp:6:63: style: struct member 'SYSTEMTIME::wMinute' is never used. [unusedStructMember]\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n                                                              ^\nzune.cpp:6:72: style: struct member 'SYSTEMTIME::wSecond' is never used. [unusedStructMember]\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n                                                                       ^\nzune.cpp:6:81: style: struct member 'SYSTEMTIME::wMilliseconds' is never used. [unusedStructMember]\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n                                                                                ^\nnofile:0:0: information: Active checkers: 172/592 (use --checkers-report=<filename> to see details) [checkersReport]",
+     "binary": null,
+     "runLabel": "cppcheck",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false
+    }
+   ],
+   "sources": {
+    "zune.cpp": "#include <stdio.h>\n#include <stdlib.h>\n\ntypedef int BOOL; typedef unsigned int UINT32; typedef unsigned char UINT8; typedef unsigned short WORD;\n#define TRUE 1\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n\n\n#define ORIGINYEAR 1980                  // the begin year\n#define MAXYEAR    (ORIGINYEAR + 100)    // the maxium year\n#define JAN1WEEK   2                     // Jan 1 1980 is a Tuesday\n#define GetDayOfWeek(X) (((X-1)+JAN1WEEK)%7)\n\nstatic const UINT8 monthtable[12] = {31,28,31,30,31,30,31,31,30,31,30,31};\nstatic const UINT8 monthtable_leap[12] = {31,29,31,30,31,30,31,31,30,31,30,31};\n\nstatic int IsLeapYear(int Year)\n{\n    int Leap;\n\n    Leap = 0;\n    if ((Year % 4) == 0) {\n        Leap = 1;\n        if ((Year % 100) == 0) {\n            Leap = (Year%400) ? 0 : 1;\n        }\n    }\n\n    return (Leap);\n}\n\nBOOL ConvertDays(UINT32 days, SYSTEMTIME* lpTime)\n{\n    int dayofweek, month, year;\n    UINT8 *month_tab;\n\n    //Calculate current day of the week\n    dayofweek = GetDayOfWeek(days);\n\n    year = ORIGINYEAR;\n\n    while (days > 365)\n    {\n        if (IsLeapYear(year))\n        {\n            if (days > 366)\n            {\n                days -= 366;\n                year += 1;\n            }\n        }\n        else\n        {\n            days -= 365;\n            year += 1;\n        }\n    }\n\n    // Determine whether it is a leap year\n    month_tab = (UINT8 *)((IsLeapYear(year))? monthtable_leap : monthtable);\n\n    for (month=0; month<12; month++)\n    {\n        if (days <= month_tab[month])\n            break;\n        days -= month_tab[month];\n    }\n\n    month += 1;\n\n    lpTime->wDay = days;\n    lpTime->wDayOfWeek = dayofweek;\n    lpTime->wMonth = month;\n    lpTime->wYear = year;\n\n    return TRUE;\n}\n\nint main(int argc, char **argv)\n{\n    SYSTEMTIME t;\n    if (argc < 2) return 2;\n    ConvertDays((UINT32)strtoul(argv[1], 0, 10), &t);\n    printf(\"%04d-%02d-%02d\\n\", t.wYear, t.wMonth, t.wDay);\n    return 0;\n}\n"
+   },
+   "loops": {
+    "zune.cpp": [
+     42,
+     57
+    ]
+   },
+   "runs": [
+    {
+     "label": "g++",
+     "binary": "zune_gpp",
+     "program": "zune.cpp",
+     "results": [
+      {
+       "day": 10592,
+       "command": "timeout 3 ./zune_gpp 10592",
+       "stdout": "2008-12-30",
+       "exit": 0,
+       "timedOut": false
+      },
+      {
+       "day": 10593,
+       "command": "timeout 3 ./zune_gpp 10593",
+       "stdout": "",
+       "exit": 124,
+       "timedOut": true
+      },
+      {
+       "day": 10594,
+       "command": "timeout 3 ./zune_gpp 10594",
+       "stdout": "2009-01-01",
+       "exit": 0,
+       "timedOut": false
+      }
+     ]
+    },
+    {
+     "label": "clang++",
+     "binary": "zune_clangpp",
+     "program": "zune.cpp",
+     "results": [
+      {
+       "day": 10592,
+       "command": "timeout 3 ./zune_clangpp 10592",
+       "stdout": "2008-12-30",
+       "exit": 0,
+       "timedOut": false
+      },
+      {
+       "day": 10593,
+       "command": "timeout 3 ./zune_clangpp 10593",
+       "stdout": "",
+       "exit": 124,
+       "timedOut": true
+      },
+      {
+       "day": 10594,
+       "command": "timeout 3 ./zune_clangpp 10594",
+       "stdout": "2009-01-01",
+       "exit": 0,
+       "timedOut": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "rust",
+   "label": "Rust",
+   "files": [
+    "zune.rs"
+   ],
+   "loopLines": [
+    30,
+    40
+   ],
+   "steps": [
+    {
+     "tool": "rustc",
+     "version": "rustc 1.89.0 (29483883e 2025-08-04)",
+     "command": "rustc --edition 2021 -O -o zune_rustc zune.rs",
+     "exit": 0,
+     "output": "",
+     "binary": "zune_rustc",
+     "runLabel": "rustc",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false
+    },
+    {
+     "tool": "clippy",
+     "version": "clippy 0.1.89 (29483883ee 2025-08-04)",
+     "command": "clippy-driver --edition 2021 -O -W clippy::all -W clippy::pedantic -W clippy::nursery -o zune_clippy zune.rs",
+     "exit": 0,
+     "output": "warning: this could be a `const fn`\n  --> zune.rs:11:1\n   |\n11 | fn get_day_of_week(x: u32) -> u32 { x.wrapping_sub(1).wrapping_add(JAN1WEEK) % 7 }\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_const_for_fn\n   = note: `-W clippy::missing-const-for-fn` implied by `-W clippy::nursery`\n   = help: to override `-W clippy::nursery` add `#[allow(clippy::missing_const_for_fn)]`\nhelp: make the function `const`\n   |\n11 | const fn get_day_of_week(x: u32) -> u32 { x.wrapping_sub(1).wrapping_add(JAN1WEEK) % 7 }\n   | +++++\n\nwarning: this could be a `const fn`\n  --> zune.rs:13:1\n   |\n13 | / fn is_leap_year(year: i32) -> bool {\n14 | |     let mut leap = false;\n15 | |     if year % 4 == 0 {\n16 | |         leap = true;\n...  |\n21 | |     leap\n22 | | }\n   | |_^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_const_for_fn\nhelp: make the function `const`\n   |\n13 | const fn is_leap_year(year: i32) -> bool {\n   | +++++\n\nwarning: casting `u32` to `u16` may truncate the value\n  --> zune.rs:56:16\n   |\n56 |     time.day = days as u16;\n   |                ^^^^^^^^^^^\n   |\n   = help: if this is intentional allow the lint with `#[allow(clippy::cast_possible_truncation)]` ...\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_possible_truncation\n   = note: `-W clippy::cast-possible-truncation` implied by `-W clippy::pedantic`\n   = help: to override `-W clippy::pedantic` add `#[allow(clippy::cast_possible_truncation)]`\nhelp: ... or use `try_from` and handle the error accordingly\n   |\n56 -     time.day = days as u16;\n56 +     time.day = u16::try_from(days);\n   |\n\nwarning: casting `u32` to `u16` may truncate the value\n  --> zune.rs:57:24\n   |\n57 |     time.day_of_week = dayofweek as u16;\n   |                        ^^^^^^^^^^^^^^^^\n   |\n   = help: if this is intentional allow the lint with `#[allow(clippy::cast_possible_truncation)]` ...\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_possible_truncation\nhelp: ... or use `try_from` and handle the error accordingly\n   |\n57 -     time.day_of_week = dayofweek as u16;\n57 +     time.day_of_week = u16::try_from(dayofweek);\n   |\n\nwarning: casting `usize` to `u16` may truncate the value\n  --> zune.rs:58:18\n   |\n58 |     time.month = month as u16;\n   |                  ^^^^^^^^^^^^\n   |\n   = help: if this is intentional allow the lint with `#[allow(clippy::cast_possible_truncation)]` ...\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_possible_truncation\nhelp: ... or use `try_from` and handle the error accordingly\n   |\n58 -     time.month = month as u16;\n58 +     time.month = u16::try_from(month);\n   |\n\nwarning: casting `i32` to `u16` may truncate the value\n  --> zune.rs:59:17\n   |\n59 |     time.year = year as u16;\n   |                 ^^^^^^^^^^^\n   |\n   = help: if this is intentional allow the lint with `#[allow(clippy::cast_possible_truncation)]` ...\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_possible_truncation\nhelp: ... or use `try_from` and handle the error accordingly\n   |\n59 -     time.year = year as u16;\n59 +     time.year = u16::try_from(year);\n   |\n\nwarning: casting `i32` to `u16` may lose the sign of the value\n  --> zune.rs:59:17\n   |\n59 |     time.year = year as u16;\n   |                 ^^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#cast_sign_loss\n   = note: `-W clippy::cast-sign-loss` implied by `-W clippy::pedantic`\n   = help: to override `-W clippy::pedantic` add `#[allow(clippy::cast_sign_loss)]`\n\nwarning: 7 warnings emitted",
+     "binary": null,
+     "runLabel": "clippy",
+     "diagnostics": 7,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false,
+     "analyzer": "Clippy"
+    },
+    {
+     "tool": "clippy",
+     "version": "clippy 0.1.89 (29483883ee 2025-08-04)",
+     "command": "clippy-driver --edition 2021 -O -W clippy::restriction -o zune_clippy_r zune.rs",
+     "exit": 0,
+     "output": "warning: `clippy::restriction` is not meant to be enabled as a group\n  |\n  = note: because of the command line `--warn clippy::restriction`\n  = help: enable the restriction lints you need individually\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#blanket_clippy_restriction_lints\n  = note: `#[warn(clippy::blanket_clippy_restriction_lints)]` on by default\n\nwarning: missing documentation for the crate\n  --> zune.rs:2:1\n   |\n2  | / const ORIGINYEAR: i32 = 1980; // the begin year\n3  | | const JAN1WEEK: u32 = 2; // Jan 1 1980 is a Tuesday\n4  | |\n5  | | static MONTHTABLE: [u8; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31,...\n...  |\n68 | |     println!(\"{:04}-{:02}-{:02}\", t.year, t.month, t.day);\n69 | | }\n   | |_^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_docs_in_private_items\n   = note: `-W clippy::missing-docs-in-private-items` implied by `-W clippy::restriction`\n   = help: to override `-W clippy::restriction` add `#[allow(clippy::missing_docs_in_private_items)]`\n\nwarning: missing documentation for a constant\n --> zune.rs:2:1\n  |\n2 | const ORIGINYEAR: i32 = 1980; // the begin year\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_docs_in_private_items\n\nwarning: missing documentation for a constant\n --> zune.rs:3:1\n  |\n3 | const JAN1WEEK: u32 = 2; // Jan 1 1980 is a Tuesday\n  | ^^^^^^^^^^^^^^^^^^^^^^^^\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_docs_in_private_items\n\nwarning: missing documentation for a static\n --> zune.rs:5:1\n  |\n5 | static MONTHTABLE: [u8; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_docs_in_private_items\n\nwarning: missing documentation for a static\n --> zune.rs:6:1\n  |\n6 | static MONTHTABLE_LEAP: [u8; 12] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_docs_in_private_items\n\nwarning: missing documentation for a struct\n --> zune.rs:9:1\n  |\n9 | struct SystemTime { year: u16, month: u16, day_of_week: u16, day: u16 }\n  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_docs_in_private_items\n\nwarning: incorrect ordering of items (must be alphabetically ordered)\n --> zune.rs:9:32\n  |\n9 | struct SystemTime { year: u16, month: u16, day_of_week: u16, day: u16 }\n  |                                ^^^^^\n  |\nnote: should be placed before `year`\n --> zune.rs:9:21\n  |\n9 | struct SystemTime { year: u16, month: u16, day_of_week: u16, day: u16 }\n  |                     ^^^^\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#arbitrary_source_item_ordering\n  = note: `-W clippy::arbitrary-source-item-ordering` implied by `-W clippy::restriction`\n  = help: to override `-W clippy::restriction` add `#[allow(clippy::arbitrary_source_item_ordering)]`\n\nwarning: incorrect ordering of items (must be alphabetically ordered)\n --> zune.rs:9:44\n  |\n9 | struct SystemTime { year: u16, month: u16, day_of_week: u16, day: u16 }\n  |                                            ^^^^^^^^^^^\n  |\nnote: should be placed before `month`\n --> zune.rs:9:32\n  |\n9 | struct SystemTime { year: u16, month: u16, day_of_week: u16, day: u16 }\n  |                                ^^^^^\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#arbitrary_source_item_ordering\n\nwarning: incorrect ordering of items (must be alphabetically ordered)\n --> zune.rs:9:62\n  |\n9 | struct SystemTime { year: u16, month: u16, day_of_week: u16, day: u16 }\n  |                                                              ^^^\n  |\nnote: should be placed before `day_of_week`\n --> zune.rs:9:44\n  |\n9 | struct SystemTime { year: u16, month: u16, day_of_week: u16, day: u16 }\n  |                                            ^^^^^^^^^^^\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#arbitrary_source_item_ordering\n\nwarning: missing documentation for a struct field\n --> zune.rs:9:21\n  |\n9 | struct SystemTime { year: u16, month: u16, day_of_week: u16, day: u16 }\n  |                     ^^^^^^^^^\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_docs_in_private_items\n\nwarning: missing documentation for a struct field\n --> zune.rs:9:32\n  |\n9 | struct SystemTime { year: u16, month: u16, day_of_week: u16, day: u16 }\n  |                                ^^^^^^^^^^\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_docs_in_private_items\n\nwarning: missing documentation for a struct field\n --> zune.rs:9:44\n  |\n9 | struct SystemTime { year: u16, month: u16, day_of_week: u16, day: u16 }\n  |                                            ^^^^^^^^^^^^^^^^\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_docs_in_private_items\n\nwarning: missing documentation for a struct field\n --> zune.rs:9:62\n  |\n9 | struct SystemTime { year: u16, month: u16, day_of_week: u16, day: u16 }\n  |                                                              ^^^^^^^^\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_docs_in_private_items\n\nwarning: missing documentation for a function\n  --> zune.rs:11:1\n   |\n11 | fn get_day_of_week(x: u32) -> u32 { x.wrapping_sub(1).wrapping_add(JAN1WEEK) % 7 }\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_docs_in_private_items\n\nwarning: missing `return` statement\n  --> zune.rs:11:37\n   |\n11 | ...2) -> u32 { x.wrapping_sub(1).wrapping_add(JAN1WEEK) % 7 }\n   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#implicit_return\n   = note: `-W clippy::implicit-return` implied by `-W clippy::restriction`\n   = help: to override `-W clippy::restriction` add `#[allow(clippy::implicit_return)]`\nhelp: add `return` as shown\n   |\n11 | fn get_day_of_week(x: u32) -> u32 { return x.wrapping_sub(1).wrapping_add(JAN1WEEK) % 7 }\n   |                                     ++++++\n\nwarning: use of % has been disallowed in this context\n  --> zune.rs:11:37\n   |\n11 | ...2) -> u32 { x.wrapping_sub(1).wrapping_add(JAN1WEEK) % 7 }\n   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#integer_division_remainder_used\n   = note: `-W clippy::integer-division-remainder-used` implied by `-W clippy::restriction`\n   = help: to override `-W clippy::restriction` add `#[allow(clippy::integer_division_remainder_used)]`\n\nwarning: missing documentation for a function\n  --> zune.rs:13:1\n   |\n13 | / fn is_leap_year(year: i32) -> bool {\n14 | |     let mut leap = false;\n15 | |     if year % 4 == 0 {\n16 | |         leap = true;\n...  |\n21 | |     leap\n22 | | }\n   | |_^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_docs_in_private_items\n\nwarning: missing `return` statement\n  --> zune.rs:21:5\n   |\n21 |     leap\n   |     ^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#implicit_return\nhelp: add `return` as shown\n   |\n21 |     return leap\n   |     ++++++\n\nwarning: default numeric fallback might occur\n  --> zune.rs:15:15\n   |\n15 |     if year % 4 == 0 {\n   |               ^ help: consider adding suffix: `4_i32`\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#default_numeric_fallback\n   = note: `-W clippy::default-numeric-fallback` implied by `-W clippy::restriction`\n   = help: to override `-W clippy::restriction` add `#[allow(clippy::default_numeric_fallback)]`\n\nwarning: default numeric fallback might occur\n  --> zune.rs:15:20\n   |\n15 |     if year % 4 == 0 {\n   |                    ^ help: consider adding suffix: `0_i32`\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#default_numeric_fallback\n\nwarning: default numeric fallback might occur\n  --> zune.rs:17:19\n   |\n17 |         if year % 100 == 0 {\n   |                   ^^^ help: consider adding suffix: `100_i32`\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#default_numeric_fallback\n\nwarning: default numeric fallback might occur\n  --> zune.rs:17:26\n   |\n17 |         if year % 100 == 0 {\n   |                          ^ help: consider adding suffix: `0_i32`\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#default_numeric_fallback\n\nwarning: default numeric fallback might occur\n  --> zune.rs:18:27\n   |\n18 |             leap = year % 400 == 0;\n   |                           ^^^ help: consider adding suffix: `400_i32`\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#default_numeric_fallback\n\nwarning: default numeric fallback might occur\n  --> zune.rs:18:34\n   |\n18 |             leap = year % 400 == 0;\n   |                                  ^ help: consider adding suffix: `0_i32`\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#default_numeric_fallback\n\nwarning: use of % has been disallowed in this context\n  --> zune.rs:15:8\n   |\n15 |     if year % 4 == 0 {\n   |        ^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#integer_division_remainder_used\n\nwarning: use of % has been disallowed in this context\n  --> zune.rs:17:12\n   |\n17 |         if year % 100 == 0 {\n   |            ^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#integer_division_remainder_used\n\nwarning: use of % has been disallowed in this context\n  --> zune.rs:18:20\n   |\n18 |             leap = year % 400 == 0;\n   |                    ^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#integer_division_remainder_used\n\nwarning: missing documentation for a function\n  --> zune.rs:24:1\n   |\n24 | / fn convert_days(mut days: u32, time: &mut SystemTime) -> bool {\n25 | |     // Calculate current day of the week\n26 | |     let dayofweek = get_day_of_week(days);\n...  |\n61 | |     true\n62 | | }\n   | |_^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#missing_docs_in_private_items\n\nwarning: missing `return` statement\n  --> zune.rs:61:5\n   |\n61 |     true\n   |     ^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#implicit_return\nhelp: add `return` as shown\n   |\n61 |     return true\n   |     ++++++\n\nwarning: default numeric fallback might occur\n  --> zune.rs:34:25\n   |\n34 |                 year += 1;\n   |                         ^ help: consider adding suffix: `1_i32`\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#default_numeric_fallback\n\nwarning: default numeric fallback might occur\n  --> zune.rs:38:21\n   |\n38 |             year += 1;\n   |                     ^ help: consider adding suffix: `1_i32`\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#default_numeric_fallback\n\nwarning: arithmetic operation that can potentially result in unexpected side-effects\n  --> zune.rs:33:17\n   |\n33 |                 days -= 366;\n   |                 ^^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#arithmetic_side_effects\n   = note: `-W clippy::arithmetic-side-effects` implied by `-W clippy::restriction`\n   = help: to override `-W clippy::restriction` add `#[allow(clippy::arithmetic_side_effects)]`\n\nwarning: arithmetic operation that can potentially result in unexpected side-effects\n  --> zune.rs:34:17\n   |\n34 |                 year += 1;\n   |                 ^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#arithmetic_side_effects\n\nwarning: arithmetic operation that can potentially result in unexpected side-effects\n  --> zune.rs:37:13\n   |\n37 |             days -= 365;\n   |             ^^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#arithmetic_side_effects\n\nwarning: arithmetic operation that can potentially result in unexpected side-effects\n  --> zune.rs:38:13\n   |\n38 |             year += 1;\n   |             ^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#arithmetic_side_effects\n\nwarning: indexing may panic\n  --> zune.rs:47:30\n   |\n47 |         if days <= u32::from(month_tab[month]) {\n   |                              ^^^^^^^^^^^^^^^^\n   |\n   = help: consider using `.get(n)` or `.get_mut(n)` instead\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#indexing_slicing\n   = note: `-W clippy::indexing-slicing` implied by `-W clippy::restriction`\n   = help: to override `-W clippy::restriction` add `#[allow(clippy::indexing_slicing)]`\n\nwarning: arithmetic operation that can potentially result in unexpected side-effects\n  --> zune.rs:50:9\n   |\n50 |         days -= u32::from(month_tab[month]);\n   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#arithmetic_side_effects\n\nwarning: indexing may panic\n  --> zune.rs:50:27\n   |\n50 |         days -= u32::from(month_tab[month]);\n   |                           ^^^^^^^^^^^^^^^^\n   |\n   = help: consider using `.get(n)` or `.get_mut(n)` instead\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#indexing_slicing\n\nwarning: arithmetic operation that can potentially result in unexpected side-effects\n  --> zune.rs:51:9\n   |\n51 |         month += 1;\n   |         ^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#arithmetic_side_effects\n\nwarning: arithmetic operation that can potentially result in unexpected side-effects\n  --> zune.rs:54:5\n   |\n54 |     month += 1;\n   |     ^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#arithmetic_side_effects\n\nwarning: using a potentially dangerous silent `as` conversion\n  --> zune.rs:56:16\n   |\n56 |     time.day = days as u16;\n   |                ^^^^^^^^^^^\n   |\n   = help: consider using a safe wrapper for this conversion\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#as_conversions\n   = note: `-W clippy::as-conversions` implied by `-W clippy::restriction`\n   = help: to override `-W clippy::restriction` add `#[allow(clippy::as_conversions)]`\n\nwarning: using a potentially dangerous silent `as` conversion\n  --> zune.rs:57:24\n   |\n57 |     time.day_of_week = dayofweek as u16;\n   |                        ^^^^^^^^^^^^^^^^\n   |\n   = help: consider using a safe wrapper for this conversion\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#as_conversions\n\nwarning: using a potentially dangerous silent `as` conversion\n  --> zune.rs:58:18\n   |\n58 |     time.month = month as u16;\n   |                  ^^^^^^^^^^^^\n   |\n   = help: consider using a safe wrapper for this conversion\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#as_conversions\n\nwarning: using a potentially dangerous silent `as` conversion\n  --> zune.rs:59:17\n   |\n59 |     time.year = year as u16;\n   |                 ^^^^^^^^^^^\n   |\n   = help: consider using a safe wrapper for this conversion\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#as_conversions\n\nwarning: consider bringing this path into scope with the `use` keyword\n  --> zune.rs:65:21\n   |\n65 |     let Some(arg) = std::env::args().nth(1) else { std::process::exit(2) };\n   |                     ^^^^^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#absolute_paths\n   = note: `-W clippy::absolute-paths` implied by `-W clippy::restriction`\n   = help: to override `-W clippy::restriction` add `#[allow(clippy::absolute_paths)]`\n\nwarning: consider bringing this path into scope with the `use` keyword\n  --> zune.rs:65:52\n   |\n65 |     let Some(arg) = std::env::args().nth(1) else { std::process::exit(2) };\n   |                                                    ^^^^^^^^^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#absolute_paths\n\nwarning: this ident consists of a single char\n  --> zune.rs:66:13\n   |\n66 |     let mut t = SystemTime::default();\n   |             ^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#min_ident_chars\n   = note: `-W clippy::min-ident-chars` implied by `-W clippy::restriction`\n   = help: to override `-W clippy::restriction` add `#[allow(clippy::min_ident_chars)]`\n\nwarning: used `unwrap()` on a `Result` value\n  --> zune.rs:67:18\n   |\n67 |     convert_days(arg.parse().unwrap(), &mut t);\n   |                  ^^^^^^^^^^^^^^^^^^^^\n   |\n   = note: if this value is an `Err`, it will panic\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#unwrap_used\n   = note: `-W clippy::unwrap-used` implied by `-W clippy::restriction`\n   = help: to override `-W clippy::restriction` add `#[allow(clippy::unwrap_used)]`\n\nwarning: use of `println!`\n  --> zune.rs:68:5\n   |\n68 |     println!(\"{:04}-{:02}-{:02}\", t.year, t.month, t.day);\n   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#print_stdout\n   = note: `-W clippy::print-stdout` implied by `-W clippy::restriction`\n   = help: to override `-W clippy::restriction` add `#[allow(clippy::print_stdout)]`\n\nwarning: this function is only used once\n  --> zune.rs:11:1\n   |\n11 | fn get_day_of_week(x: u32) -> u32 { x.wrapping_sub(1).wrapping_add(JAN1WEEK) % 7 }\n   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n   |\nnote: used here\n  --> zune.rs:26:21\n   |\n26 |     let dayofweek = get_day_of_week(days);\n   |                     ^^^^^^^^^^^^^^^\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#single_call_fn\n   = note: `-W clippy::single-call-fn` implied by `-W clippy::restriction`\n   = help: to override `-W clippy::restriction` add `#[allow(clippy::single_call_fn)]`\n\nwarning: this function is only used once\n  --> zune.rs:24:1\n   |\n24 | / fn convert_days(mut days: u32, time: &mut SystemTime) -> bool {\n25 | |     // Calculate current day of the week\n26 | |     let dayofweek = get_day_of_week(days);\n...  |\n61 | |     true\n62 | | }\n   | |_^\n   |\nnote: used here\n  --> zune.rs:67:5\n   |\n67 |     convert_days(arg.parse().unwrap(), &mut t);\n   |     ^^^^^^^^^^^^\n   = help: for further information visit https://rust-lang.github.io/rust-clippy/master/index.html#single_call_fn\n\nwarning: 52 warnings emitted",
+     "binary": null,
+     "runLabel": "clippy",
+     "diagnostics": 52,
+     "linesInsideLoop": 4,
+     "mentionsTermination": false
+    }
+   ],
+   "sources": {
+    "zune.rs": "// ConvertDays from the Zune 30's real-time clock driver, translated statement for statement from zune.c.\nconst ORIGINYEAR: i32 = 1980; // the begin year\nconst JAN1WEEK: u32 = 2; // Jan 1 1980 is a Tuesday\n\nstatic MONTHTABLE: [u8; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];\nstatic MONTHTABLE_LEAP: [u8; 12] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];\n\n#[derive(Default)]\nstruct SystemTime { year: u16, month: u16, day_of_week: u16, day: u16 }\n\nfn get_day_of_week(x: u32) -> u32 { x.wrapping_sub(1).wrapping_add(JAN1WEEK) % 7 }\n\nfn is_leap_year(year: i32) -> bool {\n    let mut leap = false;\n    if year % 4 == 0 {\n        leap = true;\n        if year % 100 == 0 {\n            leap = year % 400 == 0;\n        }\n    }\n    leap\n}\n\nfn convert_days(mut days: u32, time: &mut SystemTime) -> bool {\n    // Calculate current day of the week\n    let dayofweek = get_day_of_week(days);\n\n    let mut year = ORIGINYEAR;\n\n    while days > 365 {\n        if is_leap_year(year) {\n            if days > 366 {\n                days -= 366;\n                year += 1;\n            }\n        } else {\n            days -= 365;\n            year += 1;\n        }\n    }\n\n    // Determine whether it is a leap year\n    let month_tab = if is_leap_year(year) { &MONTHTABLE_LEAP } else { &MONTHTABLE };\n\n    let mut month = 0;\n    while month < 12 {\n        if days <= u32::from(month_tab[month]) {\n            break;\n        }\n        days -= u32::from(month_tab[month]);\n        month += 1;\n    }\n\n    month += 1;\n\n    time.day = days as u16;\n    time.day_of_week = dayofweek as u16;\n    time.month = month as u16;\n    time.year = year as u16;\n\n    true\n}\n\nfn main() {\n    let Some(arg) = std::env::args().nth(1) else { std::process::exit(2) };\n    let mut t = SystemTime::default();\n    convert_days(arg.parse().unwrap(), &mut t);\n    println!(\"{:04}-{:02}-{:02}\", t.year, t.month, t.day);\n}\n"
+   },
+   "loops": {
+    "zune.rs": [
+     30,
+     40
+    ]
+   },
+   "runs": [
+    {
+     "label": "rustc",
+     "binary": "zune_rustc",
+     "program": "zune.rs",
+     "results": [
+      {
+       "day": 10592,
+       "command": "timeout 3 ./zune_rustc 10592",
+       "stdout": "2008-12-30",
+       "exit": 0,
+       "timedOut": false
+      },
+      {
+       "day": 10593,
+       "command": "timeout 3 ./zune_rustc 10593",
+       "stdout": "",
+       "exit": 124,
+       "timedOut": true
+      },
+      {
+       "day": 10594,
+       "command": "timeout 3 ./zune_rustc 10594",
+       "stdout": "2009-01-01",
+       "exit": 0,
+       "timedOut": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "lain",
+   "label": "Lain",
+   "files": [
+    "zune.ln",
+    "zune_fixed.ln"
+   ],
+   "loopLines": [
+    28,
+    38
+   ],
+   "steps": [
+    {
+     "tool": "lain",
+     "version": "lain, built from the compiler repository at commit c19ac56d",
+     "command": "lain zune.ln",
+     "exit": 1,
+     "output": "[E011] Error Ln 28, Col 11: this loop is not provably terminating, and no measure could be inferred\n  --> zune.ln:28:11\n    |\n 28 |     while days > 365 {\n    |           ^\n       `days` falls toward 365 on some paths through the loop, but not on this one:\n    |\n 29 |         if is_leap_year(year) {\n    |            ^ true\n 30 |             if days > 366 {\n    |                ^ false\n       this loop never ends for convert_days(366, t), with t zeroed: at line 28, days = 366 and year = 1980 come back after every lap",
+     "binary": null,
+     "runLabel": "lain",
+     "diagnostics": 1,
+     "linesInsideLoop": 1,
+     "mentionsTermination": true
+    },
+    {
+     "tool": "lain",
+     "version": "lain, built from the compiler repository at commit c19ac56d",
+     "command": "lain zune_fixed.ln -o zune_lain.c",
+     "exit": 0,
+     "output": "",
+     "binary": null,
+     "runLabel": "lain",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false
+    },
+    {
+     "tool": "gcc",
+     "version": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+     "command": "gcc -O2 -o zune_lain zune_lain.c",
+     "exit": 0,
+     "output": "zune_lain.c:8:9: warning: conflicting types for built-in function ‘printf’; expected ‘int(const char *, ...)’ [-Wbuiltin-declaration-mismatch]\n    8 | int32_t printf(uint8_t*, ...);\n      |         ^~~~~~\nzune_lain.c:3:1: note: ‘printf’ is declared in header ‘<stdio.h>’\n    2 | #include <stddef.h>\n  +++ |+#include <stdio.h>\n    3 | \nzune_lain.c:11:9: warning: conflicting types for built-in function ‘fputs’; expected ‘int(const char *, void *)’ [-Wbuiltin-declaration-mismatch]\n   11 | int32_t fputs(uint8_t*, void**);\n      |         ^~~~~\nzune_lain.c:11:9: note: ‘fputs’ is declared in header ‘<stdio.h>’",
+     "binary": "zune_lain",
+     "runLabel": "lain + gcc",
+     "diagnostics": 2,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false
+    }
+   ],
+   "sources": {
+    "zune.ln": "// ConvertDays from the Zune 30's real-time clock driver, ported line for line from zune.c.\nimport std.c.{printf}\nextern func atoi(s *u8) i32 effects        // the empty row: pure\n\nORIGINYEAR i32 = 1980                    // the begin year\nJAN1WEEK u32 = 2                         // Jan 1 1980 is a Tuesday\n\ntype SystemTime { year i32, month i32, day_of_week u32, day u32 }\n\nfunc is_leap_year(year i32) bool {\n    var leap bool = false\n    if year % 4 == 0 {\n        leap = true\n        if year % 100 == 0 {\n            leap = year % 400 == 0\n        }\n    }\n    return leap\n}\n\nfunc convert_days(days0 u32, var t SystemTime) bool {\n    var days u32 = days0\n    // Calculate current day of the week\n    dayofweek = ((days -% 1) +% JAN1WEEK) % 7\n\n    var year i32 = ORIGINYEAR\n\n    while days > 365 {\n        if is_leap_year(year) {\n            if days > 366 {\n                days = days - 366\n                year = year + 1\n            }\n        } else {\n            days = days - 365\n            year = year + 1\n        }\n    }\n\n    // Determine whether it is a leap year\n    var month_tab u8[12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]\n    if is_leap_year(year) { month_tab[1] = 29 }\n\n    var month usize = 0\n    while month < 12 {\n        if days <= month_tab[month] { break }\n        days = days - month_tab[month]\n        month = month + 1\n    }\n\n    t.day = days\n    t.day_of_week = dayofweek\n    t.month = (month + 1) as i32\n    t.year = year\n\n    return true\n}\n\nfunc main(argc i32, argv **u8) i32 effects io {\n    if argc < 2 { return 2 }\n    var n i32 = 0\n    unsafe {\n        arg = *(argv + 1)\n        n = atoi(arg)\n    }\n    if n < 0 { return 2 }\n    var t SystemTime = SystemTime(0, 0, 0, 0)\n    convert_days(n as u32, var t)\n    printf(\"%04d-%02d-%02u\\n\", t.year, t.month, t.day)\n    return 0\n}\n",
+    "zune_fixed.ln": "// ConvertDays from the Zune 30's real-time clock driver, ported line for line from zune.c, with the fix: `else { break }`.\nimport std.c.{printf}\nextern func atoi(s *u8) i32 effects        // the empty row: pure\n\nORIGINYEAR i32 = 1980                    // the begin year\nJAN1WEEK u32 = 2                         // Jan 1 1980 is a Tuesday\n\ntype SystemTime { year i32, month i32, day_of_week u32, day u32 }\n\nfunc is_leap_year(year i32) bool {\n    var leap bool = false\n    if year % 4 == 0 {\n        leap = true\n        if year % 100 == 0 {\n            leap = year % 400 == 0\n        }\n    }\n    return leap\n}\n\nfunc convert_days(days0 u32, var t SystemTime) bool {\n    var days u32 = days0\n    // Calculate current day of the week\n    dayofweek = ((days -% 1) +% JAN1WEEK) % 7\n\n    var year i32 = ORIGINYEAR\n\n    while days > 365 {\n        if is_leap_year(year) {\n            if days > 366 {\n                days = days - 366\n                year = year + 1\n            } else {\n                break\n            }\n        } else {\n            days = days - 365\n            year = year + 1\n        }\n    }\n\n    // Determine whether it is a leap year\n    var month_tab u8[12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]\n    if is_leap_year(year) { month_tab[1] = 29 }\n\n    var month usize = 0\n    while month < 12 {\n        if days <= month_tab[month] { break }\n        days = days - month_tab[month]\n        month = month + 1\n    }\n\n    t.day = days\n    t.day_of_week = dayofweek\n    t.month = (month + 1) as i32\n    t.year = year\n\n    return true\n}\n\nfunc main(argc i32, argv **u8) i32 effects io {\n    if argc < 2 { return 2 }\n    var n i32 = 0\n    unsafe {\n        arg = *(argv + 1)\n        n = atoi(arg)\n    }\n    if n < 0 { return 2 }\n    var t SystemTime = SystemTime(0, 0, 0, 0)\n    convert_days(n as u32, var t)\n    printf(\"%04d-%02d-%02u\\n\", t.year, t.month, t.day)\n    return 0\n}\n"
+   },
+   "loops": {
+    "zune.ln": [
+     28,
+     38
+    ],
+    "zune_fixed.ln": [
+     28,
+     40
+    ]
+   },
+   "runs": [
+    {
+     "label": "lain + gcc",
+     "binary": "zune_lain",
+     "program": "zune_fixed.ln (with the fix)",
+     "results": [
+      {
+       "day": 10592,
+       "command": "timeout 3 ./zune_lain 10592",
+       "stdout": "2008-12-30",
+       "exit": 0,
+       "timedOut": false
+      },
+      {
+       "day": 10593,
+       "command": "timeout 3 ./zune_lain 10593",
+       "stdout": "2008-12-31",
+       "exit": 0,
+       "timedOut": false
+      },
+      {
+       "day": 10594,
+       "command": "timeout 3 ./zune_lain 10594",
+       "stdout": "2009-01-01",
+       "exit": 0,
+       "timedOut": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "prover",
+   "label": "Termination prover",
+   "files": [
+    "zune_term.c",
+    "zune_term_ua.c",
+    "zune_fixed_term_ua.c",
+    "zune_fixed_term_ua_int.c"
+   ],
+   "loopLines": [
+    42,
+    57
+   ],
+   "steps": [
+    {
+     "tool": "ultimate",
+     "version": "Ultimate Automizer 0.3.1, build 35a84365",
+     "command": "cat termination.prp",
+     "exit": 0,
+     "output": "CHECK( init(main()), LTL(F end) )",
+     "binary": null,
+     "runLabel": "ultimate",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false
+    },
+    {
+     "tool": "ultimate",
+     "version": "Ultimate Automizer 0.3.1, build 35a84365",
+     "command": "Ultimate.py --spec termination.prp --architecture 64bit --file zune_term.c",
+     "exit": 7,
+     "output": "Checking for termination\nUsing default analysis\nVersion 35a84365\nCalling Ultimate with: /usr/bin/java -Dosgi.configuration.area=ultimate/data/config -Xmx15G -Xms4m -jar ultimate/plugins/org.eclipse.equinox.launcher_1.6.800.v20240513-1750.jar -data @noDefault -ultimatedata ultimate/data -tc ultimate/config/AutomizerTermination.xml -i zune_term.c -s ultimate/config/svcomp-Termination-64bit-Automizer_Default.epf --cacsl2boogietranslator.entry.function main --witnessprinter.witness.directory ultimate --witnessprinter.witness.filename witness --witnessprinter.write.witness.besides.input.file false --witnessprinter.graph.data.specification CHECK( init(main()), LTL(F end) )\n --witnessprinter.graph.data.producer Automizer --witnessprinter.graph.data.architecture 64bit --witnessprinter.graph.data.programhash d24ce02ceb280ccaadec6279ed0670073da8084763f68a7a490608b6b0031e37\n...--- End real Ultimate output ---\n\nExecution finished normally\nUsing bit-precise analysis\nNo suitable file found in config dir ultimate/config using search string *Termination*64bit*_Bitvector*.epf\nNo suitable settings file found using Termination*64bit*_Bitvector\nERROR: UNSUPPORTED PROPERTY\nWriting output log to file Ultimate.log\nResult:\nERROR: ExceptionOrErrorResult: TypeCheckException: Type mismatch ({ base:int } != [int]int) in C: [month_tab = (UINT8 *)((IsLeapYear(year))? monthtable_leap : monthtable)] [58]",
+     "binary": null,
+     "runLabel": "ultimate",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": true
+    },
+    {
+     "tool": "ultimate",
+     "version": "Ultimate Automizer 0.3.1, build 35a84365",
+     "command": "Ultimate.py --spec termination.prp --architecture 64bit --file zune_term_ua.c",
+     "exit": 0,
+     "output": "Checking for termination\nUsing default analysis\nVersion 35a84365\nCalling Ultimate with: /usr/bin/java -Dosgi.configuration.area=ultimate/data/config -Xmx15G -Xms4m -jar ultimate/plugins/org.eclipse.equinox.launcher_1.6.800.v20240513-1750.jar -data @noDefault -ultimatedata ultimate/data -tc ultimate/config/AutomizerTermination.xml -i zune_term_ua.c -s ultimate/config/svcomp-Termination-64bit-Automizer_Default.epf --cacsl2boogietranslator.entry.function main --witnessprinter.witness.directory ultimate --witnessprinter.witness.filename witness --witnessprinter.write.witness.besides.input.file false --witnessprinter.graph.data.specification CHECK( init(main()), LTL(F end) )\n --witnessprinter.graph.data.producer Automizer --witnessprinter.graph.data.architecture 64bit --witnessprinter.graph.data.programhash 36aa272a5b653744817ee939ed356fed289499f538d0aeaba514843a913a722f\n...--- End real Ultimate output ---\n\nExecution finished normally\nWriting output log to file Ultimate.log\nWriting human readable error path to file UltimateCounterExample.errorpath\nResult:\nFALSE(TERM)",
+     "binary": null,
+     "runLabel": "ultimate",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": true,
+     "analyzer": "Ultimate Automizer"
+    },
+    {
+     "tool": "ultimate",
+     "version": "Ultimate Automizer 0.3.1, build 35a84365",
+     "command": "cat UltimateCounterExample.errorpath",
+     "exit": 0,
+     "output": "Stem:\n[L12]        static const UINT8 monthtable[12] = {31,28,31,30,31,30,31,31,30,31,30,31};\n[L13]        static const UINT8 monthtable_leap[12] = {31,29,31,30,31,30,31,31,30,31,30,31};\n[L80]        SYSTEMTIME t;\n[L81]  CALL  ConvertDays(__VERIFIER_nondet_uint(), &t)\n[L32]        int dayofweek, month, year;\n[L33]        UINT8 *month_tab;\n[L36]        dayofweek = GetDayOfWeek(days)\n[L38]        year = ORIGINYEAR\n       VAL   [dayofweek=3, days=4294967662, lpTime={27}, monthtable={1}, monthtable_leap={13}, year=1980]\nLoop:\n[L40]  COND TRUE   days > 365\n[L42]  CALL        IsLeapYear(year)\n[L17]              int Leap;\n[L19]              Leap = 0\n[L20]  COND TRUE   (Year % 4) == 0\n[L21]              Leap = 1\n[L22]  COND FALSE  !((Year % 100) == 0)\n[L27]              return (Leap);\n[L42]  RET         IsLeapYear(year)\n[L42]  COND TRUE   IsLeapYear(year)\n[L44]  COND FALSE  !(days > 366)\nEnd of lasso representation.",
+     "binary": null,
+     "runLabel": "ultimate",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": false
+    },
+    {
+     "tool": "ultimate",
+     "version": "Ultimate Automizer 0.3.1, build 35a84365",
+     "command": "Ultimate.py --spec termination.prp --architecture 64bit --file zune_fixed_term_ua.c",
+     "exit": 0,
+     "output": "Checking for termination\nUsing default analysis\nVersion 35a84365\nCalling Ultimate with: /usr/bin/java -Dosgi.configuration.area=ultimate/data/config -Xmx15G -Xms4m -jar ultimate/plugins/org.eclipse.equinox.launcher_1.6.800.v20240513-1750.jar -data @noDefault -ultimatedata ultimate/data -tc ultimate/config/AutomizerTermination.xml -i zune_fixed_term_ua.c -s ultimate/config/svcomp-Termination-64bit-Automizer_Default.epf --cacsl2boogietranslator.entry.function main --witnessprinter.witness.directory ultimate --witnessprinter.witness.filename witness --witnessprinter.write.witness.besides.input.file false --witnessprinter.graph.data.specification CHECK( init(main()), LTL(F end) )\n --witnessprinter.graph.data.producer Automizer --witnessprinter.graph.data.architecture 64bit --witnessprinter.graph.data.programhash 41e49b78fd267e588db4750976105140c13d54ad367da50cccf01835a7e93e2f\n...--- End real Ultimate output ---\n\nExecution finished normally\nUsing bit-precise analysis\nNo suitable file found in config dir ultimate/config using search string *Termination*64bit*_Bitvector*.epf\nNo suitable settings file found using Termination*64bit*_Bitvector\nERROR: UNSUPPORTED PROPERTY\nWriting output log to file Ultimate.log\nResult:\nUNKNOWN",
+     "binary": null,
+     "runLabel": "ultimate",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": true
+    },
+    {
+     "tool": "ultimate",
+     "version": "Ultimate Automizer 0.3.1, build 35a84365",
+     "command": "Ultimate.py --spec termination.prp --architecture 64bit --file zune_fixed_term_ua_int.c",
+     "exit": 0,
+     "output": "Checking for termination\nUsing default analysis\nVersion 35a84365\nCalling Ultimate with: /usr/bin/java -Dosgi.configuration.area=ultimate/data/config -Xmx15G -Xms4m -jar ultimate/plugins/org.eclipse.equinox.launcher_1.6.800.v20240513-1750.jar -data @noDefault -ultimatedata ultimate/data -tc ultimate/config/AutomizerTermination.xml -i zune_fixed_term_ua_int.c -s ultimate/config/svcomp-Termination-64bit-Automizer_Default.epf --cacsl2boogietranslator.entry.function main --witnessprinter.witness.directory ultimate --witnessprinter.witness.filename witness --witnessprinter.write.witness.besides.input.file false --witnessprinter.graph.data.specification CHECK( init(main()), LTL(F end) )\n --witnessprinter.graph.data.producer Automizer --witnessprinter.graph.data.architecture 64bit --witnessprinter.graph.data.programhash d39fb162e96a7ed660192a023b600038695203da4663a8f53ced25c3516a329c\n...--- End real Ultimate output ---\n\nExecution finished normally\nWriting output log to file Ultimate.log\nResult:\nTRUE",
+     "binary": null,
+     "runLabel": "ultimate",
+     "diagnostics": 0,
+     "linesInsideLoop": 0,
+     "mentionsTermination": true
+    }
+   ],
+   "sources": {
+    "zune_term.c": "\ntypedef int BOOL; typedef unsigned int UINT32; typedef unsigned char UINT8; typedef unsigned short WORD;\n#define TRUE 1\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n\n\n#define ORIGINYEAR 1980                  // the begin year\n#define MAXYEAR    (ORIGINYEAR + 100)    // the maxium year\n#define JAN1WEEK   2                     // Jan 1 1980 is a Tuesday\n#define GetDayOfWeek(X) (((X-1)+JAN1WEEK)%7)\n\nstatic const UINT8 monthtable[12] = {31,28,31,30,31,30,31,31,30,31,30,31};\nstatic const UINT8 monthtable_leap[12] = {31,29,31,30,31,30,31,31,30,31,30,31};\n\nstatic int IsLeapYear(int Year)\n{\n    int Leap;\n\n    Leap = 0;\n    if ((Year % 4) == 0) {\n        Leap = 1;\n        if ((Year % 100) == 0) {\n            Leap = (Year%400) ? 0 : 1;\n        }\n    }\n\n    return (Leap);\n}\n\nBOOL ConvertDays(UINT32 days, SYSTEMTIME* lpTime)\n{\n    int dayofweek, month, year;\n    UINT8 *month_tab;\n\n    //Calculate current day of the week\n    dayofweek = GetDayOfWeek(days);\n\n    year = ORIGINYEAR;\n\n    while (days > 365)\n    {\n        if (IsLeapYear(year))\n        {\n            if (days > 366)\n            {\n                days -= 366;\n                year += 1;\n            }\n        }\n        else\n        {\n            days -= 365;\n            year += 1;\n        }\n    }\n\n    // Determine whether it is a leap year\n    month_tab = (UINT8 *)((IsLeapYear(year))? monthtable_leap : monthtable);\n\n    for (month=0; month<12; month++)\n    {\n        if (days <= month_tab[month])\n            break;\n        days -= month_tab[month];\n    }\n\n    month += 1;\n\n    lpTime->wDay = days;\n    lpTime->wDayOfWeek = dayofweek;\n    lpTime->wMonth = month;\n    lpTime->wYear = year;\n\n    return TRUE;\n}\n\nextern unsigned int __VERIFIER_nondet_uint(void);\nint main(void)\n{\n    SYSTEMTIME t;\n    ConvertDays(__VERIFIER_nondet_uint(), &t);\n    return 0;\n}\n",
+    "zune_term_ua.c": "\ntypedef int BOOL; typedef unsigned int UINT32; typedef unsigned char UINT8; typedef unsigned short WORD;\n#define TRUE 1\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n\n\n#define ORIGINYEAR 1980                  // the begin year\n#define MAXYEAR    (ORIGINYEAR + 100)    // the maxium year\n#define JAN1WEEK   2                     // Jan 1 1980 is a Tuesday\n#define GetDayOfWeek(X) (((X-1)+JAN1WEEK)%7)\n\nstatic const UINT8 monthtable[12] = {31,28,31,30,31,30,31,31,30,31,30,31};\nstatic const UINT8 monthtable_leap[12] = {31,29,31,30,31,30,31,31,30,31,30,31};\n\nstatic int IsLeapYear(int Year)\n{\n    int Leap;\n\n    Leap = 0;\n    if ((Year % 4) == 0) {\n        Leap = 1;\n        if ((Year % 100) == 0) {\n            Leap = (Year%400) ? 0 : 1;\n        }\n    }\n\n    return (Leap);\n}\n\nBOOL ConvertDays(UINT32 days, SYSTEMTIME* lpTime)\n{\n    int dayofweek, month, year;\n    UINT8 *month_tab;\n\n    //Calculate current day of the week\n    dayofweek = GetDayOfWeek(days);\n\n    year = ORIGINYEAR;\n\n    while (days > 365)\n    {\n        if (IsLeapYear(year))\n        {\n            if (days > 366)\n            {\n                days -= 366;\n                year += 1;\n            }\n        }\n        else\n        {\n            days -= 365;\n            year += 1;\n        }\n    }\n\n    // Determine whether it is a leap year\n    if (IsLeapYear(year)) month_tab = (UINT8 *)monthtable_leap; else month_tab = (UINT8 *)monthtable;\n\n    for (month=0; month<12; month++)\n    {\n        if (days <= month_tab[month])\n            break;\n        days -= month_tab[month];\n    }\n\n    month += 1;\n\n    lpTime->wDay = days;\n    lpTime->wDayOfWeek = dayofweek;\n    lpTime->wMonth = month;\n    lpTime->wYear = year;\n\n    return TRUE;\n}\n\nextern unsigned int __VERIFIER_nondet_uint(void);\nint main(void)\n{\n    SYSTEMTIME t;\n    ConvertDays(__VERIFIER_nondet_uint(), &t);\n    return 0;\n}\n",
+    "zune_fixed_term_ua.c": "/* zune.c with the one-line fix, `else { break; }` after the inner test (4 lines added in\n * ConvertDays). Otherwise as below; the line numbers in this comment are zune.c's.\n *\n * ConvertDays from the Zune 30's real-time clock driver (Freescale MC13783 PMIC RTC, Windows CE),\n * as archived at https://web.archive.org/web/20090105101718/http://pastie.org/349916\n * Copied token for token from that file: the four #defines (lines 14-17), the month tables\n * (19-20), IsLeapYear (22-35) and ConvertDays (37-82). Added so it builds and runs here: the\n * includes, the Windows CE types and SYSTEMTIME (6-11), and main (84-91). */\n\ntypedef int BOOL; typedef unsigned int UINT32; typedef unsigned char UINT8; typedef unsigned short WORD;\n#define TRUE 1\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n\n\n#define ORIGINYEAR 1980                  // the begin year\n#define MAXYEAR    (ORIGINYEAR + 100)    // the maxium year\n#define JAN1WEEK   2                     // Jan 1 1980 is a Tuesday\n#define GetDayOfWeek(X) (((X-1)+JAN1WEEK)%7)\n\nstatic const UINT8 monthtable[12] = {31,28,31,30,31,30,31,31,30,31,30,31};\nstatic const UINT8 monthtable_leap[12] = {31,29,31,30,31,30,31,31,30,31,30,31};\n\nstatic int IsLeapYear(int Year)\n{\n    int Leap;\n\n    Leap = 0;\n    if ((Year % 4) == 0) {\n        Leap = 1;\n        if ((Year % 100) == 0) {\n            Leap = (Year%400) ? 0 : 1;\n        }\n    }\n\n    return (Leap);\n}\n\nBOOL ConvertDays(UINT32 days, SYSTEMTIME* lpTime)\n{\n    int dayofweek, month, year;\n    UINT8 *month_tab;\n\n    //Calculate current day of the week\n    dayofweek = GetDayOfWeek(days);\n\n    year = ORIGINYEAR;\n\n    while (days > 365)\n    {\n        if (IsLeapYear(year))\n        {\n            if (days > 366)\n            {\n                days -= 366;\n                year += 1;\n            }\n            else\n            {\n                break;\n            }\n        }\n        else\n        {\n            days -= 365;\n            year += 1;\n        }\n    }\n\n    // Determine whether it is a leap year\n    if (IsLeapYear(year)) month_tab = (UINT8 *)monthtable_leap; else month_tab = (UINT8 *)monthtable;\n\n    for (month=0; month<12; month++)\n    {\n        if (days <= month_tab[month])\n            break;\n        days -= month_tab[month];\n    }\n\n    month += 1;\n\n    lpTime->wDay = days;\n    lpTime->wDayOfWeek = dayofweek;\n    lpTime->wMonth = month;\n    lpTime->wYear = year;\n\n    return TRUE;\n}\n\nextern unsigned int __VERIFIER_nondet_uint(void);\nint main(void)\n{\n    SYSTEMTIME t;\n    ConvertDays(__VERIFIER_nondet_uint(), &t);\n    return 0;\n}\n",
+    "zune_fixed_term_ua_int.c": "/* zune.c with the one-line fix, `else { break; }` after the inner test (4 lines added in\n * ConvertDays). Otherwise as below; the line numbers in this comment are zune.c's.\n *\n * ConvertDays from the Zune 30's real-time clock driver (Freescale MC13783 PMIC RTC, Windows CE),\n * as archived at https://web.archive.org/web/20090105101718/http://pastie.org/349916\n * Copied token for token from that file: the four #defines (lines 14-17), the month tables\n * (19-20), IsLeapYear (22-35) and ConvertDays (37-82). Added so it builds and runs here: the\n * includes, the Windows CE types and SYSTEMTIME (6-11), and main (84-91). */\n\ntypedef int BOOL; typedef unsigned int UINT32; typedef unsigned char UINT8; typedef unsigned short WORD;\n#define TRUE 1\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n\n\n#define ORIGINYEAR 1980                  // the begin year\n#define MAXYEAR    (ORIGINYEAR + 100)    // the maxium year\n#define JAN1WEEK   2                     // Jan 1 1980 is a Tuesday\n#define GetDayOfWeek(X) (((X-1)+JAN1WEEK)%7)\n\nstatic const UINT8 monthtable[12] = {31,28,31,30,31,30,31,31,30,31,30,31};\nstatic const UINT8 monthtable_leap[12] = {31,29,31,30,31,30,31,31,30,31,30,31};\n\nstatic int IsLeapYear(int Year)\n{\n    int Leap;\n\n    Leap = 0;\n    if ((Year % 4) == 0) {\n        Leap = 1;\n        if ((Year % 100) == 0) {\n            Leap = (Year%400) ? 0 : 1;\n        }\n    }\n\n    return (Leap);\n}\n\nBOOL ConvertDays(int days, SYSTEMTIME* lpTime)\n{\n    int dayofweek, month, year;\n    UINT8 *month_tab;\n\n    //Calculate current day of the week\n    dayofweek = GetDayOfWeek(days);\n\n    year = ORIGINYEAR;\n\n    while (days > 365)\n    {\n        if (IsLeapYear(year))\n        {\n            if (days > 366)\n            {\n                days -= 366;\n                year += 1;\n            }\n            else\n            {\n                break;\n            }\n        }\n        else\n        {\n            days -= 365;\n            year += 1;\n        }\n    }\n\n    // Determine whether it is a leap year\n    if (IsLeapYear(year)) month_tab = (UINT8 *)monthtable_leap; else month_tab = (UINT8 *)monthtable;\n\n    for (month=0; month<12; month++)\n    {\n        if (days <= month_tab[month])\n            break;\n        days -= month_tab[month];\n    }\n\n    month += 1;\n\n    lpTime->wDay = days;\n    lpTime->wDayOfWeek = dayofweek;\n    lpTime->wMonth = month;\n    lpTime->wYear = year;\n\n    return TRUE;\n}\n\nextern int __VERIFIER_nondet_int(void);\nint main(void)\n{\n    SYSTEMTIME t;\n    int d = __VERIFIER_nondet_int();\n    if (d < 0) return 0;\n    ConvertDays(d, &t);\n    return 0;\n}\n"
+   },
+   "loops": {
+    "zune_term.c": [
+     40,
+     55
+    ],
+    "zune_term_ua.c": [
+     40,
+     55
+    ],
+    "zune_fixed_term_ua.c": [
+     48,
+     67
+    ],
+    "zune_fixed_term_ua_int.c": [
+     48,
+     67
+    ]
+   },
+   "runs": []
+  }
+ ],
+ "asm": {
+  "c": {
+   "source": "zune_fixed.c",
+   "sourceText": "/* zune.c with the one-line fix, `else { break; }` after the inner test (4 lines added in\n * ConvertDays). Otherwise as below; the line numbers in this comment are zune.c's.\n *\n * ConvertDays from the Zune 30's real-time clock driver (Freescale MC13783 PMIC RTC, Windows CE),\n * as archived at https://web.archive.org/web/20090105101718/http://pastie.org/349916\n * Copied token for token from that file: the four #defines (lines 14-17), the month tables\n * (19-20), IsLeapYear (22-35) and ConvertDays (37-82). Added so it builds and runs here: the\n * includes, the Windows CE types and SYSTEMTIME (6-11), and main (84-91). */\n#include <stdio.h>\n#include <stdlib.h>\n\ntypedef int BOOL; typedef unsigned int UINT32; typedef unsigned char UINT8; typedef unsigned short WORD;\n#define TRUE 1\ntypedef struct { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; } SYSTEMTIME;\n\n\n#define ORIGINYEAR 1980                  // the begin year\n#define MAXYEAR    (ORIGINYEAR + 100)    // the maxium year\n#define JAN1WEEK   2                     // Jan 1 1980 is a Tuesday\n#define GetDayOfWeek(X) (((X-1)+JAN1WEEK)%7)\n\nstatic const UINT8 monthtable[12] = {31,28,31,30,31,30,31,31,30,31,30,31};\nstatic const UINT8 monthtable_leap[12] = {31,29,31,30,31,30,31,31,30,31,30,31};\n\nstatic int IsLeapYear(int Year)\n{\n    int Leap;\n\n    Leap = 0;\n    if ((Year % 4) == 0) {\n        Leap = 1;\n        if ((Year % 100) == 0) {\n            Leap = (Year%400) ? 0 : 1;\n        }\n    }\n\n    return (Leap);\n}\n\nBOOL ConvertDays(UINT32 days, SYSTEMTIME* lpTime)\n{\n    int dayofweek, month, year;\n    UINT8 *month_tab;\n\n    //Calculate current day of the week\n    dayofweek = GetDayOfWeek(days);\n\n    year = ORIGINYEAR;\n\n    while (days > 365)\n    {\n        if (IsLeapYear(year))\n        {\n            if (days > 366)\n            {\n                days -= 366;\n                year += 1;\n            }\n            else\n            {\n                break;\n            }\n        }\n        else\n        {\n            days -= 365;\n            year += 1;\n        }\n    }\n\n    // Determine whether it is a leap year\n    month_tab = (UINT8 *)((IsLeapYear(year))? monthtable_leap : monthtable);\n\n    for (month=0; month<12; month++)\n    {\n        if (days <= month_tab[month])\n            break;\n        days -= month_tab[month];\n    }\n\n    month += 1;\n\n    lpTime->wDay = days;\n    lpTime->wDayOfWeek = dayofweek;\n    lpTime->wMonth = month;\n    lpTime->wYear = year;\n\n    return TRUE;\n}\n\nint main(int argc, char **argv)\n{\n    SYSTEMTIME t;\n    if (argc < 2) return 2;\n    ConvertDays((UINT32)strtoul(argv[1], 0, 10), &t);\n    printf(\"%04d-%02d-%02d\\n\", t.wYear, t.wMonth, t.wDay);\n    return 0;\n}\n",
+   "commands": [
+    "gcc -O2 -c -o zune_fixed_c.o zune_fixed.c",
+    "objdump -d --no-show-raw-insn zune_fixed_c.o"
+   ],
+   "function": "ConvertDays",
+   "listing": "   0:\tendbr64\n   4:\tlea    0x1(%rdi),%edx\n   7:\tmov    %edi,%eax\n   9:\tmov    %rsi,%r8\n   c:\tmov    %rdx,%rcx\n   f:\timul   $0x24924925,%rdx,%rdx\n  16:\tmov    %ecx,%r9d\n  19:\tshr    $0x20,%rdx\n  1d:\tsub    %edx,%r9d\n  20:\tshr    $1,%r9d\n  23:\tadd    %edx,%r9d\n  26:\tshr    $0x2,%r9d\n  2a:\tlea    0x0(,%r9,8),%edx\n  32:\tsub    %r9d,%edx\n  35:\tsub    %edx,%ecx\n  37:\tmov    %ecx,%r9d\n  3a:\tcmp    $0x16d,%edi\n  40:\tjbe    133 <ConvertDays+0x133>\n  46:\tmov    $0x7bd,%edx\n  4b:\tjmp    6c <ConvertDays+0x6c>\n  4d:\tnopl   (%rax)\n  50:\tror    $0x4,%esi\n  53:\tcmp    $0xa3d70a,%esi\n  59:\tjbe    8c <ConvertDays+0x8c>\n  5b:\tsub    $0x16d,%eax\n  60:\tmov    %edx,%edi\n  62:\tadd    $0x1,%edx\n  65:\tcmp    $0x16d,%eax\n  6a:\tjbe    a4 <ConvertDays+0xa4>\n  6c:\tlea    -0x1(%rdx),%ecx\n  6f:\ttest   $0x3,%cl\n  72:\tjne    5b <ConvertDays+0x5b>\n  74:\timul   $0xc28f5c29,%ecx,%esi\n  7a:\tmov    %ecx,%edi\n  7c:\tmov    %esi,%r10d\n  7f:\tror    $0x2,%r10d\n  83:\tcmp    $0x28f5c28,%r10d\n  8a:\tjbe    50 <ConvertDays+0x50>\n  8c:\tcmp    $0x16e,%eax\n  91:\tje     108 <ConvertDays+0x108>\n  93:\tsub    $0x16e,%eax\n  98:\tmov    %edx,%edi\n  9a:\tadd    $0x1,%edx\n  9d:\tcmp    $0x16d,%eax\n  a2:\tja     6c <ConvertDays+0x6c>\n  a4:\tmov    %edi,%ecx\n  a6:\ttest   $0x3,%dil\n  aa:\tje     108 <ConvertDays+0x108>\n  ac:\tlea    0x0(%rip),%r10        # b3 <ConvertDays+0xb3>\n  b3:\tmov    $0x1,%edx\n  b8:\tnopl   0x0(%rax,%rax,1)\n  c0:\tmovzbl -0x1(%r10,%rdx,1),%esi\n  c6:\tcmp    %eax,%esi\n  c8:\tjae    d6 <ConvertDays+0xd6>\n  ca:\tadd    $0x1,%rdx\n  ce:\tsub    %esi,%eax\n  d0:\tcmp    $0xd,%rdx\n  d4:\tjne    c0 <ConvertDays+0xc0>\n  d6:\tmovzwl %ax,%eax\n  d9:\tmovzwl %r9w,%r9d\n  dd:\tmovzwl %dx,%edx\n  e0:\tmovzwl %cx,%ecx\n  e3:\tshl    $0x10,%rax\n  e7:\tor     %r9,%rax\n  ea:\tshl    $0x10,%rax\n  ee:\tor     %rdx,%rax\n  f1:\tshl    $0x10,%rax\n  f5:\tor     %rcx,%rax\n  f8:\tmov    %rax,(%r8)\n  fb:\tmov    $0x1,%eax\n 100:\tret\n 101:\tnopl   0x0(%rax)\n 108:\timul   $0xc28f5c29,%edi,%edi\n 10e:\tlea    0x0(%rip),%r10        # 115 <ConvertDays+0x115>\n 115:\tmov    %edi,%edx\n 117:\tror    $0x2,%edx\n 11a:\tcmp    $0x28f5c28,%edx\n 120:\tja     b3 <ConvertDays+0xb3>\n 122:\tror    $0x4,%edi\n 125:\tcmp    $0xa3d70a,%edi\n 12b:\tja     ac <ConvertDays+0xac>\n 131:\tjmp    b3 <ConvertDays+0xb3>\n 133:\tmov    $0x7bc,%ecx\n 138:\tlea    0x0(%rip),%r10        # 13f <ConvertDays+0x13f>\n 13f:\tjmp    b3 <ConvertDays+0xb3>"
+  },
+  "lain": {
+   "source": "zune_fixed.ln",
+   "commands": [
+    "lain zune_fixed.ln -o zune_lain.c",
+    "gcc -O2 -c -o zune_lain.o zune_lain.c",
+    "objdump -d --no-show-raw-insn zune_lain.o"
+   ],
+   "function": "zune_fixed_convert_days",
+   "listing": "  40:\tendbr64\n  44:\tsub    $0x28,%rsp\n  48:\tmov    %edi,%eax\n  4a:\tmov    %rsi,%r9\n  4d:\tmov    %fs:0x28,%rdx\n  56:\tmov    %rdx,0x18(%rsp)\n  5b:\txor    %edx,%edx\n  5d:\tlea    0x1(%rdi),%edx\n  60:\tmov    %rdx,%rcx\n  63:\timul   $0x24924925,%rdx,%rdx\n  6a:\tmov    %ecx,%r8d\n  6d:\tshr    $0x20,%rdx\n  71:\tsub    %edx,%r8d\n  74:\tshr    $1,%r8d\n  77:\tadd    %edx,%r8d\n  7a:\tshr    $0x2,%r8d\n  7e:\tlea    0x0(,%r8,8),%edx\n  86:\tsub    %r8d,%edx\n  89:\tsub    %edx,%ecx\n  8b:\tmov    $0x7bd,%edx\n  90:\tmov    %ecx,%r8d\n  93:\tcmp    $0x16d,%edi\n  99:\tja     bc <zune_fixed_convert_days+0x7c>\n  9b:\tjmp    1b2 <zune_fixed_convert_days+0x172>\n  a0:\tror    $0x4,%ecx\n  a3:\tcmp    $0xa3d70a,%ecx\n  a9:\tjbe    df <zune_fixed_convert_days+0x9f>\n  ab:\tsub    $0x16d,%eax\n  b0:\tmov    %edx,%esi\n  b2:\tadd    $0x1,%edx\n  b5:\tcmp    $0x16d,%eax\n  ba:\tjbe    fb <zune_fixed_convert_days+0xbb>\n  bc:\tlea    -0x1(%rdx),%ecx\n  bf:\ttest   $0x3,%cl\n  c2:\tjne    ab <zune_fixed_convert_days+0x6b>\n  c4:\tmov    %ecx,%esi\n  c6:\timul   $0xc28f5c29,%ecx,%ecx\n  cc:\tadd    $0x51eb850,%ecx\n  d2:\tmov    %ecx,%edi\n  d4:\tror    $0x2,%edi\n  d7:\tcmp    $0x28f5c28,%edi\n  dd:\tjbe    a0 <zune_fixed_convert_days+0x60>\n  df:\tcmp    $0x16e,%eax\n  e4:\tje     168 <zune_fixed_convert_days+0x128>\n  ea:\tsub    $0x16e,%eax\n  ef:\tmov    %edx,%esi\n  f1:\tadd    $0x1,%edx\n  f4:\tcmp    $0x16d,%eax\n  f9:\tja     bc <zune_fixed_convert_days+0x7c>\n  fb:\tmov    0x0(%rip),%rdx        # 102 <zune_fixed_convert_days+0xc2>\n 102:\tmovl   $0x1f1e1f1e,0x10(%rsp)\n 10a:\tmov    %rdx,0x8(%rsp)\n 10f:\ttest   $0x3,%sil\n 113:\tje     17c <zune_fixed_convert_days+0x13c>\n 115:\txor    %ecx,%ecx\n 117:\tlea    0x8(%rsp),%r10\n 11c:\tnopl   0x0(%rax)\n 120:\tmovzbl (%r10,%rcx,1),%edi\n 125:\tadd    $0x1,%rcx\n 129:\tcmp    %eax,%edi\n 12b:\tjae    13a <zune_fixed_convert_days+0xfa>\n 12d:\tsub    %edi,%eax\n 12f:\tcmp    $0xc,%rcx\n 133:\tjne    120 <zune_fixed_convert_days+0xe0>\n 135:\tmov    $0xd,%ecx\n 13a:\tmov    %eax,0xc(%r9)\n 13e:\tmov    %r8d,0x8(%r9)\n 142:\tmov    %ecx,0x4(%r9)\n 146:\tmov    %esi,(%r9)\n 149:\tmov    0x18(%rsp),%rax\n 14e:\tsub    %fs:0x28,%rax\n 157:\tjne    1cd <zune_fixed_convert_days+0x18d>\n 159:\tmov    $0x1,%eax\n 15e:\tadd    $0x28,%rsp\n 162:\tret\n 163:\tnopl   0x0(%rax,%rax,1)\n 168:\tmov    0x0(%rip),%rdx        # 16f <zune_fixed_convert_days+0x12f>\n 16f:\tmovl   $0x1f1e1f1e,0x10(%rsp)\n 177:\tmov    %rdx,0x8(%rsp)\n 17c:\timul   $0xc28f5c29,%esi,%edx\n 182:\tadd    $0x51eb850,%edx\n 188:\tmov    %edx,%ecx\n 18a:\tror    $0x2,%ecx\n 18d:\tcmp    $0x28f5c28,%ecx\n 193:\tja     1a8 <zune_fixed_convert_days+0x168>\n 195:\tror    $0x4,%edx\n 198:\tcmp    $0xa3d70a,%edx\n 19e:\tja     115 <zune_fixed_convert_days+0xd5>\n 1a4:\tnopl   0x0(%rax)\n 1a8:\tmovb   $0x1d,0x9(%rsp)\n 1ad:\tjmp    115 <zune_fixed_convert_days+0xd5>\n 1b2:\tmov    0x0(%rip),%rdx        # 1b9 <zune_fixed_convert_days+0x179>\n 1b9:\tmovl   $0x1f1e1f1e,0x10(%rsp)\n 1c1:\tmov    $0x7bc,%esi\n 1c6:\tmov    %rdx,0x8(%rsp)\n 1cb:\tjmp    1a8 <zune_fixed_convert_days+0x168>\n 1cd:\tcall   1d2 <zune_fixed_convert_days+0x192>"
+  },
+  "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.42"
+ }
+}

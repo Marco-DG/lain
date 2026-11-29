@@ -1,0 +1,308 @@
+{
+ "_note": "The Zune post as an ordered list. Text items (title, h2, p) are edited with ?edit=1 on `npm run dev`; the others are fixed parts of the page. {name} is filled from the generated data; `code` and [text](url) are formatted.",
+ "items": [
+  {
+   "t": "title",
+   "text": "The 2008 Microsoft Zune Bug, the Halting Problem & How Lain Proves Termination"
+  },
+  {
+   "t": "p",
+   "text": "Shortly after midnight Pacific time on 31 December 2008, all first-generation Microsoft 30 GB Zune and Toshiba Gigabeat S music players, whether they were sitting idle or in the middle of playing a song, began restarting and locking up at their boot screens."
+  },
+  {
+   "t": "p",
+   "text": "Microsoft's official response was to let the battery run out of power and recharge it on January 1, 2009. The reasons for such a bizarre bug and remedy were hidden in a few lines of the Zune's Freescale MC13783 real-time clock driver."
+  },
+  {
+   "t": "sources"
+  },
+  {
+   "t": "h2",
+   "text": "The loop"
+  },
+  {
+   "t": "p",
+   "text": "The Zune's clock chip keeps the date and time as two counts, the days since January 1st 1980 and the seconds since midnight. To get the current date, the driver's ConvertDays() function keeps subtracting 365 (or 366) days for each year from the \"days\" count, and adding a year to the \"year\" count."
+  },
+  {
+   "t": "c_loop"
+  },
+  {
+   "t": "p",
+   "text": "On December 31, 2008, the \"days\" count began at 10,593, and the loop counted it down until it stood at exactly 366."
+  },
+  {
+   "t": "p",
+   "text": "As \"days > 365\" holds, the loop goes around.\nAs \"IsLeapYear(2008)\" holds and \"days > 366\" does not, neither branch runs, nothing changes, the loop goes around again."
+  },
+  {
+   "t": "p",
+   "text": "The Zune hung on an infinite loop until its battery ran out. Once it was recharged on January 1, it read an updated \"days\" count, allowing the loop to end normally."
+  },
+  {
+   "t": "h2",
+   "text": "The compiler"
+  },
+  {
+   "t": "p",
+   "text": "Let's compile the same code with today's C, C++ and Rust compilers, with optimization and every warning enabled, and run it on December 31, 2008."
+  },
+  {
+   "t": "compiler_results"
+  },
+  {
+   "t": "p",
+   "text": "None of them warns about the loop, and every binary hangs. General-purpose static analyzers miss it too; only a dedicated termination prover, Ultimate Automizer, flags the loop:"
+  },
+  {
+   "t": "analyzer_results"
+  },
+  {
+   "t": "command_explorer"
+  },
+  {
+   "t": "h2",
+   "text": "The halting problem"
+  },
+  {
+   "t": "p",
+   "text": "In 1936, Alan Turing proved that no single program can decide, for every program, whether it will terminate. A compiler, however, does not need to solve the general halting problem. It can require every loop to have a proof of termination, and refuse any loop for which no proof is found."
+  },
+  {
+   "t": "p",
+   "text": "The standard proof method rests on a simple property of the whole numbers 0, 1, 2, and so on: a sequence of whole numbers cannot go down forever. If we can attach to a loop a whole number computed from its variables that is at least 0 whenever a lap begins, and drops by at least 1 on every lap, the loop must stop after finitely many laps. Today that quantity is called a \"termination measure\" or a \"ranking function\"."
+  },
+  {
+   "t": "p",
+   "text": "Turing introduced the idea in June 1949 in a three-page talk at Cambridge, \"Checking a Large Routine\". To verify that a program comes to an end, he wrote, the checker should be given \"a quantity which is asserted to decrease continually and vanish when the machine stops\". Robert Floyd generalized the method to flowcharts in 1967, and in 1975 Edsger Dijkstra called the integer quantity the \"variant function\" and made it part of the proof rule of a loop."
+  },
+  {
+   "t": "p",
+   "text": "The Zune's loop has no such measure. While \"days\" drops on two of the three paths through the loop body, it stays unchanged on the third, during a leap year when \"days\" is 366."
+  },
+  {
+   "t": "h2",
+   "text": "Lain"
+  },
+  {
+   "t": "p",
+   "text": "In my own language, Lain, termination is required by default for every function unless its signature says `effects diverge`. The compiler automatically infers and checks the termination measure before accepting the program. Here is the Zune loop in Lain."
+  },
+  {
+   "t": "lain_loop",
+   "name": "zune.ln"
+  },
+  {
+   "t": "p",
+   "text": "The Lain compiler refuses it."
+  },
+  {
+   "t": "lain_step",
+   "name": "0"
+  },
+  {
+   "t": "figure",
+   "name": "cfg_refused",
+   "caption": "The loop in Lain's visual debugger. The path bb4, bb8, bb5, back to bb1 changes nothing. The red blocks are the \"year\" increments, refused because an unbounded loop cannot prove that year + 1 never overflows."
+  },
+  {
+   "t": "p",
+   "text": "The fix is one `else { break }`."
+  },
+  {
+   "t": "lain_loop",
+   "name": "zune_fixed.ln"
+  },
+  {
+   "t": "lain_step",
+   "name": "1"
+  },
+  {
+   "t": "figure",
+   "name": "cfg_fixed",
+   "caption": "Fixed. bb4 now leaves the loop through bb9, and every block in the control-flow graph is proved green."
+  },
+  {
+   "t": "p",
+   "text": "Lain accepts the fixed program, and December 31, 2008 comes out right."
+  },
+  {
+   "t": "lain_runs"
+  },
+  {
+   "t": "p",
+   "text": "Because the check happens at compile time, it adds zero instructions at run time."
+  },
+  {
+   "t": "h2",
+   "text": "Step 1. From source code to loop paths and transition equations"
+  },
+  {
+   "t": "p",
+   "text": "How does Lain turn those eleven lines of source code into a mathematical proof of termination? The compiler does not read nested `if` and `else` braces the way a human does. First, it lowers the function into a control-flow graph of basic blocks (`bb1`, `bb2`, `bb4`, `bb6`, `bb7`, `bb8`), the same blocks shown by the visual debugger above. The loop test is `bb1` (`while days > 365`). One lap of the loop is any route that leaves `bb1` when `days > 365` is true and comes back to `bb1`."
+  },
+  {
+   "t": "p",
+   "text": "Next, the compiler translates each route from `bb1` back to `bb1` into linear algebra. In code, a statement like `days = days - 365` overwrites the variable `days` in place. In algebra, writing `days = days - 365` would be a contradiction (`0 = -365`). To express one lap as a system of equations, the compiler gives each variable two distinct names:"
+  },
+  {
+   "t": "code",
+   "text": "days,  year   =  the values at the start of the lap (at bb1)\ndays', year'  =  the values at the end of the lap   (upon returning to bb1)"
+  },
+  {
+   "t": "p",
+   "text": "With those two names, every statement along a path becomes a linear constraint:"
+  },
+  {
+   "t": "code",
+   "text": "1. A branch condition becomes an inequality on the starting values:\n   passing `while days > 365` on whole numbers means:        days >= 366\n   passing `if days > 366` means:                            days >= 367\n   taking the false branch of `if days > 366` means:         days <= 366\n\n2. An assignment links the ending value to the starting value:\n   `days = days - 365` becomes the linear equation:          days' = days - 365\n   `year = year + 1` becomes the linear equation:            year' = year + 1\n   if a path never writes to `days`, its value is unchanged: days' = days"
+  },
+  {
+   "t": "p",
+   "text": "Those inequalities and equations together are called the path's transition equations. The animation below steps through the Zune loop's three routes from `bb1` back to `bb1`, showing for each route the highlighted source lines on the left, the active basic blocks in the middle, and the resulting transition equations on the right."
+  },
+  {
+   "t": "figure",
+   "name": "anim_code_to_paths",
+   "caption": "Breaking the Zune loop into its three routes from bb1 back to bb1 and extracting each route's linear transition equations. On Path 3 (leap year with days = 366), no assignment runs, so days' = days and year' = year. Adding else { break } redirects Path 3 out of the loop to bb3."
+  },
+  {
+   "t": "h2",
+   "text": "Step 2. Searching for a ranking function (Farkas' lemma)"
+  },
+  {
+   "t": "p",
+   "text": "Once every route from `bb1` back to `bb1` is written as a linear system in `(days, year, days', year')`, the compiler searches for a linear ranking function:"
+  },
+  {
+   "t": "code",
+   "text": "f(days, year)  =  c1 * days  +  c2 * year  +  c0"
+  },
+  {
+   "t": "p",
+   "text": "To prove that the loop stops, the numbers `c1, c2, c0` must satisfy Dijkstra's two proof obligations on every route back to `bb1`:"
+  },
+  {
+   "t": "code",
+   "text": "rank.fall  :  f(days', year') - f(days, year) <= -1    (the measure drops by at least 1 on every lap)\nrank.bound :  f(days, year) >= 0                       (the measure is at least 0 when the lap starts)"
+  },
+  {
+   "t": "p",
+   "text": "Notice what happens when we expand the change `Δf = f(days', year') - f(days, year)`. The constant `c0` cancels out immediately, leaving a linear combination of the net changes `days' - days` and `year' - year` from Step 1:"
+  },
+  {
+   "t": "figure",
+   "name": "fig_step3_farkas",
+   "caption": "Testing the candidate measure f(days, year) = c1·days + c2·year + c0 on the three routes of the Zune loop. Path 1 and Path 2 are satisfied by c1 = 1, c2 = 0 (Δf = -365 and -366), whereas Path 3 forces 0 <= -1 for every choice of (c1, c2)."
+  },
+  {
+   "t": "p",
+   "text": "Andreas Podelski and Andrey Rybalchenko showed in 2004 that finding `(c1, c2, c0)` across all linear paths is a linear programming problem, via Farkas' lemma. On the original Zune loop, Path 3 substitutes `days' - days = 0` and `year' - year = 0` into `Δf <= -1`, which collapses to `0 <= -1`. Because `0 <= -1` has no solution for any `(c1, c2)`, no linear ranking function exists."
+  },
+  {
+   "t": "p",
+   "text": "When we add `else { break }`, Path 3 jumps to `bb9 -> bb3` and leaves the loop instead of returning to `bb1`. Only Path 1 and Path 2 remain as loop back-edges, and the linear program immediately finds a valid ranking function."
+  },
+  {
+   "t": "figure",
+   "name": "fig_zune_cfg",
+   "caption": "Side-by-side control-flow graphs of the original loop (a) and the fixed loop (b). Removing the red back-edge from bb8 to bb1 leaves only back-edges where days drops by at least 365 and year rises by 1."
+  },
+  {
+   "t": "p",
+   "text": "Lain includes two termination engines: an abstract-interpretation range analysis (`src/analysis/vra.h`, selectable with `--judge=vra`) that checks whether a loop counter approaches its guard bound on every back-edge path, and the certificate-producing judge (`src/judge/`), which has been the default since October 2026. When a loop needs more than one linear formula, the judge also searches for multi-dimensional lexicographic tuples compared in dictionary order (Alias, Darte, Feautrier, and Gonnord, 2010), such as `<m, n>` for Ackermann's function, as well as disjunctive transition invariants and bounded unrollings. Here are the classic termination benchmarks run through both engines:"
+  },
+  {
+   "t": "engines_table"
+  },
+  {
+   "t": "p",
+   "text": "Every program in the table that can hang is refused. Podelski and Rybalchenko's loop `while x >= 0 { x = -2 * x + 10 }` has no single-step linear measure (from `x = 3` it oscillates `3, 4, 2, 6, -2`), so the range analysis refuses it, whereas the judge proves it by certifying a bounded unrolling (`rank.unroll`). A refusal means the compiler found no proof, not necessarily that the program runs forever: nobody knows whether the Collatz recurrence stops for every positive input, so Lain refuses it too unless the programmer marks it `effects diverge`."
+  },
+  {
+   "t": "h2",
+   "text": "Step 3. Loop invariants and why the red blocks turn green"
+  },
+  {
+   "t": "p",
+   "text": "Look back at the two control-flow graphs from Lain's visual debugger in the `Lain` section. In the refused graph, blocks `bb6` and `bb7` are red because both contain `year = year + 1`, and Lain checks integer overflow at compile time: every addition on an `i32` owes a proof that the result cannot exceed `2,147,483,647`. In an unbounded loop, `year` could be incremented any number of times. Once `else { break }` fixes the loop, how does the compiler prove that `year + 1` never overflows?"
+  },
+  {
+   "t": "p",
+   "text": "It synthesizes a loop invariant, a linear inequality that holds when entering `bb1` and stays true after every lap. Look at what happens to the weighted sum `365 * year + days` on Path 1 and Path 2:"
+  },
+  {
+   "t": "code",
+   "text": "At loop entry (bb0 -> bb1):\n  year = 1980,  days = days0 <= 4,294,967,295 (the u32 maximum)\n  365 * year + days  <=  365 * 1980 + 4,294,967,295  =  4,295,689,995\n\nOn Path 1 (days' = days - 365, year' = year + 1):\n  (365 * year' + days') - (365 * year + days)  =  365 * (+1) + (-365)  =   0\n\nOn Path 2 (days' = days - 366, year' = year + 1):\n  (365 * year' + days') - (365 * year + days)  =  365 * (+1) + (-366)  =  -1"
+  },
+  {
+   "t": "figure",
+   "name": "fig_zune_geometry",
+   "caption": "Geometry of the Zune loop in the (year, days) plane. Every lap along Path 1 (+1, -365) or Path 2 (+1, -366) moves down and right at or below the invariant line 365·year + days <= 365(1980) + days0. Because days >= 366 inside the loop, year can never exceed 11,769,012."
+  },
+  {
+   "t": "p",
+   "text": "Because `365 * year + days` starts at most at `4,295,689,995` and changes by `0` or `-1` on every lap, it can never exceed `4,295,689,995`. The finder discovers this invariant automatically using the Houdini fixpoint algorithm (Flanagan and Leino, 2001): it proposes candidate linear bounds from the loop's transitions and repeatedly discards any candidate that fails the kernel check. Together with the loop guard `days >= 366`, the invariant caps `year` at `11,769,012` and `year + 1` at `11,769,013`, which is far below `2,147,483,647`. That same ceiling gives the judge its ranking function `11769013 - year` and turns both `bb6` and `bb7` green."
+  },
+  {
+   "t": "h2",
+   "text": "Step 4. Separating search from checking: certificates and the 398-line kernel"
+  },
+  {
+   "t": "p",
+   "text": "A termination and invariant prover is a complex piece of software: Lain's finder and linear-arithmetic solver span about 8,000 lines of C. Why should anyone trust that an 8,000-line heuristic search has no bugs? The answer, following Turing (1949) and George Necula's Proof-Carrying Code (1997), is that Lain does not trust the search at all."
+  },
+  {
+   "t": "p",
+   "text": "Every invariant and ranking function proposed by the finder is handed to a small, isolated proof checker: a 398-line kernel (`src/judge/kernel.h`). For each obligation, the solver must write a certificate consisting of non-negative integer multipliers `λ_i` for the hypotheses and the negated goal. The 398-line kernel performs zero search: it multiplies each inequality by its weight in 512-bit exact integer arithmetic, sums them up, and verifies that every variable cancels to `0` and the remaining constant is negative (`0 <= -c`)."
+  },
+  {
+   "t": "figure",
+   "name": "anim_step4_kernel",
+   "caption": "How the 398-line kernel verifies year' = year + 1 <= 2,147,483,647 at bb6. Multiplying the four rows by the certificate weights (365, 1, 1, 365) and adding them cancels year', year, and days to zero, leaving 0 <= -779,534,541,705."
+  },
+  {
+   "t": "year_proof"
+  },
+  {
+   "t": "p",
+   "text": "If the 8,000-line finder or solver ever makes a mistake, the variables fail to cancel in the 398-line kernel and the compiler rejects the proof. A bug in the search can only cause a false refusal; it can never cause the compiler to accept an unproved loop."
+  },
+  {
+   "t": "h2",
+   "text": "Step 5. Proving that a loop never ends: fixed points and the IR interpreter"
+  },
+  {
+   "t": "p",
+   "text": "When Lain refuses the buggy Zune loop, the last line of `[E011]` prints a concrete input on which the loop runs forever:"
+  },
+  {
+   "t": "code",
+   "text": "this loop never ends for convert_days(366, t), with t zeroed: at line 28, days = 366 and year = 1980 come back after every lap"
+  },
+  {
+   "t": "p",
+   "text": "How does the compiler find that input and verify that it truly hangs? Failing to find a ranking function does not prove non-termination on its own, because a terminating loop might simply lack a linear measure. To claim that a loop never ends, the compiler must exhibit an actual infinite execution. Lain does this in two phases, once again separating proposing from checking:"
+  },
+  {
+   "t": "figure",
+   "name": "anim_step5_witness",
+   "caption": "Finding and confirming the non-termination witness. First, adding the fixed-point equation (days' = days, year' = year) to Path 3 yields the unique solution days0 = 366. Second, the IR interpreter runs convert_days(366, t) and confirms that the state snapshot at bb1 repeats identically after one lap."
+  },
+  {
+   "t": "p",
+   "text": "First, for each route from `bb1` back to `bb1`, the finder asks the linear solver for a fixed point: an input that reaches `bb1` and completes one lap ending in the exact same state (`days' = days` and `year' = year`, Leike and Heizmann, 2016). On Path 3 of the Zune loop, the branch guards `days >= 366` and `days <= 366` immediately pin `days0 = 366` at the initial year `1980`."
+  },
+  {
+   "t": "p",
+   "text": "Second, the compiler does not trust the solver's candidate input on its own, because the linear transition equations do not model what the function call `is_leap_year(year)` returns. Instead, Lain executes `convert_days(366, t)` inside its intermediate-representation interpreter (`ir_interpret_witness`). At every visit to the loop header `bb1`, the interpreter records a byte-for-byte snapshot of all live variables and reachable memory. On arrival at `bb1` (Lap 0), the snapshot is `(days = 366, year = 1980)`. One lap later, `is_leap_year(1980)` returns `true`, `366 > 366` evaluates to `false`, and execution returns to `bb1` (Lap 1) with the identical snapshot `(days = 366, year = 1980)`. Because the program is deterministic, a repeated snapshot proves that the loop will repeat the exact same lap forever."
+  },
+  {
+   "t": "h2",
+   "text": "Sources"
+  },
+  {
+   "t": "sources_list"
+  }
+ ]
+}
