@@ -1,0 +1,18 @@
+// LAINFLAGS: --judge=vra
+// EXPECT: [E085]
+// The same unreplayed store under the range analysis as the authority: a[1] was "at most 2", so
+// `t[a[1] + 1]` on a 4-element table was PROVEN in bounds, and at run time it read index 13. The
+// judge (the default) never trusted the range and refused it; element ranges now see `r + 10`.
+func pick(c bool) i32 {
+    var t u8[4] = [0, 0, 0, 0]
+    var r u32 = 1
+    if c { r = 2 }
+    r = r + 10
+    var a u32[2]
+    a[0] = r
+    a[1] = r
+    return t[a[1] as usize + 1] as i32
+}
+func main() i32 {
+    return pick(true)
+}

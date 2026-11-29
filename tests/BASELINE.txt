@@ -3523,6 +3523,10 @@ ty=Slice_i32 scalar
 rc=0
 out=
 at=const 4
+### tests/vra/element_range_scalar_store_replayed_pass.ln
+rc=0
+out=
+at=const 2
 ### tests/vra/element_range_subslice_pass.ln
 rc=0
 out=

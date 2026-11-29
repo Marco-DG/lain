@@ -629,6 +629,43 @@ static int  vra_seed_dim = 0;
 // The round writes what it establishes into (olo, ohi, oknown); a source cell's range is read from
 // V's arrays. The analysis passes V's own arrays. The certificate check (C.3a) passes scratch ones,
 // so what the stores establish is compared with what the certificate states.
+// One store of pass 1 below: join its value into its array cell's element range, or mark the
+// cell unknown. `Wv` is the replayed state just before the store (when `replay`).
+static void vra_seed_store(Vra *V, Octagon *Wv, IrInstr *ins, bool replay, int n,
+                           int64_t *lo, int64_t *hi, bool *ok, bool *seen) {
+    if (ins->n_operands < 2) return;
+    int cell = vra_array_root(V, ins->operands[0]->id);
+    if (cell < 0) return;
+    seen[cell] = true;
+    int sv = ins->operands[1]->id;
+    if (sv<0 || sv>=n) { ok[cell] = false; return; }
+    int64_t vlo, vhi;
+    if (V->cknown[sv]) { vlo = vhi = V->cval[sv]; }
+    else {
+        // ★ A COPY IS NOT AN UNKNOWN STORE. `var a i32[4] = b` lowers to an
+        // element-wise `store(a[q], load(b[q]))`, so every stored value is a LOAD and
+        // the constant test rejected all of them — the copy lost what the SOURCE was
+        // known to hold, while reading `b` directly still proved. The loaded value is
+        // one of the source cell's values, so the source's own element join bounds it.
+        // Sound because that join is over every store to the source anywhere in the
+        // function, and a cell that escapes has already been dropped below.
+        IrInstr *sd = V->def[sv];
+        int scell = (sd && sd->op==IR_LOAD && sd->n_operands>=1)
+                  ? vra_array_root(V, sd->operands[0]->id) : -1;
+        if (scell < 0 || scell >= n || scell == cell || !V->elem_known[scell]) {
+            // C14: ask the converged state what this value can be.
+            int64_t rlo, rhi;
+            if (!replay || !V->val[sv]) { ok[cell] = false; return; }
+            vra_range(V, Wv, V->val[sv], &rlo, &rhi);
+            if (rlo > rhi) { ok[cell] = false; return; }
+            vlo = rlo; vhi = rhi;
+        } else {
+            vlo = V->elem_lo[scell]; vhi = V->elem_hi[scell];
+        }
+    }
+    if (vlo < lo[cell]) lo[cell] = vlo;
+    if (vhi > hi[cell]) hi[cell] = vhi;
+}
 static void vra_seed_element_ranges_round_to(Vra *V, int64_t *olo, int64_t *ohi, bool *oknown) {
     int n = V->nvar;
     int64_t *lo = malloc((size_t)n*sizeof(int64_t)), *hi = malloc((size_t)n*sizeof(int64_t));
@@ -648,40 +685,15 @@ static void vra_seed_element_ranges_round_to(Vra *V, int64_t *olo, int64_t *ohi,
         if (replay) { vra_in_load(V, b->id, Wm); oct_set_clean(&Wv, V->inclosed && V->inclosed[b->id]); oct_close(&Wv); }
         for (IrInstr *ins=b->instrs; ins; ins=ins->next) {
             if (replay && ins->op != IR_STORE) vra_transfer_instr(V, &Wv, ins);
-            if (ins->op != IR_STORE || ins->n_operands < 2) {
-                continue;
-            }
-            int cell = vra_array_root(V, ins->operands[0]->id);
-            if (cell < 0) continue;
-            seen[cell] = true;
-            int sv = ins->operands[1]->id;
-            if (sv<0 || sv>=n) { ok[cell] = false; continue; }
-            int64_t vlo, vhi;
-            if (V->cknown[sv]) { vlo = vhi = V->cval[sv]; }
-            else {
-                // ★ A COPY IS NOT AN UNKNOWN STORE. `var a i32[4] = b` lowers to an
-                // element-wise `store(a[q], load(b[q]))`, so every stored value is a LOAD and
-                // the constant test rejected all of them — the copy lost what the SOURCE was
-                // known to hold, while reading `b` directly still proved. The loaded value is
-                // one of the source cell's values, so the source's own element join bounds it.
-                // Sound because that join is over every store to the source anywhere in the
-                // function, and a cell that escapes has already been dropped below.
-                IrInstr *sd = V->def[sv];
-                int scell = (sd && sd->op==IR_LOAD && sd->n_operands>=1)
-                          ? vra_array_root(V, sd->operands[0]->id) : -1;
-                if (scell < 0 || scell >= n || scell == cell || !V->elem_known[scell]) {
-                    // C14: ask the converged state what this value can be.
-                    int64_t rlo, rhi;
-                    if (!replay || !V->val[sv]) { ok[cell] = false; continue; }
-                    vra_range(V, &Wv, V->val[sv], &rlo, &rhi);
-                    if (rlo > rhi) { ok[cell] = false; continue; }
-                    vlo = rlo; vhi = rhi;
-                } else {
-                    vlo = V->elem_lo[scell]; vhi = V->elem_hi[scell];
-                }
-            }
-            if (vlo < lo[cell]) lo[cell] = vlo;
-            if (vhi > hi[cell]) hi[cell] = vhi;
+            if (ins->op != IR_STORE) continue;
+            // ★ EVERY STORE IS REPLAYED, after its value is read. The store handling used to sit
+            // inline here, and every way it gave up (a store to no array, such as a scalar's
+            // `run = run +% 1`, an unknown value) was a `continue` that skipped the replay at
+            // the bottom: the replayed state kept the cell's value from the block's ENTRY.
+            // `r = r + 10; a[0] = r` after `if c { r = 2 }` read r as [1, 2], a[0] was "at most
+            // 2", and a branch the program takes was dead to the analysis (`--check-invariants`
+            // INVARIANT VIOLATED; under --judge=vra, index 13 of a 4-element table was proven).
+            vra_seed_store(V, &Wv, ins, replay, n, lo, hi, ok, seen);
             if (replay) vra_transfer_instr(V, &Wv, ins);   // the store itself, after reading it
         }
     }

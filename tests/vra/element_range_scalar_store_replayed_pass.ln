@@ -1,0 +1,18 @@
+// An array's element range is the join of the values stored into it, read at each store from the
+// converged state replayed through the block. Only array stores were replayed: `r = r + 10` was
+// skipped, so `a[0] = r` read r as [1, 2], its value at the block's entry, and `a[0] > 5` (12 at
+// run time) was a branch the analysis thought dead. interp_gate's --check-invariants reported
+// INVARIANT VIOLATED here; element_range_scalar_store_replayed_fail.ln is what it let through.
+func pick(c bool) i32 {
+    var r u32 = 1
+    if c { r = 2 }
+    r = r + 10
+    var a u32[2]
+    a[0] = r
+    a[1] = r
+    if a[0] > 5 { return 0 }
+    return 1
+}
+func main() i32 {
+    return pick(true)
+}
