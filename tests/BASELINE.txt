@@ -2106,6 +2106,10 @@ at=nonnull 8
 ### tests/trust/judge_one_case_pass.ln
 rc=0
 out=
+### tests/trust/judge_param_guard_pass.ln
+rc=0
+out=
+at=const 6
 ### tests/trust/judge_product_box_pass.ln
 rc=0
 out=

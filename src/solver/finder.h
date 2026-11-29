@@ -5579,6 +5579,193 @@ static bool fd_when_claims(JFinder *F, IrCallGraph *G, const JClaim *as, int32_t
     }
     return true;
 }
+// C.2 (s30's proposer): PARAMETER-GUARDED summaries. gcd(a, b) returns at least 1 only where a is
+// positive (x = a on entry, x' = y on a trip with y != 0), and lcm divides by gcd(a, b) only past `a
+// == 0 or b == 0`. Per call with a non-constant argument for an integer parameter p of a callee h as
+// s7's (of the module, on no recursion cycle, an integer return) with a loop header, where p's type
+// admits p <= 0: the `when` p >= 1; under it, cut-point claims at each of h's headers (each integer
+// cell c of the header's, -c <= -1, and each pair, -c1 - c2 <= -1), kept by Houdini over their own
+// VCs (inv.entry, inv.keep, under `premise guard when`); then a return claim under it on each side,
+// its bound the greatest over its post VCs (as s7's), kept where that is inside ret's type. At most
+// FD_PW_MAX pairs (h, p) a module, FD_PW_CELLS cells a header. Untrusted: gen.h owes each claim.
+#define FD_PW_MAX 8
+#define FD_PW_CELLS 6
+static bool fd_has_header(const IrFunc *h) {
+    for (IrBlock *b = h->blocks; b; b = b->next) if (b->is_loop_header) return true;
+    return false;
+}
+static bool fd_pw_push(JGuardClaim **v, int32_t *n, int32_t *cap, const JGuardClaim *c) {
+    if (*n == *cap) {
+        int32_t nc = *cap ? 2 * *cap : 16;
+        JGuardClaim *x = realloc(*v, sizeof *x * (size_t)nc);
+        if (!x) return false;
+        *v = x; *cap = nc;
+    }
+    (*v)[(*n)++] = *c;
+    return true;
+}
+// An s21 claim's `when` (it names the returned value), not C.2's over a parameter: only those drive
+// B1's last round, as before
+static bool fd_when_names_ret(const JGuardClaim *c) {
+    if (c->cut) return false;
+    for (int32_t k = 0; k < c->when.nt; k++) if (c->when.key[k] == JKEY_RET) return true;
+    return false;
+}
+static bool fd_param_when_claims(JFinder *F, IrCallGraph *G, const JClaim *as, int32_t nv, JGuardClaim **gcp, int32_t *ngcp) {
+    char err[200];
+    IrFunc *dh[FD_PW_MAX]; int32_t dp[FD_PW_MAX], nd = 0;
+    for (IrFunc *f = F->mod; f && nd < FD_PW_MAX; f = f->next) {
+        if (f->is_extern || !f->entry) continue;
+        for (IrBlock *b = f->blocks; b && nd < FD_PW_MAX; b = b->next)
+            for (IrInstr *i = b->instrs; i && nd < FD_PW_MAX; i = i->next) {
+                IrFunc *h = fd_callee(F, i);
+                if (!h || h->is_extern || !h->entry || !fd_same_module(h, f) || !h->ret_type || !fd_is_int(h->ret_type) || !fd_has_header(h)) continue;
+                int k = ir_cg_index(G, h);
+                if (k < 0 || ir_cg_members(G, k, NULL, 0) != 1 || fd_calls_itself(F, h)) continue;
+                int32_t pk = 0;
+                for (IrParam *p = h->params; p && nd < FD_PW_MAX; p = p->next, pk++) {
+                    FdRange tr; __int128 v;
+                    if (!p->value || !p->value->type || p->value->type->kind != IRT_INT || pk >= i->n_operands) continue;
+                    if (!fd_range(p->value->type, &tr) || tr.lo > 0 || tr.hi < 1) continue;
+                    if (fd_arg_const(f, i->operands[pk], &v, 0)) continue;   // s7's
+                    bool seen = false;
+                    for (int32_t q = 0; q < nd && !seen; q++) seen = dh[q] == h && dp[q] == p->value->id;
+                    if (seen) continue;
+                    dh[nd] = h; dp[nd] = p->value->id; nd++;
+                }
+            }
+    }
+    for (int32_t d = 0; d < nd; d++) {
+        IrFunc *h = dh[d];
+        fd_meter_to(h, false);
+        JClaim wc; memset(&wc, 0, sizeof wc);               // p >= 1
+        wc.fn = h; wc.nt = 1; wc.key[0] = dp[d]; wc.tk[0] = JTERM_VALUE; wc.coef[0] = -1; wc.rhs = -1;
+        JGuardClaim *cc = NULL; int32_t ncc = 0, cap = 0;
+        for (IrBlock *H = h->blocks; H; H = H->next) {
+            if (!H->is_loop_header) continue;
+            FdLoop L;
+            if (!fd_loop_build(F, h, H->id, as, nv, &L)) { free(L.mem); if (F->oom) { free(cc); return false; } continue; }
+            int32_t cv[FD_PW_CELLS], ncv = 0;
+            for (int32_t v = 0; v < L.npk && ncv < FD_PW_CELLS; v++) {
+                if (L.ptk[v] != JTERM_VALUE || !L.moves || !L.moves[v]) continue;   // a version the header makes
+                IrValue *kv = fd_value_by_id(h, L.pkey[v]);
+                IrInstr *al = kv ? fd_def_in(h, kv) : NULL;
+                if (!al || al->op != IR_ALLOCA || !al->aux.alloca_ty || al->aux.alloca_ty->kind != IRT_INT) continue;
+                bool dup = false;
+                for (int32_t q = 0; q < ncv && !dup; q++) dup = cv[q] == L.pkey[v];
+                if (!dup) cv[ncv++] = L.pkey[v];
+            }
+            free(L.mem);
+            for (int32_t a = 0; a < ncv; a++)
+                for (int32_t b2 = a; b2 < ncv; b2++) {
+                    JGuardClaim c; memset(&c, 0, sizeof c);
+                    c.fn = h; c.cut = true; c.blk = H->id; c.rhs = -1;
+                    c.when = wc; c.when.blk = H->id;
+                    int32_t k0 = cv[a] < cv[b2] ? cv[a] : cv[b2], k1 = cv[a] < cv[b2] ? cv[b2] : cv[a];
+                    c.nt = a == b2 ? 1 : 2; c.key[0] = k0; c.coef[0] = -1;
+                    if (a != b2) { c.key[1] = k1; c.coef[1] = -1; }
+                    if (!fd_pw_push(&cc, &ncc, &cap, &c)) { free(cc); fd_meter_to(NULL, false); F->oom = true; return false; }
+                }
+        }
+        // Houdini over the cut-point claims' own VCs, until none is dropped
+        for (bool again = ncc > 0; again;) {
+            again = false;
+            JClaimVc *o; int32_t n;
+            if (!F->gen->claim_vcs(F->gen->ctx, h, as, nv, cc, ncc, JGEN_CLAIMS, &o, &n, err, sizeof err)) { ncc = 0; break; }
+            uint8_t bad[FD_PW_CELLS * (FD_PW_CELLS + 1) / 2 * 8]; memset(bad, 0, sizeof bad);
+            if (ncc > (int32_t)sizeof bad) { ncc = 0; break; }
+            for (int32_t q = 0; q < n; q++) {
+                int32_t s = o[q].claim - nv;
+                if (s >= 0 && s < ncc && !bad[s] && !fd_implied(F, &o[q].vc)) bad[s] = 1;
+            }
+            int32_t w = 0;
+            for (int32_t q = 0; q < ncc; q++) if (!bad[q]) cc[w++] = cc[q];
+            again = w < ncc && w > 0;
+            ncc = w;
+        }
+        // the return claim under the same `when`, each side's bound the greatest over its posts
+        JGuardClaim rc[2]; memset(rc, 0, sizeof rc);
+        rc[0].fn = h; rc[0].nt = 1; rc[0].key[0] = JKEY_RET; rc[0].tk[0] = JTERM_VALUE; rc[0].fld[0] = -1; rc[0].coef[0] = 1;
+        rc[0].when = wc; rc[0].when.blk = JCLAIM_RET; rc[0].when.fld[0] = -1;
+        rc[1] = rc[0]; rc[1].coef[0] = -1;
+        int32_t base = ncc;
+        bool okp = fd_pw_push(&cc, &ncc, &cap, &rc[0]) && fd_pw_push(&cc, &ncc, &cap, &rc[1]);
+        if (!okp) { free(cc); fd_meter_to(NULL, false); F->oom = true; return false; }
+        JClaimVc *o; int32_t n;
+        bool keep[2] = { false, false };
+        if (F->gen->claim_vcs(F->gen->ctx, h, as, nv, cc, ncc, JGEN_POST, &o, &n, err, sizeof err)) {
+            __int128 best[2]; bool any[2] = { false, false }, bnd[2] = { true, true };
+            for (int32_t q = 0; q < n; q++) {
+                int32_t s = o[q].claim - nv - base;
+                if (s < 0 || s > 1 || !bnd[s]) continue;
+                LMax x = fd_max_goal(F, &o[q].vc);
+                if (x.k == LIA_MAX_EMPTY) continue;
+                if (x.k != LIA_MAX_BOUND) { bnd[s] = false; continue; }
+                __int128 v = fd_int128(&x.b);
+                if (!any[s] || v > best[s]) best[s] = v;
+                any[s] = true;
+            }
+            FdRange rr;
+            bool hr = fd_range(h->ret_type, &rr);
+            for (int s = 0; s < 2; s++) {
+                if (!bnd[s] || !any[s] || !hr) continue;
+                if (s == 0 ? best[s] >= rr.hi : best[s] >= -rr.lo) continue;   // nothing past ret's type
+                cc[base + s].rhs = best[s]; keep[s] = true;
+            }
+        }
+        // ...kept only where it DECIDES something: some caller's obligation implied with the set and
+        // not without it (every guarded claim is stated at every call of h, a disjunction each: isqrt's,
+        // useless to main, cost main's loop VCs a claim the judge could not certify, exit 70)
+        int32_t nk = 0;
+        for (int32_t q = 0; q < base; q++) cc[nk++] = cc[q];
+        for (int s = 0; s < 2; s++) if (keep[s]) cc[nk++] = cc[base + s];
+        bool useful = false;
+        if (keep[0] || keep[1]) {
+            JGuardClaim *tmp = malloc(sizeof *tmp * (size_t)(*ngcp + nk));
+            if (!tmp) { free(cc); fd_meter_to(NULL, false); F->oom = true; return false; }
+            if (*ngcp) memcpy(tmp, *gcp, sizeof *tmp * (size_t)*ngcp);
+            memcpy(tmp + *ngcp, cc, sizeof *tmp * (size_t)nk);
+            for (IrFunc *f = F->mod; f && !useful; f = f->next) {
+                if (f->is_extern || !f->entry || f == h) continue;
+                bool calls = false;
+                for (IrBlock *b = f->blocks; b && !calls; b = b->next)
+                    for (IrInstr *i = b->instrs; i && !calls; i = i->next) calls = fd_callee(F, i) == h;
+                if (!calls) continue;
+                fd_meter_to(f, false);
+                JClaimVc *o2; int32_t n2;
+                if (!F->gen->claim_vcs(F->gen->ctx, f, as, nv, tmp, *ngcp + nk, JGEN_ALL, &o2, &n2, err, sizeof err)) continue;
+                int32_t nob = 0;
+                for (int32_t q = 0; q < n2; q++) nob += o2[q].claim == -1;
+                uint8_t *yes = calloc((size_t)(nob ? nob : 1), 1);
+                if (!yes) { free(tmp); free(cc); fd_meter_to(NULL, false); F->oom = true; return false; }
+                bool any = false;
+                for (int32_t q = 0, k2 = 0; q < n2; q++) {
+                    if (o2[q].claim != -1) continue;
+                    if (fd_implied(F, &o2[q].vc)) { yes[k2] = 1; any = true; }
+                    k2++;
+                }
+                if (any && F->gen->claim_vcs(F->gen->ctx, f, as, nv, *gcp, *ngcp, JGEN_ALL, &o2, &n2, err, sizeof err)) {
+                    int32_t nob2 = 0;
+                    for (int32_t q = 0; q < n2; q++) nob2 += o2[q].claim == -1;
+                    for (int32_t q = 0, k2 = 0; nob2 == nob && q < n2 && !useful; q++) {
+                        if (o2[q].claim != -1) continue;
+                        if (yes[k2] && !fd_implied(F, &o2[q].vc)) useful = true;
+                        k2++;
+                    }
+                }
+                free(yes);
+            }
+            free(tmp);
+            fd_meter_to(h, false);
+        }
+        if (useful)
+            for (int32_t q = 0; q < nk; q++)
+                if (!fd_pw_push(gcp, ngcp, &(int32_t){ *ngcp }, &cc[q])) { free(cc); fd_meter_to(NULL, false); F->oom = true; return false; }
+        free(cc);
+    }
+    fd_meter_to(NULL, false);
+    return true;
+}
 // s7: GUARDED return claims, one pair per call with constant integer arguments to a function of the
 // module that is on no recursion cycle (its inner calls would need the call tree's tuples): ret's
 // greatest and least value at the callee's returns under its parameters at those constants
@@ -5645,17 +5832,23 @@ static bool fd_guarded_claims(JFinder *F, const JClaim *as, int32_t nv) {
             }
     }
     if (ok && !fd_when_claims(F, &G, as, nv, &gc, &ngc)) ok = false;
-    // the set whole, once: a claim one of whose VCs is not implied goes (no claim uses another)
-    if (ok && ngc > 0) {
+    if (ok && !fd_param_when_claims(F, &G, as, nv, &gc, &ngc)) ok = false;
+    // the set whole: a claim one of whose VCs is not implied goes. A return claim may lean on a
+    // cut-point claim (C.2): a function with one is asked over every claim VC, and the set again
+    // after a drop, until nothing drops
+    for (bool again = true; ok && again && ngc > 0;) {
+        again = false;
+        bool anycut = false;
+        for (int32_t q = 0; q < ngc && !anycut; q++) anycut = gc[q].cut;
         uint8_t *bad = calloc((size_t)ngc, 1);
         if (!bad) ok = false;
         for (IrFunc *h = F->mod; ok && h; h = h->next) {
             if (h->is_extern || !h->entry) continue;
-            bool mine = false;
-            for (int32_t q = 0; q < ngc && !mine; q++) mine = gc[q].fn == h;
+            bool mine = false, cut = false;
+            for (int32_t q = 0; q < ngc; q++) if (gc[q].fn == h) { mine = true; cut |= gc[q].cut; }
             if (!mine) continue;
             JClaimVc *o; int32_t n;
-            if (!F->gen->claim_vcs(F->gen->ctx, h, as, nv, gc, ngc, JGEN_POST, &o, &n, err, sizeof err)) {
+            if (!F->gen->claim_vcs(F->gen->ctx, h, as, nv, gc, ngc, cut ? JGEN_CLAIMS : JGEN_POST, &o, &n, err, sizeof err)) {
                 for (int32_t q = 0; q < ngc; q++) if (gc[q].fn == h) bad[q] = 1;
                 continue;
             }
@@ -5666,7 +5859,7 @@ static bool fd_guarded_claims(JFinder *F, const JClaim *as, int32_t nv) {
         }
         int32_t w = 0;
         for (int32_t q = 0; ok && q < ngc; q++) if (!bad[q]) gc[w++] = gc[q];
-        if (ok) ngc = w;
+        if (ok) { again = anycut && w < ngc; ngc = w; }
         free(bad);
     }
     ir_cg_free(&G);
@@ -5979,7 +6172,7 @@ static JClaim *finder_propose_run(JFinder *F, int32_t *ncl) {
                 bool inl = fd_nest_around(&N, b->id, -1) >= 0;
                 for (IrInstr *i = b->instrs; i && inl && !mark[fk]; i = i->next) {
                     const IrFunc *h = fd_callee(F, i);
-                    for (int32_t q = 0; h && q < F->ngc && !mark[fk]; q++) mark[fk] = F->gc[q].fn == h && F->gc[q].when.nt > 0;
+                    for (int32_t q = 0; h && q < F->ngc && !mark[fk]; q++) mark[fk] = F->gc[q].fn == h && fd_when_names_ret(&F->gc[q]);
                 }
             }
             fd_nest_free(&N);

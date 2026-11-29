@@ -1,0 +1,33 @@
+// A callee's summary that holds only where a PARAMETER says so. gcd(a, b) is at least 1 where a is
+// positive (x = a on entry, and each trip sets x to y, which is not 0 inside the loop), and where b
+// is (x + y >= 1 on entry, and y + x % y >= y >= 1 after a trip); no bound above 0 holds for every
+// input, since gcd(0, 0) is 0. lcm's quotient divides by gcd(a, b) only past `a == 0 or b == 0`,
+// where both are positive; reduce's only past `d == 0`, where b is.
+func gcd(a u64, b u64) u64 {
+    var x = a
+    var y = b
+    while y != 0 {
+        var t = x % y
+        x = y
+        y = t
+    }
+    return x
+}
+
+func lcm_quot(a u64, b u64) u64 {
+    if a == 0 or b == 0 { return 0 }
+    return a / gcd(a, b)
+}
+
+func reduce(n u64, d u64) u64 {
+    if d == 0 { return 0 }
+    return n / gcd(n, d)
+}
+
+func main() i32 {
+    if lcm_quot(4, 6) != 2 { return 1 }
+    if lcm_quot(0, 6) != 0 { return 2 }
+    if reduce(0, 5) != 0 { return 3 }
+    if reduce(12, 8) != 3 { return 4 }
+    return 0
+}

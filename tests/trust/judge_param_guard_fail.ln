@@ -1,0 +1,21 @@
+// EXPECT: [E015]
+// EXPECT-TEXT: Error Ln 16, Col 35: divisor is not provably non-zero
+// A summary under a parameter's `when` holds only where the caller meets it: gcd(a, b) is at least
+// 1 where a or b is positive, and gcd(0, 0) is 0, so `a / gcd(a, b)` divides by 0 at a = b = 0.
+func gcd(a u64, b u64) u64 {
+    var x = a
+    var y = b
+    while y != 0 {
+        var t = x % y
+        x = y
+        y = t
+    }
+    return x
+}
+
+func f(a u64, b u64) u64 { return a / gcd(a, b) }
+
+func main() i32 {
+    if f(4, 6) != 2 { return 1 }
+    return 0
+}
