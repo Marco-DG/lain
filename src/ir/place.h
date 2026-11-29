@@ -66,6 +66,11 @@ typedef struct {
     IrProj          proj[IR_PLACE_MAX_PROJ];
     int             nproj;
     bool            valid;
+    // More than IR_PLACE_MAX_PROJ projections: the walk records the innermost ones and DROPS
+    // those nearest the root, so `proj` names a different place. Every client must then treat
+    // the place as "somewhere in this root": overlap says may-overlap, equality says no, and
+    // definite-init credits no store through it.
+    bool            truncated;
 } IrPlace;
 
 // Optional bridge to the numeric domain: return true only if the two index values are
@@ -108,6 +113,7 @@ static IrPlace ir_place_of(IrInstr **def, int nvar, IrValue *v) {
         if (d->op == IR_ALLOCA) { p.base_kind = IRPB_LOCAL; p.base_id = v->id; p.valid = true; break; }
         if (d->op == IR_FIELD_PTR && d->n_operands>=1) {
             if (nrev < IR_PLACE_MAX_PROJ) { rev[nrev].kind=IRPJ_FIELD; rev[nrev].field=d->aux.field_idx; rev[nrev].index=NULL; nrev++; }
+            else p.truncated = true;
             v = d->operands[0]; continue;
         }
         if (d->op == IR_ELEM_PTR && d->n_operands>=2) {
@@ -118,7 +124,7 @@ static IrPlace ir_place_of(IrInstr **def, int nvar, IrValue *v) {
                 rev[nrev].span_known = pending_len
                                      && ir_place_const_of(def, nvar, pending_len, &rev[nrev].span);
                 nrev++;
-            }
+            } else p.truncated = true;
             pending_len = NULL;
             v = d->operands[0]; continue;
         }
@@ -154,6 +160,7 @@ static bool ir_place_overlaps(const IrPlace *a, const IrPlace *b) {
     // Two DISTINCT roots are distinct storage (an alloca cannot alias another alloca, and a
     // param pointer is the caller's storage — modelled as its own root).
     if (a->base_id != b->base_id) return false;
+    if (a->truncated || b->truncated) return true;              // path unknown: same root may overlap
     // Same root: walk the common projection prefix looking for a proven split.
     int n = a->nproj < b->nproj ? a->nproj : b->nproj;
     for (int i=0;i<n;i++) {
@@ -195,6 +202,7 @@ static bool ir_place_overlaps(const IrPlace *a, const IrPlace *b) {
 // this very loan" and for exact init-state updates.
 static maybe_unused bool ir_place_equal(const IrPlace *a, const IrPlace *b) {
     if (!a->valid || !b->valid) return false;
+    if (a->truncated || b->truncated) return false;
     if (a->base_kind!=b->base_kind || a->base_id!=b->base_id || a->nproj!=b->nproj) return false;
     for (int i=0;i<a->nproj;i++) {
         if (a->proj[i].kind != b->proj[i].kind) return false;

@@ -406,9 +406,24 @@ static int ir_report_findings(IrFunc *f, IrFunc *mod, const char *file, bool num
     Di *D = di_analyze(f);
     for (int i = 0; i < D->nfinds; i++) {
         DiFinding *fi = &D->finds[i];
-        ir_diag(file, fi->line, fi->col, fi->code==19 ? "E019" : "E005",
-                fi->code==19 ? "this value is only partially initialised"
-                             : "read of an uninitialised value");
+        // `cap`: the read is of an array longer than definite-init lays out element by
+        // element, so a store to one element of it was not counted. Say so, and say what
+        // IS counted, rather than blame the program for a limit of the analysis.
+        const char *dmsg =
+            fi->code==100 ? "this store reaches a place nested deeper than definite "
+                            "initialisation can follow (an implementation limit), so it is not "
+                            "counted and the function is refused: store an enclosing value whole"
+          : fi->cap ? (fi->code==19
+                ? "this value is only partially initialised (an array this long is tracked "
+                  "whole, so a store to one element is not counted: initialise it whole, by a "
+                  "comprehension, or by a `for k in 0..len` loop storing a[k])"
+                : "read of an uninitialised value (an array this long is tracked whole, so a "
+                  "store to one element is not counted: initialise it whole, by a "
+                  "comprehension, or by a `for k in 0..len` loop storing a[k])")
+          : fi->code==19 ? "this value is only partially initialised"
+          :                "read of an uninitialised value";
+        ir_diag(file, fi->line, fi->col,
+                fi->code==100 ? "E100" : fi->code==19 ? "E019" : "E005", dmsg);
         n++;
     }
     di_free(D);

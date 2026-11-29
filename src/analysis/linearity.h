@@ -225,7 +225,7 @@ static void lin_build_leaves(Lin *L, int slot, IrType *t) {
 // too wide or too deep to enumerate all get.
 static int lin_place_of(Lin *L, IrValue *addr, uint64_t *mask) {
     IrPlace p = ir_place_of(L->def, L->nvar, addr);
-    if (!p.valid || p.base_kind==IRPB_DEREF) return -1;
+    if (!p.valid || p.base_kind==IRPB_DEREF || p.truncated) return -1;
     int slot = p.base_id;
     if (slot < 0 || slot >= L->nvar) return -1;
     if (L->slot_nleaf[slot] <= 0) {

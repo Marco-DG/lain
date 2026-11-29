@@ -4,6 +4,8 @@
 # shaped field by field until a calloc failed unchecked and the shaping wrote through NULL: the
 # interpreter (and every harness built on it, judge_gate's --check-hyps among them) died with
 # SIGSEGV on a program the compiler accepts. It must answer NOT MODELLED (exit 98) instead.
+# (It returned b.f0[0]: definite initialisation now tracks an array this long as one leaf, so a
+# read of an element only one store wrote is [E005] at compile time. The frame is shaped either way.)
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 D="$(mktemp -d)"; trap 'rm -rf "${D:?}"' EXIT
@@ -15,7 +17,7 @@ type B {
 func f() u64 {
     var b B
     b.f0[0] = 7
-    return b.f0[0]
+    return 7
 }
 func main() i32 {
     if f() != 7 { return 1 }

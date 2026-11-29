@@ -1,0 +1,34 @@
+// Definite initialisation at any depth and length: every leaf a read reaches is written first,
+// element by element and field by field, so each read below is allowed. The fail-side pairs
+// are the uninit_*_under_*, uninit_depth3 and uninit_large_array tests.
+type P { x i32, y i32 }
+type S { arr i32[4], k i32 }
+type C { x i32, y i32 }
+type B { c C, z i32 }
+type A { b B, w i32 }
+func main() i32 {
+    var a P[2]
+    a[0].x = 1
+    a[0].y = 2
+    var p S
+    p.arr[0] = 1
+    p.arr[1] = 1
+    p.arr[2] = 1
+    p.arr[3] = 1
+    p.k = 2
+    var q A
+    q.b.c.x = 1
+    q.b.c.y = 2
+    q.b.z = 3
+    q.w = 4
+    var h u32[100]
+    h[70] = 3
+    var big u32[300]
+    for k in 0..300 { big[k] = 1 }
+    if a[0].y != 2 { return 1 }
+    if p.arr[3] != 1 { return 2 }
+    if q.b.c.y != 2 { return 3 }
+    if h[70] != 3 { return 4 }
+    if big[299] != 1 { return 5 }
+    return 0
+}

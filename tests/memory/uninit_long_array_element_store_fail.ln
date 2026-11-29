@@ -1,0 +1,13 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: an array this long is tracked whole
+// An array longer than definite initialisation lays out element by element (256 leaves) is ONE
+// leaf: a whole store, a comprehension or a `for k in 0..len` fill sets it, and a store to one
+// element does not. Refusing is the fail-closed side of that limit, and the message names it
+// rather than blame the program. The control, the same store and read on a short array, compiles.
+func main() i32 {
+    var h u32[300]
+    h[7] = 1
+    var s u32[100]
+    s[70] = 2
+    return (h[7] +% s[70]) as% i32
+}

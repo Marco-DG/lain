@@ -1,0 +1,9 @@
+// EXPECT: [E005]
+// An array of 63 elements or more was not tracked by definite initialisation at all, and an
+// untracked local is never checked, so this read of storage nothing wrote compiled (rc 0) and
+// `lain --interpret` reported PROOF FAILED. At 62 elements it was [E005]. The per-local 64-bit
+// mask was the limit; the state is now one bit per leaf of the type, at any length.
+func main() i32 {
+    var h u32[63]
+    return (h[7] % 2) as i32
+}

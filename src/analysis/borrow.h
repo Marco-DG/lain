@@ -178,6 +178,11 @@ static bool bor_arg_loan_ex(Borrow *B, IrFunc *callee, int k, IrValue *arg, IrPl
     else if (callee && bor_loan_mod && k < 64) {
         IrWriteFootprint w = ir_param_writes(callee, bor_loan_mod);
         *is_mut = ((w >> k) & 1u) != 0;
+    } else if (callee && bor_loan_mod) {
+        // Past the footprint's 64 bits nothing says what the callee writes. The type fallback
+        // below is the reading that MISSED slice and struct writes (above), so here anything
+        // that can carry a write is taken as written: only a `*T` is known read-only.
+        *is_mut = !(pt->kind==IRT_PTR && !pt->ptr_mut);
     } else {
         *is_mut = (pt->kind==IRT_PTR && pt->ptr_mut);
     }
@@ -546,7 +551,17 @@ static bool bor_instr_uses(IrInstr *i, IrValue *val, IrValue *slot) {
 // `from_new[b]`: is b reachable from the creating block? Forward fixpoint.
 static void bor_live_sets(IrFunc *f, IrBlock *newb, IrValue *val, IrValue *slot, BorLive *L) {
     L->nb = f->next_block_id > 0 ? f->next_block_id : 1;
-    if (L->nb > BOR_MAX_BLOCKS) L->nb = BOR_MAX_BLOCKS;
+    // This used to CLAMP to BOR_MAX_BLOCKS, and every block numbered past it was then "not
+    // reachable from the loan", so bor_live_at said dead there and a conflicting access in
+    // such a block was never reported: the D-37 silent truncation again, on blocks. Refuse.
+    if (L->nb > BOR_MAX_BLOCKS) {
+        fprintf(stderr, "[E100] Error: '%.*s' has %d blocks, more than the borrow checker's "
+                "liveness tables hold (%d, an implementation limit). Its loans would be checked "
+                "on part of the function, so it is refused. Split the function.\n",
+                f->name ? (int)f->name->length : 1, f->name ? f->name->name : "?",
+                L->nb, BOR_MAX_BLOCKS);
+        exit(1);
+    }
     for (int i = 0; i < L->nb; i++) { L->reach_use[i] = false; L->from_new[i] = false; }
 
     // A block decides for itself when its first carrier event is a use (live) or a kill (dead

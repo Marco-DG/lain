@@ -1,0 +1,11 @@
+// EXPECT: [E005]
+// A store to ONE element of an array field initialises that element, not the field. The mask
+// version read `p.arr[0] = 1` as `p.arr = v` (only the first projection was looked at), so the
+// read of `p.arr[1]` below was accepted and read storage nothing wrote.
+type S { arr i32[4], k i32 }
+func main() i32 {
+    var p S
+    p.arr[0] = 1
+    p.k = 2
+    return p.arr[1]
+}

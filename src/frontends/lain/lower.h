@@ -3558,6 +3558,40 @@ static void ir_lower_cond_br(LowerCtx *c, Expr *cond, IrBlock *tb, IrBlock *fb) 
     ir_set_br_cond(c->cur, ir_lower_truth(c, cond), tb, fb);
 }
 
+// Can control skip the rest of THIS loop's body, or rebind its counter? A `break` or
+// `continue` that binds to this loop (not to a nested one), or an assignment to the counter.
+// FAIL-CLOSED: a statement kind not listed answers yes. (sema's stmts_have_toplevel_break
+// answers no for an unknown kind, which is right for its question and wrong for this one.)
+static bool ir_fill_body_may_skip(StmtList *l, Id *ctr);
+static bool ir_fill_stmt_may_skip(Stmt *s, Id *ctr) {
+    if (!s) return false;
+    switch (s->kind) {
+        case STMT_BREAK: case STMT_CONTINUE: return true;
+        case STMT_IF:
+            return ir_fill_body_may_skip(s->as.if_stmt.then_body, ctr) ||
+                   ir_fill_body_may_skip(s->as.if_stmt.else_branch, ctr);
+        case STMT_MATCH:
+            for (StmtMatchCase *mc = s->as.match_stmt.cases; mc; mc = mc->next)
+                if (ir_fill_body_may_skip(mc->body, ctr)) return true;
+            return false;
+        case STMT_UNSAFE: return ir_fill_body_may_skip(s->as.unsafe_stmt.body, ctr);
+        case STMT_WHILE: case STMT_FOR: return false;   // their break/continue are their own
+        case STMT_ASSIGN: {
+            // The counter is immutable (E009) and cannot be shadowed (E013); this is a second
+            // line, so a later language change cannot silently make the fact false.
+            Expr *t = s->as.assign_stmt.target;
+            return ctr && t && t->kind==EXPR_IDENTIFIER && id_bytes_equal(t->as.identifier_expr.id, ctr);
+        }
+        case STMT_VAR: case STMT_EXPR: case STMT_RETURN: case STMT_ASSERT: case STMT_DEFER:
+            return false;                           // a return leaves the function: no exit edge
+        default: return true;
+    }
+}
+static bool ir_fill_body_may_skip(StmtList *l, Id *ctr) {
+    for (; l; l = l->next) if (ir_fill_stmt_may_skip(l->stmt, ctr)) return true;
+    return false;
+}
+
 // Does `for <k> in 0..N { body }` fill every element of one local array? If so, hand the
 // definite-init pass the same IR_INIT fact a comprehension states. Deliberately narrow — see
 // the call site for why each condition is load-bearing.
@@ -3566,15 +3600,25 @@ static void ir_forloop_init_fact(LowerCtx *c, Stmt *s, Expr *lo_e, Expr *hi_e, b
     if (lo_e->kind != EXPR_LITERAL || lo_e->as.literal_expr.value != 0) return;
     Id *ctr = s->as.for_stmt.value_name;
     if (!ctr) return;
-    // exactly one statement in the body
-    StmtList *bl = s->as.for_stmt.body;
-    if (!bl || bl->next || !bl->stmt || bl->stmt->kind != STMT_ASSIGN) return;
-    Expr *tg = bl->stmt->as.assign_stmt.target;
-    if (!tg || tg->kind != EXPR_INDEX) return;
-    Expr *base = tg->as.index_expr.target, *idx = tg->as.index_expr.index;
-    if (!base || base->kind != EXPR_IDENTIFIER) return;
-    if (!idx || idx->kind != EXPR_IDENTIFIER) return;
-    if (!id_bytes_equal(idx->as.identifier_expr.id, ctr)) return;   // indexed BY the counter
+    // A TOP-LEVEL statement of the body stores `a[k]`, and nothing in the body can skip the
+    // rest of an iteration or rebind k. Every trip then reaches that store with k = the trip's
+    // index (a `return` leaves the function, so the exit edge is never taken without it).
+    // This was "exactly one statement", which refused `run = run +% h[k]; cum[k] = run`.
+    StmtList *bodyl = s->as.for_stmt.body;
+    if (!bodyl || ir_fill_body_may_skip(bodyl, ctr)) return;
+    StmtList *bl = NULL;
+    Expr *base = NULL;
+    for (StmtList *q = bodyl; q && !bl; q = q->next) {
+        if (!q->stmt || q->stmt->kind != STMT_ASSIGN) continue;
+        Expr *tg = q->stmt->as.assign_stmt.target;
+        if (!tg || tg->kind != EXPR_INDEX) continue;
+        Expr *bb = tg->as.index_expr.target, *ix = tg->as.index_expr.index;
+        if (!bb || bb->kind != EXPR_IDENTIFIER) continue;
+        if (!ix || ix->kind != EXPR_IDENTIFIER) continue;
+        if (!id_bytes_equal(ix->as.identifier_expr.id, ctr)) continue;   // indexed BY the counter
+        bl = q; base = bb;
+    }
+    if (!bl) return;
     // the array must be a fixed-length local whose length the range exactly covers
     IrLocal *loc = ir_env_find(c, base->as.identifier_expr.id);
     if (!loc || !loc->slot) return;
@@ -4214,10 +4258,11 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 // over-strict shape it could produce (8 of 8 in a 60-program run).
                 //
                 // Recognised narrowly, because the fact is unconditional: the range must start
-                // at 0 and end at the array's own length, and the body must be exactly ONE
-                // assignment whose target is that array indexed by the loop counter. A
-                // conditional store, a second statement, a `break` or a different index all
-                // fall out and the loop stays unproven — which is the safe direction.
+                // at 0 and end at the array's own length, a top-level statement of the body
+                // must assign that array indexed by the loop counter, and nothing in the body
+                // may break or continue this loop. A conditional store, a `break`, a `continue`
+                // or a different index all fall out and the loop stays unproven — which is the
+                // safe direction.
                 ir_forloop_init_fact(c, s, lo_e, hi_e, it->as.range_expr.inclusive);
                 break;
             }

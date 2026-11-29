@@ -1038,7 +1038,24 @@ ty=Outer struct
 rc=99
 out=
 at=nonnull 2
+### tests/memory/init_paths_any_depth_pass.ln
+rc=0
+out=
+ty=A struct
+ty=B struct
+ty=C struct
+ty=P struct
+ty=S struct
+### tests/memory/init_wide_struct_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=W struct
 ### tests/memory/loop_fill_whole_pass.ln
+rc=0
+out=
+### tests/memory/loop_fill_with_running_total_pass.ln
 rc=0
 out=
 ### tests/memory/uninit_if_pass.ln

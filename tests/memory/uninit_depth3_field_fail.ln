@@ -1,0 +1,13 @@
+// EXPECT: [E005]
+// A depth-3 write initialises exactly its leaf. The mask version modelled two levels, so
+// `p.b.c.x = 1` marked all of `p.b.c` initialised and `p.b.c.y` was accepted.
+type C { x i32, y i32 }
+type B { c C, z i32 }
+type A { b B, w i32 }
+func main() i32 {
+    var p A
+    p.b.c.x = 1
+    p.b.z = 3
+    p.w = 4
+    return p.b.c.y
+}

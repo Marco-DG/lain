@@ -1,0 +1,14 @@
+// EXPECT: [E005]
+// A sum type with payloads, declared and read with nothing written: accepted before, because a
+// sum local was never tracked.
+type R {
+    Ok { val i32 }
+    Err { code i32 }
+}
+func main() i32 {
+    var r R
+    return case r {
+        Ok(v): v
+        Err(c): c
+    }
+}

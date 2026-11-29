@@ -1,0 +1,12 @@
+// EXPECT: [E005]
+// A `continue` before the store skips it on that trip, so the loop does not fill every element:
+// `g[7]` is never written. The recogniser refuses any body that can break or continue the loop
+// (in any branch), and any statement kind it does not know.
+func main() i32 {
+    var g u32[256]
+    for k in 0..256 {
+        if k == 7 { continue }
+        g[k] = 1
+    }
+    return g[7] as% i32
+}

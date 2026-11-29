@@ -3965,6 +3965,36 @@ func main() i32 {
 }
 ```
 
+### 16.3 Arrays, and Paths at Any Depth
+
+The analysis follows every path a program writes: a field, an element at a constant index, and
+any nesting of the two (`a[0].x`, `p.arr[3]`, `p.b.c.x`). A write initialises exactly the part it
+names, and a read needs every part it reaches written. An element written at a computed index
+could be any element, so it initialises none of them on its own. An array counts as wholly
+written by a whole value, by a comprehension, or by a loop `for k in 0..N` over the array's full
+length that stores `a[k]` as a top-level statement of its body and does not `break` or
+`continue`:
+
+```lain
+// VERIFY: exit 0
+func main() i32 {
+    var cum u32[256]
+    var run u32 = 0
+    for k in 0..256 {
+        run = run +% 1
+        cum[k] = run       // every element, on every trip
+    }
+    if cum[255] != 256 { return 1 }
+    return 0
+}
+```
+
+An array of more than 256 scalar parts is tracked as one value, so it is initialised only in
+those whole ways: a write to a single element of it is not counted, and the later read says so.
+A loop that fills only a prefix (`a[i]` for `i < n`, a stack below its top) or a callee that
+fills a `var` parameter is not yet counted either, at any length. These are refusals, never
+silent acceptances.
+
 ---
 
 ## 17. Arithmetic Overflow

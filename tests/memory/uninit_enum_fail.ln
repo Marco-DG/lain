@@ -1,0 +1,12 @@
+// EXPECT: [E005]
+// An enum local was not tracked by definite initialisation (only scalars, pointers, structs and
+// short arrays were), so this `case` read an uninitialised tag and compiled.
+type Color { Red, Green, Blue }
+func main() i32 {
+    var c Color
+    case c {
+        Red: return 1
+        Green: return 2
+        Blue: return 3
+    }
+}

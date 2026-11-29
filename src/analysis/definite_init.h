@@ -56,50 +56,80 @@ static IrFunc *di_find_func(const IrName *n) {
 } while (0)
 #endif
 
-#define DI_WHOLE_BIT 63u
-// Depth-2 paths. The state per tracked base is DI_W words: word 0 is the top mask (bit63 =
-// the whole value, bits 0..62 = depth-1 fields fully initialised), and words 1..DI_SUBF are
-// SUBMASKS for depth-1 fields 0..DI_SUBF-1. Without them a nested write was treated as
-// initialising its whole parent — `p.a.y = 1` marked all of `p.a` set, so reading the still
-// -uninitialised `p.a.x` reported nothing. That is a FAIL-OPEN on the one thing this pass
-// exists to catch, so the depth the analysis models has to reach the depth programs write at.
-// D-41: this was 8, and past it a nested write fell back to marking the WHOLE parent field
-// initialised — verbatim the fail-open the submasks exist to remove, just moved to field 8. It
-// was MemorySanitizer-proven: `p.f8.y = 1; return p.f8.x` was accepted and reports
-// use-of-uninitialized-value at run time.
+// ── THE STATE: one bit per LEAF of each tracked local ────────────────────────────────────
+// A tracked local's type is laid out as a sequence of leaves: a scalar is one leaf, a struct
+// is its fields' leaves in order, and a fixed array is its elements' leaves in order. A place
+// `p.f[3].g` names a contiguous RANGE of those leaves, found by walking its projections over
+// the type, at any depth. A store sets the range, a read asks whether all of it is set, and a
+// join intersects. "Whole", "partial" and "promote when every field is set" all fall out of
+// the range question; nothing needs a mask word of its own.
 //
-// Raising the bound alone would only move the hole again, which is what the depth-1 -> depth-2
-// fix already did once. So two changes: the width now matches the top mask (63 fields, the most
-// a uint64 can index), and crossing it is an ERROR rather than a silent widening. Measured over
-// tests+std, the widest struct has 19 fields and the deepest write is depth 2, so the refusal is
-// unreachable in practice — which is the point: a bound you cannot reach and that announces
-// itself is not a fail-open.
+// ★ WHY NOT MASKS. This pass used to keep one 64-bit word per local (bit 63 = whole, bits
+// 0..62 = fields or constant elements) plus a submask per depth-1 field. Every edge of that
+// representation FAILED OPEN, because a write it could not represent credited the enclosing
+// thing (measured on 427609d6, each accepted with rc 0 and caught by `--interpret`):
+//   • `var h u32[63]; return h[7]`: arrays of 63+ elements were not tracked, so never checked;
+//   • a store to field 63+ set the WHOLE struct ("beyond the mask");
+//   • `p.arr[0] = 1` credited all of `p.arr` (an index under a field read as `p.f = v`);
+//   • `a[0].x = 1` credited all of `a[0]` (a field under an index was never looked at);
+//   • `p.b.c.x = 1` credited all of `p.b.c` (depth 3 read as depth 2).
+// The rule now: a store credits EXACTLY the range its place resolves to, and a store whose
+// place does not resolve to a range credits NOTHING. A read whose place does not fully
+// resolve checks the enclosing range, which is a superset, so the answer can only be stricter.
 //
-// The real fix is a location TREE — root plus a path of offsets, no width or depth bound at all,
-// which is what Hylo tracks the same facts over and what would let this engine and linearity
-// share one representation (plan §7.2). This is the fail-closed stopgap, not that.
-#define DI_SUBF 63u
-#define DI_W    (1u + DI_SUBF)
+// The one bound left is on ARRAY EXPANSION: an array is laid out element by element when that
+// costs at most DI_ARRAY_EXPAND leaves, and is ONE leaf otherwise (a "summary"). A summary is
+// set only by a whole store, an IR_INIT fact (a comprehension, or a recognised fill loop) or a
+// store to an enclosing place; a store to one element of it credits nothing. That is the fail-
+// closed side of the bound, and a read refused because of it says so (DiFinding.cap).
+#define DI_ARRAY_EXPAND 256
+#define DI_BASE_MAX     (1 << 16)    // a local with more leaves is tracked as ONE leaf
 
-typedef struct { int base; isize line, col; int code; } DiFinding;   // 5 = E005, 19 = E019
+typedef struct { int base; isize line, col; int code; bool cap; } DiFinding;   // 5 = E005, 19 = E019, 100 = E100
 
 typedef struct {
     IrFunc    *f;
     int        nvar, nb;
     IrInstr  **def;
-    uint64_t **in;        // in[block][base*DI_W + w] — see DI_W above
+    uint64_t **in;        // in[block][word]; a tracked base's leaves start at bit off[base]
     bool      *tracked;   // tracked[v] = v is a local alloca we track
-    IrType   **alloca_ty; // element type per tracked base (for the "all fields" rule)
+    IrType   **alloca_ty; // the alloca's type per tracked base
+    int       *off;       // first leaf of each tracked base in the state
+    int       *nleaf;     // its leaf count (1 when its layout exceeded DI_BASE_MAX)
+    int        nbits, nwords;
     DiFinding *finds; int nfinds, cap;
+    bool       reporting; // the reporting sweep
+    bool       last_cap;  // the last di_check_read went through a summary
 } Di;
 
 static void di_add(Di *D, int base, isize line, isize col, int code) {
     if (D->nfinds==D->cap){ D->cap=D->cap?D->cap*2:8; D->finds=realloc(D->finds,D->cap*sizeof*D->finds); }
-    D->finds[D->nfinds++] = (DiFinding){base,line,col,code};
+    D->finds[D->nfinds++] = (DiFinding){base,line,col,code,false};
 }
-static bool di_is_whole(uint64_t m){ return (m >> DI_WHOLE_BIT) & 1u; }
 
-// mark a place initialised in `st`; promote to whole when every field is covered
+// Leaves of a type. Pure in the type, so the layout and every path walk agree. A struct's
+// width is bounded by its source; an array's by DI_ARRAY_EXPAND; nesting by the type's depth.
+static long di_leaves(const IrType *t) {
+    if (!t) return 1;
+    if (t->kind==IRT_STRUCT && t->n_fields>0 && t->fields) {
+        long n = 0;
+        for (int i=0;i<t->n_fields;i++) { n += di_leaves(t->fields[i]); if (n > DI_BASE_MAX) return DI_BASE_MAX+1; }
+        return n;
+    }
+    if (t->kind==IRT_ARRAY && t->array_len>0) {
+        long e = di_leaves(t->elem);
+        if (e <= DI_ARRAY_EXPAND && t->array_len <= DI_ARRAY_EXPAND / e) return e * (long)t->array_len;
+        return 1;                                                           // summary
+    }
+    return 1;
+}
+// Is this array laid out as ONE leaf (see DI_ARRAY_EXPAND)?
+static bool di_is_summary(const IrType *t) {
+    if (!t || t->kind!=IRT_ARRAY || t->array_len<=0) return false;
+    long e = di_leaves(t->elem);
+    return !(e <= DI_ARRAY_EXPAND && t->array_len <= DI_ARRAY_EXPAND / e);
+}
+
 // The CONSTANT value of an index, or -1. Per-element tracking only ever applies to indices
 // the IR states as literals; anything computed stays in the conservative path.
 static int64_t di_const_index(Di *D, const IrValue *ix) {
@@ -109,116 +139,95 @@ static int64_t di_const_index(Di *D, const IrValue *ix) {
     return d->aux.imm;
 }
 
-// promote: a struct whose every field is initialised is wholly initialised
-static void di_promote(Di *D, uint64_t *st, int b) {
-    IrType *t = D->alloca_ty[b];
-    if (t && t->kind==IRT_STRUCT && t->n_fields>0 && t->n_fields<63) {
-        uint64_t all = (1ull<<t->n_fields)-1u;
-        if ((st[b*DI_W] & all) == all) st[b*DI_W] |= (1ull<<DI_WHOLE_BIT);
+// Resolve a place on a tracked local to a leaf range [*lo, *lo + *n). Returns true when every
+// projection was resolved (the range is EXACTLY the place); false when the walk stopped early,
+// in which case the range is the innermost resolved place ENCLOSING it. *summ is set when the
+// walk stopped at a summary array.
+static bool di_range(Di *D, const IrPlace *p, int *lo, int *n, bool *summ) {
+    int b = p->base_id;
+    *summ = false;
+    *lo = D->off[b]; *n = D->nleaf[b];
+    if (p->truncated) return false;                       // the path is unknown: the whole base
+    if (p->nproj > 0 && di_leaves(D->alloca_ty[b]) > DI_BASE_MAX) { *summ = true; return false; }
+    const IrType *t = D->alloca_ty[b];
+    for (int i=0;i<p->nproj;i++) {
+        const IrProj *pj = &p->proj[i];
+        if (pj->kind==IRPJ_FIELD) {
+            if (!t || t->kind!=IRT_STRUCT || !t->fields || pj->field<0 || pj->field>=t->n_fields) return false;
+            long o = 0;
+            for (int k=0;k<pj->field;k++) o += di_leaves(t->fields[k]);
+            t = t->fields[pj->field];
+            *lo += (int)o; *n = (int)di_leaves(t);
+            continue;
+        }
+        if (pj->kind==IRPJ_INDEX) {
+            if (!t || t->kind!=IRT_ARRAY || pj->ranged) return false;
+            if (di_is_summary(t)) { *summ = true; return false; }
+            int64_t k = di_const_index(D, pj->index);
+            if (k < 0 || k >= t->array_len) return false;   // unknown index: the whole array
+            long e = di_leaves(t->elem);
+            t = t->elem;
+            *lo += (int)(k * e); *n = (int)e;
+            continue;
+        }
+        return false;
     }
+    return true;
 }
-static void di_mark_init(Di *D, uint64_t *st, const IrPlace *p) {
+
+static void di_set_range(uint64_t *st, int lo, int n) {
+    for (int i=lo;i<lo+n;i++) st[i>>6] |= 1ull << (i & 63);
+}
+static int di_count_range(const uint64_t *st, int lo, int n) {
+    int c = 0;
+    for (int i=lo;i<lo+n;i++) c += (int)((st[i>>6] >> (i & 63)) & 1u);
+    return c;
+}
+
+// mark a place initialised in `st`
+static void di_mark_init(Di *D, uint64_t *st, const IrPlace *p, isize line, isize col) {
     if (!p->valid || p->base_kind!=IRPB_LOCAL) return;
     int b = p->base_id; if (b<0 || b>=D->nvar || !D->tracked[b]) return;
-    if (p->nproj == 0) { st[b*DI_W] |= (1ull<<DI_WHOLE_BIT); return; }      // whole store
-    if (p->proj[0].kind == IRPJ_FIELD) {
-        int fi = p->proj[0].field;
-        if (fi<0 || fi>=63) { st[b*DI_W] |= (1ull<<DI_WHOLE_BIT); return; } // beyond the mask
-        bool nested = (p->nproj >= 2 && p->proj[1].kind == IRPJ_FIELD);
-        if (!nested) {                                                      // p.f = v
-            st[b*DI_W] |= (1ull<<fi);
-            if ((unsigned)fi < DI_SUBF) st[b*DI_W + 1 + fi] |= (1ull<<DI_WHOLE_BIT);
-            di_promote(D, st, b);
-            return;
-        }
-        // p.f.g = v — initialises ONLY the leaf. The parent field becomes initialised when
-        // every one of ITS fields is, which is what separates this from the old behaviour.
-        if ((unsigned)fi >= DI_SUBF) {
-            fprintf(stderr, "[E100] Error: '%.*s' writes nested field %d, beyond the %u fields "
-                    "this initialisation analysis can track separately (an implementation limit). "
-                    "Marking the whole parent initialised would hide a read of uninitialised "
-                    "memory, so the function is refused. Split the struct.\n",
-                    D->f && D->f->name ? (int)D->f->name->length : 1,
-                    D->f && D->f->name ? D->f->name->name : "?", fi, DI_SUBF);
-            exit(1);
-        }
-        int gi = p->proj[1].field;
-        if (gi<0 || gi>=63) { st[b*DI_W] |= (1ull<<fi); di_promote(D,st,b); return; }
-        uint64_t *sub = &st[b*DI_W + 1 + fi];
-        *sub |= (1ull<<gi);
-        IrType *t = D->alloca_ty[b];
-        IrType *ft = (t && t->kind==IRT_STRUCT && fi<t->n_fields && t->fields) ? t->fields[fi] : NULL;
-        if (ft && ft->kind==IRT_STRUCT && ft->n_fields>0 && ft->n_fields<63) {
-            uint64_t all = (1ull<<ft->n_fields)-1u;
-            if ((*sub & all) == all) { *sub |= (1ull<<DI_WHOLE_BIT); st[b*DI_W] |= (1ull<<fi); }
-        } else { st[b*DI_W] |= (1ull<<fi); }      // parent's shape unknown ⇒ keep old behaviour
-        di_promote(D, st, b);
-        return;
-    }
-    if (p->proj[0].kind == IRPJ_INDEX) {
-        // A CONSTANT index initialises exactly that element — `a[0] = 5` makes a[0] readable
-        // without making a[1] readable. The old engine demands a WHOLE-array initialiser
-        // before ANY element read, which rejects the perfectly safe `a[0] = 5; return a[0]`.
-        int64_t k = di_const_index(D, p->proj[0].index);
-        IrType *t = D->alloca_ty[b];
-        if (k >= 0 && k < 63) {
-            st[b*DI_W] |= (1ull<<k);
-            if (t && t->kind==IRT_ARRAY && t->array_len>0 && t->array_len<63) {
-                uint64_t all = (1ull<<t->array_len)-1u;
-                if ((st[b*DI_W] & all) == all) st[b*DI_W] |= (1ull<<DI_WHOLE_BIT);
-            }
-            return;
-        }
-        // An UNKNOWN index could be any element, so no element is known initialised: nothing
-        // is credited. (It used to credit the WHOLE array, so `c[n] = 7; return c[3]` was
-        // accepted and read storage nothing wrote. A fill loop over 0..len is credited by the
-        // IR_INIT its lowering emits, not by its store.)
-        return;
-    }
-    st[b*DI_W] |= (1ull<<DI_WHOLE_BIT);
+    int lo, n; bool summ;
+    if (di_range(D, p, &lo, &n, &summ)) { di_set_range(st, lo, n); return; }
+    // Not resolvable: a computed index (the element could be any of them), a store into one
+    // element of a summary, or a path too deep for the place walk. Nothing is credited. A
+    // truncated path gets its own refusal, because the later E005 would blame the program for
+    // a limit of the walk — unless the enclosing range is already set, when nothing is lost.
+    if (p->truncated && D->reporting && di_count_range(st, lo, n) != n) di_add(D, b, line, col, 100);
+    (void)line; (void)col;
 }
 
 // is the place readable (initialised) under `st`?  returns 0 = ok, 5 = E005, 19 = E019
 static int di_check_read(Di *D, const uint64_t *st, const IrPlace *p) {
+    D->last_cap = false;
     if (!p->valid || p->base_kind!=IRPB_LOCAL) return 0;                    // params/derefs: fine
     int b = p->base_id; if (b<0 || b>=D->nvar || !D->tracked[b]) return 0;
-    uint64_t m = st[b*DI_W];
-    if (di_is_whole(m)) return 0;
-    if (p->nproj>0 && p->proj[0].kind==IRPJ_INDEX) {
-        int64_t k = di_const_index(D, p->proj[0].index);
-        if (k >= 0 && k < 63) return (m & (1ull<<k)) ? 0 : ((m != 0) ? 19 : 5);
-        return (m != 0) ? 19 : 5;     // unknown index: any element may be one not written
-    }
-    if (p->nproj>0 && p->proj[0].kind==IRPJ_FIELD) {
-        int fi = p->proj[0].field;
-        if (fi<0 || fi>=63) return (m != 0) ? 19 : 5;
-        if (m & (1ull<<fi)) return 0;                                       // that field is set
-        // p.f.g — the leaf may be set even though the parent field is not yet complete
-        if (p->nproj>=2 && p->proj[1].kind==IRPJ_FIELD && (unsigned)fi<DI_SUBF) {
-            uint64_t sub = st[b*DI_W + 1 + fi];
-            int gi = p->proj[1].field;
-            if (di_is_whole(sub)) return 0;
-            if (gi>=0 && gi<63 && (sub & (1ull<<gi))) return 0;
-            return 5;   // THIS leaf is unset — E005; E019 is for reading a partial aggregate
-        }
-        // reading the parent field WHOLE while only some of its leaves are set ⇒ partial
-        if ((unsigned)fi<DI_SUBF && st[b*DI_W + 1 + fi] != 0) return 19;
-        return (m != 0) ? 19 : 5;                                           // partial vs none
-    }
-    return (m != 0) ? 19 : 5;   // reading the whole aggregate: partial ⇒ E019, else E005
+    int lo, n; bool summ;
+    (void)di_range(D, p, &lo, &n, &summ);                 // inexact ⇒ an enclosing range: stricter
+    int c = di_count_range(st, lo, n);
+    if (c == n) return 0;
+    D->last_cap = summ;
+    if (c > 0) return 19;                                 // part of what is read is set
+    // Nothing read is set. At depth 0-1 a write elsewhere in the local makes it E019 (the
+    // local is partially initialised); deeper, the unset leaf is reported as E005. These
+    // are the codes the mask version gave, and the _fail tests pin them.
+    if (p->nproj <= 1 && di_count_range(st, D->off[b], D->nleaf[b]) > 0) return 19;
+    return 5;
 }
 
 static void di_run_block(Di *D, IrBlock *b, uint64_t *st, bool report) {
     for (IrInstr *ins=b->instrs; ins; ins=ins->next) {
         if (ins->op==IR_INIT && ins->n_operands>=1) {      // a declared whole-initialisation
+            // It initialises the place it names, not its whole root: the fact on a
+            // comprehension stored into `p.arr` says nothing about `p.k`.
             IrPlace t = ir_place_of(D->def, D->nvar, ins->operands[0]);
-            if (t.valid && t.base_kind==IRPB_LOCAL && t.base_id>=0 && t.base_id<D->nvar
-                && D->tracked[t.base_id]) st[t.base_id*DI_W] |= (1ull<<DI_WHOLE_BIT);
+            di_mark_init(D, st, &t, ins->line, ins->col);
             continue;
         }
         if (ins->op==IR_STORE && ins->n_operands>=1) {
             IrPlace t = ir_place_of(D->def, D->nvar, ins->operands[0]);
-            di_mark_init(D, st, &t);
+            di_mark_init(D, st, &t, ins->line, ins->col);
             continue;
         }
         // A READ of memory is exactly an IR_LOAD. Every other instruction consumes SSA
@@ -228,7 +237,7 @@ static void di_run_block(Di *D, IrBlock *b, uint64_t *st, bool report) {
         if (report && ins->op==IR_LOAD && ins->n_operands>=1 && ins->operands[0]) {
             IrPlace q = ir_place_of(D->def, D->nvar, ins->operands[0]);
             int c = di_check_read(D, st, &q);
-            if (c) di_add(D, q.base_id, ins->line, ins->col, c);
+            if (c) { di_add(D, q.base_id, ins->line, ins->col, c); D->finds[D->nfinds-1].cap = D->last_cap; }
         }
         // ── ...AND PASSING A SHARED BORROW IS A READ OF THE WHOLE PLACE ──────────────────
         // The comment above is right that taking an address is not a read. A shared borrow is
@@ -264,7 +273,7 @@ static void di_run_block(Di *D, IrBlock *b, uint64_t *st, bool report) {
                     if (!av) continue;
                     IrPlace q = ir_place_of(D->def, D->nvar, av);
                     int c = di_check_read(D, st, &q);
-                    if (c) di_add(D, q.base_id, ins->line, ins->col, c);
+                    if (c) { di_add(D, q.base_id, ins->line, ins->col, c); D->finds[D->nfinds-1].cap = D->last_cap; }
                 }
             }
         }
@@ -280,36 +289,45 @@ static Di *di_analyze(IrFunc *f) {
     for (IrBlock *b=f->blocks;b;b=b->next)
         for (IrInstr *i=b->instrs;i;i=i->next) {
             if (i->result) D->def[i->result->id]=i;
-            // Track SCALARS and STRUCTS only. An ARRAY is typically filled by a loop or a
-            // comprehension, and a MUST-analysis cannot prove the loop body runs — tracking
-            // them reported every such array as uninitialised (8 false positives on the
-            // corpus). Per-element init needs the numeric domain to prove the loop covers
-            // 0..len; until then, not tracking is the sound-and-quiet choice (we lose
-            // array-element uninit detection — adjudicated as a known gap).
+            // Tracked: every local whose type has a static layout. SCALARS, pointers,
+            // STRUCTS and fixed ARRAYS of any length (an array used to be tracked only below
+            // 63 elements, and an untracked local is never checked: `var h u32[63]; h[7]`
+            // was accepted). A fill loop or comprehension states IR_INIT, which credits the
+            // whole array whatever its length.
             if (i->op==IR_ALLOCA && i->result && i->aux.alloca_ty) {
                 IrTypeKind k = i->aux.alloca_ty->kind;
-                // ARRAYS are now tracked per ELEMENT for constant indices (see di_mark_init):
-                // that catches `var a i32[4]; return a[0]` — reading storage nothing ever
-                // wrote — which whole-array-only tracking missed entirely. A slice/VLA still
-                // is not tracked: it has no static extent to enumerate.
+                // A SUM, SLICE, VECTOR or function pointer is ONE leaf. They were not
+                // tracked, so never checked: `var c Color; case c {...}` read an
+                // uninitialised tag and was accepted. A store to a part of one (a lane, a
+                // payload) does not resolve to a range, so it credits nothing: fail-closed.
                 bool trackable = (k==IRT_INT || k==IRT_BOOL || k==IRT_FLOAT
-                                  || k==IRT_PTR || k==IRT_STRUCT
-                                  || (k==IRT_ARRAY && i->aux.alloca_ty->array_len>0
-                                      && i->aux.alloca_ty->array_len<63));
+                                  || k==IRT_PTR || k==IRT_STRUCT || k==IRT_SUM
+                                  || k==IRT_SLICE || k==IRT_VECTOR || k==IRT_FUNC
+                                  || (k==IRT_ARRAY && i->aux.alloca_ty->array_len>0));
                 if (trackable) { D->tracked[i->result->id]=true; D->alloca_ty[i->result->id]=i->aux.alloca_ty; }
             }
         }
+    D->off = calloc(D->nvar,sizeof(int));
+    D->nleaf = calloc(D->nvar,sizeof(int));
+    for (int v=0; v<D->nvar; v++) if (D->tracked[v]) {
+        long n = di_leaves(D->alloca_ty[v]);
+        if (n > DI_BASE_MAX) n = 1;                      // too wide: one leaf (see di_range)
+        D->off[v] = D->nbits; D->nleaf[v] = (int)n; D->nbits += (int)n;
+    }
+    D->nwords = (D->nbits + 63) / 64; if (D->nwords < 1) D->nwords = 1;
     D->in = calloc(D->nb,sizeof(uint64_t*));
-    for (int i=0;i<D->nb;i++) D->in[i]=calloc((size_t)D->nvar*DI_W,sizeof(uint64_t));
+    for (int i=0;i<D->nb;i++) D->in[i]=calloc((size_t)D->nwords,sizeof(uint64_t));
     bool *seen = calloc(D->nb,sizeof(bool));
-    size_t DIN = (size_t)D->nvar*DI_W;
+    size_t DIN = (size_t)D->nwords;
     uint64_t *cur = malloc(DIN*sizeof(uint64_t));
 
-    // MUST fixpoint: in[succ] = INTERSECTION over preds of out[pred]
+    // MUST fixpoint: in[succ] = INTERSECTION over preds of out[pred]. A sweep that changes
+    // anything either reaches a block for the first time (at most nb of those) or clears a
+    // leaf bit of one (at most nb*nbits), hence the bound over nbits+1 slots.
     bool changed=true; int sweeps=0;
     seen[f->entry->id]=true;
     while (changed) {
-        if (sweeps++ > LAIN_FIXPOINT_BOUND(D->nb, D->nvar)) LAIN_FIXPOINT_EXHAUSTED("definite initialisation", D->nb, D->nvar);
+        if (sweeps++ > LAIN_FIXPOINT_BOUND(D->nb, D->nbits+1)) LAIN_FIXPOINT_EXHAUSTED("definite initialisation", D->nb, D->nbits+1);
         changed=false;
         for (IrBlock *b=f->blocks;b;b=b->next) {
             if (!seen[b->id]) continue;
@@ -334,6 +352,7 @@ static Di *di_analyze(IrFunc *f) {
             }
         }
     }
+    D->reporting = true;
     for (IrBlock *b=f->blocks;b;b=b->next) {                                  // reporting sweep
         if (!seen[b->id]) continue;
         memcpy(cur, D->in[b->id], DIN*sizeof(uint64_t));
@@ -343,7 +362,8 @@ static Di *di_analyze(IrFunc *f) {
     return D;
 }
 static void di_free(Di *D){ if(!D)return; for(int i=0;i<D->nb;i++) free(D->in[i]);
-    free(D->in); free(D->def); free(D->tracked); free(D->alloca_ty); free(D->finds); free(D); }
+    free(D->in); free(D->def); free(D->tracked); free(D->alloca_ty); free(D->off); free(D->nleaf);
+    free(D->finds); free(D); }
 
 // ── P3: a fixpoint bound must be DERIVED and its exhaustion must be LOUD ───────────────────
 // Spec pillar P3 requires verification to be "decidable and polynomial in program size. No SMT

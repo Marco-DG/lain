@@ -1,0 +1,17 @@
+// A fill loop may do other work besides the store: `run = run +% hist[k]; cum[k] = run` writes
+// every element of `cum`, because the store is a top-level statement of the body and nothing in
+// the body breaks or continues the loop. The recogniser used to demand exactly one statement,
+// which was invisible while arrays of 63+ elements were not checked at all (histogram, prefix
+// sums). The refusing side, a `continue` before the store, is loop_fill_continue_fail.ln.
+func main() i32 {
+    var hist u32[256]
+    for k in 0..256 { hist[k] = 1 }
+    var cum u32[256]
+    var run u32 = 0
+    for k in 0..256 {
+        run = run +% hist[k]
+        cum[k] = run
+    }
+    if cum[255] != 256 { return 1 }
+    return 0
+}

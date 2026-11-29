@@ -1,0 +1,9 @@
+// EXPECT: [E005]
+// A store to one field of an array element initialises that field, not the element. The mask
+// version credited the whole of `a[0]` for `a[0].x = 1`, so `a[0].y` was accepted.
+type P { x i32, y i32 }
+func main() i32 {
+    var a P[2]
+    a[0].x = 1
+    return a[0].y
+}

@@ -76,9 +76,9 @@ int main(int argc, char **argv) {
         di_mod = m;               // the shared-borrow read rule needs callee signatures
         Di *D = di_analyze(f);
         for (int i=0;i<D->nfinds;i++) { total++;
-            fprintf(stderr,"[%s] %.*s: %s\n", D->finds[i].code==5?"E005 uninitialized":"E019 partial-init",
+            fprintf(stderr,"[%s] %.*s: %s\n", D->finds[i].code==5?"E005 uninitialized":D->finds[i].code==100?"E100 limit":"E019 partial-init",
                 f->name?(int)f->name->length:1, f->name?f->name->name:"?",
-                D->finds[i].code==5?"read of an uninitialised place":"read of a partially-initialised aggregate");
+                D->finds[i].code==5?"read of an uninitialised place":D->finds[i].code==100?"a store nested past the place walk":"read of a partially-initialised aggregate");
         }
         di_free(D);
         Borrow *B = borrow_analyze_mod(f, m);

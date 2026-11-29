@@ -1,0 +1,6 @@
+// EXPECT: [E005]
+// A slice local was not tracked, so reading its length before anything was stored compiled.
+func main() i32 {
+    var s u8[]
+    return s.len as% i32
+}
