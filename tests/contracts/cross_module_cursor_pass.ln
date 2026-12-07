@@ -1,0 +1,23 @@
+// A loop over a cursor from another module ends because `next`'s `ensures` says so: pos rises by
+// one and the length stays, so `k.src.len - k.pos` falls. Nothing of next's body crosses the module
+// boundary; only its contract does.
+import tests.contracts.cursor_lib.{Cursor, next}
+import std.c.{libc_printf}
+
+func count_digits(var k Cursor) u32
+    requires k.src.len <= 4294967295
+{
+    var n u32 = 0
+    while k.pos < k.src.len {
+        var x = next(var k)
+        if x >= 48 and x <= 57 and n < 4294967295 { n = n + 1 }
+    }
+    return n
+}
+
+func main() i32 effects io {
+    var s = "a1b22c333"
+    var k = Cursor(s[0..s.len], 0)
+    libc_printf("%u\n", count_digits(var k))
+    return 0
+}
