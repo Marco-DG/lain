@@ -358,6 +358,29 @@ func count(n int) int {
   the compiler cannot infer, which it then verifies.
 \end{rationale}
 
+\subsection{Loop invariants}
+\label{sec:stmt.invariant}
+\index{loop invariant}\index{invariant}
+
+\pnum
+A \lain{while} statement, and a \lain{for} statement over a range, may state
+\lain{invariant P} clauses after its condition or range and before its
+\lain{decreasing} clause, each on a line of its own or on the loop's line
+(\gramref{while-statement}, \gramref{for-statement}).  P is a contract
+(\S\,\ref{sec:fn.contracts}) over the names in scope at the loop, the loop
+variable of a \lain{for} included; \lain{old} is ill-formed in it~(\diagcode{E142}).
+The word \lain{invariant} has this meaning only in this position.
+
+\pnum
+P holds every time control reaches the loop's test.  It is owed where the loop
+is entered~(\diagcode{E146}) and at the end of every path back to the test: the
+end of the body, each \lain{continue}, and the step of a \lain{for}%
+~(\diagcode{E147}).  It is a fact at the test, so the body may use it together
+with the condition, and code after the loop may use it together with the
+condition's negation.  An invariant on a \lain{for} over an array or a slice is
+ill-formed in this version~(\diagcode{E141}).  Like every contract, an invariant
+is erased: it computes nothing at run time.
+
 \section{Return statement}
 \label{sec:stmt.return}
 \index{return statement}

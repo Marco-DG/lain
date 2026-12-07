@@ -1494,6 +1494,43 @@ static int ir_ct_call_pre(LowerCtx *c, Decl *callee, IrInstr *call, Expr ***oe, 
     }
     return ir_ct_olds(c, &E, callee, oe, ov);
 }
+// A loop's `invariant P` clauses (spec 09), after the loop is lowered. Every edge into the header
+// owes P at the end of the block it leaves: the entry edge (E146) and every back edge, a `continue`
+// and a `for` step included (E147). The header assumes P. That is induction over the arrivals at
+// the header: each arrival came along an edge on which P was proved, and on a back edge the proof
+// may use P at the header's previous arrival, which dominates the body. A header entered by a
+// conditional branch would make the owed P hold on the other path too; that is refused, never
+// guessed (no loop the lowering builds has one).
+static void ir_ct_loop(LowerCtx *c, IrBlock *pre, IrBlock *head, ExprList *invs) {
+    if (!invs) return;
+    IrBlock *save = c->cur; isize sl = ir_cur_line, sc = ir_cur_col;
+    IrCtEnv E; memset(&E, 0, sizeof E); E.fn = c->fdecl;
+    for (IrBlock *b = c->f->blocks; b; b = b->next) {
+        bool into = (b->term.kind == IR_TERM_BR && b->term.a == head);
+        bool cond_into = b->term.kind == IR_TERM_BR_COND && (b->term.a == head || b->term.b == head);
+        if (cond_into) {
+            Expr *at = invs->expr;
+            fprintf(stderr, "[E141] Error Ln %li, Col %li: this loop's header is entered by a conditional branch, "
+                    "so its invariant cannot be owed on one edge alone\n", (long)at->line, (long)at->col);
+            diagnostic_show_line(at->line, at->col);
+            exit(1);
+        }
+        if (!into) continue;
+        c->cur = b;
+        for (ExprList *q = invs; q; q = q->next) {
+            if (q->expr && q->expr->line) { ir_cur_line = q->expr->line; ir_cur_col = q->expr->col; }
+            IrValue *v = ir_ct_bool(c, &E, q->expr);
+            ir_ghost_mode++; ir_assert_coded(c->f, b, v, b == pre ? 146 : 147); ir_ghost_mode--;
+        }
+    }
+    c->cur = head;
+    for (ExprList *q = invs; q; q = q->next) {
+        if (q->expr && q->expr->line) { ir_cur_line = q->expr->line; ir_cur_col = q->expr->col; }
+        IrValue *v = ir_ct_bool(c, &E, q->expr);
+        ir_ghost_mode++; ir_assume(c->f, head, v); ir_ghost_mode--;
+    }
+    c->cur = save; ir_cur_line = sl; ir_cur_col = sc;
+}
 // The same call, after it: assume each `ensures` of the callee.
 static void ir_ct_call_post(LowerCtx *c, Decl *callee, IrInstr *call, Expr **oe, IrValue **ov, int n_old) {
     if (!callee || (callee->kind != DECL_FUNCTION && callee->kind != DECL_EXTERN_FUNCTION)) return;
@@ -4390,6 +4427,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
         }
         case STMT_WHILE: {
             IrBlock *head = ir_new_block(c->f), *body = ir_new_block(c->f), *exit = ir_new_block(c->f);
+            IrBlock *w_pre = c->cur;                 // the entry edge's block, for the invariants
             ir_set_br(c->cur, head);
             c->cur = head;
             // ★ THE CONDITION IS LOWERED AS CONTROL FLOW, NOT AS A VALUE — the same helper
@@ -4454,12 +4492,21 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             if (!ir_is_set_term(c->cur)) ir_set_br(c->cur, head);
             c->loop_head=oh; c->loop_exit=oe; c->loop_defer_mark=om;
             c->loop_step_cell=osc; c->loop_step_ty=ost; c->loop_latch=olt;
+            ir_ct_loop(c, w_pre, head, s->as.while_stmt.invariants);   // `invariant` clauses (spec 09)
             c->cur = exit;
             break;
         }
         case STMT_FOR: {
             Expr *it = s->as.for_stmt.iterable;
             Id *vn = s->as.for_stmt.value_name, *xn = s->as.for_stmt.index_name;
+            if (s->as.for_stmt.invariants && !(it && it->kind == EXPR_RANGE)) {   // fail closed
+                Expr *at = s->as.for_stmt.invariants->expr;
+                fprintf(stderr, "[E141] Error Ln %li, Col %li: an `invariant` is supported on a `while` loop and on a "
+                        "`for` over a range in this version, not on a `for` over an array or a slice\n",
+                        (long)at->line, (long)at->col);
+                diagnostic_show_line(at->line, at->col);
+                exit(1);
+            }
             IrType *usz = ir_type_int(c->a, 64, false);
             if (it && it->kind == EXPR_RANGE) {
                 // for i in lo..hi { body }  ⇒  i=lo; while i <(=) hi { body; i=i+1 }
@@ -4485,6 +4532,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 // every iteration.
                 if (xn) ir_env_add(c, xn, icell, NULL);
                 IrBlock *head=ir_new_block(c->f), *body=ir_new_block(c->f), *exit=ir_new_block(c->f);
+                IrBlock *f_pre = c->cur;             // the entry edge's block, for the invariants
                 ir_set_br(c->cur, head); c->cur = head;
                 IrValue *iv = ir_load(c->f, head, icell, ity);
                 IrValue *hi = hi_e ? ir_lower_expr(c, hi_e) : ir_const_int(c->f,head,0,ity);
@@ -4504,7 +4552,9 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 c->cur = body; ir_lower_stmts(c, s->as.for_stmt.body);
                 ir_lower_for_step(c, head);
                 c->loop_head=oh; c->loop_exit=oe; c->loop_defer_mark=om;
-                c->loop_step_cell=osc; c->loop_step_ty=ost; c->loop_latch=olt; c->cur = exit;
+                c->loop_step_cell=osc; c->loop_step_ty=ost; c->loop_latch=olt;
+                ir_ct_loop(c, f_pre, head, s->as.for_stmt.invariants);    // `invariant` clauses (spec 09)
+                c->cur = exit;
                 // ★ A LOOP THAT FILLS EVERY ELEMENT IS A WHOLE-INITIALISATION.
                 // `for k in 0..8 { a[k] = e }` over `a i32[8]` writes every slot, but
                 // definite-init is a MUST analysis over a per-element lattice and the store is

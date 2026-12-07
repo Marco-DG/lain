@@ -137,8 +137,9 @@ static Expr *parse_unary_expr_inner(Arena* arena, Parser* parser)
         Lexer fork = *parser->lexer;
         Token nx = lexer_next(&fork);
         if (nx.kind == TOKEN_IDENTIFIER || nx.kind == TOKEN_L_PAREN) {
-            fprintf(stderr, "[E142] Error Ln %li, Col %li: `old e` names an entry value, so it is written only inside "
-                    "`ensures`; in `requires` every value is already the entry value\n", parser->line, parser->column);
+            fprintf(stderr, "[E142] Error Ln %li, Col %li: `old e` names a function's entry value, so it is written "
+                    "only inside `ensures`; in `requires` every value is the entry value, and in an `invariant` a "
+                    "local copy made before the loop names an earlier value\n", parser->line, parser->column);
             parser_show_line(parser->line, parser->column);
             exit(1);
         }

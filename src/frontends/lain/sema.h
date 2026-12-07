@@ -2169,6 +2169,24 @@ static void sema_check_contracts(Decl *fn) {
     }
 }
 
+// A loop's `invariant P` clauses (spec 09): each a contract over the names in scope at the loop (its
+// counter included), with the same shapes as a function's (`old` aside, refused by the parser).
+static void sema_check_loop_invariants(ExprList *invs) {
+    for (ExprList *c = invs; c; c = c->next) {
+        if (!c->expr) continue;
+        sema_infer_expr(c->expr);
+        int undeclared = und_found;
+        und_expr(c->expr);
+        if (und_found > undeclared) exit(1);
+        Type *t = resolve_type_alias(sema_unwrap_type(c->expr->type));
+        if (!t || !is_bool_type(t)) {
+            char tb[128]; type_describe(c->expr->type, tb, sizeof tb);
+            char msg[240]; snprintf(msg, sizeof msg, "a loop invariant is a `bool`; this one has type '%s'", tb);
+            sema_contract_refuse(c->expr, "E141", msg);
+        }
+        sema_contract_shape(current_function_decl, c->expr, false, false);
+    }
+}
 static void sema_check_written_measure(Expr *m) {
     if (!m) return;
     Expr *mc = clone_expr(sema_arena, m);
@@ -2744,6 +2762,7 @@ static void walk_stmt(Stmt *s) {
         }
         case STMT_FOR: {
             sema_infer_expr(s->as.for_stmt.iterable);
+            sema_check_loop_invariants(s->as.for_stmt.invariants);
             // Range Analysis: Loop index
             Range end_range = range_unknown();
             Range start_range = range_unknown();
@@ -2896,6 +2915,7 @@ static void walk_stmt(Stmt *s) {
         }
         case STMT_WHILE: {
             sema_infer_expr(s->as.while_stmt.cond);
+            sema_check_loop_invariants(s->as.while_stmt.invariants);
             if (s->as.while_stmt.measure_written) sema_check_written_measure(s->as.while_stmt.measure);
 
             // Bounded-counter capture: find guarded +1 counters and their PRE-LOOP

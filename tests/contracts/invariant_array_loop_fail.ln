@@ -1,0 +1,13 @@
+// EXPECT: [E141]
+// In this version an invariant is supported on a `while` and on a `for` over a range; a `for` over
+// an array's elements is refused rather than its invariant skipped.
+func f(a u8[4]) u32 {
+    var n u32 = 0
+    for x in a
+        invariant n <= 4
+    {
+        n = n + 1
+    }
+    return n
+}
+func main() i32 { return 0 }

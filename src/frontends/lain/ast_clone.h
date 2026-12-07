@@ -281,11 +281,13 @@ Stmt *clone_stmt(Arena *arena, Stmt *s) {
             new_s->as.for_stmt.value_name = clone_id(arena, s->as.for_stmt.value_name);
             new_s->as.for_stmt.iterable   = clone_expr(arena, s->as.for_stmt.iterable);
             new_s->as.for_stmt.body       = clone_stmt_list(arena, s->as.for_stmt.body);
+            new_s->as.for_stmt.invariants = clone_expr_list(arena, s->as.for_stmt.invariants);
             break;
         case STMT_WHILE:
             new_s->as.while_stmt.cond = clone_expr(arena, s->as.while_stmt.cond);
             new_s->as.while_stmt.measure = clone_expr(arena, s->as.while_stmt.measure);
             new_s->as.while_stmt.body = clone_stmt_list(arena, s->as.while_stmt.body);
+            new_s->as.while_stmt.invariants = clone_expr_list(arena, s->as.while_stmt.invariants);
             break;
         case STMT_ASSERT:
             // ★ EVERY KIND THAT HOLDS AN EXPRESSION CLONES IT. An instance substitutes its type

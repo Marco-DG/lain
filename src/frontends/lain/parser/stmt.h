@@ -12,6 +12,7 @@ Stmt *parse_var_stmt(Arena *arena, Parser *parser);
 Stmt *parse_assign_stmt(Arena *arena, Parser *parser);
 Stmt *parse_expr_stmt(Arena *arena, Parser *parser);
 Stmt *parse_if_stmt(Arena *arena, Parser *parser);
+static ExprList *parse_loop_invariants(Arena *arena, Parser *parser);   // below
 Stmt *parse_for_stmt(Arena *arena, Parser *parser);
 Stmt *parse_continue_stmt(Arena *arena, Parser *parser);
 Stmt *parse_break_stmt(Arena *arena, Parser *parser);
@@ -589,6 +590,8 @@ Stmt *parse_for_stmt(Arena* arena, Parser* parser) {
         Expr *end = parse_expr(arena, parser);
         iterable = expr_range(arena, iterable, end, true);
     }
+    ExprList *invs = parse_loop_invariants(arena, parser);
+    if (invs) parser_skip_eol();
 
     // 5) the body
     parser_expect(TOKEN_L_BRACE,
@@ -600,19 +603,45 @@ Stmt *parse_for_stmt(Arena* arena, Parser* parser) {
     parser_advance();
 
     // 6) build the new node
-    return stmt_for(arena,
+    Stmt *fs = stmt_for(arena,
                     index_name,
                     value_name,
                     iterable,
                     body);
+    fs->as.for_stmt.invariants = invs;
+    return fs;
 }
 
-// while <expr> [decreasing <measure>] { <body> }
+// `invariant P` clauses of a loop (spec 09), each usually on its own line, before `decreasing` and
+// the body. `invariant` is a contextual word: anywhere else it is an ordinary name.
+static ExprList *parse_loop_invariants(Arena *arena, Parser *parser) {
+    ExprList *list = NULL, **tail = &list;
+    for (;;) {
+        if (parser_match(TOKEN_EOL)) {           // a clause may start a line of its own
+            Lexer fork = *parser->lexer; Token t;
+            do t = lexer_next(&fork); while (t.kind == TOKEN_NEWLINE || t.kind == TOKEN_LINE_COMMENT || t.kind == TOKEN_MULTILINE_COMMENT);
+            bool inv = t.kind == TOKEN_IDENTIFIER && t.length == 9 && strncmp(t.start, "invariant", 9) == 0;
+            if (!inv) return list;
+            parser_skip_eol();
+        }
+        if (!parser_is_word(parser, "invariant")) return list;
+        isize cl = parser->line, cc = parser->column;
+        parser_advance();
+        parser->in_requires++;                   // `old` is refused here, as in `requires`
+        Expr *e = parse_expr(arena, parser);
+        parser->in_requires--;
+        if (e && e->line == 0) { e->line = cl; e->col = cc; }
+        *tail = expr_list(arena, e); tail = &(*tail)->next;
+    }
+}
+
+// while <expr> [invariant <P>]* [decreasing <measure>] { <body> }
 Stmt *parse_while_stmt(Arena *arena, Parser *parser) {
     // 'while' keyword already consumed
 
     // 1) condition
     Expr *cond = parse_expr(arena, parser);
+    ExprList *invs = parse_loop_invariants(arena, parser);
 
     // 2) optional termination measure: `decreasing measure_expr`
     // Skip EOLs before `decreasing` to allow multi-line while conditions.
@@ -630,7 +659,9 @@ Stmt *parse_while_stmt(Arena *arena, Parser *parser) {
     parser_expect(TOKEN_R_BRACE, "Expected '}' after while-body");
     parser_advance();
 
-    return stmt_while(arena, cond, measure, body);
+    Stmt *ws = stmt_while(arena, cond, measure, body);
+    ws->as.while_stmt.invariants = invs;
+    return ws;
 }
 
 // parse a standalone `continue` statement

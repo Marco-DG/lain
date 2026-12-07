@@ -1309,6 +1309,8 @@ void sema_resolve_stmt(Stmt *s) {
       sema_insert_local(raw_c, raw_c, val_ty, NULL, false);
     }
 
+    // the invariants see the loop variable, as the body does (spec 09)
+    for (ExprList *iv = s->as.for_stmt.invariants; iv; iv = iv->next) sema_resolve_expr(iv->expr);
     // recurse into the loop body (block-scoped)
     sema_push_scope();
     for (StmtList *b = s->as.for_stmt.body; b; b = b->next) {
@@ -1543,8 +1545,9 @@ void sema_resolve_stmt(Stmt *s) {
   }
   
   case STMT_WHILE: {
-    // Resolve condition, measure, and body
+    // Resolve condition, invariants, measure, and body
     sema_resolve_expr(s->as.while_stmt.cond);
+    for (ExprList *iv = s->as.while_stmt.invariants; iv; iv = iv->next) sema_resolve_expr(iv->expr);
     if (s->as.while_stmt.measure) {
         sema_resolve_expr(s->as.while_stmt.measure);
     }

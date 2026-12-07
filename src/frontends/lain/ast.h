@@ -441,6 +441,7 @@ typedef struct {
     Id       *value_name;  // always non‐NULL
     Expr     *iterable;
     StmtList *body;
+    ExprList *invariants;  // `invariant P` clauses (spec 09, loop invariants), NULL if none
 } StmtFor;
 
 typedef struct {
@@ -454,6 +455,7 @@ typedef struct {
     // made, not one the compiler guessed.
     bool      measure_written;
     StmtList *body;
+    ExprList *invariants;  // `invariant P` clauses (spec 09, loop invariants), NULL if none
 } StmtWhile;
 
 typedef struct StmtMatchCase {
@@ -1246,6 +1248,7 @@ Stmt *stmt_for(Arena *arena, Id *index_name, Id *value_name, Expr *iterable, Stm
     s->as.for_stmt.value_name = value_name;
     s->as.for_stmt.iterable   = iterable;
     s->as.for_stmt.body       = body;
+    s->as.for_stmt.invariants = NULL;
     return s;
 }
 
@@ -1256,6 +1259,7 @@ Stmt *stmt_while(Arena *arena, Expr *cond, Expr *measure, StmtList *body) {
     s->as.while_stmt.measure = measure;
     s->as.while_stmt.measure_written = (measure != NULL);   // set at PARSE time — see the field
     s->as.while_stmt.body = body;
+    s->as.while_stmt.invariants = NULL;
     return s;
 }
 

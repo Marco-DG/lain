@@ -338,7 +338,7 @@ variant-name          ::= qualified-identifier
 % =========================================================================
 
 \section*{§9 Statement grammar}
-\label{gram:statement}
+\label{gram:statement}\label{gram:for-statement}\label{gram:while-statement}\label{gram:loop-invariant}
 \begin{grammar}
 statement            ::=
     binding-declaration
@@ -378,9 +378,12 @@ expression-statement ::= expression
 if-statement         ::= "if" expression block [ "else" ( if-statement | block ) ]
                          % else may begin the line after the "}"
 for-statement        ::= "for" identifier [ "," identifier ] "in"
-                         expression [ ( ".." | "..=" ) expression ] block
+                         expression [ ( ".." | "..=" ) expression ] { loop-invariant } block
                          % for x in a, for i, x in a (index first), for i in lo..hi
-while-statement      ::= "while" expression [ "decreasing" expression ] block
+while-statement      ::= "while" expression { loop-invariant } [ "decreasing" expression ] block
+
+loop-invariant       ::= "invariant" expression
+                         % `invariant` is a contextual word, not a keyword
 
 match-statement      ::= "case" [ "&" ] expression "{" { arm-head arm-body } "}"
 arm-body             ::= { end } statement end { { end } statement end }

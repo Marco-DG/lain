@@ -175,6 +175,12 @@ static int ir_report_check(const char *file, Vra *V, VraCheck *c) {
             else if (c->diag == 137)
                 ir_diag(file, c->line, c->col, "E137",
                         "this call cannot be checked against the callee's parameter refinement: its right-hand side is something the call site cannot evaluate (a call, a cast), so the callee would assume a fact nobody established. Write it with literals, constants and parameters");
+            else if (c->diag == 146)
+                ir_diag(file, c->line, c->col, "E146",
+                        "this loop invariant is not provably true when the loop is entered");
+            else if (c->diag == 147)
+                ir_diag(file, c->line, c->col, "E147",
+                        "this loop invariant is not provably kept by the loop's body: it may be false when the body comes back to the loop's test");
             else if (c->diag == 144)
                 ir_diag(file, c->line, c->col, "E144",
                         "this function's `ensures` is not established here: it is owed at every return");

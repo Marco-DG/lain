@@ -1,0 +1,17 @@
+// EXPECT: [E147]
+// A `continue` is an edge back to the loop's test, and owes the invariant like the end of the body:
+// after a space, i has risen and n has not, so `n == i` does not hold there.
+func f(a u8[<= 4294967295]) u32 {
+    var n u32 = 0
+    var i usize = 0
+    while i < a.len
+        invariant n == i
+        invariant i <= a.len
+    {
+        i = i + 1
+        if a[i - 1] == 32 { continue }
+        n = n + 1
+    }
+    return n
+}
+func main() i32 { return 0 }

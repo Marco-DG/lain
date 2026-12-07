@@ -1,0 +1,14 @@
+// EXPECT: [E147]
+// An invariant is owed on every edge back to the loop's test: k rises by two per trip, i by one.
+func f(n u32) u32 {
+    var i u32 = 0
+    var k u32 = 0
+    while i < n
+        invariant k <= i
+    {
+        i = i + 1
+        if k < 4000000000 { k = k + 2 }
+    }
+    return k
+}
+func main() i32 { return 0 }

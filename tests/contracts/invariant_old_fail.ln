@@ -1,0 +1,13 @@
+// EXPECT: [E142]
+// `old` names a function's entry value and is written only in `ensures`; a loop that needs an
+// earlier value copies it into a local before the loop.
+func f(n u32) u32 {
+    var i u32 = 0
+    while i < n
+        invariant i >= old i
+    {
+        i = i + 1
+    }
+    return i
+}
+func main() i32 { return 0 }

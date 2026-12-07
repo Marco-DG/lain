@@ -1,0 +1,20 @@
+// A loop invariant (spec 09) states what holds every time the loop comes back to its test. Here
+// the total is at most i times the largest element; the step `s + a[i]` then fits a u64, because
+// (2^32 - 1)^2 < 2^64. The invariant is linear: 4294967295 is a constant.
+import std.c.{libc_printf}
+
+func total(a u32[<= 4294967295]) u64 {
+    var s u64 = 0
+    for i in 0..a.len
+        invariant s <= i * 4294967295
+    {
+        s = s + a[i]
+    }
+    return s
+}
+
+func main() i32 effects io {
+    var t u32[3] = [4294967295, 4294967295, 7]
+    libc_printf("%llu\n", total(t))
+    return 0
+}

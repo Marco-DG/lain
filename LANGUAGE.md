@@ -1811,6 +1811,49 @@ func serve(ready bool) {
    |           ^
 ```
 
+#### Loop Invariants
+
+A loop may state what holds every time it comes back to its test: an `invariant P` clause after
+the condition (or a `for`'s range) and before `decreasing`. It is owed where the loop is entered
+(`[E146]`) and at the end of every path back to the test, a `continue` included (`[E147]`); in
+return, the body and the code after the loop may use it. It is the comment a careful programmer
+writes anyway, checked, and it costs nothing at run time. `invariant` is not a reserved word.
+
+```lain
+// VERIFY: exit 0
+func total(a u32[<= 4294967295]) u64 {
+    var s u64 = 0
+    for i in 0..a.len
+        invariant s <= i * 4294967295    // so s + a[i] fits: (2^32 - 1)^2 < 2^64
+    {
+        s = s + a[i]
+    }
+    return s
+}
+
+func main() i32 {
+    var t u32[3] = [4294967295, 4294967295, 7]
+    if total(t) != 8589934597 { return 1 }
+    return 0
+}
+```
+
+An invariant the body does not keep is refused where the loop is:
+
+```lain
+func f(n u32) u32 {
+    var i u32 = 0
+    var k u32 = 0
+    while i < n
+        invariant k <= i                 // ERROR [E147]: k rises by two per trip
+    {
+        i = i + 1
+        if k < 4000000000 { k = k + 2 }
+    }
+    return k
+}
+```
+
 #### Bounded While — Termination Measure
 
 A `while` loop may carry an explicit **termination measure** via the `decreasing` keyword. It is

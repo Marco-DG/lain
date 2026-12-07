@@ -1,0 +1,12 @@
+// EXPECT: [E146]
+// An invariant is owed when the loop is entered: i starts at 5.
+func f(n u32) u32 {
+    var i u32 = 5
+    while i < n
+        invariant i == 0
+    {
+        i = i + 1
+    }
+    return i
+}
+func main() i32 { return 0 }

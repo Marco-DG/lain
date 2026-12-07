@@ -96,6 +96,17 @@ at=nonnull 4
 at=pure 2
 ty=Cursor struct
 ty=Slice_u8 scalar
+### tests/contracts/invariant_total_pass.ln
+rc=0
+out=8589934597
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u32 scalar
+ty=Slice_u8 scalar
+### tests/contracts/invariant_word_is_a_name_pass.ln
+rc=0
+out=
 ### tests/contracts/requires_field_pass.ln
 rc=0
 out=7 7
