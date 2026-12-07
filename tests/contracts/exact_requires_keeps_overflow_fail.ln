@@ -1,0 +1,18 @@
+// EXPECT: [E086]
+// A contract's arithmetic is exact, the code's is not: a requires that is always true over the
+// integers (`a + b >= 0`) says nothing about the u64 sum, which still owes that it fits. And
+// `b - a >= -5` bounds a - b by 5 from above only, so the u64 `a - b` may still go below 0.
+func add4(a u64, b u64) u64
+    requires a + b >= 0
+{
+    return a + b
+}
+func sub2(a u64, b u64) u64
+    requires b - a >= 0 - 5
+{
+    return a - b
+}
+func main() i32 {
+    if add4(1, 2) != 3 { return 1 }
+    return 0
+}

@@ -187,6 +187,22 @@ static bool jg_range(const IrType *t, JRange *r) {
     return true;
 }
 static bool jg_is_int(const IrType *t) { return t && (t->kind == IRT_INT || t->kind == IRT_BOOL); }
+// IRT_ZINT (contracts, ghost only): an EXACT integer, with no width and so no range. Deliberately
+// NOT jg_is_int, whose readers take a width (`1 << (bits - 1)`): a ZINT is read only where named
+// (jb_zint_def, jg_const_at, a comparison, the divisor obligation), and ignored, which states less,
+// everywhere else.
+static bool jg_is_zint(const IrType *t) { return t && t->kind == IRT_ZINT; }
+// An operand of a comparison: a real integer, or a ZINT. A ZINT is compared only by a signed or an
+// equality predicate (an unsigned one reads bits).
+static bool jg_cmp_operands(const IrInstr *ic) {
+    IrValue *a = ic->operands[0], *b = ic->operands[1];
+    if (!a || !b) return false;
+    bool za = jg_is_zint(a->type), zb = jg_is_zint(b->type);
+    if (!(jg_is_int(a->type) || za) || !(jg_is_int(b->type) || zb)) return false;
+    IrCmp c = ic->aux.cmp;
+    if ((za || zb) && (c == IR_CMP_ULT || c == IR_CMP_ULE || c == IR_CMP_UGT || c == IR_CMP_UGE)) return false;
+    return true;
+}
 static void jg_type_name(const IrType *t, char *buf, size_t cap) {
     if (!t) { snprintf(buf, cap, "?"); return; }
     if (t->kind == IRT_BOOL) { snprintf(buf, cap, "bool"); return; }
@@ -1441,6 +1457,12 @@ static void jb_divmod(JB *B, int32_t xv, int32_t qv, int32_t mv, __int128 c, boo
 // deep at most (an IR whose cast reads itself must not recurse for ever).
 static bool jg_const_at(JG *g, IrValue *v, __int128 *c, int depth) {
     IrInstr *d = v && v->id >= 0 && v->id < g->nv ? g->def[v->id] : NULL;
+    if (d && d->result && jg_is_zint(d->result->type)) {        // a ZINT constant: aux.imm, no width;
+        if (d->op == IR_CONST) { *c = (__int128)d->aux.imm; return true; }   // past int64, a real
+        if (d->op == IR_CAST && d->aux.cast_kind == IR_CAST_EXACT && d->n_operands >= 1 && depth < 4)   // u64
+            return jg_const_at(g, d->operands[0], c, depth + 1);   // constant cast EXACT: its value
+        return false;
+    }
     if (d && d->op == IR_CAST && d->n_operands >= 1 && d->result && d->result->type &&
         d->result->type->kind == IRT_INT && d->result->type->bits >= 1 && d->result->type->bits <= 64) {
         const IrType *t = d->result->type; __int128 x;           // the source's kind: its own case decides
@@ -3719,6 +3741,75 @@ static void jb_mul_rel(JB *B, int32_t x, IrInstr *d, int32_t id) {
     u[0].var = x; u[0].c = 1; u[1].var = av; u[1].c = -1; if (!jb_cons(B, u, 2, J_LE, 0, &cs[1])) return;      // q*b <= a
     jb_orn(B, jb_str(B, "def %%v%lld mul.quot", id, 0, 0), cs, 2);
 }
+// A ZINT value's definition (contracts, phase 1; IRT_ZINT is ghost only, emitted by a contract's
+// lowering). Exact over the integers, the kernel's own domain, so no type range is stated and no
+// operation is owed anything but a nonzero divisor (R6):
+//   const        its aux.imm (a literal past int64 is a real u64 CONST cast EXACT);
+//   cast EXACT   a real integer's value, exactly (that operand keeps its own type's facts);
+//   + - neg      EXACT, the sum or difference;
+//   *            EXACT by a constant, the multiple; of two variables nothing yet (phase 4);
+//   / %          by a constant c != 0, truncating toward zero as the code's `/` does (LANGUAGE
+//                7.4, -7 / 2 = -3): x = c*q + m, m of x's sign (jb_divmod).
+// Any other shape states nothing: a contract reading it is weaker as an assume and unproved as an
+// assert, never wrong.
+static void jb_zint_def(JB *B, int32_t x, IrInstr *d, int32_t id) {
+    JG *g = B->g; JLT t[2];
+    if (!d) return;
+    switch (d->op) {
+        case IR_CONST:
+            jb_defk(B, x, NULL, 0, (__int128)d->aux.imm, jb_str(B, "def %%v%lld const.z", id, 0, 0));
+            break;
+        case IR_CAST: {
+            if (d->aux.cast_kind != IR_CAST_EXACT || d->n_operands < 1 || !d->operands[0]) break;
+            const IrType *ot = d->operands[0]->type;
+            if (!jg_is_int(ot) && !jg_is_zint(ot)) break;
+            t[0].var = jb_val(B, d->operands[0]); t[0].c = 1;
+            jb_def(B, x, t, 1, jb_str(B, "def %%v%lld cast.exact", id, 0, 0));
+            break;
+        }
+        case IR_ADD: case IR_SUB:
+            if (d->wrap != IR_WRAP_EXACT || d->n_operands < 2 ||
+                !jg_is_zint(d->operands[0]->type) || !jg_is_zint(d->operands[1]->type)) break;
+            t[0].var = jb_val(B, d->operands[0]); t[0].c = 1;
+            t[1].var = jb_val(B, d->operands[1]); t[1].c = d->op == IR_ADD ? 1 : -1;
+            jb_def(B, x, t, 2, jb_str(B, d->op == IR_ADD ? "def %%v%lld add.z" : "def %%v%lld sub.z", id, 0, 0));
+            break;
+        case IR_NEG:
+            if (d->wrap != IR_WRAP_EXACT || d->n_operands < 1 || !jg_is_zint(d->operands[0]->type)) break;
+            t[0].var = jb_val(B, d->operands[0]); t[0].c = -1;
+            jb_def(B, x, t, 1, jb_str(B, "def %%v%lld neg.z", id, 0, 0));
+            break;
+        case IR_MUL: {
+            if (d->wrap != IR_WRAP_EXACT || d->n_operands < 2) break;
+            for (int k = 0; k < 2; k++) {
+                __int128 kc;
+                IrValue *o = d->operands[1 - k];
+                if (!jg_const_of(g, d->operands[k], &kc) || !jg_is_zint(o->type)) continue;
+                t[0].var = jb_val(B, o); t[0].c = kc;
+                jb_def(B, x, t, 1, jb_str(B, "def %%v%lld mul.z", id, 0, 0));
+                break;
+            }
+            break;
+        }
+        case IR_SDIV: case IR_SREM: case IR_UDIV: case IR_UREM: {
+            __int128 c;
+            if (d->n_operands < 2 || !jg_is_zint(d->operands[0]->type) || !jg_const_of(g, d->operands[1], &c) || c == 0) break;
+            int32_t xv = jb_val(B, d->operands[0]);
+            JLT r[2];
+            if (d->op == IR_SDIV || d->op == IR_UDIV) {          // x is q, the remainder fresh
+                r[0].var = xv; r[0].c = 1; r[1].var = x; r[1].c = -c;
+                int32_t m = jb_fresh(B, "rem", id, r, 2, 1);
+                jb_divmod(B, xv, x, m, c, false, false, jb_str(B, "def %%v%lld div.z", id, 0, 0));
+            } else {                                             // x is the remainder, the quotient fresh
+                r[0].var = xv; r[0].c = 1; r[1].var = x; r[1].c = -1;
+                int32_t q = jb_fresh(B, "quot", id, r, 2, c);
+                jb_divmod(B, xv, q, x, c, false, false, jb_str(B, "def %%v%lld rem.z", id, 0, 0));
+            }
+            break;
+        }
+        default: break;
+    }
+}
 static void jb_state(JB *B, int32_t x) {
     JG *g = B->g;
     if (B->kind[x] == 1) {                                     // a cell's version
@@ -3837,6 +3928,7 @@ static void jb_state(JB *B, int32_t x) {
             if (p->value && p->value->id == id) { jb_type(B, x, p->value->type, "%v", id); break; }
         return;
     }
+    if (jg_is_zint(v->type)) { jb_zint_def(B, x, d, id); return; }
     if (!jg_is_int(v->type)) return;
     // a constant's definition pins it; its range would say nothing more
     if (id != B->self && d->op != IR_CONST) jb_type(B, x, v->type, "%v", id);
@@ -4247,7 +4339,7 @@ static int jg_cmp_split(JG *g, const IrInstr *ic, int sk[2]) {
 static bool jb_cmpk(JB *B, IrInstr *ic, bool truth, const char *origin, int cas) {
     if (!ic || ic->op != IR_ICMP || ic->n_operands < 2) return false;
     IrValue *a = ic->operands[0], *b = ic->operands[1];
-    if (!jg_is_int(a->type) || !jg_is_int(b->type)) return false;
+    if (!jg_cmp_operands(ic)) return false;
     IrCmp c = ic->aux.cmp;
     // An UNSIGNED predicate compares its operands as uint64 (emit_c.h, interp.h's ii_cmp_scalar):
     // a signed operand below 0 is itself + 2^64 there. A signed one that is a constant >= 0 is its
@@ -5309,8 +5401,7 @@ static bool jgk_assert(JB *B, IrInstr *at, void *arg, JCons *goal) {
 // One value compared with itself leaves the empty sum: `0 <= 0` for `m <= m`, `0 != 0` for `z != z`.
 static bool jg_assert_cmp(JG *g, IrInstr *ic) {
     if (!ic || ic->op != IR_ICMP || ic->n_operands < 2) return false;
-    IrValue *a = ic->operands[0], *b = ic->operands[1];
-    if (!a || !b || !jg_is_int(a->type) || !jg_is_int(b->type)) return false;
+    if (!jg_cmp_operands(ic)) return false;
     IrCmp c = ic->aux.cmp;
     if (c == IR_CMP_ULT || c == IR_CMP_ULE || c == IR_CMP_UGT || c == IR_CMP_UGE)
         for (int k = 0; k < 2; k++) {
@@ -5445,6 +5536,12 @@ static bool jg_obligations(JG *g, JObls *L) {
                     if (dvt && dvt->kind == IRT_VECTOR) {
                         if (!dvt->elem || dvt->elem->kind != IRT_INT) break;
                         if (!jg_is_int(i->operands[1]->type)) { if (!jg_outside(g, L, i, b->id, k, "divzero", "a divisor given per lane")) return false; break; }
+                        if (!jg_goal(g, L, i, b->id, k, -1, "divzero", 0, jgk_divzero, NULL)) return false;
+                        break;
+                    }
+                    if (jg_is_zint(i->operands[0]->type) && jg_is_zint(i->operands[1]->type)) {
+                        // a ZINT quotient (a contract's, R6): the divisor is owed nonzero; it is
+                        // exact, so nothing else is
                         if (!jg_goal(g, L, i, b->id, k, -1, "divzero", 0, jgk_divzero, NULL)) return false;
                         break;
                     }

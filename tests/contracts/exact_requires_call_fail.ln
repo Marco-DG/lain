@@ -1,0 +1,28 @@
+// EXPECT: [E012]
+// The call's requires over its arguments, exactly: 2 + 3 <= 4 is false, so the call is refused.
+// A generator that dropped a ZINT sum's second operand (a mutant, checked) proves 2 <= 4 and accepts it.
+type Cursor {
+    src u8[]
+    pos usize <= src.len
+}
+func window(a u8[], off usize, n usize) u8
+    requires off + n <= a.len
+{
+    if n == 0 { return 0 }
+    return a[off + n - 1]
+}
+func next(var c Cursor) u8
+    requires c.pos < c.src.len
+    ensures c.pos == old c.pos + 1
+{
+    var x = c.src[c.pos]
+    c.pos = c.pos + 1
+    return x
+}
+func main() i32 {
+    var b u8[4] = [1, 2, 3, 4]
+    var k = Cursor(b, 0)
+    var w = window(b, 2, 3)
+    if k.pos < k.src.len { var x = next(var k) }
+    return 0
+}

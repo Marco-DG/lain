@@ -193,7 +193,7 @@ static long long reached, checked, falsec, unknown, premises, claimchk, claimgoa
 // function's entry, before its first store). MISSED: one registered, and not taken in this frame or
 // taken while the cell held no integer (an element not written yet). NOTINT: a value that is not an
 // integer yet. OTHER: the rest.
-enum { HKW_OTHER, HKW_RESULT, HKW_DEAD, HKW_UNSNAPPED, HKW_MISSED, HKW_NOTINT, HKW_N };
+enum { HKW_OTHER, HKW_RESULT, HKW_DEAD, HKW_UNSNAPPED, HKW_MISSED, HKW_NOTINT, HKW_GHOST, HKW_N };
 static int hk_why;
 static long long unknown_by[HKW_N];
 static void hk_unknown(void) { unknown++; unknown_by[hk_why]++; }
@@ -373,6 +373,9 @@ hk_read_cell:
         s /= r->den;
         *out = s; return true;
     }
+    // a value the run never computed: SSA values are computed before any use, so this is GHOST code
+    // (a contract's, which the interpreter skips until --check-contracts): not evaluable, never passed
+    if (c->k == IV_UNINIT) { hk_why = HKW_GHOST; return false; }
     if (c->k != IV_INT) { hk_why = HKW_NOTINT; return false; }
     const IrType *t = o->vtype[x];
     bool uns = t && ((t->kind == IRT_INT && !t->is_signed) || t->kind == IRT_BOOL);
@@ -1053,11 +1056,11 @@ int main(int argc, char **argv) {
                 " claims=%lld claims-dropped=%lld claim-obligations=%lld edges=%lld claim-hyps-checked=%lld claim-goals-checked=%lld"
                " returns=%lld return-goals-checked=%lld contract-hyps-checked=%lld entry-snapshots=%lld"
                " rankings=%lld refused-rankings=%lld minmax-evaluated=%lld rank-edges=%lld rank-hyps-checked=%lld"
-               " not-evaluable-by=result:%lld,dead:%lld,unsnapped:%lld,missed:%lld,not-int:%lld,other:%lld\n",
+               " not-evaluable-by=result:%lld,dead:%lld,unsnapped:%lld,missed:%lld,not-int:%lld,ghost:%lld,other:%lld\n",
                (long long)nhk, reached, checked, falsec, unknown, premises, st, F.kept, F.dropped, (long long)nhe, edges,
                claimchk, claimgoals, posts, postgoals, contractchk, snaps, ranks ? (long long)F.nrk : -1LL, refusedrk, mmevals,
                rankedges, rankchk, unknown_by[HKW_RESULT], unknown_by[HKW_DEAD], unknown_by[HKW_UNSNAPPED],
-               unknown_by[HKW_MISSED], unknown_by[HKW_NOTINT], unknown_by[HKW_OTHER]);
+               unknown_by[HKW_MISSED], unknown_by[HKW_NOTINT], unknown_by[HKW_GHOST], unknown_by[HKW_OTHER]);
         if (falsec) rc = 3;
     } else if (claims) printf("# claims proposed %lld, kept %lld, dropped %lld\n", F.proposed, F.kept, F.dropped);
     if (cover) printf("COVER\tchecks %lld\tstated %lld\toutside %lld\tuncovered %lld\n", cv_checks, cv_cov, cv_cov_out, cv_unc);

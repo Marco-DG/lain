@@ -74,6 +74,22 @@ at=const 2
 ### tests/contracts/contract_words_are_names_pass.ln
 rc=0
 out=
+### tests/contracts/exact_arithmetic_pass.ln
+rc=0
+out=
+at=access 2
+at=const 4
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/contracts/exact_window_cursor_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 4
+at=pure 2
+ty=Cursor struct
+ty=Slice_u8 scalar
 ### tests/contracts/requires_field_pass.ln
 rc=0
 out=7 7

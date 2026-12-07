@@ -1,0 +1,30 @@
+// The acceptance test of phase 1's generator half (item 1.5): exact (IRT_ZINT) arithmetic in
+// contracts. The callee assumes `off + n <= a.len` over the integers, so `a[off + n - 1]` and its
+// u64 arithmetic are proved; `next`'s ensures with `old c.pos + 1` is proved at its return and
+// assumed after the call; the call's requires is proved over its arguments. Before gen.h read
+// ZINT, all four were refused (E085, E086, E144, E012), fail-closed.
+type Cursor {
+    src u8[]
+    pos usize <= src.len
+}
+func window(a u8[], off usize, n usize) u8
+    requires off + n <= a.len
+{
+    if n == 0 { return 0 }
+    return a[off + n - 1]
+}
+func next(var c Cursor) u8
+    requires c.pos < c.src.len
+    ensures c.pos == old c.pos + 1
+{
+    var x = c.src[c.pos]
+    c.pos = c.pos + 1
+    return x
+}
+func main() i32 {
+    var b u8[4] = [1, 2, 3, 4]
+    var k = Cursor(b, 0)
+    var w = window(b, 1, 2)
+    if k.pos < k.src.len { var x = next(var k) }
+    return 0
+}

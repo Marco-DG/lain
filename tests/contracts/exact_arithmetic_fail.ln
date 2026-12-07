@@ -1,0 +1,12 @@
+// EXPECT: [E085]
+// The refusing twin of exact_arithmetic_pass.ln's multiple: `2 * i < a.len` does not license
+// a[2 * i + 1] (2 * i + 1 can equal a.len).
+func h(i usize, a u8[]) u8
+    requires 2 * i < a.len
+{
+    return a[2 * i + 1]
+}
+func main() i32 {
+    var b u8[4] = [1, 2, 3, 4]
+    return h(0, b) as i32 - 2
+}

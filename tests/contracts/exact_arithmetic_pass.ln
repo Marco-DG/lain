@@ -1,0 +1,26 @@
+// Exact arithmetic in contracts, each operation the generator states over ZINT: a multiple
+// (`2 * i + 1 < a.len` proves a[2 * i + 1]), a difference that may be negative in the contract
+// (`a - b >= 1` makes the u64 `a - b - 1` safe), and a truncating quotient (`a / 2 <= -3` gives
+// a <= -6). The refusing twins are the exact_*_fail tests beside this one.
+func g(i usize, a u8[]) u8
+    requires 2 * i + 1 < a.len
+{
+    return a[2 * i + 1]
+}
+func sub1(a u64, b u64) u64
+    requires a - b >= 1
+{
+    return a - b - 1
+}
+func f(a i32) i32
+    requires a / 2 <= 0 - 3
+{
+    assert a <= 0 - 6
+    return 0
+}
+func main() i32 {
+    var b u8[4] = [1, 2, 3, 4]
+    if g(1, b) != 4 { return 1 }
+    if sub1(5, 2) != 2 { return 2 }
+    return f(0 - 9)
+}

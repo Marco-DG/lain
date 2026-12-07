@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// ZINT `/` truncates toward zero, as the code's `/` does (LANGUAGE 7.4: -7 / 2 is -3). Under
+// `a / 2 <= -3`, a is at most -6 (a = -6 gives -3), so `assert a <= -6` is proved and
+// `assert a <= -7` is not: a floor reading would have proved both.
+func f(a i32) i32
+    requires a / 2 <= 0 - 3
+{
+    assert a <= 0 - 6
+    assert a <= 0 - 7
+    return 0
+}
+func main() i32 {
+    return f(0 - 9)
+}

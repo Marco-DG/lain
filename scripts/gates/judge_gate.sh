@@ -177,7 +177,7 @@ xargs -P "${LAIN_GATE_JOBS:-4}" -I{} bash -c 'cover_one "{}"' < "$T/cover.txt"
 judged=0; nosum=0; refused=0; falsec=0; reached=0; checked=0; solverr=0; implied=0; notimp=0; outbudget=0; krefused=0
 claims=0; hullok=0; hullbad=0; edges=0; claimchk=0; claimgoals=0; mustfail=0; retgoals=0; contractchk=0
 refrk=0; rankedges=0; rankchk=0; noeval=0; : > "$T/noeval.txt"
-declare -A neby=([unsnapped]=0 [missed]=0 [result]=0 [dead]=0 [not-int]=0 [other]=0)
+declare -A neby=([unsnapped]=0 [missed]=0 [result]=0 [dead]=0 [not-int]=0 [ghost]=0 [other]=0)
 while read -r f; do
     o=$(echo "$f" | tr '/' '_')
     s=$(grep -m1 '^SUMMARY ' "$T/$o.err")
@@ -280,7 +280,7 @@ echo "=================================================================="
 echo "programs declared $declared, judged $judged, no summary $nosum"
 echo "obligation events $reached, hypotheses checked at run time $checked, false $falsec, generator refusals $refused"
 nepct=$(LC_ALL=C awk -v n="$noeval" -v c="$checked" 'BEGIN { printf "%.1f", (n + c > 0) ? 100 * n / (n + c) : 0 }')
-echo "hypotheses NOT evaluable at run time, so not checked: $noeval, $nepct% (ceiling $NOEVAL_CEILING%): a past version with no snapshot ${neby[unsnapped]}, its snapshot not taken or empty ${neby[missed]}, the obligation's own result ${neby[result]}, no storage in the frame ${neby[dead]}, not an integer yet ${neby[not-int]}, other ${neby[other]}"
+echo "hypotheses NOT evaluable at run time, so not checked: $noeval, $nepct% (ceiling $NOEVAL_CEILING%): a past version with no snapshot ${neby[unsnapped]}, its snapshot not taken or empty ${neby[missed]}, the obligation's own result ${neby[result]}, no storage in the frame ${neby[dead]}, not an integer yet ${neby[not-int]}, a ghost value (a contract's, not run without --check-contracts) ${neby[ghost]}, other ${neby[other]}"
 [ "$noeval" -gt 0 ] && echo "  the most in: $(sort -nr "$T/noeval.txt" | head -3 | awk '{ printf "%s%s (%s)", (NR > 1) ? ", " : "", $2, $1 }')"
 echo "VCs implied $implied (each certificate accepted by the kernel), not implied $notimp, budget or capacity $outbudget, solver failures $solverr, certificates the kernel refused $krefused (floor $IMPLIED_FLOOR)"
 echo "claims $claims: their VCs implied $hullok, not implied $hullbad; at run time, claims checked on $claimgoals edges taken (floor $EDGE_FLOOR) and $claimchk times where used (floor $USE_FLOOR)"
