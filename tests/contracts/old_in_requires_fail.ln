@@ -1,0 +1,8 @@
+// EXPECT: [E142]
+// `old e` is the entry value, written only inside `ensures`.
+func f(x u32) u32
+    requires old x > 0
+{
+    return x
+}
+func main() i32 { return 0 }

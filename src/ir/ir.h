@@ -49,6 +49,11 @@ typedef enum {
     IRT_SUM,        // discriminated union (enum / ADT / error union) — see IR_SUM_* below
     IRT_UNIT,       // no value (proc with no return)
     IRT_NEVER,      // diverges (panic / unreachable) — bottom
+    // An EXACT integer, of no width: the type of a contract's arithmetic (spec 12, contracts:
+    // a contract never narrows, so it never overflows). Ghost-only: it never reaches storage or the
+    // C backend (ir/ghost.h strips it). A kind of its own, not IRT_INT with bits 0, so an analysis
+    // that reads ranges from `bits` cannot mistake it for the one-value range [0, 0].
+    IRT_ZINT,
 } IrTypeKind;
 
 // ── the effect lattice ──────────────────────────────────────────────────────────────────
@@ -222,6 +227,7 @@ typedef struct IrValue {
     // produced 4 false positives. A borrowed binding must NOT be consumed and releases
     // nothing when it dies.
     bool      owns;
+    bool      ghost;        // made by a ghost instruction (or in ghost lowering): see IrInstr.ghost
     // provenance (for debugging / back-mapping diagnostics to source)
     isize     line, col;
     // optional source name (diagnostics only — NEVER used as an analysis key)
@@ -359,10 +365,12 @@ typedef enum {
 typedef enum {
     IR_CAST_ZEXT, IR_CAST_SEXT, IR_CAST_TRUNC,   // TRUNC carries the narrowing check
     IR_CAST_ITOF, IR_CAST_FTOI, IR_CAST_BITCAST, IR_CAST_PTR,
+    IR_CAST_EXACT,   // a real integer into IRT_ZINT (ghost): the same mathematical value
 } IrCastKind;
 
 // arithmetic wrap/overflow mode
-typedef enum { IR_WRAP_CHECK, IR_WRAP_MODULAR, IR_WRAP_SATURATE } IrWrapMode;
+// IR_WRAP_EXACT: IRT_ZINT arithmetic (ghost), exact over the integers, so no overflow obligation.
+typedef enum { IR_WRAP_CHECK, IR_WRAP_MODULAR, IR_WRAP_SATURATE, IR_WRAP_EXACT } IrWrapMode;
 
 typedef struct IrPhiArg { IrValue *value; struct IrBlock *pred; struct IrPhiArg *next; } IrPhiArg;
 
@@ -395,6 +403,10 @@ typedef struct IrInstr {
     } aux;
     IrPhiArg  *phi_args;    // IR_PHI
     bool       unchecked;   // ELEM_PTR / arithmetic inside an `unsafe` block
+    // GHOST: lowered from a contract (spec 12). Read by the analyses like any instruction; never
+    // emitted (ir/ghost.h removes it before the C backend), and run by the interpreter only under
+    // --check-contracts. ir_ghost_verify keeps real code from depending on it.
+    bool       ghost;
     // IR_CAST: a source-level `as`, as opposed to a cast the lowering inserts, such as the
     // narrowing back of a widened arithmetic result. Only E086's wording reads it (I.180).
     bool       source_as;
@@ -533,6 +545,10 @@ typedef struct IrFunc {
     IrBlock   *blocks;      // all blocks (list); entry is first
     IrBlock   *blocks_tail; // O(1) append
     int32_t    next_value_id;
+    // The ids of the values made in ghost lowering, ascending. ir_strip_ghost renumbers every
+    // other value by subtracting how many of these lie below it, which gives exactly the ids the
+    // same function has with its contracts deleted from the source (the erasure gate's claim).
+    int32_t   *ghost_ids; int32_t n_ghost_ids, cap_ghost_ids;
     int32_t    next_block_id;
     void      *src_decl;    // OPAQUE provenance handle (front-end's; the IR never derefs it)
     // The function's name as the program wrote it, for a diagnostic that has no line to give

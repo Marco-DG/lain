@@ -2004,6 +2004,14 @@ static void fnptr_clause_text(Expr *rhs, int op, char *buf, size_t cap) {
 }
 static void fnptr_refuse_unstatable(Decl *d, Expr *at) {
     if (!d || !at || (d->kind != DECL_FUNCTION && d->kind != DECL_EXTERN_FUNCTION)) return;
+    if (d->as.function_decl.pre_contracts) {         // spec 12: a `requires` is a precondition too
+        Id *fn = d->as.function_decl.name;
+        fprintf(stderr, "[E122] Error Ln %li, Col %li: function '%.*s' cannot become a `*func` value: its "
+                "`requires` is a precondition a function pointer cannot state, and a call through the "
+                "pointer would not check it. A function without one can check the values and then call '%.*s'.\n",
+                (long)at->line, (long)at->col, (int)fn->length, fn->name, (int)fn->length, fn->name);
+        diagnostic_show_line(at->line, at->col); exit(1);
+    }
     for (DeclList *p = d->as.function_decl.params; p; p = p->next) {
         if (!p->decl || p->decl->kind != DECL_VARIABLE) continue;
         Type *pt = p->decl->as.variable_decl.type;

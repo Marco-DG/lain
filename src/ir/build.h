@@ -56,13 +56,28 @@ bool irtype_int_range(const IrType *t, int64_t *lo, int64_t *hi) {
 }
 
 // ── values, blocks, instructions ─────────────────────────────────────────────
+// Ghost lowering (contracts, spec 12): while positive, every value made and every instruction
+// emitted is GHOST (IrValue.ghost, IrInstr.ghost), and each ghost value's id is recorded.
+static int ir_ghost_mode = 0;
 IrValue *ir_new_value(IrFunc *f, IrType *t) {
     IrValue *v = arena_push_aligned(f->arena, IrValue);
     memset(v, 0, sizeof *v);
     v->id = f->next_value_id++;
     v->type = t;
+    if (ir_ghost_mode > 0) {
+        v->ghost = true;
+        if (f->n_ghost_ids == f->cap_ghost_ids) {
+            int32_t nc = f->cap_ghost_ids ? f->cap_ghost_ids * 2 : 64;
+            int32_t *x = realloc(f->ghost_ids, sizeof *x * (size_t)nc);
+            if (!x) { fprintf(stderr, "internal error: out of memory recording ghost values\n"); exit(70); }
+            f->ghost_ids = x; f->cap_ghost_ids = nc;
+        }
+        f->ghost_ids[f->n_ghost_ids++] = v->id;
+    }
     return v;
 }
+// The exact-integer type of contract arithmetic (IRT_ZINT, ghost-only).
+static IrType *ir_type_zint(Arena *a);
 IrBlock *ir_new_block(IrFunc *f) {
     IrBlock *b = arena_push_aligned(f->arena, IrBlock);
     memset(b, 0, sizeof *b);
@@ -88,6 +103,7 @@ static isize ir_cur_line = 0, ir_cur_col = 0;
 
 IrInstr *ir_emit(IrBlock *b, IrInstr *ins) {
     if (!ins->line) { ins->line = ir_cur_line; ins->col = ir_cur_col; }
+    if (ir_ghost_mode > 0) ins->ghost = true;
     ins->next = NULL;
     if (!b->instrs) b->instrs = b->instrs_tail = ins;
     else { b->instrs_tail->next = ins; b->instrs_tail = ins; }
@@ -136,6 +152,9 @@ IrValue *ir_const_int(IrFunc *f, IrBlock *b, int64_t v, IrType *t) {
 }
 // A FLOAT constant. `aux.fimm` existed from the start but nothing ever wrote it: float
 // literals had no lowering, so every one of them silently became zero.
+static IrType *ir_type_zint(Arena *a) {
+    return ir_type_new(a, IRT_ZINT);    // it carries no width or name; one per use is cheap
+}
 static IrType *ir_type_float(Arena *a, int bits) {
     IrType *t = ir_type_new(a, IRT_FLOAT); t->float_bits = bits; return t;
 }

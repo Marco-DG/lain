@@ -22,6 +22,7 @@
 #include "analysis/vra.h"
 #include "analysis/report.h"
 #include "ir/emit_c.h"
+#include "ir/ghost.h"
 #include "ir/interp.h"   // --interpret: the IR's semantics, executable (DECIDE-W step 1)
 #include "analysis/judge_shadow.h"   // --judge=shadow: the proof engine's judge beside VRA (PE.6)
 #include "analysis/judge_authority.h"   // --judge=authority: the judge decides (PE.10)
@@ -253,6 +254,7 @@ int main(int argc, char **argv) {
           if (se) { sema_destroy(); return 1; } }
         IrFunc *mod = ir_lower_module(program, &ir_arena);
         ir_mod = mod;
+        if (ir_ghost_verify_module(mod)) { sema_destroy(); return 70; }   // contracts: non-interference
         // How each sum is represented, from the one decision (layout.h), before any analysis:
         // a `T | markers` union that would need a tag is refused here (E064).
         if (ir_emit_layout_report(mod, &ir_arena, args.dump_niche, args.filename)) { sema_destroy(); return 1; }
@@ -343,8 +345,41 @@ int main(int argc, char **argv) {
     if (ir_emit_refuse_opaque(ir_mod, args.filename)) { sema_destroy(); return 1; }
     FILE *out = fopen(args.output_file, "w");
     if (!out) { fprintf(stderr, "lain: cannot open '%s' for writing.\n", args.output_file); sema_destroy(); return 1; }
-    ir_emit_module_c(ir_mod, out, &ir_arena);
-    fclose(out);
+    ir_strip_ghost(ir_mod);           // contracts are erased: the C is the program's without them
+    if (!args.check_erasure) {
+        ir_emit_module_c(ir_mod, out, &ir_arena);
+        fclose(out);
+    } else {
+        // --check-erasure: the C is emitted once into a temporary file and copied to the output
+        // from there. The same program without its contracts is lowered again (no analysis runs on
+        // it) and emitted into a second; the two must be byte-identical. Comparing the temporary
+        // files, never the output, keeps the check right for any `-o` (a pipe, /dev/null).
+        FILE *t1 = tmpfile(), *t2 = tmpfile();
+        if (!t1 || !t2) { fprintf(stderr, "internal error: --check-erasure: no temporary file\n"); sema_destroy(); return 70; }
+        ir_emit_module_c(ir_mod, t1, &ir_arena);
+        rewind(t1);
+        for (int ch; (ch = fgetc(t1)) != EOF; ) fputc(ch, out);
+        fclose(out);
+        for (DeclList *dl = program; dl; dl = dl->next)
+            if (dl->decl && (dl->decl->kind == DECL_FUNCTION || dl->decl->kind == DECL_EXTERN_FUNCTION)) {
+                dl->decl->as.function_decl.pre_contracts = NULL;
+                dl->decl->as.function_decl.post_contracts = NULL;
+            }
+        static Arena ar2; ar2 = arena_new(memory_alloc, MEMORY_PAGE_MINIMUM_SIZE*4096);
+        IrFunc *m2 = ir_lower_module(program, &ar2);
+        ir_mark_imported(m2, modname);  // as the first lowering was: an imported function's #line
+        ir_strip_ghost(m2);
+        ir_emit_module_c(m2, t2, &ar2);
+        rewind(t1); rewind(t2);
+        bool same = true;
+        for (int c1 = 0, c2 = 0; same && (c1 != EOF || c2 != EOF); ) {
+            c1 = fgetc(t1); c2 = fgetc(t2);
+            if (c1 != c2) same = false;
+        }
+        fclose(t1); fclose(t2);
+        if (!same) { fprintf(stderr, "internal error: --check-erasure: the C differs from the program's without its contracts\n");
+                     sema_destroy(); return 70; }
+    }
     sema_destroy();
 
     return 0;

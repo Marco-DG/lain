@@ -1,0 +1,12 @@
+// The contract words are contextual (spec 12): outside a signature's clauses `requires`, `ensures`
+// and `old` are ordinary names, so existing code that uses them keeps working.
+extern func abs(n i32) i32
+    effects
+requires i32 = 3
+func main() i32 {
+    var result = 1
+    var old = 2
+    var ensures = 3
+    if result + old + ensures + requires != 9 { return 1 }
+    return 0
+}

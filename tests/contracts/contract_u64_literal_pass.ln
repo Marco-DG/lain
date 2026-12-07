@@ -1,0 +1,8 @@
+// A u64 literal past INT64_MAX in a contract is its exact value (spec 12): sema types it with a
+// cast, and the contract reads the literal through it, as 18446744073709551615 exactly.
+func sum_fits(a u64, b u64) u64
+    requires a + b <= 18446744073709551615
+{
+    return a +% b
+}
+func main() i32 { return 0 }

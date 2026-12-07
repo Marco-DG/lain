@@ -1,0 +1,16 @@
+// EXPECT: [E144]
+// An `ensures` is owed at every return: `reset` may leave n at 1.
+type Counter {
+    n u32
+}
+func reset(var c Counter, keep bool)
+    ensures c.n == 0
+{
+    if keep { c.n = 1 }
+    else { c.n = 0 }
+}
+func main() i32 {
+    var c = Counter(5)
+    reset(var c, false)
+    return c.n as i32
+}

@@ -1050,9 +1050,37 @@ static bool sig_clause_follows(Parser *parser, bool body) {
     for (int guard = 0; guard < 1 << 20; guard++) {
         Token t = lexer_next(&fork);
         if (t.kind == TOKEN_NEWLINE || t.kind == TOKEN_LINE_COMMENT || t.kind == TOKEN_MULTILINE_COMMENT) continue;
+        if (t.kind == TOKEN_IDENTIFIER && ((t.length == 8 && strncmp(t.start, "requires", 8) == 0) ||
+                                           (t.length == 7 && strncmp(t.start, "ensures", 7) == 0))) {
+            // a module constant named `requires` (`requires = 1`, `requires i32 = 1`) is not a clause
+            Token t2 = lexer_next(&fork);
+            if (t2.kind == TOKEN_EQUAL) return false;
+            if (t2.kind == TOKEN_IDENTIFIER && lexer_next(&fork).kind == TOKEN_EQUAL) return false;
+            return true;
+        }
         return t.kind == TOKEN_KEYWORD_EFFECTS || t.kind == TOKEN_KEYWORD_DECREASING || (body && t.kind == TOKEN_L_BRACE);
     }
     return false;
+}
+// `requires P` and `ensures P` clauses (spec 12, contracts), in any order and any number, each
+// usually on a line of its own. `old e` is legal inside `ensures` only.
+static void parse_contract_clauses(Arena *arena, Parser *parser, ExprList **req, ExprList **ens, bool body) {
+    ExprList **rt = req, **et = ens;
+    while (*rt) rt = &(*rt)->next;
+    while (*et) et = &(*et)->next;
+    for (;;) {
+        if (sig_clause_follows(parser, body)) parser_skip_eol();
+        bool is_req = parser_is_word(parser, "requires"), is_ens = !is_req && parser_is_word(parser, "ensures");
+        if (!is_req && !is_ens) return;
+        isize cl = parser->line, cc = parser->column;
+        parser_advance();
+        if (is_ens) parser->in_ensures++; else parser->in_requires++;
+        Expr *e = parse_expr(arena, parser);
+        if (is_ens) parser->in_ensures--; else parser->in_requires--;
+        if (e && e->line == 0) { e->line = cl; e->col = cc; }
+        ExprList *node = expr_list(arena, e);
+        if (is_req) { *rt = node; rt = &node->next; } else { *et = node; et = &node->next; }
+    }
 }
 static bool parse_effects_clause(Parser *parser, EffectSet *out) {
     if (!parser_match(TOKEN_KEYWORD_EFFECTS)) return false;
@@ -1464,6 +1492,8 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
     // Optional `decreasing <measure>` clause — permits recursion in a `func`
     // (which is otherwise total and recursion-free): each self-call must strictly
     // decrease this well-founded measure. Same keyword as the loop measure.
+    ExprList *req_clauses = NULL, *ens_clauses = NULL;
+    parse_contract_clauses(arena, parser, &req_clauses, &ens_clauses, true);
     if (sig_clause_follows(parser, true)) parser_skip_eol();
     Expr *decreasing_measure = NULL;
     if (parser_match(TOKEN_KEYWORD_DECREASING)) {
@@ -1489,6 +1519,8 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
     d->as.function_decl.effects_bound    = eff_bound;
     d->as.function_decl.decreasing_measure = decreasing_measure;
     d->as.function_decl.decreasing_written = (decreasing_measure != NULL);   // set at PARSE time
+    d->as.function_decl.pre_contracts = req_clauses;     // `requires` (spec 12)
+    d->as.function_decl.post_contracts = ens_clauses;    // `ensures`
     return d;
 }
 
@@ -1579,6 +1611,8 @@ Decl *parse_extern_func_decl_impl(Arena *arena, Parser *parser) {
 
     if (sig_clause_follows(parser, false)) parser_skip_eol();
     EffectSet ext_eff = 0; bool ext_eff_declared = parse_effects_clause(parser, &ext_eff);
+    ExprList *ext_req = NULL, *ext_ens = NULL;
+    parse_contract_clauses(arena, parser, &ext_req, &ext_ens, false);
 
     // require end-of-decl (newline or semicolon)
     parser_expect_eol("Expected ';' or newline after extern decl");
@@ -1590,6 +1624,8 @@ Decl *parse_extern_func_decl_impl(Arena *arena, Parser *parser) {
     ed->as.function_decl.ret_borrow_of = ext_borrow_of;
     ed->as.function_decl.effects_declared = ext_eff_declared;
     ed->as.function_decl.effects_bound = ext_eff;
+    ed->as.function_decl.pre_contracts = ext_req;
+    ed->as.function_decl.post_contracts = ext_ens;    // refused by sema: no axioms (spec 12)
     return ed;
 }
 

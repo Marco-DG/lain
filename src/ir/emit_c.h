@@ -69,6 +69,9 @@ static void ir_ctype(const IrType *t, FILE *o) {
             else fputs("void*", o);
             break;
         case IRT_UNIT: case IRT_NEVER: fputs("void", o); break;
+        case IRT_ZINT:       // ghost-only: ir_strip_ghost removes every value of it before this
+            fprintf(stderr, "internal error: an exact (ghost) integer reached the C backend\n");
+            exit(70);
         // An ARRAY in a value position is a parameter that has DECAYED, so it must carry its
         // element type: emitted as `void*` it fell into GCC's byte-arithmetic extension, and
         // `a[i]` on an `i32[100]` parameter advanced by BYTES — every element read past the

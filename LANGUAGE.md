@@ -1614,6 +1614,76 @@ func main() i32 {
 }
 ```
 
+### 5.7 Contracts: `requires` and `ensures`
+
+A fact about one parameter is a refinement on its type (§8). A fact that no single type can
+carry is a **contract**, written after the effect row:
+
+- `requires P`: the function assumes P on entry, and every call must establish it (`[E012]`
+  otherwise);
+- `ensures P`: the function must establish P at every return (`[E144]`), and every caller
+  learns it after the call. Inside it, `old e` is the value `e` had on entry.
+
+A contract is a `bool` over the parameters, their fields and `.len`, with exact arithmetic (it
+never narrows, so it never overflows). It costs nothing at run time: the emitted C is the
+program's without its contracts, byte for byte. `requires`, `ensures` and `old` are not
+reserved words.
+
+```lain
+// VERIFY: exit 0
+type Cursor {
+    src u8[]
+    pos usize <= src.len
+}
+
+func current(cur Cursor) u8
+    requires cur.pos < cur.src.len       // a fact about two fields: no type carries it
+{
+    return cur.src[cur.pos]
+}
+
+func advance(var cur Cursor)
+    requires cur.pos < cur.src.len
+    ensures cur.pos >= 1
+{
+    cur.pos = cur.pos + 1
+}
+
+func main() i32 {
+    var b u8[3] = [7, 8, 9]
+    var k = Cursor(b, 0)
+    if k.pos < k.src.len {
+        if current(k) != 7 { return 1 }
+        advance(var k)
+        if k.src[k.pos - 1] != 7 { return 2 }   // pos >= 1, from the ensures
+    }
+    return 0
+}
+```
+
+A call that cannot establish a `requires` is refused where it is made:
+
+```lain
+type Cursor {
+    src u8[]
+    pos usize <= src.len
+}
+func current(cur Cursor) u8
+    requires cur.pos < cur.src.len
+{
+    return cur.src[cur.pos]
+}
+func main() i32 {
+    var b u8[3] = [7, 8, 9]
+    return current(Cursor(b, 3)) as i32     // ERROR [E012]
+}
+```
+
+A comparison of one read-only parameter with a literal, a name or a `.len` belongs on the
+parameter's type, so `requires i < a.len` is `[E143]` with the spelling `i usize < a.len`. A
+contract whose arithmetic the proof engine does not read yet (`ensures cur.pos == old cur.pos + 1`)
+is refused at its obligation, never assumed.
+
 ---
 
 ## 6. Control Flow
@@ -4643,7 +4713,7 @@ as an ordinary identifier and as a struct field name; only `use` is actually ref
 
 ### `pre` / `post` — Contract Annotations
 
-Planned for explicit precondition and postcondition blocks. Constraints are expressed inline on parameter and return types today (§8).
+Not planned any more: contracts are `requires` and `ensures` (§5.7), with refinements on parameter and return types for facts about one value (§8).
 
 ---
 

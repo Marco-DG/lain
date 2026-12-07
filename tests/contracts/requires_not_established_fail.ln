@@ -1,0 +1,16 @@
+// EXPECT: [E012]
+// A `requires` is owed at every call: here pos is 3 and the slice has 3 bytes.
+type Cursor {
+    src u8[]
+    pos usize <= src.len
+}
+func current(c Cursor) u8
+    requires c.pos < c.src.len
+{
+    return c.src[c.pos]
+}
+func main() i32 {
+    var b u8[3] = [7, 8, 9]
+    var c = Cursor(b, 3)
+    return current(c) as i32
+}

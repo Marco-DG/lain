@@ -2011,6 +2011,164 @@ static void bc_scan(StmtList *body, Id **gv, Id **gb, int nguard, BCEntry *e, in
 // resolved and typed, so the expression the termination checker and lowering read is untouched
 // (the checker compares a function measure's names with the parameters'). A measure is an integer;
 // a pointer is let through, the shape of the `p - arr` measures loops synthesise.
+// ── Contracts (spec 12): `requires P` and `ensures P` ────────────────────────────────────────
+// A contract is a bool expression of ordinary Lain over the parameters (and module constants),
+// read over exact integers: it never narrows, so it never overflows. Phase 1 admits literals,
+// names, fields and `.len`, `- !`, `+ - *`, `/` and `%` by a nonzero literal, comparisons,
+// `and` and `or`, and `old e` inside `ensures` (e a scalar, at entry). Anything else is refused
+// here (E141), never skipped: a contract the lowering could not state would be a fact nobody
+// checked.
+static void sema_contract_refuse(Expr *e, const char *code, const char *msg) {
+    fprintf(stderr, "[%s] Error Ln %li, Col %li: %s\n", code, (long)e->line, (long)e->col, msg);
+    diagnostic_show_line(e->line, e->col);
+    exit(1);
+}
+static Decl *sema_contract_param(Decl *fn, Id *nm) {
+    for (DeclList *p = fn->as.function_decl.params; p; p = p->next)
+        if (p->decl && p->decl->kind == DECL_VARIABLE && p->decl->as.variable_decl.name &&
+            id_bytes_equal(p->decl->as.variable_decl.name, nm)) return p->decl;
+    return NULL;
+}
+static bool sema_contract_mentions(Expr *e, Id *nm) {
+    if (!e) return false;
+    switch (e->kind) {
+        case EXPR_IDENTIFIER: return e->as.identifier_expr.id && id_bytes_equal(e->as.identifier_expr.id, nm);
+        case EXPR_MEMBER:     return sema_contract_mentions(e->as.member_expr.target, nm);
+        case EXPR_UNARY:      return sema_contract_mentions(e->as.unary_expr.right, nm);
+        case EXPR_BINARY:     return sema_contract_mentions(e->as.binary_expr.left, nm) ||
+                                     sema_contract_mentions(e->as.binary_expr.right, nm);
+        default:              return true;   // conservative: not a one-parameter comparison
+    }
+}
+static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old) {
+    if (!e) return;
+    switch (e->kind) {
+        case EXPR_LITERAL: case EXPR_CHAR: return;
+        case EXPR_CAST:                                    // a literal sema typed (a u64 past INT64_MAX)
+            if (e->as.cast_expr.expr && e->as.cast_expr.expr->kind == EXPR_LITERAL &&
+                !e->as.cast_expr.expr->as.literal_expr.is_bool) return;
+            break;
+        case EXPR_IDENTIFIER: return;                      // resolve.h has checked it names something
+        case EXPR_MEMBER:
+            if (e->as.member_expr.target && (e->as.member_expr.target->kind == EXPR_IDENTIFIER ||
+                                             e->as.member_expr.target->kind == EXPR_MEMBER)) {
+                sema_contract_shape(fn, e->as.member_expr.target, in_ensures, in_old);
+                return;
+            }
+            sema_contract_refuse(e, "E141", "a contract reads a field of a parameter, or of a field; this member access is not one");
+            return;
+        case EXPR_UNARY:
+            if (e->as.unary_expr.op == TOKEN_CONTRACT_OLD) {
+                if (!in_ensures) sema_contract_refuse(e, "E142", "`old e` names an entry value, so it is written only inside `ensures`");
+                if (in_old) sema_contract_refuse(e, "E142", "`old` inside `old` says nothing more: the operand of `old` is already read at entry");
+                sema_contract_shape(fn, e->as.unary_expr.right, in_ensures, true);
+                Type *ot = resolve_type_alias(sema_unwrap_type(e->as.unary_expr.right ? e->as.unary_expr.right->type : NULL));
+                if (!ot || !(is_integer_type(ot) || is_bool_type(ot)))
+                    sema_contract_refuse(e, "E142", "`old e` takes an integer or a bool: a whole struct or slice is not copied at entry");
+                return;
+            }
+            if (e->as.unary_expr.op == TOKEN_MINUS || e->as.unary_expr.op == TOKEN_BANG) {
+                sema_contract_shape(fn, e->as.unary_expr.right, in_ensures, in_old);
+                return;
+            }
+            break;
+        case EXPR_BINARY: {
+            TokenKind op = e->as.binary_expr.op;
+            switch (op) {
+                case TOKEN_PLUS: case TOKEN_MINUS: case TOKEN_ASTERISK:
+                case TOKEN_ANGLE_BRACKET_LEFT: case TOKEN_ANGLE_BRACKET_LEFT_EQUAL: case TOKEN_ANGLE_BRACKET_RIGHT: case TOKEN_ANGLE_BRACKET_RIGHT_EQUAL:
+                case TOKEN_EQUAL_EQUAL: case TOKEN_BANG_EQUAL:
+                case TOKEN_KEYWORD_AND: case TOKEN_KEYWORD_OR:
+                    sema_contract_shape(fn, e->as.binary_expr.left, in_ensures, in_old);
+                    sema_contract_shape(fn, e->as.binary_expr.right, in_ensures, in_old);
+                    return;
+                case TOKEN_SLASH: case TOKEN_PERCENT: {
+                    Expr *r = e->as.binary_expr.right;
+                    if (!r || r->kind != EXPR_LITERAL || r->as.literal_expr.value == 0)
+                        sema_contract_refuse(e, "E141", "a contract divides only by a nonzero literal in this version");
+                    sema_contract_shape(fn, e->as.binary_expr.left, in_ensures, in_old);
+                    return;
+                }
+                default: break;
+            }
+            break;
+        }
+        default: break;
+    }
+    sema_contract_refuse(e, "E141", "this is not yet allowed in a contract: a contract is built from literals, "
+                         "parameters, fields, `.len`, arithmetic, comparisons, `and`, `or`, `!` and, in `ensures`, `old`");
+}
+// R3 (one fact, one home): a `requires` conjunct comparing ONE read-only parameter, or its
+// `.len`, with an expression that does not mention it is a refinement, written on the parameter.
+// A `var` parameter is exempt: its refinement holds at every write, `requires` only at entry.
+static void sema_contract_canonical(Decl *fn, Expr *e) {
+    if (!e || e->kind != EXPR_BINARY) return;
+    TokenKind op = e->as.binary_expr.op;
+    if (op == TOKEN_KEYWORD_AND) {
+        sema_contract_canonical(fn, e->as.binary_expr.left);
+        sema_contract_canonical(fn, e->as.binary_expr.right);
+        return;
+    }
+    if (op != TOKEN_ANGLE_BRACKET_LEFT && op != TOKEN_ANGLE_BRACKET_LEFT_EQUAL && op != TOKEN_ANGLE_BRACKET_RIGHT && op != TOKEN_ANGLE_BRACKET_RIGHT_EQUAL &&
+        op != TOKEN_EQUAL_EQUAL && op != TOKEN_BANG_EQUAL) return;
+    for (int side = 0; side < 2; side++) {
+        Expr *s = side ? e->as.binary_expr.right : e->as.binary_expr.left;
+        Expr *o = side ? e->as.binary_expr.left : e->as.binary_expr.right;
+        bool len = false; Id *nm = NULL;
+        if (s && s->kind == EXPR_IDENTIFIER) nm = s->as.identifier_expr.id;
+        else if (s && s->kind == EXPR_MEMBER && s->as.member_expr.member && s->as.member_expr.member->length == 3 &&
+                 strncmp(s->as.member_expr.member->name, "len", 3) == 0 && s->as.member_expr.target &&
+                 s->as.member_expr.target->kind == EXPR_IDENTIFIER) {
+            nm = s->as.member_expr.target->as.identifier_expr.id; len = true;
+        }
+        if (!nm) continue;
+        Decl *pd = sema_contract_param(fn, nm);
+        if (!pd || !pd->as.variable_decl.type || pd->as.variable_decl.type->mode == MODE_MUTABLE) continue;
+        if (sema_contract_mentions(o, nm)) continue;
+        // Only where today's refinement states the fact exactly: the other side is a literal, a
+        // name or a `.len`. A refinement's bound with arithmetic (`a u8[>= off + n]`) is still
+        // computed in its type, not exactly, so that fact stays in `requires` until it is.
+        bool atomic = o && (o->kind == EXPR_LITERAL || o->kind == EXPR_CHAR || o->kind == EXPR_IDENTIFIER ||
+                            (o->kind == EXPR_MEMBER && o->as.member_expr.target &&
+                             o->as.member_expr.target->kind == EXPR_IDENTIFIER) ||
+                            (o->kind == EXPR_UNARY && o->as.unary_expr.op == TOKEN_MINUS && o->as.unary_expr.right &&
+                             o->as.unary_expr.right->kind == EXPR_LITERAL));
+        if (!atomic) continue;
+        char msg[320];
+        snprintf(msg, sizeof msg, "a fact about one parameter belongs on its type, not in `requires` (one fact, one home): "
+                 "write the comparison %s parameter `%.*s`%s", len ? "in the length brackets of" : "after the type of",
+                 (int)nm->length, nm->name, len ? ", as in `a u8[<= n]`" : ", as in `i usize < n`");
+        sema_contract_refuse(e, "E143", msg);
+    }
+}
+static void sema_check_contracts(Decl *fn) {
+    bool ext = fn->as.function_decl.body == NULL;
+    for (int k = 0; k < 2; k++) {
+        bool ens = k == 1;
+        for (ExprList *c = ens ? fn->as.function_decl.post_contracts : fn->as.function_decl.pre_contracts; c; c = c->next) {
+            if (!c->expr) continue;
+            if (ens && ext)
+                sema_contract_refuse(c->expr, "E145", "an `extern` cannot promise an `ensures`: Lain cannot see its body, and a "
+                                     "fact nobody proves is an axiom. Check the result in a Lain wrapper instead");
+            Expr *mc = clone_expr(sema_arena, c->expr);
+            sema_resolve_expr(mc);
+            sema_infer_expr(mc);
+            int undeclared = und_found;
+            und_expr(mc);
+            if (und_found > undeclared) exit(1);
+            Type *t = resolve_type_alias(sema_unwrap_type(mc->type));
+            if (!t || !is_bool_type(t)) {
+                char tb[128]; type_describe(mc->type, tb, sizeof tb);
+                char msg[240]; snprintf(msg, sizeof msg, "a contract is a `bool`; this one has type '%s'", tb);
+                sema_contract_refuse(c->expr, "E141", msg);
+            }
+            sema_contract_shape(fn, mc, ens, false);
+            if (!ens) sema_contract_canonical(fn, mc);
+            c->expr = mc;            // the resolved, typed copy is what lowering reads
+        }
+    }
+}
+
 static void sema_check_written_measure(Expr *m) {
     if (!m) return;
     Expr *mc = clone_expr(sema_arena, m);
@@ -4171,6 +4329,17 @@ static void sema_resolve_module(DeclList *decls, const char *module_path,
             sema_check_static_assert(d);
             continue;
         }
+        if (d->kind == DECL_EXTERN_FUNCTION) {
+            if (d->as.function_decl.post_contracts && d->as.function_decl.post_contracts->expr)
+                sema_contract_refuse(d->as.function_decl.post_contracts->expr, "E145",
+                    "an `extern` cannot promise an `ensures`: Lain cannot see its body, and a fact nobody "
+                    "proves is an axiom. Check the result in a Lain wrapper instead");
+            if (d->as.function_decl.pre_contracts && d->as.function_decl.pre_contracts->expr)
+                sema_contract_refuse(d->as.function_decl.pre_contracts->expr, "E141",
+                    "`requires` on an `extern` is not supported yet: write the precondition as a refinement "
+                    "on the parameter, or wrap the extern in a Lain function that requires it");
+            continue;
+        }
         if (d->kind != DECL_FUNCTION) continue;
         // Generic templates are never processed directly — only their concrete
         // monomorphized instances (appended to this same list) are.
@@ -4549,12 +4718,6 @@ static void sema_resolve_module(DeclList *decls, const char *module_path,
 
         // Apply Pre-Contracts to Range Table
         if (sema_ranges) {
-            for (ExprList *pre = d->as.function_decl.pre_contracts; pre; pre = pre->next) {
-                sema_resolve_expr(pre->expr);
-                sema_infer_expr(pre->expr);
-                sema_apply_constraint(pre->expr, sema_ranges);
-            }
-            
             // Also apply inline parameter constraints (e.g., `b int != 0`)
             // to the function body's range table, so VRA can see them.
             for (DeclList *p = d->as.function_decl.params; p; p = p->next) {
@@ -4582,20 +4745,8 @@ static void sema_resolve_module(DeclList *decls, const char *module_path,
             }
         }
 
-        // Resolve Post-Contracts
-        // Inject 'result' variable for resolution
-        if (d->as.function_decl.post_contracts) {
-             // We inject "result" as a local variable so it can be resolved.
-             // It will remain in the scope for the body, which is acceptable.
-             // If the user shadows it, the inner "result" will be used in the body,
-             // but the contracts are already resolved to this outer "result".
-             sema_insert_local("result", "result", d->as.function_decl.return_type, NULL, false);
-             
-             for (ExprList *post = d->as.function_decl.post_contracts; post; post = post->next) {
-                 sema_resolve_expr(post->expr);
-                 sema_infer_expr(post->expr);
-             }
-        }
+        // `requires` and `ensures` (spec 12): checked with the parameters in scope, before the body
+        sema_check_contracts(d);
 
         // A written measure, with the parameters in scope (an inferred one is installed later, at
         // a recursive call, and is the compiler's own).

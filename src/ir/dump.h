@@ -27,6 +27,7 @@ static void ir_dump_type(const IrType *t, FILE *o) {
         case IRT_STRUCT:fputs("struct", o); break;
         case IRT_UNIT:  fputs("unit", o); break;
         case IRT_NEVER: fputs("never", o); break;
+        case IRT_ZINT:  fputs("zint", o); break;
     }
 }
 
@@ -70,7 +71,7 @@ static void ir_dump_val(const IrValue *v, FILE *o) {
 }
 
 static void ir_dump_instr(const IrInstr *ins, FILE *o) {
-    fputs("  ", o);
+    fputs(ins->ghost ? "  ghost " : "  ", o);
     if (ins->result) { ir_dump_val(ins->result, o); fputs(" = ", o); }
     fputs(ir_op_name(ins->op), o);
     if (ins->wrap == IR_WRAP_MODULAR)  fputs(".wrap", o);

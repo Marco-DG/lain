@@ -82,6 +82,11 @@ typedef struct {
     IrValue  *cse_val[32];
     int       cse_n;
     bool      cse_recording;   // only while lowering a `while` condition
+    // `ensures` (spec 12): each `old e` of this function's ensures, lowered at entry (ghost), so the
+    // assert at every return reads the value e had as the function was entered.
+    Expr    **ens_old_e;
+    IrValue **ens_old_v;
+    int       ens_n_old;
 } LowerCtx;
 
 // ── A FUNCTION'S IDENTITY IS MODULE-QUALIFIED, AND THE IR HAS TO CARRY IT (D-54) ─────────
@@ -1250,6 +1255,253 @@ static bool ir_contract_const(Expr *e, int64_t *v) {
 // call (E137), never skipped: skipping left the callee's entry assume unlicensed.
 static void ir_assert_unresolvable(LowerCtx *c) {
     ir_assert_coded(c->f, c->cur, ir_const_int(c->f, c->cur, 0, ir_type_bool(c->a)), 137);
+}
+
+// ── CONTRACTS (spec 12): `requires P`, `ensures P`, `old e` ──────────────────────────────────
+// A contract lowers to GHOST instructions (ir/ghost.h) feeding an IR_ASSUME or an IR_ASSERT:
+//   requires: the callee assumes P at entry; each call asserts P over its arguments (E012).
+//   ensures:  the callee asserts P at each return (E144), each `old e` read at entry; each call
+//             assumes P after it, each `old e` read just before it.
+// Arithmetic is EXACT (IRT_ZINT, IR_WRAP_EXACT): a contract never narrows, so it never overflows.
+// A comparison of two integers of one type, with no arithmetic, stays an ordinary IR_ICMP. The
+// CALLEE side reads a name or a field through ir_lower_expr (every kind of parameter, as the body
+// sees it); the CALLER side substitutes the call's arguments for the parameters. A shape either
+// side cannot state is refused (E141), never skipped: a fact nobody checked is not a fact.
+typedef struct {
+    Decl     *fn;          // whose contract
+    IrInstr  *call;        // caller side: the call, its operands the arguments; NULL: callee side
+    Expr    **old_e; IrValue **old_v; int n_old;   // `old e`, already lowered
+    Expr     *fail_at;     // the first shape that could not be stated
+} IrCtEnv;
+static IrValue *ir_ct_zconst(LowerCtx *c, int64_t v) {
+    IrInstr *k = ir_instr(c->f, IR_CONST, ir_type_zint(c->a), 0);
+    k->aux.imm = v; ir_emit(c->cur, k);
+    return k->result;
+}
+static IrValue *ir_ct_exact(LowerCtx *c, IrValue *x) {        // a real integer, as an exact one
+    if (!x || !x->type) return NULL;
+    if (x->type->kind == IRT_ZINT) return x;
+    if (x->type->kind != IRT_INT) return NULL;
+    IrInstr *k = ir_instr(c->f, IR_CAST, ir_type_zint(c->a), 1);
+    k->operands[0] = x; k->aux.cast_kind = IR_CAST_EXACT; k->wrap = IR_WRAP_EXACT;
+    ir_emit(c->cur, k);
+    return k->result;
+}
+static int ir_ct_param_index(Decl *fn, Id *nm) {
+    int k = 0;
+    for (DeclList *p = fn->as.function_decl.params; p; p = p->next, k++)
+        if (p->decl && p->decl->kind == DECL_VARIABLE && p->decl->as.variable_decl.name &&
+            id_bytes_equal(p->decl->as.variable_decl.name, nm)) return k;
+    return -1;
+}
+// The CALLER side of a name or a field chain: the argument for the parameter, then each field
+// read through the argument's address (a struct is passed by reference), `.len` of a slice.
+static IrValue *ir_ct_caller_place(LowerCtx *c, IrCtEnv *E, Expr *e) {
+    if (e->kind == EXPR_IDENTIFIER) {
+        int k = ir_ct_param_index(E->fn, e->as.identifier_expr.id);
+        if (k < 0 || k >= E->call->n_operands) return NULL;
+        return E->call->operands[k];
+    }
+    if (e->kind != EXPR_MEMBER || !e->as.member_expr.member) return NULL;
+    IrValue *base = ir_ct_caller_place(c, E, e->as.member_expr.target);
+    if (!base || !base->type) return NULL;
+    Id *m = e->as.member_expr.member;
+    if (base->type->kind == IRT_SLICE && m->length == 3 && strncmp(m->name, "len", 3) == 0)
+        return ir_slice_len(c->f, c->cur, base);
+    IrType *st = base->type->kind == IRT_PTR ? base->type->elem : NULL;
+    if (!st || st->kind != IRT_STRUCT) return NULL;
+    for (int fi = 0; fi < st->n_fields; fi++) {
+        IrName *fnm = st->field_names ? st->field_names[fi] : NULL;
+        if (!fnm || fnm->length != m->length || strncmp(fnm->name, m->name, (size_t)m->length) != 0) continue;
+        IrType *ft = st->fields[fi];
+        IrValue *fp = ir_field_ptr(c->f, c->cur, base, fi, ft);
+        if (ft && ft->kind == IRT_STRUCT) return fp;          // a nested struct: its address
+        return ir_load(c->f, c->cur, fp, ft);
+    }
+    return NULL;
+}
+static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e);
+static IrValue *ir_ct_leaf(LowerCtx *c, IrCtEnv *E, Expr *e) {
+    int64_t kv;
+    if (e->kind == EXPR_IDENTIFIER && ir_ct_param_index(E->fn, e->as.identifier_expr.id) < 0 &&
+        ir_contract_const(e, &kv))
+        return ir_ct_zconst(c, kv);                          // a module constant
+    if (E->call) return ir_ct_caller_place(c, E, e);
+    IrBlock *at = c->cur;
+    IrValue *v = ir_lower_expr(c, e);                        // the callee reads it as its body does
+    return c->cur == at ? v : NULL;                          // a read that branches is not a contract
+}
+static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e) {
+    if (!e) return NULL;
+    IrValue *r = NULL;
+    switch (e->kind) {
+        case EXPR_LITERAL:
+            if (e->as.literal_expr.is_bool) { r = ir_const_int(c->f, c->cur, e->as.literal_expr.value ? 1 : 0, ir_type_bool(c->a)); break; }
+            if (e->as.literal_expr.value < 0) {              // a u64 literal past INT64_MAX: its bits, then exact
+                r = ir_ct_exact(c, ir_const_int(c->f, c->cur, e->as.literal_expr.value, ir_type_int(c->a, 64, false)));
+                break;
+            }
+            r = ir_ct_zconst(c, e->as.literal_expr.value); break;
+        case EXPR_CHAR:
+            r = ir_ct_zconst(c, (int64_t)(uint8_t)e->as.char_expr.value); break;
+        case EXPR_CAST:                                     // the literal sema typed: its value, exactly
+            if (e->as.cast_expr.expr && e->as.cast_expr.expr->kind == EXPR_LITERAL)
+                r = ir_ct_lower(c, E, e->as.cast_expr.expr);
+            break;
+        case EXPR_IDENTIFIER: case EXPR_MEMBER:
+            r = ir_ct_leaf(c, E, e); break;
+        case EXPR_UNARY: {
+            TokenKind op = e->as.unary_expr.op;
+            if (op == TOKEN_CONTRACT_OLD) {
+                for (int k = 0; k < E->n_old; k++) if (E->old_e[k] == e) { r = E->old_v[k]; break; }
+                break;
+            }
+            IrValue *x = ir_ct_lower(c, E, e->as.unary_expr.right);
+            if (!x) break;
+            if (op == TOKEN_BANG && x->type && x->type->kind == IRT_BOOL) {
+                r = ir_binop(c->f, c->cur, IR_XOR, x, ir_const_int(c->f, c->cur, 1, ir_type_bool(c->a)), ir_type_bool(c->a));
+            } else if (op == TOKEN_MINUS) {
+                IrValue *z = ir_ct_exact(c, x);
+                if (z) { IrValue *zero = ir_ct_zconst(c, 0);
+                         r = ir_binop(c->f, c->cur, IR_SUB, zero, z, ir_type_zint(c->a));
+                         c->cur->instrs_tail->wrap = IR_WRAP_EXACT; }
+            }
+            break;
+        }
+        case EXPR_BINARY: {
+            TokenKind op = e->as.binary_expr.op;
+            IrValue *x = ir_ct_lower(c, E, e->as.binary_expr.left);
+            IrValue *y = x ? ir_ct_lower(c, E, e->as.binary_expr.right) : NULL;
+            if (!x || !y || !x->type || !y->type) break;
+            if (op == TOKEN_KEYWORD_AND || op == TOKEN_KEYWORD_OR) {
+                if (x->type->kind != IRT_BOOL || y->type->kind != IRT_BOOL) break;
+                r = ir_binop(c->f, c->cur, op == TOKEN_KEYWORD_AND ? IR_AND : IR_OR, x, y, ir_type_bool(c->a));
+                break;
+            }
+            if (op == TOKEN_PLUS || op == TOKEN_MINUS || op == TOKEN_ASTERISK || op == TOKEN_SLASH || op == TOKEN_PERCENT) {
+                IrValue *zx = ir_ct_exact(c, x), *zy = zx ? ir_ct_exact(c, y) : NULL;
+                if (!zx || !zy) break;
+                IrOp o = op == TOKEN_PLUS ? IR_ADD : op == TOKEN_MINUS ? IR_SUB : op == TOKEN_ASTERISK ? IR_MUL
+                       : op == TOKEN_SLASH ? IR_SDIV : IR_SREM;       // exact: truncating, as Lain's `/`
+                r = ir_binop(c->f, c->cur, o, zx, zy, ir_type_zint(c->a));
+                c->cur->instrs_tail->wrap = IR_WRAP_EXACT;
+                break;
+            }
+            IrCmp cmp; bool eq = op == TOKEN_EQUAL_EQUAL, ne = op == TOKEN_BANG_EQUAL;
+            // A literal against a real integer it fits is that integer's constant: the comparison
+            // then stays an ordinary IR_ICMP of one type (the commonest contract, `c.pos >= 1`).
+            for (int side = 0; side < 2; side++) {
+                Expr *le = side ? e->as.binary_expr.right : e->as.binary_expr.left;
+                IrValue **lv = side ? &y : &x, *other = side ? x : y;
+                if (!le || !other->type || other->type->kind != IRT_INT || !(*lv)->type || (*lv)->type->kind != IRT_ZINT) continue;
+                int64_t lit;
+                if (le->kind == EXPR_LITERAL && !le->as.literal_expr.is_bool && le->as.literal_expr.value >= 0) lit = le->as.literal_expr.value;
+                else if (le->kind == EXPR_CHAR) lit = (int64_t)(uint8_t)le->as.char_expr.value;
+                else continue;
+                if (!ir_int_const_fits(lit, other->type)) continue;
+                ir_ghost_mode++; *lv = ir_const_int(c->f, c->cur, lit, other->type); ir_ghost_mode--;
+            }
+            if (x->type->kind == IRT_BOOL && y->type->kind == IRT_BOOL && (eq || ne)) {
+                r = ir_icmp(c->f, c->cur, eq ? IR_CMP_EQ : IR_CMP_NE, x, y); break;
+            }
+            bool same = x->type->kind == IRT_INT && y->type->kind == IRT_INT &&
+                        x->type->bits == y->type->bits && x->type->is_signed == y->type->is_signed;
+            if (!same) { x = ir_ct_exact(c, x); y = x ? ir_ct_exact(c, y) : NULL; if (!x || !y) break; }
+            bool sgn = !same || x->type->is_signed;                    // exact integers compare as signed
+            if (eq) cmp = IR_CMP_EQ; else if (ne) cmp = IR_CMP_NE;
+            else if (!ir_tok_cmp(op, sgn, &cmp)) break;
+            r = ir_icmp(c->f, c->cur, cmp, x, y);
+            break;
+        }
+        default: break;
+    }
+    if (!r && !E->fail_at) E->fail_at = e;
+    return r;
+}
+// Lower one contract to a bool; NULL (and a diagnostic, exit) where it cannot be stated.
+static IrValue *ir_ct_bool(LowerCtx *c, IrCtEnv *E, Expr *e) {
+    ir_ghost_mode++;
+    IrValue *v = ir_ct_lower(c, E, e);
+    ir_ghost_mode--;
+    if (!v || !v->type || v->type->kind != IRT_BOOL) {
+        Expr *at = E->fail_at ? E->fail_at : e;
+        fprintf(stderr, "[E141] Error Ln %li, Col %li: this contract cannot be stated %s: its shape is one "
+                "the compiler does not lower yet\n", (long)at->line, (long)at->col,
+                E->call ? "at this call" : "in this function");
+        diagnostic_show_line(at->line, at->col);
+        exit(1);
+    }
+    return v;
+}
+static void ir_ct_collect_old(Expr *e, Expr **out, int *n, int cap) {
+    if (!e) return;
+    if (e->kind == EXPR_UNARY && e->as.unary_expr.op == TOKEN_CONTRACT_OLD) { if (*n < cap) out[(*n)++] = e; return; }
+    if (e->kind == EXPR_UNARY) ir_ct_collect_old(e->as.unary_expr.right, out, n, cap);
+    if (e->kind == EXPR_BINARY) { ir_ct_collect_old(e->as.binary_expr.left, out, n, cap);
+                                  ir_ct_collect_old(e->as.binary_expr.right, out, n, cap); }
+    if (e->kind == EXPR_MEMBER) ir_ct_collect_old(e->as.member_expr.target, out, n, cap);
+}
+static int ir_ct_olds(LowerCtx *c, IrCtEnv *E, Decl *fn, Expr ***oe, IrValue ***ov) {
+    Expr *buf[64]; int n = 0;
+    for (ExprList *q = fn->as.function_decl.post_contracts; q; q = q->next) ir_ct_collect_old(q->expr, buf, &n, 64);
+    if (n == 64) {
+        fprintf(stderr, "[E141] Error Ln %li, Col %li: more than 63 `old` values in one function's `ensures`\n",
+                (long)buf[63]->line, (long)buf[63]->col);
+        diagnostic_show_line(buf[63]->line, buf[63]->col);
+        exit(1);
+    }
+    *oe = n ? arena_push_many_aligned(c->a, Expr *, n) : NULL;
+    *ov = n ? arena_push_many_aligned(c->a, IrValue *, n) : NULL;
+    for (int k = 0; k < n; k++) {
+        (*oe)[k] = buf[k];
+        ir_ghost_mode++;
+        IrValue *v = ir_ct_lower(c, E, buf[k]->as.unary_expr.right);
+        ir_ghost_mode--;
+        if (!v) { E->fail_at = buf[k]; (void)ir_ct_bool(c, E, buf[k]); }
+        (*ov)[k] = v;
+    }
+    return n;
+}
+// Callee entry: assume each `requires`; read each `old e` of the ensures.
+static void ir_ct_entry(LowerCtx *c, Decl *fn) {
+    IrCtEnv E; memset(&E, 0, sizeof E); E.fn = fn;
+    for (ExprList *q = fn->as.function_decl.pre_contracts; q; q = q->next) {
+        IrValue *v = ir_ct_bool(c, &E, q->expr);
+        ir_ghost_mode++; ir_assume(c->f, c->cur, v); ir_ghost_mode--;
+    }
+    c->ens_n_old = ir_ct_olds(c, &E, fn, &c->ens_old_e, &c->ens_old_v);
+}
+// Each return of the callee: owe each `ensures` (E144).
+static void ir_ct_return(LowerCtx *c) {
+    Decl *fn = c->fdecl;
+    if (!fn || fn->kind != DECL_FUNCTION) return;
+    IrCtEnv E; memset(&E, 0, sizeof E); E.fn = fn;
+    E.old_e = c->ens_old_e; E.old_v = c->ens_old_v; E.n_old = c->ens_n_old;
+    for (ExprList *q = fn->as.function_decl.post_contracts; q; q = q->next) {
+        IrValue *v = ir_ct_bool(c, &E, q->expr);
+        ir_ghost_mode++; ir_assert_coded(c->f, c->cur, v, 144); ir_ghost_mode--;
+    }
+}
+// A call, before it is emitted: owe each `requires` over the arguments (E012); read each `old e`.
+static int ir_ct_call_pre(LowerCtx *c, Decl *callee, IrInstr *call, Expr ***oe, IrValue ***ov) {
+    *oe = NULL; *ov = NULL;
+    if (!callee || (callee->kind != DECL_FUNCTION && callee->kind != DECL_EXTERN_FUNCTION)) return 0;
+    if (!callee->as.function_decl.pre_contracts && !callee->as.function_decl.post_contracts) return 0;
+    IrCtEnv E; memset(&E, 0, sizeof E); E.fn = callee; E.call = call;
+    for (ExprList *q = callee->as.function_decl.pre_contracts; q; q = q->next) {
+        IrValue *v = ir_ct_bool(c, &E, q->expr);
+        ir_ghost_mode++; ir_assert_coded(c->f, c->cur, v, 12); ir_ghost_mode--;
+    }
+    return ir_ct_olds(c, &E, callee, oe, ov);
+}
+// The same call, after it: assume each `ensures` of the callee.
+static void ir_ct_call_post(LowerCtx *c, Decl *callee, IrInstr *call, Expr **oe, IrValue **ov, int n_old) {
+    if (!callee || (callee->kind != DECL_FUNCTION && callee->kind != DECL_EXTERN_FUNCTION)) return;
+    IrCtEnv E; memset(&E, 0, sizeof E); E.fn = callee; E.call = call; E.old_e = oe; E.old_v = ov; E.n_old = n_old;
+    for (ExprList *q = callee->as.function_decl.post_contracts; q; q = q->next) {
+        IrValue *v = ir_ct_bool(c, &E, q->expr);
+        ir_ghost_mode++; ir_assume(c->f, c->cur, v); ir_ghost_mode--;
+    }
 }
 
 // B2 (contracts): a callee's return refinement `result OP rhs` (`func f(..) usize <= m`)
@@ -3199,7 +3451,10 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             ir_lower_call_slice_len_requires(c, callee, ins);  // …and its sized-slice length preconditions
             if (!indirect)                                     // …and its constant-length arrays
                 ir_lower_call_fixed_len_requires(c, callee, ins, e->as.call_expr.args);
+            Expr **ct_oe; IrValue **ct_ov;                     // `requires`/`ensures` (spec 12)
+            int ct_n = indirect ? 0 : ir_ct_call_pre(c, callee, ins, &ct_oe, &ct_ov);
             ir_emit(c->cur, ins);
+            if (!indirect) ir_ct_call_post(c, callee, ins, ct_oe, ct_ov, ct_n);
             if (ins->result) ir_lower_return_ensures(c, callee, ins->result, ins);  // contracts: learn the ensures
             return ins->result ? ins->result : ir_const_int(c->f,c->cur,0,ir_type_int(c->a,32,true));
         }
@@ -4084,6 +4339,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             // representation (see ir_coerce_repr) — a bare base pointer was returned as a slice.
             if (rv) rv = ir_coerce_repr(c, rv, c->f->ret_type, s->as.return_stmt.value);
             if (rv) ir_lower_return_ensures_assert(c, rv);   // callee proves its own ensures
+            ir_ct_return(c);                                 // …and its `ensures` clauses (spec 12)
             ir_set_ret(c->cur, rv);
             break;
         }
@@ -4761,9 +5017,11 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
       // ir_lower_borrow_binding_type), so there is nothing to record here but the annotation.
       int bi = ir_param_index_by_name(fn, fn->as.function_decl.ret_borrow_of);
       if (bi >= 0 && bi < 64) { f->ret_borrow_annot = true; f->ret_borrow_annot_mask = 1ull<<bi; } }
+    ir_ct_entry(&cc, fn);             // `requires` assumed, `old e` read (spec 12)
     ir_lower_stmts(&cc, fn->as.function_decl.body);
     if (!ir_is_set_term(cc.cur)) {
         ir_lower_flush_defers(&cc);   // falling off the end is an exit too
+        if (!ir_is_set_term(cc.cur)) ir_ct_return(&cc);   // …and owes the `ensures` like a return
         // ★ FALLING OFF A FUNCTION THAT RETURNS A VALUE IS A PATH THE FRONT END PROVED ABSENT
         // (I.117): every path returns, and a `case` without `else:` covers its scrutinee. It was
         // closed with a valueless `return` (a C constraint violation in a non-void function), so a

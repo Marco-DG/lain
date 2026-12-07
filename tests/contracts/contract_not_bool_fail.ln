@@ -1,0 +1,8 @@
+// EXPECT: [E141]
+// A contract is a bool.
+func f(x u32, y u32) u32
+    requires x + y
+{
+    return x
+}
+func main() i32 { return 0 }

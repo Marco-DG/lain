@@ -1,0 +1,9 @@
+// EXPECT: [E143]
+// One fact, one home (spec 12): a comparison of one read-only parameter is a refinement, written on
+// the parameter (`i usize < a.len`), not a `requires`.
+func get(a u8[], i usize) u8
+    requires i < a.len
+{
+    return a[i]
+}
+func main() i32 { return 0 }

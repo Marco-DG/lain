@@ -1509,6 +1509,9 @@ static void ii_call(IrFunc *f, IVal *args, int nargs, IVal *ret, IrInstr *at) {
         if (ii_on_block) ii_on_block(f, b, fr.v, fr.nv);
         if (ii_wit && f == ii_wit->f && b->id == ii_wit->header && ii_depth == 1) iw_visit(&fr);
         for (IrInstr *i = b->instrs; i; i = i->next) {
+            // Ghost code (contracts, spec 12) is not part of the program's run: it computes over
+            // exact integers and writes nothing, so skipping it changes no value and no step count.
+            if (i->ghost) continue;
             if (++ist->steps > ist->budget) ii_fail(97, "STEP BUDGET EXHAUSTED", i, "%lld steps", ist->budget);
             if (ii_on_instr) ii_on_instr(f, b, i, fr.v, fr.nv);
             ii_exec(i);

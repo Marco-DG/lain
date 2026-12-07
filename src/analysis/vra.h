@@ -1921,6 +1921,9 @@ static bool vra_cell_entry_range(Vra *V, IrBlock *H, const char *body, int cell,
 }
 
 static void vra_transfer_instr(Vra *V, Octagon *W, IrInstr *ins) {
+    // Ghost code (contracts, spec 12) computes over exact integers this domain does not model, so
+    // VRA learns nothing from it; the judge states and owes it. A ghost obligation is refused below.
+    if (ins->ghost) return;
     int r = ins->result ? ins->result->id : -1;
     switch (ins->op) {
         case IR_CONST:
@@ -6269,6 +6272,13 @@ static Vra *vra_analyze(IrFunc *f) {
         }
         vra_in_load(V, b->id, W_m); W.nvar=V->noct; W.dim=dim; oct_set_clean(&W, V->inclosed[b->id]); oct_close(&W);
         for (IrInstr *ins=b->instrs; ins; ins=ins->next) {
+            if (ins->ghost) {            // a contract VRA does not read: owed, and never proven here
+                if (ins->op == IR_ASSERT) {
+                    VraCheck gc; memset(&gc,0,sizeof gc); gc.kind=VRA_PRECOND; gc.at=ins; gc.line=ins->line; gc.col=ins->col;
+                    gc.diag=(int)ins->aux.imm; gc.ok=false; vra_add_check(V, gc);
+                }
+                continue;
+            }
             switch (ins->op) {
                 // a constant index into a FIXED array is fully decidable from constants
                 // (index + compile-time length), so skip the O(dim^3) close — this saves a

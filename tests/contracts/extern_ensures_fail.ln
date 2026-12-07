@@ -1,0 +1,5 @@
+// EXPECT: [E145]
+// An `extern` cannot promise an `ensures`: nothing proves it, so it would be an axiom.
+extern func ext(n i32) i32
+    ensures n > 0
+func main() i32 { return 0 }

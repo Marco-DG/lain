@@ -131,6 +131,27 @@ Expr *parse_unary_expr(Arena* arena, Parser* parser)
 }
 static Expr *parse_unary_expr_inner(Arena* arena, Parser* parser)
 {
+    // `old e` inside `ensures`: the entry value of e, binding as a unary operator (`old c.pos + 1`
+    // is `(old c.pos) + 1`). Outside `ensures`, `old` is an ordinary identifier.
+    if (parser->in_requires > 0 && parser_is_word(parser, "old")) {
+        Lexer fork = *parser->lexer;
+        Token nx = lexer_next(&fork);
+        if (nx.kind == TOKEN_IDENTIFIER || nx.kind == TOKEN_L_PAREN) {
+            fprintf(stderr, "[E142] Error Ln %li, Col %li: `old e` names an entry value, so it is written only inside "
+                    "`ensures`; in `requires` every value is already the entry value\n", parser->line, parser->column);
+            parser_show_line(parser->line, parser->column);
+            exit(1);
+        }
+    }
+    if (parser->in_ensures > 0 && parser_is_word(parser, "old")) {
+        Lexer fork = *parser->lexer;
+        Token nx = lexer_next(&fork);
+        if (nx.kind == TOKEN_IDENTIFIER || nx.kind == TOKEN_L_PAREN) {
+            parser_advance();
+            Expr *right = parse_unary_expr(arena, parser);
+            return expr_unary(arena, TOKEN_CONTRACT_OLD, right);
+        }
+    }
     // -, !, ~  (arithmetic/logic unary)
     if (parser_match(TOKEN_MINUS) || parser_match(TOKEN_BANG) || parser_match(TOKEN_TILDE)) {
         TokenKind op = parser->token.kind;

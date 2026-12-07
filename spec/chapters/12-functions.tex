@@ -385,6 +385,51 @@ there.
 \end{note}
 
 
+\section{Contracts}
+\label{sec:fn.contracts}
+\index{contract}\index{requires}\index{ensures}
+
+\pnum
+A function may state \lain{requires} and \lain{ensures} clauses after its effect row and
+before its \lain{decreasing} clause, each on a line of its own or on the signature's line, in
+any order and any number (\gramref{function-declaration}).  The words \lain{requires},
+\lain{ensures} and \lain{old} are not reserved: they have this meaning only in these positions.
+
+\pnum
+A \textbf{contract} is an expression of type \lain{bool} built from literals, module
+constants, the function's parameters, fields of parameters and of their fields, \lain{.len},
+unary \lain{-} and \lain{!}, \lain{+}, \lain{-}, \lain{*}, \lain{/} and \lain{\%} by a
+nonzero literal, comparisons, \lain{and} and \lain{or}; anything else is
+ill-formed~(\diagcode{E141}).  Its integer arithmetic is \emph{exact}: it denotes the
+mathematical value, and carries no overflow obligation, because a contract is never narrowed
+into a type.  Division truncates toward zero, as \lain{/} does elsewhere.
+
+\pnum
+\lain{requires P} is a precondition.  The function assumes P on entry, and each call owes P
+with the arguments in place of the parameters (\diagcode{E012}, and inside \lain{unsafe} too:
+the callee relies on it).  A conjunct of P that compares one read-only parameter, or its
+\lain{.len}, with a literal, a name or a \lain{.len} that does not mention that parameter is
+ill-formed~(\diagcode{E143}): it is a refinement, and is written on the parameter.
+
+\pnum
+\lain{ensures P} is a postcondition about the state the function leaves.  It is owed at every
+return, including the end of the body~(\diagcode{E144}), and each call assumes it after the
+call.  Inside P, \lain{old e} is the value \lain{e} had when the function was entered, read at
+entry by the function and just before the call by its caller; \lain{e} is an integer or a
+\lain{bool}, and \lain{old} appears nowhere else~(\diagcode{E142}).  A fact about the
+returned value is the return type's refinement (\S\,\ref{sec:fn.return}), not an
+\lain{ensures}.
+
+\pnum
+An \lain{extern} may not declare an \lain{ensures}~(\diagcode{E145}), nor, in this version, a
+\lain{requires}~(\diagcode{E141}).  A function with a \lain{requires} cannot become a
+function-pointer value~(\diagcode{E122}).
+
+\pnum
+Contracts are \emph{erased}: they compute nothing at run time, and a program's emitted C is
+byte-identical to that of the same program with its contracts removed (\texttt{--check-erasure}
+checks it).
+
 \section{Function pointers}
 \label{sec:fn.pointer}
 \index{function pointer}

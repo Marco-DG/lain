@@ -1,0 +1,35 @@
+// `requires` (spec 12): a fact about fields of a struct parameter, which no type can carry. The
+// callee assumes it at entry, so `c.src[c.pos]` is in bounds; each caller proves it, here from a
+// guard. The `ensures` tells the caller something the callee proved: `c.pos >= 1` after the call.
+import std.c.{libc_printf}
+
+type Cursor {
+    src u8[]
+    pos usize <= src.len
+}
+
+func current(cur Cursor) u8
+    requires cur.pos < cur.src.len
+{
+    return cur.src[cur.pos]
+}
+
+func advance(var cur Cursor)
+    requires cur.pos < cur.src.len
+    ensures cur.pos >= 1
+{
+    cur.pos = cur.pos + 1
+}
+
+func main() i32 effects io {
+    var b u8[3] = [7, 8, 9]
+    var k = Cursor(b, 0)
+    if k.pos < k.src.len {
+        var x = current(k)
+        advance(var k)
+        var y = k.src[k.pos - 1]          // in bounds: pos >= 1 (ensures) and pos <= len (the field)
+        if k.pos != 1 { return 1 }
+        libc_printf("%d %d\n", x, y)
+    }
+    return 0
+}

@@ -405,8 +405,11 @@ use-statement        ::= "use" qualified-identifier "as" identifier
 \label{gram:function-declaration}
 \begin{grammar}
 function-declaration ::= "func" identifier "(" [ parameter { "," parameter } ] ")"
-                         [ return-type ] [ effects-clause ]
+                         [ return-type ] [ effects-clause ] { contract-clause }
                          [ "decreasing" expression ] block
+
+contract-clause      ::= "requires" expression | "ensures" expression
+                         % `requires`, `ensures` and `old` are contextual words, not keywords
 
 parameter            ::= [ "var" | "mov" ] identifier type [ refinement ]
                        | [ "var" | "mov" ] "{" identifier { "," identifier } "}" type

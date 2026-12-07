@@ -17,7 +17,17 @@ typedef struct Parser {
     // significant again within it, so a `case` written inside a call keeps its arm separators.
     uint8_t nest[128];
     int16_t nest_n;
+    // inside an `ensures` clause: `old e` is the entry value of e there, and only there
+    int16_t in_ensures;
+    int16_t in_requires;   // inside `requires`: `old e` there is refused with its reason
 } Parser;
+// A contextual word (spec 12: `requires`, `ensures`, `old`): an identifier with this text. The
+// words are not reserved; they mean something only where the parser asks for them.
+static bool parser_is_word(const Parser *parser, const char *w) {
+    size_t n = strlen(w);
+    return parser->token.kind == TOKEN_IDENTIFIER && parser->token.length == (isize)n &&
+           strncmp(parser->token.start, w, n) == 0;
+}
 
 // low‑level helpers
 Token   _parser_advance(Parser *parser);

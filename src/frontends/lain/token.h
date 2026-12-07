@@ -107,6 +107,10 @@ typedef enum {
     TOKEN_KEYWORD_DECREASING,
     TOKEN_KEYWORD_TRY,     // try <expr> — propagate a union's markers to the enclosing return
     TOKEN_SHIFT_LEFT_PERCENT, // <<%  wrapping left shift: bits shifted out are discarded
+    // `old e` inside an `ensures` clause: e's value as the function was entered. Never produced
+    // by the lexer: `old` stays an identifier everywhere else (a contextual word); the parser
+    // builds a unary node with this op only inside `ensures`.
+    TOKEN_CONTRACT_OLD,
 } TokenKind;
 
 typedef struct {
@@ -268,6 +272,7 @@ const char* token_kind_name(TokenKind kind) {
         case TOKEN_KEYWORD_NIL:                 return "TOKEN_KEYWORD_NIL";
         case TOKEN_KEYWORD_FALSE:               return "TOKEN_KEYWORD_FALSE";
         case TOKEN_KEYWORD_DECREASING:          return "TOKEN_KEYWORD_DECREASING";
+        case TOKEN_CONTRACT_OLD:                return "TOKEN_CONTRACT_OLD";
         default:                                return 0;
     }
 }
@@ -371,6 +376,7 @@ const char* token_kind_to_str(TokenKind kind) {
         case TOKEN_KEYWORD_TRUE:                return "true";
         case TOKEN_KEYWORD_FALSE:               return "false";
         case TOKEN_KEYWORD_DECREASING:          return "decreasing";
+        case TOKEN_CONTRACT_OLD:                return "old";
         default:                                return 0;
     }
 }
