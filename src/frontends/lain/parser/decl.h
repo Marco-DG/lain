@@ -1040,6 +1040,20 @@ Decl *parse_var_decl(Arena* arena, Parser* parser)
 // F3: `effects a, b, c` — the declared effect bound. Names are the lattice's own (write,
 // diverge, raises, io, alloc); `effects` with none means PURE, which is the useful end of the
 // feature ("this allocates nothing" as a compile error rather than a review note).
+// A signature's clauses may start on lines of their own (spec 12): where the current token is a
+// line end and the first token after the line ends and comments is `effects`, `decreasing` or
+// (for a body) `{`, the line ends are skipped. Anything else ends the signature where it ended
+// before, so an `extern` followed by the next declaration is unchanged. A `;` still ends it.
+static bool sig_clause_follows(Parser *parser, bool body) {
+    if (!parser_match(TOKEN_EOL) || (parser->token.start && *parser->token.start == ';')) return false;
+    Lexer fork = *parser->lexer;
+    for (int guard = 0; guard < 1 << 20; guard++) {
+        Token t = lexer_next(&fork);
+        if (t.kind == TOKEN_NEWLINE || t.kind == TOKEN_LINE_COMMENT || t.kind == TOKEN_MULTILINE_COMMENT) continue;
+        return t.kind == TOKEN_KEYWORD_EFFECTS || t.kind == TOKEN_KEYWORD_DECREASING || (body && t.kind == TOKEN_L_BRACE);
+    }
+    return false;
+}
 static bool parse_effects_clause(Parser *parser, EffectSet *out) {
     if (!parser_match(TOKEN_KEYWORD_EFFECTS)) return false;
     parser_advance();
@@ -1444,17 +1458,20 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
     // grammar but second in the natural reading, so the two clauses could not both appear. Every
     // corpus function with a refined return type was therefore unable to declare an effect at
     // all — invisible while `proc` granted IO, and immediately fatal once the row had to.
+    if (sig_clause_follows(parser, true)) parser_skip_eol();
     EffectSet eff_bound = 0; bool eff_declared = parse_effects_clause(parser, &eff_bound);
 
     // Optional `decreasing <measure>` clause — permits recursion in a `func`
     // (which is otherwise total and recursion-free): each self-call must strictly
     // decrease this well-founded measure. Same keyword as the loop measure.
+    if (sig_clause_follows(parser, true)) parser_skip_eol();
     Expr *decreasing_measure = NULL;
     if (parser_match(TOKEN_KEYWORD_DECREASING)) {
         parser_advance();
         decreasing_measure = parse_expr(arena, parser);
     }
 
+    if (sig_clause_follows(parser, true)) parser_skip_eol();
     // function body
     parser_expect(TOKEN_L_BRACE, "Expected '{' after signature");
     parser_advance();
@@ -1560,6 +1577,7 @@ Decl *parse_extern_func_decl_impl(Arena *arena, Parser *parser) {
         parser_advance();
     }
 
+    if (sig_clause_follows(parser, false)) parser_skip_eol();
     EffectSet ext_eff = 0; bool ext_eff_declared = parse_effects_clause(parser, &ext_eff);
 
     // require end-of-decl (newline or semicolon)

@@ -1,0 +1,30 @@
+// A signature's `effects` and `decreasing` clauses and its body's `{` may each begin a line of their
+// own (spec 10); so may an extern's `effects`. A line end before anything else ends the signature.
+import std.c.{libc_printf}
+
+func find(a u32[], key u32) usize <= a.len
+    effects io
+{
+    libc_printf("searching\n")
+    for i in 0..a.len {
+        if a[i] == key { return i }
+    }
+    return a.len
+}
+
+extern func abs(n i32) i32
+    effects
+
+func down(n u32) u32
+    decreasing n
+{
+    if n == 0 { return 0 }
+    return down(n - 1)
+}
+
+func main() i32 effects io {
+    var t u32[3] = [4, 5, 6]
+    var r = find(t, 5)
+    libc_printf("%d %d %d\n", r as i32, down(3) as i32, abs(-7))
+    return 0
+}

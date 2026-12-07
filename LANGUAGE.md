@@ -1491,7 +1491,8 @@ func main() i32 {
 ```
 
 A parameter list and a call's arguments may span lines: a line end inside `(` or `[` does not end
-a statement (§1.5), so a signature with long refinements can give each parameter its own line:
+a statement (§1.5), so a signature with long refinements can give each parameter its own line. The
+`effects` and `decreasing` clauses, and the `{` of the body, may each begin a line of their own:
 
 ```lain
 // VERIFY: exit 0
@@ -1500,9 +1501,17 @@ func area(width i32 >= 0 and <= 1000,
     return width * height
 }
 
+func countdown(n u32) u32
+    decreasing n
+{
+    if n == 0 { return 0 }
+    return countdown(n - 1)
+}
+
 func main() i32 {
     if area(3,
             4) != 12 { return 1 }
+    if countdown(5) != 0 { return 2 }
     return 0
 }
 ```

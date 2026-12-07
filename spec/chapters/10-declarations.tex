@@ -151,6 +151,12 @@ The signature consists of: the keyword \lain{func}, a name, an optional
 list of type parameters (\S\,\ref{sec:14-generics}), a parameter list, and a
 return type annotation.
 
+\pnum
+The \lain{effects} clause, the \lain{decreasing} clause and the opening brace of
+the body may each begin a line of their own: line ends before them are skipped.
+A line end before any other token ends the signature where it stands, so a
+return type is written on the line of the parameter list's closing parenthesis.
+
 \subsection{Parameters}
 \label{sec:decl.func.params}
 \index{parameter}

@@ -568,6 +568,15 @@ at=nonnull 10
 at=pure 8
 ty=Cursor struct
 ty=Slice_u8 scalar
+### tests/functions/signature_clauses_own_lines_pass.ln
+rc=0
+out=searching
+out=1 0 7
+at=access 2
+at=const 2
+at=nonnull 2
+ty=Slice_u32 scalar
+ty=Slice_u8 scalar
 ### tests/functions/skip_comment_termination_pass.ln
 rc=0
 out=
