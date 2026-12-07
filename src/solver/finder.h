@@ -2947,7 +2947,7 @@ static bool fd_relation_candidates(JFinder *F, IrFunc *f, int32_t H, const FdLoo
     // 220 maximizations a header over paths carrying every verified claim, 7 times the whole run's
     // time), and one that runs out only costs that pair its relation
     JWork lim = fd_side_lim(F);
-    int32_t nr = lia_relations(L->paths, L->npaths, L->pre, L->post, L->npairs, lim, F->work, F->worksz, rel, 32);
+    int32_t nr = lia_relations(L->paths, L->npaths, L->pre, L->post, L->npairs, lim, F->work, F->worksz, rel, 32, (int64_t)1 << 20);
     for (int32_t q = 0; q < nr; q++) {
         if (rel[q].t >= npk && rel[q].j >= npk) continue;
         if (fd_elem_covered(N, f, H, L->pkey[rel[q].t], as, nv) || fd_elem_covered(N, f, H, L->pkey[rel[q].j], as, nv)) continue;
@@ -4332,7 +4332,7 @@ static bool fd_nested_candidates(JFinder *F, IrFunc *f, const FdNest *N, const J
         FdLoop L2, L1;
         bool b2 = fd_loop_build(F, f, H2, as, nv, &L2);
         LRel rel[32];
-        int32_t nr = b2 ? lia_relations(L2.paths, L2.npaths, L2.pre, L2.post, L2.npairs, F->lim, F->work, F->worksz, rel, 32) : 0;
+        int32_t nr = b2 ? lia_relations(L2.paths, L2.npaths, L2.pre, L2.post, L2.npairs, F->lim, F->work, F->worksz, rel, 32, (int64_t)1 << 20) : 0;
         bool c1 = nr > 0, b1 = c1 && fd_loop_build(F, f, H1, as, nv, &L1);
         // each outer counter's step on the outer loop's paths: the same for every relation, so asked
         // once (asked per relation, 14 relations times every counter and path cost 94e6 of a
@@ -5182,7 +5182,13 @@ static bool fd_rate_candidates(JFinder *F, IrFunc *f, const JClaim *as, int32_t 
         }
         LRel rel[32]; int32_t spre[16], spost[16], nr = 0;
         for (int32_t q = 0; q < ns; q++) { spre[q] = L.pre[sel[q]]; spost[q] = L.post[sel[q]]; }
-        if (ncount > 0 && nfree > 0) nr = lia_relations(L.paths, L.npaths, spre, spost, ns, slim, F->work, F->worksz, rel, 32);
+        // The paths BEFORE slicing (L.full): fd_slice drops every fact with a constant past 2^31
+        // for the Farkas systems' sake, and a u32 element's `e <= 4294967295` is one, so a u64
+        // total's rise per trip was unbounded and `s - 4294967295*i` was never a candidate. These
+        // are maximizations, not Farkas systems, and rk_delta_sliced keeps only what is connected
+        // to the pair. With the 2^32 cap, a u64 total of u32 elements is a candidate.
+        const JVc *const *rp = L.full ? (const JVc *const *)L.full : L.paths;
+        if (ncount > 0 && nfree > 0) nr = lia_relations(rp, L.npaths, spre, spost, ns, slim, F->work, F->worksz, rel, 32, (int64_t)1 << 32);
         for (int32_t q = 0; q < nr; q++) {
             const LRel *r = &rel[q];
             if (role[r->j] != 1 || role[r->t] != 0) continue;   // a free version against a bounded counter

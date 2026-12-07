@@ -4145,6 +4145,13 @@ out=
 at=nonnull 2
 at=pure 2
 ty=Tot struct
+### tests/vra/running_total_u64_of_u32_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u32 scalar
 ### tests/vra/shl_u64_top_bit_vra_pass.ln
 rc=0
 out=

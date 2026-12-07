@@ -1,0 +1,16 @@
+// EXPECT: [E086]
+// The pair of running_total_u64_of_u32_pass.ln, one element longer: (2^32 - 1)(2^32 + 2) passes
+// 2^64 - 1, so the total can overflow and stays refused.
+func total(a u32[<= 4294967298]) u64 {
+    var s u64 = 0
+    for i in 0..a.len { s = s + a[i] }
+    return s
+}
+func main() i32 {
+    var a u32[3]
+    a[0] = 1
+    a[1] = 2
+    a[2] = 3
+    if total(a[0..3]) != 6 { return 1 }
+    return 0
+}

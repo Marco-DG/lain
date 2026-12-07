@@ -162,7 +162,7 @@ static void expect_rel(const char *name, Path *ps, int npaths, const char **name
     for (int k = 0; k < npaths; k++) vcs[k] = to_vc(&ps[k], names);
     JWork lim = { 100000, 4096, 4096 };
     LRel out[16];
-    int32_t n = lia_relations(vcs, npaths, pre, post, np, lim, region, sizeof region, out, 16);
+    int32_t n = lia_relations(vcs, npaths, pre, post, np, lim, region, sizeof region, out, 16, (int64_t)1 << 20);
     bool ok = true, found = want_t < 0; long pts = 0;
     for (int32_t i = 0; i < n; i++) {
         if (!rel_holds(ps, npaths, &out[i], pre, post, 9, &pts)) ok = false;

@@ -457,8 +457,11 @@ static bool rk_delta_sliced(const JVc *P, int32_t pre, int32_t post, JWork limit
 
 // Every (t, j) relation of this kind over the pairs of a loop's back-edge paths (sharing one
 // variable list, as lia_rank's), at most `cap` into `out`. The deltas are asked once per pair and path.
+// `maxc` bounds the counter's coefficient |cj| (t's rate per unit of j): 2^20 for PE.7's candidates
+// at every header; the RATE stage (finder.h fd_rate_candidates) asks 2^32, so a u64 total of u32
+// elements, `s - 4294967295*i <= 0`, is a candidate (at 2^20 only totals of u16 and narrower were).
 static int32_t lia_relations(const JVc *const *paths, int32_t npaths, const int32_t *pre, const int32_t *post,
-                             int32_t npairs, JWork limit, void *mem, size_t size, LRel *out, int32_t cap) {
+                             int32_t npairs, JWork limit, void *mem, size_t size, LRel *out, int32_t cap, int64_t maxc) {
     if (npairs < 2 || npaths < 1 || npaths > 64 || npairs > 64 || !rk_check_paths(paths, npaths)) return 0;
     int64_t lo[64][64], hi[64][64]; bool ok[64];
     for (int32_t i = 0; i < npairs; i++) {
@@ -489,7 +492,7 @@ static int32_t lia_relations(const JVc *const *paths, int32_t npaths, const int3
                     int64_t q = rk_ceil_div(L * b, d);
                     if (q > worst) worst = q;
                 }
-                if (worst <= 0 || worst == INT64_MAX || worst > (1 << 20)) continue;   // t never rises (or no use)
+                if (worst <= 0 || worst == INT64_MAX || worst > maxc) continue;   // t never rises (or no use)
                 if (n == cap) return n;
                 out[n].t = t; out[n].j = j;
                 out[n].ct = up ? L : -L;
