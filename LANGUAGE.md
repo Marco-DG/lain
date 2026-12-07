@@ -241,7 +241,8 @@ func main() i32 effects io {
 
 ### 1.5 Statement Termination
 
-Semicolons are **optional**. Both styles are valid:
+Semicolons are **optional**. A line end inside `(` or `[` is not a terminator, so an argument
+list, a parameter list or a parenthesised condition may span lines. Both styles are valid:
 
 ```lain
 var x = 10;    // With semicolon
@@ -1489,11 +1490,22 @@ func main() i32 {
 }
 ```
 
-> [!WARNING]
-> **A parameter list must currently be on one line.** Breaking it across lines is `[E100] Expected
-> parameter name`, and so is breaking a call's arguments. This is a **known limitation being
-> fixed**, not a rule of the language: a newline inside `(` `)` should not terminate a declaration.
-> Write signatures on one line until it lands.
+A parameter list and a call's arguments may span lines: a line end inside `(` or `[` does not end
+a statement (§1.5), so a signature with long refinements can give each parameter its own line:
+
+```lain
+// VERIFY: exit 0
+func area(width i32 >= 0 and <= 1000,
+          height i32 >= 0 and <= 1000) i32 {
+    return width * height
+}
+
+func main() i32 {
+    if area(3,
+            4) != 12 { return 1 }
+    return 0
+}
+```
 
 ### 5.4 Return Types & Void Functions
 

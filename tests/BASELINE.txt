@@ -1465,6 +1465,11 @@ rc=0
 out=
 at=nonnull 2
 at=pure 2
+### tests/statements/multiline_brackets_pass.ln
+rc=0
+out=6 1 30
+at=const 4
+ty=Slice_u8 scalar
 ### tests/statements/panic_basic_pass.ln
 rc=42
 out=
@@ -1475,6 +1480,9 @@ out=
 ty=Slice_u8 scalar
 ### tests/statements/semicolon_same_line_pass.ln
 rc=11
+out=
+### tests/statements/star_scan_stops_at_line_end_pass.ln
+rc=0
 out=
 ### tests/statements/while_loop_pass.ln
 rc=0

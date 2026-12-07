@@ -73,6 +73,9 @@ static bool ident_star_declares(Parser *parser) {
     for (int guard = 0; guard < 4096; guard++) {
         t = lexer_next(&fork);
         switch (t.kind) {
+            // a forked lexer returns raw tokens: a line end is TOKEN_NEWLINE (only the parser
+            // folds it into TOKEN_EOL), and inside brackets it does not end the statement
+            case TOKEN_NEWLINE: if (depth > 0) break; return false;
             case TOKEN_EOL: case TOKEN_EOF: case TOKEN_L_BRACE: case TOKEN_R_BRACE: case TOKEN_SEMICOLON:
                 return false;
             case TOKEN_L_PAREN: case TOKEN_L_BRACKET: depth++; break;

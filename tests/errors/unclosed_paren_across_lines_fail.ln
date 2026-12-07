@@ -1,0 +1,9 @@
+// EXPECT: [E100]
+// A `(` left open swallows the line ends after it (spec 05), so the missing `)` is reported where
+// the next statement starts, not silently accepted.
+func two(a i32, b i32) i32 { return a + b }
+func main() i32 {
+    var s = two(1,
+                2
+    return s
+}

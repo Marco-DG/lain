@@ -1,0 +1,32 @@
+// A line end inside `(` or `[` is not a terminator (spec 05): a parameter list, call arguments, an
+// array literal and a parenthesised condition may span lines. Braces inside a bracket make line
+// ends significant again, so a `case` written as an argument keeps its arm separators.
+import std.c.{libc_printf}
+
+func add3(a i32 >= 0 and <= 100,
+          b i32 >= 0 and <= 100,
+          c i32 >= 0 and <= 100) i32 {
+    return a + b + c
+}
+
+func pick(x i32) i32 {
+    return x
+}
+
+func main() i32 effects io {
+    var s = add3(1,
+                 2,
+                 3)
+    var t = pick(case s {
+        6: 1
+        else: 0
+    })
+    var arr i32[3] = [10,
+                      20, 30]
+    if (s == 6 and
+        t == 1) {
+        libc_printf("%d %d %d\n", s, t, arr[2])
+        return 0
+    }
+    return 1
+}

@@ -1,0 +1,12 @@
+// `name *T = expr` declares a pointer (I.189), recognised by scanning the statement's line for a
+// top-level `=`. The scan stops at the line's end: `p * q` below is an expression statement, and
+// the `=` on the next line belongs to another statement. It used to run on past the line end and
+// read `p * q` as an uninitialised declaration, refused on the next line.
+func main() i32 {
+    var p = 3
+    var q = 4
+    p * q
+    var r = 5
+    if r != 5 { return 1 }
+    return 0
+}

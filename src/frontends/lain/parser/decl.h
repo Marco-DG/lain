@@ -856,6 +856,7 @@ Decl* parse_type_decl(Arena* arena, Parser* parser) {
         // a comparison operator. If matched, parse constraints; otherwise restore
         // and parse a normal expression.
         const char *snap_cur = parser->lexer ? parser->lexer->current : NULL;
+        uint8_t snap_nest[sizeof parser->nest]; memcpy(snap_nest, parser->nest, sizeof snap_nest); int16_t snap_nest_n = parser->nest_n;
         Token snap_tok = parser->token;
         long snap_line = parser->line, snap_col = parser->column;
         (void)snap_cur;
@@ -923,6 +924,7 @@ Decl* parse_type_decl(Arena* arena, Parser* parser) {
                 parser->line = snap_line;
                 parser->column = snap_col;
                 if (parser->lexer) parser->lexer->current = (char*)snap_cur;
+                memcpy(parser->nest, snap_nest, sizeof parser->nest); parser->nest_n = snap_nest_n;
             }
         }
 
@@ -1083,6 +1085,7 @@ static bool parse_effects_clause(Parser *parser, EffectSet *out) {
         // spelling inside types, the thing Part 7B exists to avoid.
         if (parser_match(TOKEN_COMMA)) {
             const char *snap_cur = parser->lexer ? parser->lexer->current : NULL;
+            uint8_t snap_nest[sizeof parser->nest]; memcpy(snap_nest, parser->nest, sizeof snap_nest); int16_t snap_nest_n = parser->nest_n;
             Token snap_tok = parser->token;
             long snap_line = parser->line, snap_col = parser->column;
             parser_advance();
@@ -1098,6 +1101,7 @@ static bool parse_effects_clause(Parser *parser, EffectSet *out) {
             if (is_effect) continue;
             parser->token = snap_tok; parser->line = snap_line; parser->column = snap_col;
             if (parser->lexer) parser->lexer->current = (char*)snap_cur;
+            memcpy(parser->nest, snap_nest, sizeof parser->nest); parser->nest_n = snap_nest_n;
         }
         break;
     }

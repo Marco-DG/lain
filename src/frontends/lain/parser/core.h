@@ -11,6 +11,12 @@ typedef struct Parser {
     isize  line;
     isize  column;
     isize  line_carry;   // line ends inside the current token, added when the next one is read
+    // The open brackets around the current token, innermost last: '(' for `(` and `[`, '{' for
+    // `{`. A line end directly inside `(` or `[` is not a statement terminator (spec 05): a
+    // parameter list, a call's arguments or a condition may span lines. A `{` makes line ends
+    // significant again within it, so a `case` written inside a call keeps its arm separators.
+    uint8_t nest[128];
+    int16_t nest_n;
 } Parser;
 
 // low‑level helpers
@@ -131,6 +137,29 @@ Token _parser_advance(Parser* parser) {
                     *token.start == '"' ? "string" : "character", *token.start);
         parser_show_line((long)(parser->line), (long)(parser->column));
         exit(1);
+    }
+
+    // Bracket nesting, for the line-end rule above. A closer with no opener is the grammar's to
+    // refuse; it never underflows the stack. Nesting deeper than the stack holds is refused.
+    switch (token.kind) {
+        case TOKEN_L_PAREN: case TOKEN_L_BRACKET: case TOKEN_L_BRACE:
+            if (parser->nest_n == (int16_t)sizeof parser->nest) {
+                fprintf(stderr, "[E100] Error Ln %li, Col %li: brackets nested deeper than %d levels\n",
+                        parser->line, parser->column, (int)sizeof parser->nest);
+                parser_show_line(parser->line, parser->column);
+                exit(1);
+            }
+            parser->nest[parser->nest_n++] = token.kind == TOKEN_L_BRACE ? '{' : '(';
+            break;
+        case TOKEN_R_PAREN: case TOKEN_R_BRACKET: case TOKEN_R_BRACE:
+            if (parser->nest_n > 0) parser->nest_n--;
+            break;
+        default: break;
+    }
+    // a line end directly inside `(` or `[` is skipped; its line was counted above
+    if (token.kind == TOKEN_NEWLINE && parser->nest_n > 0 && parser->nest[parser->nest_n - 1] == '(') {
+        parser->token = token;
+        return _parser_advance(parser);
     }
 
     // normalize newline and semicolon into a single canonical EOL token

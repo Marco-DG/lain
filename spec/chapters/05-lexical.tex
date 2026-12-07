@@ -94,6 +94,14 @@ may follow (see \S\,\ref{sec:09-statements}).  Multiple consecutive line
 feeds are treated as a single statement boundary.
 
 \pnum
+A line feed whose innermost enclosing bracket is \tok{(} or \tok{[} is not a
+statement terminator and is ignored, so a parameter list, the arguments of a
+call, an array literal or a parenthesised expression may span lines.  Within
+braces nested inside such a bracket (the arms of a \lain{case} written as an
+argument), line feeds are significant again.  Brackets nested more than 128
+deep are ill-formed~(\diagcode{E100}).
+
+\pnum
 A semicolon (\tok{;}) may be used as a statement separator, equivalent to a
 line feed.  Its purpose is to place more than one statement or declaration on a
 single line; a newline is the normal terminator, and no semicolon is needed at
