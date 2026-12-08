@@ -1679,6 +1679,26 @@ func main() i32 {
 }
 ```
 
+A contract may read one element of an array or slice, `a[i]`. Its index must be within `a` where
+the contract is written (`[E148]` otherwise): from the parameters' types and the `requires`
+before it, or from a guard to its left, since `and` and `or` read left to right.
+
+```lain
+// VERIFY: exit 0
+func safe(a u8[], i usize) u8
+    requires i >= a.len or a[i] > 0      // a[i] is read only where i < a.len
+{
+    if i < a.len { return 100 / a[i] }
+    return 0
+}
+
+func main() i32 {
+    b u8[3] = [4, 5, 6]
+    if safe(b[0..3], 2) != 16 { return 1 }
+    return 0
+}
+```
+
 `lain --check-contracts` runs a program, even one the compiler does not accept yet, and checks
 every contract as it goes: the first that does not hold stops the run with `CONTRACT FAILED` and
 its place (exit 95). A contract is useful in testing the day it is written, before it is proved.

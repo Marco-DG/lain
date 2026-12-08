@@ -1315,12 +1315,13 @@ static IrValue *ir_ct_caller_place(LowerCtx *c, IrCtEnv *E, Expr *e) {
         if (!fnm || fnm->length != m->length || strncmp(fnm->name, m->name, (size_t)m->length) != 0) continue;
         IrType *ft = st->fields[fi];
         IrValue *fp = ir_field_ptr(c->f, c->cur, base, fi, ft);
-        if (ft && ft->kind == IRT_STRUCT) return fp;          // a nested struct: its address
+        if (ft && (ft->kind == IRT_STRUCT || ft->kind == IRT_ARRAY)) return fp;   // its address, as the body reads it
         return ir_load(c->f, c->cur, fp, ft);
     }
     return NULL;
 }
 static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e);
+static IrValue *ir_ct_not(LowerCtx *c, IrCtEnv *E, Expr *e);
 static IrValue *ir_ct_leaf(LowerCtx *c, IrCtEnv *E, Expr *e) {
     int64_t kv;
     if (e->kind == EXPR_IDENTIFIER && ir_ct_param_index(E->fn, e->as.identifier_expr.id) < 0 &&
@@ -1330,6 +1331,39 @@ static IrValue *ir_ct_leaf(LowerCtx *c, IrCtEnv *E, Expr *e) {
     IrBlock *at = c->cur;
     IrValue *v = ir_lower_expr(c, e);                        // the callee reads it as its body does
     return c->cur == at ? v : NULL;                          // a read that branches is not a contract
+}
+// The address of a contract's element `a[i]`, with the length of `a` and the index: an UNCHECKED
+// element pointer, so reading it is total. Whether the index is within `a` is not this read's to
+// decide: ir_ct_wd owes it (E148) under the guards to its left, before the contract is relied on.
+// A literal index is a u64 constant, not an exact one, so the pointer stays an ordinary one.
+static IrValue *ir_ct_elem(LowerCtx *c, IrCtEnv *E, Expr *e, IrValue **len, IrValue **idx) {
+    Expr *te = e->as.index_expr.target, *ie = e->as.index_expr.index;
+    *len = *idx = NULL;
+    if (!te || !ie || ie->kind == EXPR_RANGE) return NULL;
+    IrValue *bv = E->call ? ir_ct_caller_place(c, E, te) : ir_ct_leaf(c, E, te);
+    if (!bv || !bv->type) return NULL;
+    IrType *u64t = ir_type_int(c->a, 64, false), *elem = ir_lower_type(c, e->type);
+    IrValue *iv;
+    if (ie->kind == EXPR_LITERAL && !ie->as.literal_expr.is_bool && ie->as.literal_expr.value >= 0)
+        iv = ir_const_int(c->f, c->cur, ie->as.literal_expr.value, u64t);
+    else iv = ir_ct_lower(c, E, ie);
+    if (!iv || !iv->type || !elem) return NULL;
+    // The length from the SOURCE type: a caller's array argument is its slot's address, typed as
+    // a pointer to the element, so its IR type does not carry the length the parameter's does.
+    Type *tt = resolve_type_alias(sema_unwrap_type(te->type));
+    IrValue *data;
+    if (bv->type->kind == IRT_SLICE) {
+        *len = ir_slice_len(c->f, c->cur, bv);
+        data = ir_slice_data(c->f, c->cur, bv, elem);
+    } else if (tt && tt->kind == TYPE_ARRAY && tt->array_len >= 0 &&
+               (bv->type->kind == IRT_ARRAY || bv->type->kind == IRT_PTR)) {
+        *len = ir_const_int(c->f, c->cur, tt->array_len, u64t);
+        data = bv;
+    } else return NULL;
+    IrValue *p = ir_elem_ptr(c->f, c->cur, data, iv, elem);
+    c->cur->instrs_tail->unchecked = true;
+    *idx = iv;
+    return p;
 }
 static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e) {
     if (!e) return NULL;
@@ -1350,17 +1384,22 @@ static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e) {
             break;
         case EXPR_IDENTIFIER: case EXPR_MEMBER:
             r = ir_ct_leaf(c, E, e); break;
+        case EXPR_INDEX: {                                  // one element; its bounds are E148's (ir_ct_wd)
+            IrValue *len, *iv;
+            IrValue *p = ir_ct_elem(c, E, e, &len, &iv);
+            if (p) r = ir_load(c->f, c->cur, p, ir_lower_type(c, e->type));
+            break;
+        }
         case EXPR_UNARY: {
             TokenKind op = e->as.unary_expr.op;
             if (op == TOKEN_CONTRACT_OLD) {
                 for (int k = 0; k < E->n_old; k++) if (E->old_e[k] == e) { r = E->old_v[k]; break; }
                 break;
             }
+            if (op == TOKEN_BANG) { r = ir_ct_not(c, E, e->as.unary_expr.right); break; }
             IrValue *x = ir_ct_lower(c, E, e->as.unary_expr.right);
             if (!x) break;
-            if (op == TOKEN_BANG && x->type && x->type->kind == IRT_BOOL) {
-                r = ir_binop(c->f, c->cur, IR_XOR, x, ir_const_int(c->f, c->cur, 1, ir_type_bool(c->a)), ir_type_bool(c->a));
-            } else if (op == TOKEN_MINUS) {
+            if (op == TOKEN_MINUS) {
                 IrValue *z = ir_ct_exact(c, x);
                 if (z) { IrValue *zero = ir_ct_zconst(c, 0);
                          r = ir_binop(c->f, c->cur, IR_SUB, zero, z, ir_type_zint(c->a));
@@ -1433,6 +1472,157 @@ static IrValue *ir_ct_bool(LowerCtx *c, IrCtEnv *E, Expr *e) {
     }
     return v;
 }
+// `!e` in a contract, with the negation pushed into the comparisons: `!(x >= y)` is `x < y`, and
+// `!(p and q)` is `!p or !q` (De Morgan). The judge reads a comparison, and an `or` of them, but
+// not a bool XOR-ed with true: `!(x >= y) or x >= y` was refused as a precondition (E012). Over
+// the integers each flip is exact; a bool name or element is still XOR-ed.
+static IrValue *ir_ct_not(LowerCtx *c, IrCtEnv *E, Expr *e) {
+    if (!e) return NULL;
+    IrType *bt = ir_type_bool(c->a);
+    if (e->kind == EXPR_LITERAL && e->as.literal_expr.is_bool)
+        return ir_const_int(c->f, c->cur, e->as.literal_expr.value ? 0 : 1, bt);
+    if (e->kind == EXPR_UNARY && e->as.unary_expr.op == TOKEN_BANG) return ir_ct_lower(c, E, e->as.unary_expr.right);
+    if (e->kind == EXPR_BINARY) {
+        TokenKind op = e->as.binary_expr.op, flip = TOKEN_EOF;
+        if (op == TOKEN_KEYWORD_AND || op == TOKEN_KEYWORD_OR) {
+            IrValue *x = ir_ct_not(c, E, e->as.binary_expr.left);
+            IrValue *y = x ? ir_ct_not(c, E, e->as.binary_expr.right) : NULL;
+            if (!x || !y) return NULL;
+            return ir_binop(c->f, c->cur, op == TOKEN_KEYWORD_AND ? IR_OR : IR_AND, x, y, bt);
+        }
+        switch (op) {
+            case TOKEN_ANGLE_BRACKET_LEFT:        flip = TOKEN_ANGLE_BRACKET_RIGHT_EQUAL; break;
+            case TOKEN_ANGLE_BRACKET_LEFT_EQUAL:  flip = TOKEN_ANGLE_BRACKET_RIGHT; break;
+            case TOKEN_ANGLE_BRACKET_RIGHT:       flip = TOKEN_ANGLE_BRACKET_LEFT_EQUAL; break;
+            case TOKEN_ANGLE_BRACKET_RIGHT_EQUAL: flip = TOKEN_ANGLE_BRACKET_LEFT; break;
+            case TOKEN_EQUAL_EQUAL:               flip = TOKEN_BANG_EQUAL; break;
+            case TOKEN_BANG_EQUAL:                flip = TOKEN_EQUAL_EQUAL; break;
+            default: break;
+        }
+        if (flip != TOKEN_EOF) {
+            Expr t = *e;                                     // the same operands, the opposite test
+            t.as.binary_expr.op = flip;
+            Expr *fa = E->fail_at;
+            IrValue *r = ir_ct_lower(c, E, &t);
+            if (E->fail_at == &t) E->fail_at = fa ? fa : e;
+            return r;
+        }
+    }
+    IrValue *x = ir_ct_lower(c, E, e);
+    if (!x || !x->type || x->type->kind != IRT_BOOL) return NULL;
+    return ir_binop(c->f, c->cur, IR_XOR, x, ir_const_int(c->f, c->cur, 1, bt), bt);
+}
+// E148, WELL-DEFINEDNESS (contracts plan, phase 3). A contract's element read is total
+// (ir_ct_elem), so the contract's VALUE never fails; that its indices lie within their arrays is
+// owed apart, here, before the contract is relied on where it is written: at the callee's entry,
+// at each return, on each edge into a loop's header. Each index is owed under the guards to its
+// left, as `and` and `or` read: in `p and q`, q's reads under p; in `p or q`, under !p. The
+// obligation is one disjunction, `!guard1 or ... or 0 <= i < a.len`, each guard negated into its
+// comparisons (ir_ct_not): the shape the judge reads. So `i >= a.len or a[i] > 0` owes
+// `i >= a.len or i < a.len`, and `a[i] > 0` alone owes `i < a.len`. Where a contract is only
+// ASSUMED (after a call, at a loop's header), it was proved well-defined where it was owed. A
+// caller does not owe a `requires`'s well-definedness: the callee owes it from its parameters'
+// types and the `requires` before it, which the caller establishes first.
+typedef struct { Expr *e; bool holds; } IrCtGuard;           // e is true (holds) or false (!holds)
+#define IR_CT_MAXG 64
+static void ir_ct_wd(LowerCtx *c, IrCtEnv *E, Expr *e, IrCtGuard *gd, int ng) {
+    if (!e) return;
+    IrType *bt = ir_type_bool(c->a);
+    switch (e->kind) {
+        case EXPR_UNARY:
+            if (e->as.unary_expr.op == TOKEN_CONTRACT_OLD) return;    // read at entry, and owed there
+            ir_ct_wd(c, E, e->as.unary_expr.right, gd, ng);
+            return;
+        case EXPR_MEMBER:
+            ir_ct_wd(c, E, e->as.member_expr.target, gd, ng);
+            return;
+        case EXPR_BINARY: {
+            TokenKind op = e->as.binary_expr.op;
+            ir_ct_wd(c, E, e->as.binary_expr.left, gd, ng);
+            if ((op == TOKEN_KEYWORD_AND || op == TOKEN_KEYWORD_OR) && ng < IR_CT_MAXG) {
+                gd[ng].e = e->as.binary_expr.left; gd[ng].holds = op == TOKEN_KEYWORD_AND;
+                ir_ct_wd(c, E, e->as.binary_expr.right, gd, ng + 1);
+            } else if (op == TOKEN_KEYWORD_AND || op == TOKEN_KEYWORD_OR) {
+                fprintf(stderr, "[E141] Error Ln %li, Col %li: more than %d `and`/`or` guards around one read in a contract\n",
+                        (long)e->line, (long)e->col, IR_CT_MAXG);
+                diagnostic_show_line(e->line, e->col);
+                exit(1);
+            } else ir_ct_wd(c, E, e->as.binary_expr.right, gd, ng);
+            return;
+        }
+        case EXPR_INDEX: {
+            ir_ct_wd(c, E, e->as.index_expr.target, gd, ng);
+            ir_ct_wd(c, E, e->as.index_expr.index, gd, ng);
+            IrValue *len, *iv;
+            if (!ir_ct_elem(c, E, e, &len, &iv)) return;              // ir_ct_bool reports it
+            IrValue *ok;
+            if (iv->type->kind == IRT_INT && !iv->type->is_signed && iv->type->bits == len->type->bits)
+                ok = ir_icmp(c->f, c->cur, IR_CMP_ULT, iv, len);      // the commonest: a usize index
+            else {
+                IrValue *zi = ir_ct_exact(c, iv), *zl = zi ? ir_ct_exact(c, len) : NULL;
+                if (!zi || !zl) return;
+                ok = ir_binop(c->f, c->cur, IR_AND, ir_icmp(c->f, c->cur, IR_CMP_SGE, zi, ir_ct_zconst(c, 0)),
+                              ir_icmp(c->f, c->cur, IR_CMP_SLT, zi, zl), bt);
+            }
+            IrValue *dis = NULL;                                       // !guard1 or ... or ok
+            for (int k = 0; k < ng; k++) {
+                IrValue *t = gd[k].holds ? ir_ct_not(c, E, gd[k].e) : ir_ct_lower(c, E, gd[k].e);
+                if (!t) return;                                        // ir_ct_bool reports it
+                dis = dis ? ir_binop(c->f, c->cur, IR_OR, dis, t, bt) : t;
+            }
+            ok = dis ? ir_binop(c->f, c->cur, IR_OR, dis, ok, bt) : ok;
+            isize sl = ir_cur_line, sc = ir_cur_col;
+            if (e->line) { ir_cur_line = e->line; ir_cur_col = e->col; }
+            ir_assert_coded(c->f, c->cur, ok, 148);
+            ir_cur_line = sl; ir_cur_col = sc;
+            return;
+        }
+        default: return;
+    }
+}
+// The top-level conjuncts of a contract, left to right: `p and q and r` is three facts.
+static int ir_ct_conjuncts(Expr *e, Expr **out, int n, int cap) {
+    if (e && e->kind == EXPR_BINARY && e->as.binary_expr.op == TOKEN_KEYWORD_AND) {
+        n = ir_ct_conjuncts(e->as.binary_expr.left, out, n, cap);
+        return ir_ct_conjuncts(e->as.binary_expr.right, out, n, cap);
+    }
+    if (n < cap) out[n] = e;
+    return n + 1;
+}
+// One contract, stated where it is owed (code, an IR_ASSERT) or relied on (code 0, an IR_ASSUME).
+// Each top-level conjunct is its own fact, in order: the judge reads a comparison, and an `and`
+// of two as one bool it could not relate to them, so `requires x > 0 and y > 0` was refused at
+// `f(1, 5)` (E012). Where owe_wd, each conjunct's reads are owed first (E148), under the
+// conjuncts before it, which is what `and` means.
+static void ir_ct_state(LowerCtx *c, IrCtEnv *E, Expr *e, int code, bool owe_wd) {
+    Expr *cj[IR_CT_MAXG];
+    int n = ir_ct_conjuncts(e, cj, 0, IR_CT_MAXG);
+    if (n > IR_CT_MAXG) {
+        fprintf(stderr, "[E141] Error Ln %li, Col %li: more than %d conjuncts in one contract\n",
+                (long)e->line, (long)e->col, IR_CT_MAXG);
+        diagnostic_show_line(e->line, e->col);
+        exit(1);
+    }
+    IrCtGuard gd[IR_CT_MAXG];
+    for (int j = 0; j < n; j++) {
+        if (owe_wd) {
+            ir_ghost_mode++;
+            ir_ct_wd(c, E, cj[j], gd, j);
+            ir_ghost_mode--;
+        }
+        IrValue *v = ir_ct_bool(c, E, cj[j]);
+        ir_ghost_mode++;
+        if (code) ir_assert_coded(c->f, c->cur, v, code); else ir_assume(c->f, c->cur, v);
+        ir_ghost_mode--;
+        gd[j].e = cj[j]; gd[j].holds = true;
+    }
+}
+static void ir_ct_owe_wd(LowerCtx *c, IrCtEnv *E, Expr *e) {
+    IrCtGuard gd[IR_CT_MAXG];
+    ir_ghost_mode++;
+    ir_ct_wd(c, E, e, gd, 0);
+    ir_ghost_mode--;
+}
 static void ir_ct_collect_old(Expr *e, Expr **out, int *n, int cap) {
     if (!e) return;
     if (e->kind == EXPR_UNARY && e->as.unary_expr.op == TOKEN_CONTRACT_OLD) { if (*n < cap) out[(*n)++] = e; return; }
@@ -1454,6 +1644,7 @@ static int ir_ct_olds(LowerCtx *c, IrCtEnv *E, Decl *fn, Expr ***oe, IrValue ***
     *ov = n ? arena_push_many_aligned(c->a, IrValue *, n) : NULL;
     for (int k = 0; k < n; k++) {
         (*oe)[k] = buf[k];
+        if (!E->call) ir_ct_owe_wd(c, E, buf[k]->as.unary_expr.right);
         ir_ghost_mode++;
         IrValue *v = ir_ct_lower(c, E, buf[k]->as.unary_expr.right);
         ir_ghost_mode--;
@@ -1465,10 +1656,7 @@ static int ir_ct_olds(LowerCtx *c, IrCtEnv *E, Decl *fn, Expr ***oe, IrValue ***
 // Callee entry: assume each `requires`; read each `old e` of the ensures.
 static void ir_ct_entry(LowerCtx *c, Decl *fn) {
     IrCtEnv E; memset(&E, 0, sizeof E); E.fn = fn;
-    for (ExprList *q = fn->as.function_decl.pre_contracts; q; q = q->next) {
-        IrValue *v = ir_ct_bool(c, &E, q->expr);
-        ir_ghost_mode++; ir_assume(c->f, c->cur, v); ir_ghost_mode--;
-    }
+    for (ExprList *q = fn->as.function_decl.pre_contracts; q; q = q->next) ir_ct_state(c, &E, q->expr, 0, true);
     c->ens_n_old = ir_ct_olds(c, &E, fn, &c->ens_old_e, &c->ens_old_v);
 }
 // Each return of the callee: owe each `ensures` (E144).
@@ -1477,10 +1665,7 @@ static void ir_ct_return(LowerCtx *c) {
     if (!fn || fn->kind != DECL_FUNCTION) return;
     IrCtEnv E; memset(&E, 0, sizeof E); E.fn = fn;
     E.old_e = c->ens_old_e; E.old_v = c->ens_old_v; E.n_old = c->ens_n_old;
-    for (ExprList *q = fn->as.function_decl.post_contracts; q; q = q->next) {
-        IrValue *v = ir_ct_bool(c, &E, q->expr);
-        ir_ghost_mode++; ir_assert_coded(c->f, c->cur, v, 144); ir_ghost_mode--;
-    }
+    for (ExprList *q = fn->as.function_decl.post_contracts; q; q = q->next) ir_ct_state(c, &E, q->expr, 144, true);
 }
 // A call, before it is emitted: owe each `requires` over the arguments (E012); read each `old e`.
 static int ir_ct_call_pre(LowerCtx *c, Decl *callee, IrInstr *call, Expr ***oe, IrValue ***ov) {
@@ -1488,10 +1673,7 @@ static int ir_ct_call_pre(LowerCtx *c, Decl *callee, IrInstr *call, Expr ***oe, 
     if (!callee || (callee->kind != DECL_FUNCTION && callee->kind != DECL_EXTERN_FUNCTION)) return 0;
     if (!callee->as.function_decl.pre_contracts && !callee->as.function_decl.post_contracts) return 0;
     IrCtEnv E; memset(&E, 0, sizeof E); E.fn = callee; E.call = call;
-    for (ExprList *q = callee->as.function_decl.pre_contracts; q; q = q->next) {
-        IrValue *v = ir_ct_bool(c, &E, q->expr);
-        ir_ghost_mode++; ir_assert_coded(c->f, c->cur, v, 12); ir_ghost_mode--;
-    }
+    for (ExprList *q = callee->as.function_decl.pre_contracts; q; q = q->next) ir_ct_state(c, &E, q->expr, 12, false);
     return ir_ct_olds(c, &E, callee, oe, ov);
 }
 // A loop's `invariant P` clauses (spec 09), after the loop is lowered. Every edge into the header
@@ -1519,15 +1701,13 @@ static void ir_ct_loop(LowerCtx *c, IrBlock *pre, IrBlock *head, ExprList *invs)
         c->cur = b;
         for (ExprList *q = invs; q; q = q->next) {
             if (q->expr && q->expr->line) { ir_cur_line = q->expr->line; ir_cur_col = q->expr->col; }
-            IrValue *v = ir_ct_bool(c, &E, q->expr);
-            ir_ghost_mode++; ir_assert_coded(c->f, b, v, b == pre ? 146 : 147); ir_ghost_mode--;
+            ir_ct_state(c, &E, q->expr, b == pre ? 146 : 147, true);
         }
     }
     c->cur = head;
     for (ExprList *q = invs; q; q = q->next) {
         if (q->expr && q->expr->line) { ir_cur_line = q->expr->line; ir_cur_col = q->expr->col; }
-        IrValue *v = ir_ct_bool(c, &E, q->expr);
-        ir_ghost_mode++; ir_assume(c->f, head, v); ir_ghost_mode--;
+        ir_ct_state(c, &E, q->expr, 0, false);
     }
     c->cur = save; ir_cur_line = sl; ir_cur_col = sc;
 }
@@ -1535,10 +1715,7 @@ static void ir_ct_loop(LowerCtx *c, IrBlock *pre, IrBlock *head, ExprList *invs)
 static void ir_ct_call_post(LowerCtx *c, Decl *callee, IrInstr *call, Expr **oe, IrValue **ov, int n_old) {
     if (!callee || (callee->kind != DECL_FUNCTION && callee->kind != DECL_EXTERN_FUNCTION)) return;
     IrCtEnv E; memset(&E, 0, sizeof E); E.fn = callee; E.call = call; E.old_e = oe; E.old_v = ov; E.n_old = n_old;
-    for (ExprList *q = callee->as.function_decl.post_contracts; q; q = q->next) {
-        IrValue *v = ir_ct_bool(c, &E, q->expr);
-        ir_ghost_mode++; ir_assume(c->f, c->cur, v); ir_ghost_mode--;
-    }
+    for (ExprList *q = callee->as.function_decl.post_contracts; q; q = q->next) ir_ct_state(c, &E, q->expr, 0, false);
 }
 
 // B2 (contracts): a callee's return refinement `result OP rhs` (`func f(..) usize <= m`)

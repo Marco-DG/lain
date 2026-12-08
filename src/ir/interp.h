@@ -1064,6 +1064,7 @@ static void ii_exec(IrInstr *ins) {
             break;
         }
         case IR_LOAD: {
+            if (ins->ghost && ii_val(ins->operands[0], ins)->k != IV_PTR) { iv_int(&r, 0); break; }   // read outside (ELEM_PTR)
             IPtr p = iv_ptr(ii_val(ins->operands[0], ins), ins);
             IrType *pt = ii_ty(ins->operands[0]);
             if (rt && rt->kind == IRT_VECTOR && pt && pt->elem && pt->elem->kind != IRT_VECTOR) {   // a wide load
@@ -1072,6 +1073,10 @@ static void ii_exec(IrInstr *ins) {
                 break;
             }
             IVal *c = ip_cell_read(&p, ins);
+            // a contract may name a cell no code has written yet: its value is unspecified, read as 0
+            if (ins->ghost && c->k == IV_UNINIT && rt && rt->kind != IRT_STRUCT && rt->kind != IRT_ARRAY && rt->kind != IRT_VECTOR) {
+                iv_int(&r, 0); break;
+            }
             if (c->k == IV_UNINIT && rt && rt->kind != IRT_STRUCT && rt->kind != IRT_ARRAY && rt->kind != IRT_VECTOR) {
                 // Heap storage is reached only through raw pointers, inside `unsafe`, where the
                 // initialisation analysis promises nothing: reading it unwritten is the program's UB.
@@ -1163,6 +1168,11 @@ static void ii_exec(IrInstr *ins) {
                 break;
             }
             if (ni < p.lo || ni >= hi) {
+                // A CONTRACT'S READ IS TOTAL (contracts plan, phase 3): an index outside its array
+                // reads some value. Its being inside is the E148 assert's, which runs first where it
+                // is owed; a guard (`i >= a.len or a[i] > 0`) makes the value irrelevant. The read
+                // gives no address, and its load gives 0.
+                if (ins->ghost) { iv_int(&r, 0); break; }
                 if (ins->unchecked) II_UB(ins, "index %lld outside [0, %d)", (long long)(ni - p.lo), hi - p.lo);
                 II_PROOF(ins, "index %lld outside [0, %d) (proven in bounds)", (long long)(ni - p.lo), hi - p.lo);
             }
@@ -1352,6 +1362,7 @@ static void ii_exec(IrInstr *ins) {
                     ii_fail(95, "CONTRACT FAILED", ins, "%s",
                             ins->aux.imm == 12  ? "a `requires` does not hold at this call"
                           : ins->aux.imm == 144 ? "an `ensures` does not hold at this return"
+                          : ins->aux.imm == 148 ? "a contract reads outside its array or slice"
                           : ins->aux.imm == 146 ? "a loop invariant does not hold where the loop is entered"
                           : ins->aux.imm == 147 ? "a loop invariant is not kept: it is false at the end of a trip"
                           : "a contract does not hold here");

@@ -1,0 +1,14 @@
+// EXPECT: [E148]
+// EXPECT-TEXT: this contract is not well-defined here
+// spec 12: nothing bounds `i`, so `a[i]` may read outside `a`. The callee owes its contracts'
+// well-definedness from its parameters' types and the `requires` before them, never from a caller.
+func pick(a u8[], i usize) u8
+    requires a[i] > 0
+{
+    return 7
+}
+
+func main() i32 {
+    b u8[3] = [4, 5, 6]
+    return pick(b[0..3], 1) as i32
+}

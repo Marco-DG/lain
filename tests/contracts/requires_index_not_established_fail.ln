@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// spec 12: the caller owes the element fact: `b[1]` is 0, so `a[i] > 0` does not hold at this call.
+// --check-contracts runs it anyway and stops at this call (check_contracts.sh).
+func pick(a u8[], i usize < a.len) u8
+    requires a[i] > 0
+{
+    return 100 / a[i]
+}
+
+func main() i32 {
+    b u8[3] = [4, 0, 6]
+    return pick(b[0..3], 1) as i32
+}

@@ -1,0 +1,13 @@
+// EXPECT: [E143]
+// EXPECT-TEXT: write the comparison after the type of parameter `x`
+// spec 12, one fact, one home: `x > 0` is a refinement, `x i32 > 0`. A literal on the other side
+// was read as "mentions the parameter", so the rule never fired for one.
+func f(x i32, y i32) i32
+    requires x > 0
+{
+    return 1
+}
+
+func main() i32 {
+    return f(1, 5)
+}

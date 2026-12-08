@@ -1,0 +1,19 @@
+// spec 12: `!` in a contract is the opposite comparison: `!(x >= y)` is `x < y`. It was a bool
+// XOR-ed with true, which the prover did not read, so this precondition, true for every input,
+// was refused at the call (E012).
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func k(x i32, y i32) i32
+    requires !(x >= y) or x >= y
+{
+    return 1
+}
+
+func m(a i32, b i32) i32 {
+    return k(a, b)
+}
+
+func main() i32 effects io {
+    libc_printf("%d\n", m(3, 4))
+    return 0
+}

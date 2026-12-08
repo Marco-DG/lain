@@ -107,12 +107,36 @@ ty=Slice_u8 scalar
 ### tests/contracts/invariant_word_is_a_name_pass.ln
 rc=0
 out=
+### tests/contracts/requires_conjuncts_pass.ln
+rc=0
+out=1
+at=const 2
+ty=Slice_u8 scalar
 ### tests/contracts/requires_field_pass.ln
 rc=0
 out=7 7
 at=nonnull 4
 at=pure 2
 ty=Cursor struct
+ty=Slice_u8 scalar
+### tests/contracts/requires_index_guarded_pass.ln
+rc=0
+out=16
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/contracts/requires_index_pass.ln
+rc=0
+out=20 16
+at=access 2
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/contracts/requires_negation_pass.ln
+rc=0
+out=1
+at=const 4
 ty=Slice_u8 scalar
 ### tests/declarations/array_type_alias_pass.ln
 rc=0

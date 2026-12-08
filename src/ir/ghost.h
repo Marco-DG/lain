@@ -27,6 +27,10 @@ static bool ir_ghost_op_ok(const IrInstr *i) {
         case IR_SREM: case IR_UREM: case IR_NEG: case IR_AND: case IR_OR: case IR_XOR: case IR_ICMP:
         case IR_LOAD: case IR_FIELD_PTR: case IR_SLICE_LEN: case IR_ASSUME: case IR_ASSERT:
             return true;
+        case IR_SLICE_DATA:                     // the base of a slice a contract indexes
+            return true;
+        case IR_ELEM_PTR:                       // a contract's index: never checked here (E148 owes it)
+            return i->unchecked;
         default:
             return false;
     }

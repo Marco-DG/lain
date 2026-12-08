@@ -2015,9 +2015,10 @@ static void bc_scan(StmtList *body, Id **gv, Id **gb, int nguard, BCEntry *e, in
 // A contract is a bool expression of ordinary Lain over the parameters (and module constants),
 // read over exact integers: it never narrows, so it never overflows. Phase 1 admits literals,
 // names, fields and `.len`, `- !`, `+ - *`, `/` and `%` by a nonzero literal, comparisons,
-// `and` and `or`, and `old e` inside `ensures` (e a scalar, at entry). Anything else is refused
-// here (E141), never skipped: a contract the lowering could not state would be a fact nobody
-// checked.
+// `and` and `or`, and `old e` inside `ensures` (e a scalar, at entry). Phase 3 adds one element
+// of an array or slice, `a[i]`: its read is total, and its being within `a` is owed apart (E148,
+// lower.h's ir_ct_wd). Anything else is refused here (E141), never skipped: a contract the
+// lowering could not state would be a fact nobody checked.
 static void sema_contract_refuse(Expr *e, const char *code, const char *msg) {
     fprintf(stderr, "[%s] Error Ln %li, Col %li: %s\n", code, (long)e->line, (long)e->col, msg);
     diagnostic_show_line(e->line, e->col);
@@ -2032,6 +2033,8 @@ static Decl *sema_contract_param(Decl *fn, Id *nm) {
 static bool sema_contract_mentions(Expr *e, Id *nm) {
     if (!e) return false;
     switch (e->kind) {
+        case EXPR_LITERAL: case EXPR_CHAR: return false;   // `x > 0`: R3 sends it to the type (it fell
+                                                            // to the default, so a literal bound never did)
         case EXPR_IDENTIFIER: return e->as.identifier_expr.id && id_bytes_equal(e->as.identifier_expr.id, nm);
         case EXPR_MEMBER:     return sema_contract_mentions(e->as.member_expr.target, nm);
         case EXPR_UNARY:      return sema_contract_mentions(e->as.unary_expr.right, nm);
@@ -2057,6 +2060,18 @@ static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old)
             }
             sema_contract_refuse(e, "E141", "a contract reads a field of a parameter, or of a field; this member access is not one");
             return;
+        case EXPR_INDEX: {
+            Expr *t = e->as.index_expr.target, *ix = e->as.index_expr.index;
+            Type *tt = t ? resolve_type_alias(sema_unwrap_type(t->type)) : NULL;
+            if (!ix || ix->kind == EXPR_RANGE)
+                sema_contract_refuse(e, "E141", "a contract reads one element: a subslice `a[i..j]` is not allowed in a contract in this version");
+            if (!t || (t->kind != EXPR_IDENTIFIER && t->kind != EXPR_MEMBER) || !tt ||
+                (tt->kind != TYPE_ARRAY && tt->kind != TYPE_SLICE))
+                sema_contract_refuse(e, "E141", "a contract indexes an array or a slice that is a parameter or a field of one");
+            sema_contract_shape(fn, t, in_ensures, in_old);
+            sema_contract_shape(fn, ix, in_ensures, in_old);
+            return;
+        }
         case EXPR_UNARY:
             if (e->as.unary_expr.op == TOKEN_CONTRACT_OLD) {
                 if (!in_ensures) sema_contract_refuse(e, "E142", "`old e` names an entry value, so it is written only inside `ensures`");
@@ -2096,7 +2111,7 @@ static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old)
         default: break;
     }
     sema_contract_refuse(e, "E141", "this is not yet allowed in a contract: a contract is built from literals, "
-                         "parameters, fields, `.len`, arithmetic, comparisons, `and`, `or`, `!` and, in `ensures`, `old`");
+                         "parameters, fields, `.len`, elements `a[i]`, arithmetic, comparisons, `and`, `or`, `!` and, in `ensures`, `old`");
 }
 // R3 (one fact, one home): a `requires` conjunct comparing ONE read-only parameter, or its
 // `.len`, with an expression that does not mention it is a refinement, written on the parameter.

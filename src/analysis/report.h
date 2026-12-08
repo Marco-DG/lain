@@ -184,6 +184,10 @@ static int ir_report_check(const char *file, Vra *V, VraCheck *c) {
             else if (c->diag == 144)
                 ir_diag(file, c->line, c->col, "E144",
                         "this function's `ensures` is not established here: it is owed at every return");
+            else if (c->diag == 148)
+                ir_diag(file, c->line, c->col, "E148",
+                        "this contract is not well-defined here: the index is not provably within its array or slice. "
+                        "A guard to its left counts (`i >= a.len or a[i] > 0`), as do the parameters' types and the `requires` before it");
             else if (c->diag == 135)
                 ir_diag(file, c->line, c->col, "E135",
                         "a [noreturn] function can return here — every path must end in a panic, a call that does not return, or a loop that does not end (with `effects diverge`)");

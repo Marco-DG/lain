@@ -29,7 +29,7 @@ Diagnostic codes are divided into the following ranges:
 \diagcode{E082} & Bounded while verification \\
 \diagcode{E083}–\diagcode{E087} & Array/slice safety and integer boundaries \\
 \diagcode{E084}, \diagcode{E101}--\diagcode{E139} & Modules, attributes, generics, packing, ADT access, effects, verification \\
-\diagcode{E141}--\diagcode{E147} & Contracts (\lain{requires}, \lain{ensures}, \lain{old}, \lain{invariant}) \\
+\diagcode{E141}--\diagcode{E148} & Contracts (\lain{requires}, \lain{ensures}, \lain{old}, \lain{invariant}) \\
 \diagcode{E100}                 & Miscellaneous \\
 \diagcode{VRA}                  & Value range analysis \\
 \end{longtable}
@@ -466,4 +466,5 @@ the \S\,\ref{annex:B-diagnostics} reconciliation pass.
 \diagcode{E145} & an \lain{extern} declares an \lain{ensures}: nothing proves it, and a fact nobody proves is an axiom (\S\,\ref{sec:fn.contracts}) \\[2pt]
 \diagcode{E146} & a loop invariant is not provably true where the loop is entered (\S\,\ref{sec:stmt.invariant}) \\[2pt]
 \diagcode{E147} & a loop invariant is not provably kept by the loop: it may be false at the end of the body, after a \lain{continue}, or after a \lain{for}'s step (\S\,\ref{sec:stmt.invariant}) \\[2pt]
+\diagcode{E148} & a contract is not well-defined where it is owed: an index in it is not provably within its array or slice under the guards to its left (\S\,\ref{sec:fn.contracts}) \\[2pt]
 \end{longtable}

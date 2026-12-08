@@ -398,11 +398,23 @@ any order and any number (\gramref{function-declaration}).  The words \lain{requ
 \pnum
 A \textbf{contract} is an expression of type \lain{bool} built from literals, module
 constants, the function's parameters, fields of parameters and of their fields, \lain{.len},
-unary \lain{-} and \lain{!}, \lain{+}, \lain{-}, \lain{*}, \lain{/} and \lain{\%} by a
-nonzero literal, comparisons, \lain{and} and \lain{or}; anything else is
-ill-formed~(\diagcode{E141}).  Its integer arithmetic is \emph{exact}: it denotes the
+elements \lain{a[i]} of an array or slice that is a parameter or a field of one, unary
+\lain{-} and \lain{!}, \lain{+}, \lain{-}, \lain{*}, \lain{/} and \lain{\%} by a nonzero
+literal, comparisons, \lain{and} and \lain{or}; anything else is ill-formed~(\diagcode{E141}).  Its integer arithmetic is \emph{exact}: it denotes the
 mathematical value, and carries no overflow obligation, because a contract is never narrowed
 into a type.  Division truncates toward zero, as \lain{/} does elsewhere.
+
+\pnum
+\textbf{Well-definedness.}  Reading an element is total in a contract: an index outside the
+array denotes some value of the element type, and evaluating the contract never fails.  That
+each index lies within its array is a separate obligation, owed where the contract is
+written~(\diagcode{E148}): at the function's entry for a \lain{requires}, from the parameters'
+types and the \lain{requires} before it; at each return for an \lain{ensures}; on each edge
+into a loop's test for an invariant (\S\,\ref{sec:stmt.invariant}).  An index is owed only
+where it is read: in \lain{p and q} the reads of \lain{q} are owed under \lain{p}, and in
+\lain{p or q} under \lain{!p}.  So \lain{i >= a.len or a[i] > 0} is well-defined for every
+\lain{i}.  A caller does not owe a \lain{requires}'s well-definedness: it owes the parameters'
+constraints and the \lain{requires} before it, from which the function has proved it.
 
 \pnum
 \lain{requires P} is a precondition.  The function assumes P on entry, and each call owes P

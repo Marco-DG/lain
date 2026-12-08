@@ -1,0 +1,17 @@
+// EXPECT: [E148]
+// spec 9 and 12: an invariant's reads are owed within bounds on every edge into the loop's test.
+// After the last trip's step `j` is 4, so `a[j]` would read past the array.
+func sum(a u8[4]) u32 {
+    var t u32 = 0
+    for j in 0..4
+        invariant a[j] <= 255
+    {
+        t += a[j] as u32
+    }
+    return t
+}
+
+func main() i32 {
+    a u8[4] = [1, 2, 3, 4]
+    return sum(a) as i32
+}
