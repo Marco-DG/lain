@@ -1732,7 +1732,9 @@ func main() i32 {
 }
 ```
 
-Conditions do not require parentheses. The body must be enclosed in `{ }`. The condition contributes to **range analysis**: inside the `if x < y` branch, the compiler knows `x < y` and propagates this constraint (see §8).
+Conditions do not require parentheses. The body must be enclosed in `{ }`, and its `{` may begin
+the next line, as for every statement with a body: no statement begins with `{`, so it can only
+open that body. The condition contributes to **range analysis**: inside the `if x < y` branch, the compiler knows `x < y` and propagates this constraint (see §8).
 
 ### 6.2 For Loops (Range-Based)
 

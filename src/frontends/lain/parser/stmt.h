@@ -13,6 +13,17 @@ Stmt *parse_assign_stmt(Arena *arena, Parser *parser);
 Stmt *parse_expr_stmt(Arena *arena, Parser *parser);
 Stmt *parse_if_stmt(Arena *arena, Parser *parser);
 static ExprList *parse_loop_invariants(Arena *arena, Parser *parser);   // below
+
+// ★ A BODY'S `{` MAY BEGIN THE NEXT LINE (spec 9). No statement begins with `{` (there is no block
+// statement), so a `{` after line ends can only open the body of the header above it. Each header
+// had its own rule: a `while` body's `{` could start a line only without `decreasing`, a `for`
+// body's only after invariants, an `if` body's never, and a function body's since pl2.
+static void parser_body_brace(Parser *parser) {
+    if (!parser_match(TOKEN_EOL)) return;
+    Lexer fork = *parser->lexer; Token t;
+    do t = lexer_next(&fork); while (t.kind == TOKEN_NEWLINE || t.kind == TOKEN_LINE_COMMENT || t.kind == TOKEN_MULTILINE_COMMENT);
+    if (t.kind == TOKEN_L_BRACE) parser_skip_eol();
+}
 Stmt *parse_for_stmt(Arena *arena, Parser *parser);
 Stmt *parse_continue_stmt(Arena *arena, Parser *parser);
 Stmt *parse_break_stmt(Arena *arena, Parser *parser);
@@ -128,6 +139,7 @@ StmtList* parse_stmt_list(Arena* arena, Parser* parser) {
                     Stmt *nested = parse_if_stmt(arena, parser);
                     stmt->as.if_stmt.else_branch = stmt_list(arena, nested);
                 } else {
+                    parser_body_brace(parser);
                     parser_expect(TOKEN_L_BRACE, "Expected '{' after else");
                     parser_advance();
                     stmt->as.if_stmt.else_branch = parse_stmt_list(arena, parser);
@@ -343,6 +355,7 @@ Stmt *parse_comptime_if_stmt(Arena *arena, Parser *parser) {
     Expr *cond = parse_expr(arena, parser);
 
     // 2) then-block
+    parser_body_brace(parser);
     parser_expect(TOKEN_L_BRACE, "Expected '{' after comptime if condition");
     parser_advance();
     StmtList *then_branch = parse_stmt_list(arena, parser);
@@ -353,6 +366,7 @@ Stmt *parse_comptime_if_stmt(Arena *arena, Parser *parser) {
     StmtList *else_branch = NULL;
     if (parser_match(TOKEN_KEYWORD_ELSE)) {
         parser_advance(); // consume 'else'
+        parser_body_brace(parser);
         parser_expect(TOKEN_L_BRACE, "Expected '{' after else in comptime if");
         parser_advance();
         else_branch = parse_stmt_list(arena, parser);
@@ -520,6 +534,7 @@ Stmt *parse_if_stmt(Arena *arena, Parser *parser) {
     Expr *cond = parse_expr(arena, parser);
 
     // 2) then‐block
+    parser_body_brace(parser);
     parser_expect(TOKEN_L_BRACE, "Expected '{' after if");
     parser_advance();
     StmtList *then_branch = parse_stmt_list(arena, parser);
@@ -536,6 +551,7 @@ Stmt *parse_if_stmt(Arena *arena, Parser *parser) {
             else_branch   = stmt_list(arena, nested);
         } else {
             // plain else‐block
+            parser_body_brace(parser);
             parser_expect(TOKEN_L_BRACE, "Expected '{' after else");
             parser_advance();
             else_branch = parse_stmt_list(arena, parser);
@@ -591,9 +607,9 @@ Stmt *parse_for_stmt(Arena* arena, Parser* parser) {
         iterable = expr_range(arena, iterable, end, true);
     }
     ExprList *invs = parse_loop_invariants(arena, parser);
-    if (invs) parser_skip_eol();
 
     // 5) the body
+    parser_body_brace(parser);
     parser_expect(TOKEN_L_BRACE,
                   "Expected '{' to start for‐body");
     parser_advance();
@@ -653,6 +669,7 @@ Stmt *parse_while_stmt(Arena *arena, Parser *parser) {
     }
 
     // 3) body
+    parser_body_brace(parser);
     parser_expect(TOKEN_L_BRACE, "Expected '{' to start while-body");
     parser_advance();
     StmtList *body = parse_stmt_list(arena, parser);
@@ -690,6 +707,7 @@ Stmt *parse_match_stmt(Arena *arena, Parser *parser) {
     Expr *value = parse_expr(arena, parser);
 
     // expect and consume '{'
+    parser_body_brace(parser);
     parser_expect(TOKEN_L_BRACE, "Expected '{' after match expression");
     parser_advance();
     // skip any blank lines/comments
@@ -921,6 +939,7 @@ Stmt *parse_use_stmt(Arena* arena, Parser* parser) {
 // unsafe { stmts... }
 Stmt *parse_unsafe_stmt(Arena *arena, Parser *parser) {
     // 'unsafe' keyword already consumed
+    parser_body_brace(parser);
     parser_expect(TOKEN_L_BRACE, "Expected '{' after unsafe");
     parser_advance(); // consume '{'
     

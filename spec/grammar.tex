@@ -361,7 +361,8 @@ statement            ::=
 block                ::= "{" { end } [ statement { end { end } statement } ] { end } "}"
 
 % There is no block STATEMENT: "{" never begins a statement. A block is the body of
-% a function, an if or else, a loop, unsafe, or comptime if.
+% a function, an if or else, a loop, unsafe, or comptime if, and its "{" may begin the
+% line after the header (spec 9).
 
 binding-declaration  ::= identifier [ type ] "=" expression             % immutable
 variable-declaration ::= ( "var" | "mov" ) identifier [ type ]

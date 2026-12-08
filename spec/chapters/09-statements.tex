@@ -24,6 +24,12 @@ A block is not itself a statement: \lain{\{} never begins one.  So a braced bloc
 stand alone in a body, nor be the statement a \lain{defer} takes, nor be the body of a
 \lain{case} arm (\S\,\ref{sec:match.syntax}).
 
+\pnum
+For the same reason a body's \lain{\{} may begin the line after its header, for every statement
+with a body: \lain{if}, \lain{else}, \lain{for}, \lain{while} (after its \lain{invariant} and
+\lain{decreasing} clauses), \lain{case}, \lain{unsafe} and \lain{comptime if}.  A \lain{\{}
+after line ends can only open that body.
+
 \begin{constraint}
   A \lain{\{} where a statement begins is \illformed{}~(\diagcode{E100}).
 \end{constraint}

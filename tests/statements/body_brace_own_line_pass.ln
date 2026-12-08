@@ -1,0 +1,43 @@
+// spec 9: a body's `{` may begin the line after its header, for every statement with a body. No
+// statement begins with `{`, so the brace can only open that body. Each header had its own rule:
+// a `while` with `decreasing`, an `if`, an `else`, `unsafe`, `case` and a `for` without
+// invariants all required the brace on the header's line (E100).
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func count(n usize) usize {
+    var j usize = 0
+    while j < n
+        decreasing n - j
+    {
+        j += 1
+    }
+    return j
+}
+
+func main() i32 effects io {
+    x = 3
+    var t i32 = 0
+    if x > 2
+    {
+        t += 1
+    }
+    else
+    {
+        t += 2
+    }
+    for i in 0..3
+    {
+        t += i
+    }
+    unsafe
+    {
+        t += 4
+    }
+    case x
+    {
+        3: t += 8
+        else: t += 16
+    }
+    libc_printf("%d %d\n", t, count(5) as i32)
+    return 0
+}
