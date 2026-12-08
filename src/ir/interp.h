@@ -57,7 +57,10 @@ typedef struct IVal {
     int64_t  len;          // IV_SLICE
     struct IVal *e;        // IV_AGG: fields / elements / vector lanes; IV_SUM: payload fields
     IrName  *fn;           // IV_FUNC
+    __int128 z;            // IV_INT of IRT_ZINT (ghost, --check-contracts): the exact value
 } IVal;
+// --check-contracts (spec 12): run ghost code (contracts) as the program runs, over exact integers.
+static bool ii_check_contracts = false;
 
 struct IObj { IVal root; bool live, ro, heap, raw; const char *what; struct IObj *frame_next;
               int32_t seal; };   // an immutable binding's storage: written only by its seal (ir.h)
@@ -337,9 +340,11 @@ static __int128 iv_get(const IVal *v, const IrType *t, IrInstr *at) {
     if (v->k == IV_UNINIT) II_PROOF(at, "read of an uninitialised value");
     if (v->k == IV_PTR || v->k == IV_FUNC) II_UNSUP(at, "a pointer used as an integer");
     if (v->k != IV_INT) II_UNSUP(at, "an integer operand of kind %d", v->k);
+    if (t && t->kind == IRT_ZINT) return v->z;          // an exact value (ghost)
     bool uns = t && ((t->kind == IRT_INT && !t->is_signed) || t->kind == IRT_BOOL);
     return uns ? (__int128)v->i : (__int128)(int64_t)v->i;
 }
+static void iv_zint(IVal *v, __int128 x) { memset(v, 0, sizeof *v); v->k = IV_INT; v->z = x; v->i = (uint64_t)x; }
 static bool iv_is_null(const IVal *v) { return v->k == IV_INT && v->i == 0; }
 
 // ── allocation: frame temporaries are released with their frame; object trees with the object ──
@@ -919,9 +924,59 @@ static int64_t ii_c_align(IrType *t) {
 }
 
 static void ii_var_alias(IrFunc *g, IVal *args, int na, IrInstr *ins);   // a call's aliased var arguments (below)
+// Ghost code over exact integers (--check-contracts): a contract's constants, its conversions into
+// IRT_ZINT, its arithmetic and its comparisons. True when handled; the rest of ghost code (loads,
+// fields, lengths, bool logic) is ordinary and runs as any instruction does. Past 128 bits the run
+// stops as NOT MODELLED rather than guess a contract's value.
+static bool ii_exec_exact(IrInstr *ins, IVal *r) {
+    IrType *rt = ii_ty(ins->result);
+    bool zres = rt && rt->kind == IRT_ZINT;
+    if (ins->op == IR_CONST && zres) { iv_zint(r, (__int128)ins->aux.imm); return true; }
+    if (ins->op == IR_CAST && ins->aux.cast_kind == IR_CAST_EXACT) {
+        iv_zint(r, iv_get(ii_val(ins->operands[0], ins), ii_ty(ins->operands[0]), ins));
+        return true;
+    }
+    if (zres && ins->n_operands == 2) {
+        IrType *zt = rt;
+        __int128 x = iv_get(ii_val(ins->operands[0], ins), zt, ins), y = iv_get(ii_val(ins->operands[1], ins), zt, ins), v = 0;
+        bool over = false;
+        switch (ins->op) {
+            case IR_ADD: over = __builtin_add_overflow(x, y, &v); break;
+            case IR_SUB: over = __builtin_sub_overflow(x, y, &v); break;
+            case IR_MUL: over = __builtin_mul_overflow(x, y, &v); break;
+            case IR_SDIV: case IR_SREM:
+                if (y == 0) II_UNSUP(ins, "a contract divides by zero");
+                v = ins->op == IR_SDIV ? x / y : x % y;              // truncating, as Lain's `/`
+                break;
+            default: return false;
+        }
+        if (over) II_UNSUP(ins, "a contract's exact arithmetic past 128 bits");
+        iv_zint(r, v);
+        return true;
+    }
+    if (ins->op == IR_ICMP && ins->n_operands == 2) {
+        IrType *ta = ii_ty(ins->operands[0]), *tb = ii_ty(ins->operands[1]);
+        if (!(ta && ta->kind == IRT_ZINT) && !(tb && tb->kind == IRT_ZINT)) return false;
+        __int128 x = iv_get(ii_val(ins->operands[0], ins), ta, ins), y = iv_get(ii_val(ins->operands[1], ins), tb, ins);
+        bool c = false;
+        switch (ins->aux.cmp) {
+            case IR_CMP_EQ: c = x == y; break;  case IR_CMP_NE: c = x != y; break;
+            case IR_CMP_SLT: case IR_CMP_ULT: c = x < y; break;  case IR_CMP_SLE: case IR_CMP_ULE: c = x <= y; break;
+            case IR_CMP_SGT: case IR_CMP_UGT: c = x > y; break;  case IR_CMP_SGE: case IR_CMP_UGE: c = x >= y; break;
+            default: return false;
+        }
+        iv_int(r, c ? 1 : 0);
+        return true;
+    }
+    return false;
+}
 static void ii_exec(IrInstr *ins) {
     IVal r; memset(&r, 0, sizeof r);
     IrType *rt = ii_ty(ins->result);
+    if (ins->ghost && ii_exec_exact(ins, &r)) {
+        if (ins->result) ii_set(ins->result, &r);
+        return;
+    }
     switch (ins->op) {
         case IR_CONST:
             if (rt && rt->kind == IRT_FLOAT) { r.k = IV_FLT; r.f = ii_fround(ins->aux.fimm, rt); }
@@ -1292,7 +1347,16 @@ static void ii_exec(IrInstr *ins) {
         }
         case IR_ASSERT: {
             IVal *c = ii_val(ins->operands[0], ins);
-            if (iv_get(c, NULL, ins) == 0) II_PROOF(ins, "an obligation the analysis discharged does not hold (assert, code %lld)", (long long)ins->aux.imm);
+            if (iv_get(c, NULL, ins) == 0) {
+                if (ins->ghost)                  // a contract that does not hold on this run
+                    ii_fail(95, "CONTRACT FAILED", ins, "%s",
+                            ins->aux.imm == 12  ? "a `requires` does not hold at this call"
+                          : ins->aux.imm == 144 ? "an `ensures` does not hold at this return"
+                          : ins->aux.imm == 146 ? "a loop invariant does not hold where the loop is entered"
+                          : ins->aux.imm == 147 ? "a loop invariant is not kept: it is false at the end of a trip"
+                          : "a contract does not hold here");
+                II_PROOF(ins, "an obligation the analysis discharged does not hold (assert, code %lld)", (long long)ins->aux.imm);
+            }
             return;
         }
         case IR_ASSUME: {
@@ -1511,7 +1575,7 @@ static void ii_call(IrFunc *f, IVal *args, int nargs, IVal *ret, IrInstr *at) {
         for (IrInstr *i = b->instrs; i; i = i->next) {
             // Ghost code (contracts, spec 12) is not part of the program's run: it computes over
             // exact integers and writes nothing, so skipping it changes no value and no step count.
-            if (i->ghost) continue;
+            if (i->ghost && !ii_check_contracts) continue;
             if (++ist->steps > ist->budget) ii_fail(97, "STEP BUDGET EXHAUSTED", i, "%lld steps", ist->budget);
             if (ii_on_instr) ii_on_instr(f, b, i, fr.v, fr.nv);
             ii_exec(i);

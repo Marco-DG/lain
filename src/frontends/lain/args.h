@@ -22,6 +22,8 @@ typedef struct
     char*       emit_certificate;   // --emit-certificate F: each function's proof certificate (C.2)
     char*       certificate_roundtrip; // --certificate-roundtrip F: parse a certificate, print it back
     char*       check_certificate;  // --check-certificate F: check F's certificates instead of searching (C.3a)
+    bool        check_contracts;    // --check-contracts: run the program (refused or not) on the IR's
+                                    // semantics and evaluate every contract as it runs (spec 12)
     bool        check_erasure;      // --check-erasure: the C emitted equals the C of the same program
                                     // with its contracts removed (spec 12, ir/ghost.h)
     bool        interpret;          // --interpret: run the accepted program on the IR's own semantics
@@ -66,6 +68,8 @@ static const LainFlag lain_flags[] = {
                                              "x86_64-windows-msvc, cortex-m4-bare, host (default: host)" },
     { "--interpret",             NULL,       "run the program on the IR's own semantics instead of emitting C;"
                                              " every discharged proof is checked as it is used" },
+    { "--check-contracts",       NULL,       "run the program on the IR's semantics, even one the analyses refuse,"
+                                             " and check every requires, ensures and invariant as it runs" },
     { "--check-erasure",         NULL,       "check that the C emitted is byte-identical to the C of the same"
                                              " program with its contracts removed" },
     { "--check-invariants",      NULL,       "with --interpret: also check that the range analysis's state at"
@@ -194,6 +198,8 @@ static Args args_parse(int argc, char** argv)
             args.check_certificate = argv[++i];
         } else if (strcmp(argv[i], "--interpret") == 0) {
             args.interpret = true;
+        } else if (strcmp(argv[i], "--check-contracts") == 0) {
+            args.interpret = true; args.check_contracts = true;
         } else if (strcmp(argv[i], "--check-erasure") == 0) {
             args.check_erasure = true;
         } else if (strcmp(argv[i], "--check-invariants") == 0) {

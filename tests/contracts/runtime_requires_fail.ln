@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// --check-contracts runs it anyway: the second call's requires fails at run time (check_contracts.sh).
+func window(a u8[], off usize, n usize) u8
+    requires off + n <= a.len
+{
+    if n == 0 { return 0 }
+    return a[off + n - 1]
+}
+func main() i32 {
+    var b u8[4] = [1, 2, 3, 4]
+    var x = window(b, 1, 2)
+    var y = window(b, 3, 2)
+    return 0
+}

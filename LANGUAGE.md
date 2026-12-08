@@ -1679,6 +1679,10 @@ func main() i32 {
 }
 ```
 
+`lain --check-contracts` runs a program, even one the compiler does not accept yet, and checks
+every contract as it goes: the first that does not hold stops the run with `CONTRACT FAILED` and
+its place (exit 95). A contract is useful in testing the day it is written, before it is proved.
+
 A comparison of one read-only parameter with a literal, a name or a `.len` belongs on the
 parameter's type, so `requires i < a.len` is `[E143]` with the spelling `i usize < a.len`. A
 contract whose arithmetic the proof engine does not read yet (`ensures cur.pos == old cur.pos + 1`)

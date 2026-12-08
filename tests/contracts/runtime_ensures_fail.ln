@@ -1,0 +1,16 @@
+// EXPECT: [E144]
+// --check-contracts runs it anyway: the second reset keeps n = 1, so its ensures fails (check_contracts.sh).
+type C {
+    n u32
+}
+func reset(var c C, keep bool)
+    ensures c.n == 0
+{
+    if keep { c.n = 1 } else { c.n = 0 }
+}
+func main() i32 {
+    var c = C(5)
+    reset(var c, false)
+    reset(var c, true)
+    return 0
+}

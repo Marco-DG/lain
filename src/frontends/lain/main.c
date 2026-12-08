@@ -313,9 +313,12 @@ int main(int argc, char **argv) {
                 if (here) ir_dump_effects_row(f, mod);
             }
         if (args.judge_authority && jau_internal[0]) { sema_destroy(); return 70; }   // a compiler bug, not a verdict
-        if (found) { sema_destroy(); return 1; }
-        if (ir_require_verdicts(mod)) { sema_destroy(); return 70; }
+        if (found && !args.check_contracts) { sema_destroy(); return 1; }
+        if (found) fprintf(stderr, "lain --check-contracts: the program is refused (above); it runs anyway, "
+                                   "every operation and every contract checked as it goes\n");
+        if (!found && ir_require_verdicts(mod)) { sema_destroy(); return 70; }
         if (args.interpret) {             // run it instead of emitting it; the status is the program's
+            ii_check_contracts = args.check_contracts;
             if (args.check_invariants) { vra_mod = mod; ii_on_block = ct_on_block; }
             int st = ir_interpret_module(mod, args.filename);
             if (args.check_invariants && getenv("LAIN_CONTAINMENT_TRACE"))

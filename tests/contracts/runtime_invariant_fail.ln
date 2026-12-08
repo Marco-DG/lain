@@ -1,0 +1,14 @@
+// EXPECT: [E147]
+// --check-contracts runs it anyway: k passes i on the second trip (check_contracts.sh).
+func f(n u32) u32 {
+    var i u32 = 0
+    var k u32 = 0
+    while i < n
+        invariant k <= i
+    {
+        i = i + 1
+        if k < 100 { k = k + 2 }
+    }
+    return k
+}
+func main() i32 { return f(3) as i32 - 6 }
