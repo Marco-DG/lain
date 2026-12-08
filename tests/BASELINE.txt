@@ -1129,6 +1129,15 @@ rc=0
 out=ok
 at=nonnull 4
 ty=Slice_u8 scalar
+### tests/modules/local_named_like_qualifier_pass.ln
+rc=0
+out=9
+out=3 2
+out=11
+at=nonnull 2
+at=pure 2
+ty=P struct
+ty=Slice_u8 scalar
 ### tests/modules/module_alias_pass.ln
 rc=0
 out=via alias
@@ -1521,6 +1530,10 @@ rc=0
 out=
 at=nonnull 2
 at=pure 2
+### tests/statements/loop_variable_scope_ends_pass.ln
+rc=0
+out=14
+ty=Slice_u8 scalar
 ### tests/statements/multiline_brackets_pass.ln
 rc=0
 out=6 1 30

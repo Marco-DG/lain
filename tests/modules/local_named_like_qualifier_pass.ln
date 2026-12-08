@@ -1,0 +1,26 @@
+// spec: §16 — a qualifier does not reserve its name: a local or parameter may have it, and inside
+// its scope `q.name` is a member access on the local (lookup finds locals first, §6). With the
+// qualifier `c` from `import std.c.{...}`, `c.x` on a parameter `c` was "module 'std.c' defines
+// no 'x'" (E106), while a bare `c` in the same body named the parameter.
+import std.c.{libc_printf}
+
+type P {
+    x i32
+}
+
+func getx(c P) i32 {
+    return c.x
+}
+
+func show(n i32) effects io {
+    c.libc_printf("%d\n", n)
+}
+
+func main() i32 effects io {
+    p = P(9)
+    libc_printf("%d\n", getx(p))
+    c u8[3] = [1, 2, 3]
+    libc_printf("%d %d\n", c.len as i32, c[1] as i32)
+    show(11)
+    return 0
+}

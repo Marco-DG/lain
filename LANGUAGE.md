@@ -1768,6 +1768,10 @@ func main() i32 {
 > [!NOTE]
 > The loop variable `i` is statically known to be in `[0, n-1]`, enabling safe array indexing without runtime checks.
 
+The loop variables belong to the loop: after the closing `}` the name is free again, so two loops
+in a row may both use `i`. A loop variable may not repeat a local or parameter already in scope
+(`[E013]`), like any other declaration.
+
 ### 6.3 While Loops
 
 A `while` loop must be provably finite unless the row says otherwise. The compiler infers a
@@ -3141,6 +3145,9 @@ import std.fs as fs         // Namespace aliasing
 ```
 
 An `import` makes the module's declarations available through the last segment of its path: after `import std.math`, write `math.max`. A bare `max` is `[E105]`, and the message names both remedies. `import std.math.{max, min}` brings the listed names in unqualified, and `import std.fs as fs` chooses the qualifier: `fs.open_file()`.
+
+A qualifier does not reserve its name. After `import std.c.{libc_printf}`, a parameter or local
+named `c` is allowed, and inside its scope `c.pos` reads the local's field.
 
 ### 9.2 Flat Namespace & C Name Mangling
 

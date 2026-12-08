@@ -537,11 +537,18 @@ binding each in turn to \lain{x}; \lain{for i, x in a} also binds the element's 
 which comes first.
 
 \pnum
+The loop variables are scoped to the loop: they are visible in its invariants
+(\S\,\ref{sec:stmt.invariant}) and its body, and not after the loop.  A later loop or
+declaration may therefore reuse the name.
+
+\pnum
 \lain{for} loops are permitted whatever a function's row says: the range is the bound.
 
 \begin{constraint}
   \textit{start} and \textit{end} shall have integer types~(\diagcode{E012}).  The loop
-  variable shall not be assigned~(\diagcode{E009}).
+  variable shall not be assigned~(\diagcode{E009}).  A loop variable shall not repeat or shadow a local
+  or parameter visible at the loop, nor shall the index and the element share a
+  name~(\diagcode{E013}).
 \end{constraint}
 
 \begin{laincode}

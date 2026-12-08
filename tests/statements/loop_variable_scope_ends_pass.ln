@@ -1,0 +1,16 @@
+// spec: §9 — the loop variables are scoped to the loop. They were inserted into the enclosing
+// scope, so a second loop over `i`, or a later local `i`, was refused as a redeclaration (E013).
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func main() i32 effects io {
+    var t i32 = 0
+    for i in 0..3 {
+        t += i
+    }
+    for i in 0..4 {
+        t += i
+    }
+    i i32 = 5
+    libc_printf("%d\n", t + i)
+    return 0
+}

@@ -68,6 +68,14 @@ of the module that \lain{q} qualifies.
 \end{constraint}
 
 \pnum
+A qualifier is not a name in the scope chain of \S\,\ref{sec:basics.resolution}: a local or a
+parameter may have the qualifier's name.  Within that local's scope, \lain{q.name} is a
+member access on the local, since name resolution finds a local first.  After
+\lain{import std.c.\{libc\_printf\}}, a parameter \lain{c} of a struct type is read as
+\lain{c.pos}, and \lain{c.libc\_printf} is the module's function wherever no local \lain{c}
+is in scope.
+
+\pnum
 The \lain{use} statement (\S\,\ref{sec:lex.keywords}) provides a
 \emph{local-scope} import/alias inside a function body.  \idbehav{Its precise
 semantics are implementation-defined in this revision}; the standard library

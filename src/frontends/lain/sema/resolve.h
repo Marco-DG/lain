@@ -131,6 +131,18 @@ static void sema_check_param_len_positive(Type *t, DeclList *params, isize line,
 // enum is allowed (I.103).
 static int sema_resolving_pattern = 0;
 
+// A loop variable is a local: it may not repeat or shadow a local already visible (spec 6, E013).
+// Module-level names are not checked here, as before; that rule is the declarations' own.
+static void sema_loop_var_fresh(const char *raw, Stmt *s) {
+    Symbol *o = sema_lookup(raw);
+    if (o && !o->is_global) {
+        fprintf(stderr, "[E013] Error Ln %li, Col %li: Redeclaration or shadowing of variable '%s' is forbidden\n",
+                s->line, s->col, raw);
+        diagnostic_show_line(s->line, s->col);
+        exit(1);
+    }
+}
+
 /*
     helpers
 */
@@ -1271,6 +1283,14 @@ void sema_resolve_stmt(Stmt *s) {
         val_ty = iter_ty->element_type;
     }
 
+    // ★ THE LOOP VARIABLES LIVE IN THE LOOP (spec 9). They were inserted into the ENCLOSING
+    // scope, and only the body had its own: after `for c in a { ... }` the name `c` still
+    // resolved, so a later `c i32 = 5` was refused as a redeclaration (E013) and a read of `c`
+    // reached the IR as an uninitialised local (E005) instead of an unknown name (E106). A loop
+    // variable was also never checked against the locals already visible, so `for x in a`
+    // inside the scope of a local `x` shadowed it. The one scope opened here holds the loop
+    // variables, the invariants and the body's own scope.
+    sema_push_scope();
     // index variable (e.g. “i”)
     if (s->as.for_stmt.index_name) {
       char raw_i[256];
@@ -1285,6 +1305,7 @@ void sema_resolve_stmt(Stmt *s) {
                   "cannot be used as a loop variable.\n", s->line, s->col, raw_i);
           diagnostic_show_line(s->line, s->col); exit(1);
       }
+      sema_loop_var_fresh(raw_i, s);
       sema_insert_local(raw_i, raw_i, idx_ty, NULL, false);
       // Range Analysis: Set range for loop index
       if (sema_ranges && it->kind == EXPR_RANGE) {
@@ -1306,6 +1327,7 @@ void sema_resolve_stmt(Stmt *s) {
                   "cannot be used as a loop variable.\n", s->line, s->col, raw_c);
           diagnostic_show_line(s->line, s->col); exit(1);
       }
+      sema_loop_var_fresh(raw_c, s);
       sema_insert_local(raw_c, raw_c, val_ty, NULL, false);
     }
 
@@ -1317,6 +1339,7 @@ void sema_resolve_stmt(Stmt *s) {
       sema_resolve_stmt(b->stmt);
     }
     sema_pop_scope();
+    sema_pop_scope();   // the loop variables' scope
     break;
   }
 
@@ -1885,6 +1908,17 @@ void sema_resolve_expr(Expr *e) {
     if (mtgt && mtgt->kind == EXPR_IDENTIFIER && e->as.member_expr.member) {
         Id *q = mtgt->as.identifier_expr.id;
         const char *qmod = q ? qualifier_module(current_module_path, q->name, (size_t)q->length) : NULL;
+        // ★ A LOCAL IS FOUND BEFORE A QUALIFIER (spec 6, name resolution: block scopes and
+        // parameters come first). `import std.c.{libc_printf}` declares the qualifier `c`, and a
+        // parameter `c` of a struct type had `c.pos` read as "module 'std.c' defines no 'pos'"
+        // (E106), while a bare `c` in the same body named the parameter: one name, two meanings.
+        if (qmod && q->length < 256) {
+            char qb[256];
+            memcpy(qb, q->name, (size_t)q->length);
+            qb[q->length] = '\0';
+            Symbol *ls = sema_lookup(qb);
+            if (ls && !ls->is_global) qmod = NULL;
+        }
         if (qmod) {
             Id *member = e->as.member_expr.member;
             int ml = (int)member->length; const char *mn = member->name;   // before the rewrite

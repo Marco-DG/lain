@@ -1,0 +1,12 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: Redeclaration or shadowing of variable 'i' is forbidden
+// spec: §9 — the index and the element of `for i, x in a` are two names; one name for both was
+// accepted: this compiled and returned 3, the sum of the indices, and the elements were lost.
+func main() i32 {
+    a u8[3] = [8, 9, 10]
+    var t i32 = 0
+    for i, i in a {
+        t += i as i32
+    }
+    return t
+}

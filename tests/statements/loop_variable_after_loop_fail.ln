@@ -1,0 +1,12 @@
+// EXPECT: [E106]
+// EXPECT-TEXT: use of undeclared identifier 'i'
+// spec: §9 — the loop variable is not visible after the loop. It leaked into the enclosing scope,
+// so this program compiled and returned 6: `i` read the counter's exit value, 3. Over an array
+// the same read was refused, but as an uninitialised local (E005), not as an unknown name.
+func main() i32 {
+    var t i32 = 0
+    for i in 0..3 {
+        t += i
+    }
+    return t + i
+}
