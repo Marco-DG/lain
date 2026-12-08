@@ -25,12 +25,15 @@ set -u
 cd "$(cd "$(dirname "$0")/../.." && pwd)"
 [ -x ./lain ] || { echo "build first: make"; exit 2; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+# CPU seconds, not wall seconds, with a wall backstop at five times them (see judge_gate.sh's lim): a
+# run beside another heavy job must not read a slow program as a failure.
+lim() { local n="$1"; shift; timeout -s KILL $((n * 5)) prlimit --cpu="$n" "$@"; }
 n=0; same=0; nfun=0; : > "$T/diff"; : > "$T/refused"
 for f in $(find tests -name '*.ln' | sort); do
     n=$((n+1))
-    a=$(timeout 60 ./lain "$f" -o "$T/a.c" --emit-certificate "$T/c.cert" 2>&1); ra=$?
+    a=$(lim 60 ./lain "$f" -o "$T/a.c" --emit-certificate "$T/c.cert" 2>&1); ra=$?
     k=0; [ -s "$T/c.cert" ] && k=$(grep -c '^certificate ' "$T/c.cert"); nfun=$((nfun + k))
-    b=$(timeout 60 ./lain "$f" -o "$T/b.c" --check-certificate "$T/c.cert" 2>&1); rb=$?
+    b=$(lim 60 ./lain "$f" -o "$T/b.c" --check-certificate "$T/c.cert" 2>&1); rb=$?
     if [ $rb -eq 70 ]; then echo "$f: $(echo "$b" | grep -m1 'internal error')" >> "$T/refused"; rm -f "$T/a.c" "$T/b.c"; continue; fi
     ca=$(echo "$a" | grep -oE '^\[[EW][0-9]{3}\]' | sort | uniq -c | tr -s ' ' | tr '\n' ' ')
     cb=$(echo "$b" | grep -oE '^\[[EW][0-9]{3}\]' | sort | uniq -c | tr -s ' ' | tr '\n' ' ')

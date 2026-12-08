@@ -135,22 +135,28 @@ recs() {
                                 print v " " $2 " " $3 " " $4 " " $5 " " $6 }
          /^(refused|no-claims)/ { print "REFUSED " $0 }' "$1"
 }
+# A per-program limit counts CPU seconds, not wall seconds. A gate run beside another heavy job (the
+# two heavy_slot slots) stretches wall time and not CPU time, and a wall limit made a slow program
+# (karr_guarded_ghost_rank_pass, about 40 s alone) die at load 17 and read as a dead harness, which
+# failed two chains. A wall backstop at five times the CPU limit still kills one that hangs without
+# computing. A program past its CPU limit dies by SIGXCPU (rc 152), past the backstop by SIGKILL.
+lim() { local n="$1"; shift; timeout -s KILL $((n * 5)) prlimit --cpu="$n" "$@"; }
 one() {
     local f="$1" o rc; o=$(echo "$f" | tr '/' '_')
-    LAIN_INTERP_STEPS=50000000 timeout 120 "$T/jvc" "$f" --check-hyps --ranks > "$T/$o.out" 2> "$T/$o.err"
+    LAIN_INTERP_STEPS=50000000 lim 120 "$T/jvc" "$f" --check-hyps --ranks > "$T/$o.out" 2> "$T/$o.err"
     echo $? > "$T/$o.rc"
     # the judge's own verdicts, from the entry point the compiler calls (judge.h's judge_module): the
     # claims certified first, the solver's certificates through the KERNEL, its models evaluated.
     # Exit 1 is the judge reporting (a solver bug, unstable claims, a refusal); 2 and up, a failure
-    timeout 300 "$T/jvc" "$f" --judge > "$T/$o.rec" 2>&1; rc=$?
+    lim 300 "$T/jvc" "$f" --judge > "$T/$o.rec" 2>&1; rc=$?
     echo $rc > "$T/$o.jcrc"; [ $rc -ge 2 ] && echo $rc > "$T/$o.src" || echo 0 > "$T/$o.src"
     recs "$T/$o.rec" > "$T/$o.jc"
     case "$f" in tests/trust/judge_*finder*_pass.ln) ;; tests/trust/judge_*_pass.ln)
-        timeout 300 "$T/jvc" "$f" --judge --no-finder > "$T/$o.nf.rec" 2>&1
+        lim 300 "$T/jvc" "$f" --judge --no-finder > "$T/$o.nf.rec" 2>&1
         recs "$T/$o.nf.rec" > "$T/$o.nf.jc";;
     esac
 }
-export -f one recs; export T
+export -f one recs lim; export T
 # the refused programs: fail tests whose every EXPECT code is VRA's, and the probes
 for f in $(find tests -name '*_fail.ln' | sort); do
     codes=$(grep -oE '^// EXPECT: \[[A-Z0-9]+\]' "$f" | grep -oE '\[[A-Z0-9]+\]' | sort -u)
@@ -161,7 +167,7 @@ done > "$T/refused.txt"
 ls scripts/gates/judge_runnable/*.ln >> "$T/refused.txt"
 refused_one() {
     local f="$1" o; o=r_$(echo "$f" | tr '/' '_')
-    LAIN_INTERP_STEPS=1000000 timeout 120 "$T/jvc" "$f" --check-hyps --ranks > "$T/$o.out" 2> "$T/$o.err"
+    LAIN_INTERP_STEPS=1000000 lim 120 "$T/jvc" "$f" --check-hyps --ranks > "$T/$o.out" 2> "$T/$o.err"
     echo $? > "$T/$o.rc"
 }
 export -f refused_one
@@ -169,7 +175,7 @@ xargs -P "${LAIN_GATE_JOBS:-4}" -I{} bash -c 'one "{}"' < "$T/files.txt"
 xargs -P "${LAIN_GATE_JOBS:-4}" -I{} bash -c 'refused_one "{}"' < "$T/refused.txt"
 cover_one() {
     local f="$1" o; o=c_$(echo "$f" | tr '/' '_')
-    timeout 120 "$T/jvc" "$f" --cover > "$T/$o.cov" 2> /dev/null; echo $? > "$T/$o.crc"
+    lim 120 "$T/jvc" "$f" --cover > "$T/$o.cov" 2> /dev/null; echo $? > "$T/$o.crc"
 }
 export -f cover_one
 { find tests -name '*.ln' | sort; ls scripts/gates/judge_runnable/*.ln; } > "$T/cover.txt"
@@ -235,7 +241,7 @@ done < "$T/files.txt"
 mustrefuse=0
 for fk in $MUST_REFUSE; do
     f=${fk%%:*}; k=${fk#*:}; o=m_$(echo "$f" | tr '/' '_')
-    timeout 300 "$T/jvc" "$f" --judge > "$T/$o.rec" 2>&1
+    lim 300 "$T/jvc" "$f" --judge > "$T/$o.rec" 2>&1
     kre=${k//./\\.}
     if ! grep -qE "^v1 [^ ]+ [^ ]+ [^ ]+ (${kre}|${kre}\.[^ ]+) [^ ]+ not-implied" "$T/$o.rec"; then
         mustrefuse=$((mustrefuse+1)); echo "  MUST-REFUSE, EVERY $k VC IMPLIED (the judge proves what breaks the rule): $f"
