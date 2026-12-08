@@ -16,6 +16,9 @@ expect_fail tests/contracts/runtime_requires_fail.ln "a \`requires\` does not ho
 expect_fail tests/contracts/runtime_ensures_fail.ln "an \`ensures\` does not hold at this return"
 expect_fail tests/contracts/runtime_invariant_fail.ln "a loop invariant is not kept"
 expect_fail tests/contracts/requires_index_not_established_fail.ln "a \`requires\` does not hold at this call"
+expect_fail tests/contracts/forall_false_assert_fail.ln "first failing value of its \`forall\`: 2"
+expect_fail tests/contracts/forall_nested_range_fail.ln "first failing value of its \`forall\`: 1"
+expect_fail tests/contracts/forall_invariant_fill_fail.ln "a loop invariant is not kept.*: 5)"
 out=$("$LAIN" tests/contracts/requires_index_guarded_pass.ln --check-contracts 2>&1); rc=$?
 [ $rc -eq 0 ] && [ "$out" = "16" ] || { echo "check-contracts: requires_index_guarded_pass: exit $rc, output '$out'"; bad=1; }
 out=$("$LAIN" tests/contracts/requires_field_pass.ln --check-contracts 2>&1); rc=$?

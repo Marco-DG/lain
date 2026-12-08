@@ -153,6 +153,34 @@ static Expr *parse_unary_expr_inner(Arena* arena, Parser* parser)
             return expr_unary(arena, TOKEN_CONTRACT_OLD, right);
         }
     }
+    // `forall k in lo..hi: P` (spec 12): a contract's quantifier. `forall` is a contextual word, read
+    // so only before a name and `in`; anywhere else it is an ordinary name. P extends as far right
+    // as it can. Where a quantifier may stand is sema's to decide (E141 outside a contract).
+    if (parser_is_word(parser, "forall")) {
+        Lexer fork = *parser->lexer;
+        Token nm = lexer_next(&fork), kw = lexer_next(&fork);
+        if (nm.kind == TOKEN_IDENTIFIER && kw.kind == TOKEN_KEYWORD_IN) {
+            isize fl = parser->line, fc = parser->column;
+            parser_advance();                                   // forall
+            Id *var = id(arena, parser->token.length, parser->token.start);
+            parser_advance();                                   // the name
+            parser_advance();                                   // in
+            Expr *lo = parse_expr(arena, parser);
+            bool incl = parser_match(TOKEN_DOT_DOT_EQUAL);
+            if (!incl && !parser_match(TOKEN_DOT_DOT)) {
+                fprintf(stderr, "[E100] Error Ln %li, Col %li: a `forall` ranges over integers, `lo..hi` or `lo..=hi`\n",
+                        parser->line, parser->column);
+                parser_show_line(parser->line, parser->column);
+                exit(1);
+            }
+            parser_advance();                                   // .. or ..=
+            Expr *hi = parse_expr(arena, parser);
+            parser_expect(TOKEN_COLON, "Expected ':' after a forall's range, as in `forall k in 0..n: a[k] > 0`");
+            parser_advance();
+            Expr *body = parse_expr(arena, parser);
+            return expr_forall(arena, var, expr_range(arena, lo, hi, incl), body, fl, fc);
+        }
+    }
     // -, !, ~  (arithmetic/logic unary)
     if (parser_match(TOKEN_MINUS) || parser_match(TOKEN_BANG) || parser_match(TOKEN_TILDE)) {
         TokenKind op = parser->token.kind;

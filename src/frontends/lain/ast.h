@@ -543,6 +543,7 @@ typedef enum {
                  // the enclosing function; otherwise the expression is the value T.
     EXPR_ELSE,   // <expr> else <arm> — if a marker, evaluate <arm> (a fallback value
                  // or `panic`); otherwise the value T. The recoverable-error handler.
+    EXPR_FORALL, // forall k in lo..hi: P — a contract's quantifier (spec 12), never code
 } ExprKind;
 
 typedef enum {
@@ -725,6 +726,13 @@ typedef struct {
 } ExprArrayComprehension;
 
 typedef struct {
+    Id          *var;    // the bound variable, a fresh local of the range's integer type
+    struct Expr *range;  // an EXPR_RANGE: lo..hi or lo..=hi
+    struct Expr *body;   // a bool, read with `var` bound; extends as far right as it can
+    struct Type *var_type;   // the variable's type, set by resolve (the range's integer type)
+} ExprForall;
+
+typedef struct {
     BuiltinKind builtin_kind;
     struct Expr *arg;   // argument for @likely/@unlikely/@assume_aligned; NULL for @os/@arch
     isize       align;  // alignment value for BUILTIN_ASSUME_ALIGNED
@@ -767,6 +775,7 @@ typedef struct Expr {
         ExprBuiltin     builtin_expr;
         ExprAddr        addr_expr;
         ExprDeref       deref_expr;
+        ExprForall      forall_expr;
     } as;
     Type *type;
     Decl *decl;      // The declaration this expression refers to (if any)
@@ -1445,6 +1454,16 @@ Expr *expr_range(Arena *arena, Expr *start, Expr *end, bool inclusive) {
     e->as.range_expr.end       = end;
     e->as.range_expr.inclusive = inclusive;
     if (start) { e->line = start->line; e->col = start->col; }
+    return e;
+}
+
+Expr *expr_forall(Arena *arena, Id *var, Expr *range, Expr *body, isize line, isize col) {
+    Expr *e = arena_push_aligned(arena, Expr);
+    e->kind = EXPR_FORALL;
+    e->as.forall_expr.var = var;
+    e->as.forall_expr.range = range;
+    e->as.forall_expr.body = body;
+    e->line = line; e->col = col;
     return e;
 }
 

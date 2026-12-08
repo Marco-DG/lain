@@ -1,0 +1,14 @@
+// EXPECT: [E142]
+// spec 12: `old e` is read at entry, before a `forall`'s variable has a value, so inside the
+// `forall` e may not mention it.
+func bump(var n i32)
+    ensures forall k in 0..3: n > old k
+{
+    n = n + 1
+}
+
+func main() i32 {
+    var x i32 = 5
+    bump(var x)
+    return 0
+}

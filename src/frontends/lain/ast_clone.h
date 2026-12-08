@@ -170,6 +170,12 @@ Expr *clone_expr(Arena *arena, Expr *e) {
             new_e->as.array_comprehension_expr.body  = clone_expr(arena, e->as.array_comprehension_expr.body);
             new_e->as.array_comprehension_expr.range = clone_expr(arena, e->as.array_comprehension_expr.range);
             break;
+        case EXPR_FORALL:
+            new_e->as.forall_expr.var   = clone_id(arena, e->as.forall_expr.var);
+            new_e->as.forall_expr.range = clone_expr(arena, e->as.forall_expr.range);
+            new_e->as.forall_expr.body  = clone_expr(arena, e->as.forall_expr.body);
+            new_e->as.forall_expr.var_type = e->as.forall_expr.var_type;
+            break;
         case EXPR_UNARY:
             new_e->as.unary_expr.right = clone_expr(arena, e->as.unary_expr.right);
             break;

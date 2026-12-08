@@ -175,6 +175,10 @@ static void mono_subst_expr(Expr *e, SubstCtx *ctx) {
             mono_subst_expr(e->as.array_comprehension_expr.body, ctx);
             mono_subst_expr(e->as.array_comprehension_expr.range, ctx);
             break;
+        case EXPR_FORALL:
+            mono_subst_expr(e->as.forall_expr.range, ctx);
+            mono_subst_expr(e->as.forall_expr.body, ctx);
+            break;
         case EXPR_RANGE:
             mono_subst_expr(e->as.range_expr.start, ctx);
             mono_subst_expr(e->as.range_expr.end, ctx);

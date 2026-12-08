@@ -2043,6 +2043,33 @@ static bool sema_contract_mentions(Expr *e, Id *nm) {
         default:              return true;   // conservative: not a one-parameter comparison
     }
 }
+// Does an expression contain a `forall` (one an `assert` lowers as a contract, lower.h)?
+static bool sema_has_forall(Expr *e) {
+    if (!e) return false;
+    switch (e->kind) {
+        case EXPR_FORALL: return true;
+        case EXPR_UNARY:  return sema_has_forall(e->as.unary_expr.right);
+        case EXPR_BINARY: return sema_has_forall(e->as.binary_expr.left) || sema_has_forall(e->as.binary_expr.right);
+        default: return false;
+    }
+}
+// `old e` is read at entry, before any `forall`'s variable exists: inside a `forall`, e may not
+// mention it (version 1; `old a[k]` would need a snapshot of the array).
+static void sema_contract_old_free(Expr *e, Id *v) {
+    if (!e || !v) return;
+    switch (e->kind) {
+        case EXPR_UNARY:
+            if (e->as.unary_expr.op == TOKEN_CONTRACT_OLD && sema_contract_mentions(e->as.unary_expr.right, v))
+                sema_contract_refuse(e, "E142", "`old e` is read at entry, before a `forall`'s variable has a value: "
+                                     "inside the `forall`, e may not mention it");
+            sema_contract_old_free(e->as.unary_expr.right, v); return;
+        case EXPR_BINARY: sema_contract_old_free(e->as.binary_expr.left, v); sema_contract_old_free(e->as.binary_expr.right, v); return;
+        case EXPR_MEMBER: sema_contract_old_free(e->as.member_expr.target, v); return;
+        case EXPR_INDEX:  sema_contract_old_free(e->as.index_expr.target, v); sema_contract_old_free(e->as.index_expr.index, v); return;
+        case EXPR_FORALL: sema_contract_old_free(e->as.forall_expr.body, v); return;
+        default: return;
+    }
+}
 static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old) {
     if (!e) return;
     switch (e->kind) {
@@ -2060,6 +2087,18 @@ static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old)
             }
             sema_contract_refuse(e, "E141", "a contract reads a field of a parameter, or of a field; this member access is not one");
             return;
+        case EXPR_FORALL: {
+            Expr *rg = e->as.forall_expr.range, *body = e->as.forall_expr.body;
+            if (in_old) sema_contract_refuse(e, "E142", "`old` takes an integer or a bool read at entry, not a `forall`");
+            sema_contract_shape(fn, rg->as.range_expr.start, in_ensures, in_old);
+            sema_contract_shape(fn, rg->as.range_expr.end, in_ensures, in_old);
+            Type *bt = body ? resolve_type_alias(sema_unwrap_type(body->type)) : NULL;
+            if (!bt || !is_bool_type(bt))
+                sema_contract_refuse(body ? body : e, "E141", "a `forall`'s body is a `bool`: the fact that holds for every value in the range");
+            sema_contract_old_free(body, e->as.forall_expr.var);
+            sema_contract_shape(fn, body, in_ensures, in_old);
+            return;
+        }
         case EXPR_INDEX: {
             Expr *t = e->as.index_expr.target, *ix = e->as.index_expr.index;
             Type *tt = t ? resolve_type_alias(sema_unwrap_type(t->type)) : NULL;
@@ -2111,7 +2150,7 @@ static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old)
         default: break;
     }
     sema_contract_refuse(e, "E141", "this is not yet allowed in a contract: a contract is built from literals, "
-                         "parameters, fields, `.len`, elements `a[i]`, arithmetic, comparisons, `and`, `or`, `!` and, in `ensures`, `old`");
+                         "parameters, fields, `.len`, elements `a[i]`, arithmetic, comparisons, `and`, `or`, `!`, `forall` and, in `ensures`, `old`");
 }
 // R3 (one fact, one home): a `requires` conjunct comparing ONE read-only parameter, or its
 // `.len`, with an expression that does not mention it is a refinement, written on the parameter.
@@ -2166,8 +2205,10 @@ static void sema_check_contracts(Decl *fn) {
                 sema_contract_refuse(c->expr, "E145", "an `extern` cannot promise an `ensures`: Lain cannot see its body, and a "
                                      "fact nobody proves is an axiom. Check the result in a Lain wrapper instead");
             Expr *mc = clone_expr(sema_arena, c->expr);
+            sema_forall_ok++;
             sema_resolve_expr(mc);
             sema_infer_expr(mc);
+            sema_forall_ok--;
             int undeclared = und_found;
             und_expr(mc);
             if (und_found > undeclared) exit(1);
@@ -2231,6 +2272,8 @@ static void walk_stmt(Stmt *s) {
             // very analysis it exists to inform. `assert(pred)` is an OBLIGATION, not a given:
             // it teaches the table nothing (the new engine discharges it; see IR_ASSERT).
             sema_infer_expr(s->as.assert_stmt.cond);
+            if (sema_has_forall(s->as.assert_stmt.cond))      // lowered as a contract (lower.h)
+                sema_contract_shape(current_function_decl, s->as.assert_stmt.cond, false, false);
             if (s->as.assert_stmt.is_assume && sema_ranges)
                 sema_apply_constraint(s->as.assert_stmt.cond, sema_ranges);
             break;

@@ -61,6 +61,8 @@ typedef struct IVal {
 } IVal;
 // --check-contracts (spec 12): run ghost code (contracts) as the program runs, over exact integers.
 static bool ii_check_contracts = false;
+static bool ii_forall_has_wit = false;   // a FORALL was false on this run: ii_forall_wit is its first k
+static long long ii_forall_wit = 0;
 
 struct IObj { IVal root; bool live, ro, heap, raw; const char *what; struct IObj *frame_next;
               int32_t seal; };   // an immutable binding's storage: written only by its seal (ir.h)
@@ -1357,7 +1359,16 @@ static void ii_exec(IrInstr *ins) {
         }
         case IR_ASSERT: {
             IVal *c = ii_val(ins->operands[0], ins);
-            if (iv_get(c, NULL, ins) == 0) {
+            if (iv_get(c, NULL, ins) != 0) { if (ins->ghost) ii_forall_has_wit = false; return; }
+            {
+                if (ins->ghost && ii_forall_has_wit)   // a quantified contract: the first value it fails for
+                    ii_fail(95, "CONTRACT FAILED", ins, "%s (first failing value of its `forall`: %lld)",
+                            ins->aux.imm == 12  ? "a `requires` or an `assert` does not hold here"
+                          : ins->aux.imm == 144 ? "an `ensures` does not hold at this return"
+                          : ins->aux.imm == 146 ? "a loop invariant does not hold where the loop is entered"
+                          : ins->aux.imm == 147 ? "a loop invariant is not kept: it is false at the end of a trip"
+                          : ins->aux.imm == 148 ? "a contract reads outside its array or slice"
+                          : "a contract does not hold here", ii_forall_wit);
                 if (ins->ghost)                  // a contract that does not hold on this run
                     ii_fail(95, "CONTRACT FAILED", ins, "%s",
                             ins->aux.imm == 12  ? "a `requires` does not hold at this call"
@@ -1555,6 +1566,36 @@ static void iw_call_pop(void) {
     if (ii_wit->ncs <= 0) return;
     ii_wit->ncs--; ii_wit->csbytes -= ii_wit->cslen[ii_wit->ncs]; free(ii_wit->cs[ii_wit->ncs]);
 }
+// --check-contracts, a quantifier (contracts plan, phase 3): a FORALL is P for every k in its range,
+// so its slice is run once per k with the QVAR's result set to k. Its lo and hi were computed
+// before the QVAR (ir/ghost.h). The first k for which P is false is kept, and the contract that
+// fails on it names it. Returns the FORALL, after which the block goes on.
+static IrInstr *ii_forall(IrInstr *qv) {
+    IrInstr *fa = qv->next;
+    for (int depth = 0; fa; fa = fa->next) {
+        if (fa->op == IR_QVAR) depth++;
+        else if (fa->op == IR_FORALL) { if (depth == 0) break; depth--; }
+    }
+    if (!fa || fa->n_operands != 4) II_UNSUP(qv, "a qvar no forall binds");
+    __int128 lo = iv_get(ii_val(fa->operands[1], fa), ii_ty(fa->operands[1]), fa);
+    __int128 hi = iv_get(ii_val(fa->operands[2], fa), ii_ty(fa->operands[2]), fa);
+    if (fa->aux.imm) hi += 1;                                      // `..=`
+    if (hi - lo > ((__int128)1 << 24)) II_UNSUP(fa, "a forall over more than 2^24 values");
+    bool all = true;
+    for (__int128 k = lo; k < hi && all; k++) {
+        IVal kv; iv_int(&kv, k);
+        ii_set(qv->result, &kv);
+        for (IrInstr *j = qv->next; j && j != fa; j = j->next) {
+            if (++ist->steps > ist->budget) ii_fail(97, "STEP BUDGET EXHAUSTED", j, "%lld steps", ist->budget);
+            if (j->op == IR_QVAR) { j = ii_forall(j); continue; }
+            ii_exec(j);
+        }
+        if (iv_get(ii_val(fa->operands[3], fa), NULL, fa) == 0) { all = false; ii_forall_has_wit = true; ii_forall_wit = (long long)k; }
+    }
+    IVal r; iv_int(&r, all ? 1 : 0);
+    ii_set(fa->result, &r);
+    return fa;
+}
 static void ii_call(IrFunc *f, IVal *args, int nargs, IVal *ret, IrInstr *at) {
     { char here; uintptr_t h = (uintptr_t)&here;
       size_t used = ii_stack_base > h ? ii_stack_base - h : h - ii_stack_base;
@@ -1589,6 +1630,7 @@ static void ii_call(IrFunc *f, IVal *args, int nargs, IVal *ret, IrInstr *at) {
             if (i->ghost && !ii_check_contracts) continue;
             if (++ist->steps > ist->budget) ii_fail(97, "STEP BUDGET EXHAUSTED", i, "%lld steps", ist->budget);
             if (ii_on_instr) ii_on_instr(f, b, i, fr.v, fr.nv);
+            if (i->op == IR_QVAR) { i = ii_forall(i); continue; }      // ghost: --check-contracts only
             ii_exec(i);
         }
         if (ii_on_instr) ii_on_instr(f, b, NULL, fr.v, fr.nv);

@@ -244,7 +244,7 @@ bound-term       ::= [ "-" ] integer-literal | identifier [ "." identifier ]
 % =========================================================================
 
 \section*{§8 Expression grammar}
-\label{gram:expression}
+\label{gram:expression}\label{gram:forall-expression}
 \begin{grammar}
 expression            ::= or-expression { "else" [ "return" ] or-expression }
                           % the error handler; it binds most loosely of all
@@ -271,7 +271,12 @@ multiplicative-expression ::= cast-expression
 multiplicative-operator   ::= "*" | "/" | "%" | "*%" | "/%" | "*|" | "/|" | "*?"
 cast-expression       ::= unary-expression { "as" [ "?" | "%" | "|" ] core-type }
 unary-expression      ::= unary-operator unary-expression
+                        | forall-expression
                         | postfix-expression
+forall-expression     ::= "forall" identifier "in" expression ( ".." | "..=" ) expression
+                          ":" expression
+                          % a contract's quantifier (spec 12); `forall` is a contextual word,
+                          % and the last expression extends as far right as it can
 unary-operator        ::= "-" | "!" | "~" | "&" | "*" | "mov" | "var" | "try"
 
 postfix-expression    ::= ( identifier | "(" expression ")" ) { selector }

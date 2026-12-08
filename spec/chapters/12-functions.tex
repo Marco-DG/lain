@@ -405,14 +405,35 @@ mathematical value, and carries no overflow obligation, because a contract is ne
 into a type.  Division truncates toward zero, as \lain{/} does elsewhere.
 
 \pnum
+\textbf{Quantifiers.}  \lain{forall k in lo..hi: P}, or \lain{lo..=hi}, states that P holds for
+every integer \lain{k} in the range (\gramref{forall-expression}); over an empty range it holds.
+\lain{lo} and \lain{hi} have integer types~(\diagcode{E012}).  \lain{k} is a fresh local, which
+shall not repeat or shadow a visible local~(\diagcode{E013}), of the range's integer type chosen as
+for a \lain{for} loop's variable; it is visible in P only.  P is a contract of type \lain{bool},
+and extends as far right as it can: \lain{forall k in 0..n: a[k] > 0 and n > 2} quantifies both
+conjuncts.  Inside P, \lain{old e} shall not mention \lain{k}~(\diagcode{E142}), because
+\lain{e} is read at entry.  A \lain{forall} is written only in a \lain{requires}, an
+\lain{ensures}, a loop's invariant (\S\,\ref{sec:stmt.invariant}) or an \lain{assert}, which is
+then owed as a contract; anywhere else it is ill-formed~(\diagcode{E141}).
+
+\begin{note}
+  \textbf{What this implementation does.}  The prover does not read a quantifier yet.  A
+  \lain{forall} it is to prove, or to prove well-defined, is refused~(\diagcode{E012},
+  \diagcode{E146}, \diagcode{E147}, \diagcode{E148}), and one it is given states nothing,
+  so a quantified contract fails closed.  \texttt{--check-contracts} evaluates every quantifier
+  on the run, over each value of its range, and names the first value for which one fails.
+\end{note}
+
+\pnum
 \textbf{Well-definedness.}  Reading an element is total in a contract: an index outside the
 array denotes some value of the element type, and evaluating the contract never fails.  That
 each index lies within its array is a separate obligation, owed where the contract is
 written~(\diagcode{E148}): at the function's entry for a \lain{requires}, from the parameters'
 types and the \lain{requires} before it; at each return for an \lain{ensures}; on each edge
 into a loop's test for an invariant (\S\,\ref{sec:stmt.invariant}).  An index is owed only
-where it is read: in \lain{p and q} the reads of \lain{q} are owed under \lain{p}, and in
-\lain{p or q} under \lain{!p}.  So \lain{i >= a.len or a[i] > 0} is well-defined for every
+where it is read: in \lain{p and q} the reads of \lain{q} are owed under \lain{p}, in
+\lain{p or q} under \lain{!p}, and inside \lain{forall k in lo..hi: P} for every \lain{k} in
+the range.  So \lain{i >= a.len or a[i] > 0} is well-defined for every
 \lain{i}.  A caller does not owe a \lain{requires}'s well-definedness: it owes the parameters'
 constraints and the \lain{requires} before it, from which the function has proved it.
 

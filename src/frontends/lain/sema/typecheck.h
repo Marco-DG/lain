@@ -3861,6 +3861,10 @@ void sema_infer_expr(Expr *e) {
     break;
   }
 
+  case EXPR_FORALL:
+    // a quantifier is a bool; its range and body were typed by resolve, with its variable in scope
+    e->type = get_builtin_bool_type();
+    break;
   case EXPR_ARRAY_COMPREHENSION: {
     // [ body for idx in start..end ] : T[end-start], T = type of body.
     Expr *body  = e->as.array_comprehension_expr.body;

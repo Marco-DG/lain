@@ -1,0 +1,15 @@
+// EXPECT: [E148]
+// spec 12: nested quantifiers, the inner range starting at the outer variable (`j in i..4`). The
+// IR states the inner range inside the outer quantifier (ir/ghost.h checks the form). Its reads
+// are owed for every i and j; the prover does not read quantifiers yet, so it is refused for now
+// and runs under --check-contracts (check_contracts.sh), where an unsorted array fails at i = 1.
+func sorted(a u8[>= 4]) u8
+    requires forall i in 0..4: forall j in i..4: a[i] <= a[j]
+{
+    return 1
+}
+
+func main() i32 {
+    b u8[4] = [1, 3, 2, 4]
+    return sorted(b[0..4]) as i32
+}

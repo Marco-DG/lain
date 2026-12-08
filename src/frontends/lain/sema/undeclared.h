@@ -154,6 +154,14 @@ static void und_expr(Expr *e) {
             und_bind_depth = saved;
             break;
         }
+        case EXPR_FORALL: {
+            int saved = und_bind_depth;
+            und_expr(e->as.forall_expr.range);
+            und_push(e->as.forall_expr.var);                // bound inside the body
+            und_expr(e->as.forall_expr.body);
+            und_bind_depth = saved;
+            break;
+        }
         case EXPR_ANON_STRUCT:
             for (DeclList *f = e->as.anon_struct_expr.fields; f; f = f->next)
                 if (f->decl && f->decl->kind == DECL_VARIABLE)

@@ -6,6 +6,7 @@
 static bool is_integer_type(Type *t);
 static void type_describe(Type *t, char *buf, size_t cap);
 static Type *resolve_type_alias(Type *t);
+static Type *sema_unwrap_type(Type *t);            // typecheck.h
 static bool sa_is_const(Expr *e, bool *layout);   // typecheck.h: the constant evaluator
 static bool sa_eval(Expr *e, __int128 *v);
 static Type *resolve_type_alias(Type *t);         // typecheck.h: peels a type alias
@@ -130,6 +131,8 @@ static void sema_check_param_len_positive(Type *t, DeclList *params, isize line,
 // Nonzero while a `case` arm's patterns are resolved: the one place a bare variant name of a plain
 // enum is allowed (I.103).
 static int sema_resolving_pattern = 0;
+// > 0 while a contract, a loop invariant or an `assert` is resolved: where a `forall` may stand.
+static int sema_forall_ok = 0;
 
 // A loop variable is a local: it may not repeat or shadow a local already visible (spec 6, E013).
 // Module-level names are not checked here, as before; that rule is the declarations' own.
@@ -1332,7 +1335,9 @@ void sema_resolve_stmt(Stmt *s) {
     }
 
     // the invariants see the loop variable, as the body does (spec 09)
+    sema_forall_ok++;
     for (ExprList *iv = s->as.for_stmt.invariants; iv; iv = iv->next) sema_resolve_expr(iv->expr);
+    sema_forall_ok--;
     // recurse into the loop body (block-scoped)
     sema_push_scope();
     for (StmtList *b = s->as.for_stmt.body; b; b = b->next) {
@@ -1570,7 +1575,9 @@ void sema_resolve_stmt(Stmt *s) {
   case STMT_WHILE: {
     // Resolve condition, invariants, measure, and body
     sema_resolve_expr(s->as.while_stmt.cond);
+    sema_forall_ok++;
     for (ExprList *iv = s->as.while_stmt.invariants; iv; iv = iv->next) sema_resolve_expr(iv->expr);
+    sema_forall_ok--;
     if (s->as.while_stmt.measure) {
         sema_resolve_expr(s->as.while_stmt.measure);
     }
@@ -1595,7 +1602,9 @@ void sema_resolve_stmt(Stmt *s) {
         diagnostic_show_line(s->line, s->col);
         exit(1);
     }
+    if (!s->as.assert_stmt.is_assume) sema_forall_ok++;   // an `assert` is a proof statement (spec 9)
     sema_resolve_expr(s->as.assert_stmt.cond);
+    if (!s->as.assert_stmt.is_assume) sema_forall_ok--;
     break;
   }
 
@@ -2076,6 +2085,57 @@ void sema_resolve_expr(Expr *e) {
     }
     sema_resolve_expr(e->as.array_comprehension_expr.body);
     sema_infer_expr(e->as.array_comprehension_expr.body);   // set body type while idx is in scope
+    sema_pop_scope();
+    break;
+  }
+
+  case EXPR_FORALL: {
+    // `forall k in lo..hi: P` (spec 12). The range is resolved outside; k is a fresh local of the
+    // range's integer type, chosen as a `for` loop's variable's is, bound while P is resolved and
+    // typed. A quantifier is a fact, never a value code computes.
+    if (!sema_forall_ok) {
+        fprintf(stderr, "[E141] Error Ln %li, Col %li: a `forall` is a fact, not a value: it is written in a "
+                "`requires`, an `ensures`, a loop's `invariant` or an `assert`\n", (long)e->line, (long)e->col);
+        diagnostic_show_line(e->line, e->col);
+        exit(1);
+    }
+    Expr *rg = e->as.forall_expr.range;
+    Expr *lo = rg ? rg->as.range_expr.start : NULL, *hi = rg ? rg->as.range_expr.end : NULL;
+    if (lo) { sema_resolve_expr(lo); sema_infer_expr(lo); }
+    if (hi) { sema_resolve_expr(hi); sema_infer_expr(hi); }
+    for (int k = 0; k < 2; k++) {
+        Expr *b = k ? hi : lo;
+        Type *bt0 = b ? resolve_type_alias(sema_unwrap_type(b->type)) : NULL;
+        if (!bt0 || !is_integer_type(bt0)) {
+            Expr *at = b ? b : e;
+            fprintf(stderr, "[E012] Error Ln %li, Col %li: a `forall` ranges over integers: its bounds shall have "
+                    "integer types\n", (long)at->line, (long)at->col);
+            diagnostic_show_line(at->line, at->col);
+            exit(1);
+        }
+    }
+    Type *vt = (hi->type && hi->type->kind == TYPE_SIMPLE) ? hi->type
+             : (lo->type && lo->type->kind == TYPE_SIMPLE && lo->kind != EXPR_LITERAL) ? lo->type
+             : get_builtin_i32_type();
+    sema_push_scope();
+    Id *v = e->as.forall_expr.var;
+    char raw[256];
+    size_t lv = (!v || v->length < 0) ? 0 : (size_t)v->length;
+    if (lv > sizeof(raw) - 1) lv = sizeof(raw) - 1;
+    if (v) memcpy(raw, v->name, lv);
+    raw[lv] = '\0';
+    Symbol *o = sema_lookup(raw);
+    if (is_reserved_type_name(raw) || (o && !o->is_global)) {
+        fprintf(stderr, "[E013] Error Ln %li, Col %li: a `forall`'s variable is a fresh name: '%s' %s\n",
+                (long)e->line, (long)e->col, raw, is_reserved_type_name(raw) ? "is a builtin type name"
+                : "already names a local or parameter here");
+        diagnostic_show_line(e->line, e->col);
+        exit(1);
+    }
+    sema_insert_local(raw, raw, vt, NULL, false);
+    e->as.forall_expr.var_type = vt;
+    sema_resolve_expr(e->as.forall_expr.body);
+    sema_infer_expr(e->as.forall_expr.body);   // typed while k is in scope
     sema_pop_scope();
     break;
   }

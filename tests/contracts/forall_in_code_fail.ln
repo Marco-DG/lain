@@ -1,0 +1,7 @@
+// EXPECT: [E141]
+// EXPECT-TEXT: a `forall` is a fact, not a value
+// spec 12: a quantifier is a fact a contract states, never a value code computes.
+func main() i32 {
+    x = forall k in 0..3: k < 5
+    return 0
+}

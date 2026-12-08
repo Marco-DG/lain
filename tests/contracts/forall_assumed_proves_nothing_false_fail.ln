@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Ln 8, Col 5
+// spec 12: an assumed `forall` gives only what it says. `forall k in 0..10: x > k` means x > 9,
+// so `x > 100` stays an obligation nothing discharges, however the quantifier is read.
+func h(x i32) i32
+    requires forall k in 0..10: x > k
+{
+    assert x > 100
+    return x
+}
+
+func main() i32 {
+    return h(200)
+}

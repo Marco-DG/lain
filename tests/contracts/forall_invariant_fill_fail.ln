@@ -1,0 +1,17 @@
+// EXPECT: [E148]
+// spec 9 and 12: an invariant over the cells written so far. The prover does not read quantifiers
+// yet, so the loop is refused for now; under --check-contracts it runs, every trip checked, and
+// the skipped cell 5 breaks the invariant at the end of the trip after it (check_contracts.sh).
+func fill() u8 {
+    var a u8[8] = [9, 9, 9, 9, 9, 9, 9, 9]
+    for k in 0..8
+        invariant forall m in 0..k: a[m] == 0
+    {
+        if k != 5 { a[k] = 0 }
+    }
+    return a[3]
+}
+
+func main() i32 {
+    return fill() as i32
+}

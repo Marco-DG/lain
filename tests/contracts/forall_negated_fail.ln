@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// spec 12: a `forall` under a negation is neither a goal to skolemise nor a hypothesis to
+// instantiate, so the prover refuses it, true as this one is. It fails closed.
+func g(n i32) i32 {
+    assert !(forall k in 0..3: k > 5)
+    return n
+}
+
+func main() i32 {
+    return g(1)
+}

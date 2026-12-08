@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// spec 12: an `assert forall` is a proof obligation over every value in the range. This one is
+// false at k = 2; --check-contracts stops there and names the value (check_contracts.sh).
+func g(n i32) i32 {
+    assert forall k in 0..3: k < 2
+    return n
+}
+
+func main() i32 {
+    return g(1)
+}

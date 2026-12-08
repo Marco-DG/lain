@@ -352,6 +352,11 @@ typedef enum {
     // linearity (Phase 3.2) — `mov x` invalidates x's storage here; the source becomes
     // moved-from. op[0] = the consumed slot/value. A no-op at run time (codegen ignores it).
     IR_CONSUME,
+    // contracts, phase 3: a quantifier over a straight-line ghost slice (ir/ghost.h verifies it)
+    IR_QVAR,                // no operands; result: the bound variable, an integer
+    IR_FORALL,              // op[0] = its IR_QVAR's result, op[1] = lo, op[2] = hi (both defined before
+                            //   the QVAR), op[3] = P, a bool computed between the QVAR and here;
+                            //   aux.imm 1 for `..=`. Result: bool, "P holds for every k in the range"
     // SSA merge
     IR_PHI,                 // phi_args : (value, block) pairs
 } IrOp;

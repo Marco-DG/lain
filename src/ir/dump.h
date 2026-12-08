@@ -52,6 +52,7 @@ static const char *ir_op_name(IrOp op) {
         case IR_SUM_PAYLOAD: return "sum_payload";
         case IR_STR_CONST: return "str_const";
         case IR_ASSUME: return "assume"; case IR_ASSERT: return "assert"; case IR_CONSUME: return "consume";
+        case IR_QVAR: return "qvar"; case IR_FORALL: return "forall";
         case IR_CALL: return "call"; case IR_PHI: return "phi";
     }
     return "??";

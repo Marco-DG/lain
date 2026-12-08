@@ -1699,14 +1699,35 @@ func main() i32 {
 }
 ```
 
+A contract may quantify over a range of integers: `forall k in lo..hi: P` (or `lo..=hi`) says
+P holds for every `k` in it. `k` is a fresh name, visible in P only, and P reaches as far right
+as it can. A `forall` is written in a `requires`, an `ensures`, an `invariant` or an `assert`,
+never as a value (`[E141]`):
+
+```text
+func decode(t u8[256], nib u8[16], s u8[]) u8
+    requires forall k in 0..256: t[k] < 16       // every entry indexes nib
+
+for k in 0..n
+    invariant forall m in 0..k: a[m] == 0        // the cells written so far
+{
+    a[k] = 0
+}
+```
+
+The prover does not read a quantifier yet, so a quantified contract is refused for now: it fails
+closed, and no fact comes from it. `--check-contracts` already checks each one on the run, over
+every value of its range, and names the first value that breaks it.
+
 `lain --check-contracts` runs a program, even one the compiler does not accept yet, and checks
 every contract as it goes: the first that does not hold stops the run with `CONTRACT FAILED` and
 its place (exit 95). A contract is useful in testing the day it is written, before it is proved.
 
 A comparison of one read-only parameter with a literal, a name or a `.len` belongs on the
 parameter's type, so `requires i < a.len` is `[E143]` with the spelling `i usize < a.len`. A
-contract whose arithmetic the proof engine does not read yet (`ensures cur.pos == old cur.pos + 1`)
-is refused at its obligation, never assumed.
+contract's arithmetic is exact, so `ensures cur.pos == old cur.pos + 1` is proved over the integers,
+with no overflow to rule out. A contract the proof engine cannot read is refused at its obligation,
+never assumed.
 
 ---
 

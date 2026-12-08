@@ -28,6 +28,7 @@ static bool ir_ghost_op_ok(const IrInstr *i) {
         case IR_LOAD: case IR_FIELD_PTR: case IR_SLICE_LEN: case IR_ASSUME: case IR_ASSERT:
             return true;
         case IR_SLICE_DATA:                     // the base of a slice a contract indexes
+        case IR_QVAR: case IR_FORALL:           // a contract's quantifier (ir_ghost_verify_quant)
             return true;
         case IR_ELEM_PTR:                       // a contract's index: never checked here (E148 owes it)
             return i->unchecked;
@@ -60,8 +61,88 @@ static bool ir_ghost_verify(const IrFunc *f) {
     }
     return false;
 }
+// A QUANTIFIER (contracts plan, phase 3 appendix). Each IR_QVAR is bound by one IR_FORALL later in
+// its block, pairs properly nested. Between them only ghost operations occur, never an assert or
+// an assume. A value that depends on the pair's own %k (through its operands) is defined in the
+// slice and used only there, or as the FORALL's P; the pair's lo and hi do not depend on it and are
+// defined before the QVAR. An inner pair's lo and hi may depend on an outer %k.
+static bool ir_ghost_verify_quant(const IrFunc *f) {
+    int32_t nv = f->next_value_id;
+    if (nv <= 0) return false;
+    int32_t *last = calloc((size_t)nv, sizeof *last), *pos = calloc((size_t)nv, sizeof *pos);
+    const IrBlock **ub = calloc((size_t)nv, sizeof *ub), **db = calloc((size_t)nv, sizeof *db);
+    unsigned char *dq = calloc((size_t)nv, 1);
+    const IrInstr **at = NULL; int cap = 0;
+    bool bad = false;
+    if (!last || !pos || !ub || !db || !dq) { bad = ir_ghost_fail(f, NULL, "out of memory checking a quantifier"); goto done; }
+    #define QV_IN(v) ((v) && (v)->id >= 0 && (v)->id < nv)
+    #define QV_USE(v, b, i) do { if (QV_IN(v)) { int32_t id_ = (v)->id; \
+        if (!ub[id_]) { ub[id_] = (b); last[id_] = (i); } else if (ub[id_] != (b)) last[id_] = INT32_MAX; \
+        else if ((i) > last[id_]) last[id_] = (i); } } while (0)
+    for (const IrBlock *b = f->blocks; b; b = b->next) {
+        int i = 0;
+        for (const IrInstr *x = b->instrs; x; x = x->next, i++) {
+            if (x->result && QV_IN(x->result)) { pos[x->result->id] = i; db[x->result->id] = b; }
+            for (int k = 0; k < x->n_operands; k++) QV_USE(x->operands[k], b, i);
+            for (const IrPhiArg *p = x->phi_args; p; p = p->next) if (QV_IN(p->value)) last[p->value->id] = INT32_MAX;
+        }
+        if (QV_IN(b->term.cond)) last[b->term.cond->id] = INT32_MAX;
+    }
+    for (const IrBlock *b = f->blocks; b && !bad; b = b->next) {
+        int n = 0;
+        for (const IrInstr *x = b->instrs; x; x = x->next) n++;
+        if (n > cap) { cap = n; at = realloc(at, (size_t)cap * sizeof *at); if (!at) { bad = ir_ghost_fail(f, NULL, "out of memory"); break; } }
+        int i = 0;
+        for (const IrInstr *x = b->instrs; x; x = x->next) at[i++] = x;
+        int stack[64], sp = 0;
+        for (i = 0; i < n && !bad; i++) {
+            const IrInstr *x = at[i];
+            if (x->op == IR_QVAR) {
+                if (sp == 64) { bad = ir_ghost_fail(f, x, "quantifiers nested more than 64 deep"); break; }
+                if (!x->ghost || x->n_operands != 0 || !x->result) { bad = ir_ghost_fail(f, x, "a malformed qvar"); break; }
+                stack[sp++] = i;
+                continue;
+            }
+            if (sp > 0 && (x->op == IR_ASSERT || x->op == IR_ASSUME || !x->ghost)) {
+                bad = ir_ghost_fail(f, x, "an assert, an assume or real code inside a quantifier's slice"); break;
+            }
+            if (x->op != IR_FORALL) continue;
+            if (sp == 0 || x->n_operands != 4 || !x->ghost || !x->result || x->operands[0] != at[stack[sp - 1]]->result) {
+                bad = ir_ghost_fail(f, x, "a forall that does not close the innermost qvar"); break;
+            }
+            int iq = stack[--sp];
+            const IrValue *q = at[iq]->result;
+            for (int j = iq; j < i; j++) if (at[j]->result && QV_IN(at[j]->result)) dq[at[j]->result->id] = 0;
+            dq[q->id] = 1;
+            for (int j = iq + 1; j < i; j++) {
+                const IrInstr *y = at[j];
+                bool d = false;
+                for (int k = 0; k < y->n_operands; k++) if (QV_IN(y->operands[k]) && dq[y->operands[k]->id]) d = true;
+                if (y->result && QV_IN(y->result)) dq[y->result->id] = d;
+            }
+            for (int k = 1; k <= 2; k++) {
+                const IrValue *r = x->operands[k];
+                if (!QV_IN(r) || dq[r->id] || (db[r->id] == b && pos[r->id] > iq && pos[r->id] < i)) {
+                    bad = ir_ghost_fail(f, x, "a forall's range depends on its own variable or is computed after its qvar"); break;
+                }
+            }
+            for (int j = iq; j < i && !bad; j++) {
+                const IrValue *r = at[j]->result;
+                if (!r || !QV_IN(r) || !dq[r->id] || ub[r->id] == NULL) continue;
+                if (ub[r->id] != b || last[r->id] > i || (last[r->id] == i && r != x->operands[0] && r != x->operands[3]))
+                    bad = ir_ghost_fail(f, at[j], "a value that depends on a quantifier's variable is used outside its slice");
+            }
+        }
+        if (!bad && sp != 0) bad = ir_ghost_fail(f, at[stack[sp - 1]], "a qvar no forall binds");
+    }
+    #undef QV_USE
+    #undef QV_IN
+done:
+    free(last); free(pos); free(ub); free(db); free(dq); free(at);
+    return bad;
+}
 static bool ir_ghost_verify_module(const IrFunc *mod) {
-    for (const IrFunc *f = mod; f; f = f->next) if (!f->is_extern && ir_ghost_verify(f)) return true;
+    for (const IrFunc *f = mod; f; f = f->next) if (!f->is_extern && (ir_ghost_verify(f) || ir_ghost_verify_quant(f))) return true;
     return false;
 }
 // How many ghost ids lie strictly below id (ghost_ids is ascending).
