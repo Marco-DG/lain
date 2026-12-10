@@ -1,0 +1,22 @@
+// LAINFLAGS: --wide
+// Phase 7 (in development): only a comparison's operands are exact. `(lo + hi) / 2` divides its
+// sum, so the sum keeps the 64-bit rule and owes that it fits, which `hi < a.len` proves: the
+// midpoint is accepted as it was before exact comparisons. And `off + n <= a.len` is exact, so the
+// guard alone proves `off + n - 1`, with no separate proof that the sum does not wrap.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func mid(a u8[], lo usize, hi usize) u8 {
+    if lo <= hi and hi < a.len { return a[(lo + hi) / 2] }
+    return 0
+}
+
+func tail(a u8[], off usize, n usize) u8 {
+    if n >= 1 and off + n <= a.len { return a[off + n - 1] }
+    return 0
+}
+
+func main() i32 effects io {
+    a u8[5] = [1, 2, 3, 4, 5]
+    libc_printf("%d %d %d\n", mid(a, 1, 3) as i32, tail(a, 2, 3) as i32, tail(a, 18446744073709551615, 2) as i32)
+    return 0
+}

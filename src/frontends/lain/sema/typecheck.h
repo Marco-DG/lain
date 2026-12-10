@@ -229,6 +229,7 @@ int type_integer_range(Type *t, long long *out_lo, long long *out_hi) {
     if (!t || t->kind != TYPE_SIMPLE || !t->base_type) return 0;
     int bits; bool sgn;
     if (parse_iN_uN(t, &bits, &sgn)) {
+        if (bits > 64) return 0;   // a WIDE type (Phase 7) has no long long range, and `1LL << 64` is UB
         if (sgn) {
             // i64: half-bound trick to avoid signed overflow with 1LL<<63.
             if (bits == 64) {
@@ -313,6 +314,7 @@ int integer_rank(Type *t) {
         if (bits <= 8) return 1;
         if (bits <= 16) return 2;
         if (bits <= 32) return 3;
+        if (bits > 64) return 6;   // a WIDE type (Phase 7) is wider than every named one
         return 4;  // 33..64
     }
     const char *n = t->base_type->name;
@@ -326,13 +328,39 @@ static Type *wider_integer_type(Type *a, Type *b) {
     return integer_rank(a) >= integer_rank(b) ? a : b;
 }
 
+// --wide (contracts plan, Phase 7, in development): the operands of a comparison are exact up to
+// 128 bits (sema_exact_operand). Off by default; set by main.c from the flag.
+static bool sema_wide = false;
+// True only while sema_exact_type asks path_f_result_type for an exact width: the ceiling is 128
+// then, and 64 everywhere else.
+static bool sema_exact_now = false;
+// Nonzero while a parameter's refinement is typed: `i usize <= n - 2` is a comparison, but it states
+// the parameter's range in the 64-bit terms the range table and the callers' checks read (n - 2 owed),
+// so it keeps the 64-bit rule.
+static int sema_exact_off = 0;
+// A WIDE type: an integer past 64 bits, which only make_int_type builds.
+static bool sema_is_wide(Type *t) {
+    return t && t->kind == TYPE_SIMPLE && t->int_width_cache > 64;
+}
+
 // F3.5 Path-F: build a fresh iN/uN Lain type by width (the interned constructor
 // dedups). `id()` does not copy the name bytes, so the buffer is arena-owned.
+// A WIDE width (65..128, Phase 7) is built here and nowhere else: it is not interned, so a source
+// `u128` finds the interned name, which is no integer, and names nothing.
 static Type *make_int_type(int width, bool is_signed) {
     char buf[8];
     int n = snprintf(buf, sizeof buf, "%c%d", is_signed ? 'i' : 'u', width);
     char *stored = arena_push_many(sema_arena, char, (isize)n);
     memcpy(stored, buf, (size_t)n);
+    if (width > 64) {
+        Type *t = arena_push_aligned(sema_arena, Type);
+        memset(t, 0, sizeof *t);
+        t->kind = TYPE_SIMPLE; t->mode = MODE_SHARED;
+        t->base_type = id(sema_arena, (isize)n, stored);
+        t->int_width_cache = (short)width; t->int_signed_cache = is_signed;
+        t->canon = t;
+        return t;
+    }
     return type_simple(sema_arena, id(sema_arena, (isize)n, stored));
 }
 
@@ -372,7 +400,11 @@ static Type *path_f_result_type(Type *a, Type *b, TokenKind op) {
             w = (wa > wb ? wa : wb) + 1;
         }
     }
-    if (w > 64) return wider_integer_type(a, b);       // ceiling: op-level check guards
+    // The ceiling. Past 64 bits: max(operands), and the op-level check guards it. For an operand of
+    // a comparison (Phase 7, sema_exact_now), `+ - *` are exact up to 128 bits, and past 128 there
+    // is no type: NULL, and the operand keeps the 64-bit rule. A quotient always keeps the 64.
+    if (w > 64 && (!sema_exact_now || op == TOKEN_SLASH)) return wider_integer_type(a, b);
+    if (w > 128) return NULL;
     if (w < 1) w = 1;
     // Fresh per-occurrence node (not the interned core) so the Path-F marker does
     // not pollute every iN; canon still points to the interned core.
@@ -1743,6 +1775,67 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
                         fb, tb);
         }
     }
+}
+
+// Phase 7 (--wide, in development): an operand of a comparison is exact. `off + n > a.len` compares
+// the true sum, `w * h <= cap` the true product, `x - 1 < y` at x = 0 compares -1: the operand's
+// `+ - *` tree is typed with the 128-bit ceiling, so its values past 64 bits are WIDE and live only
+// in this comparison. Everywhere else (a store, an argument, an index, a quotient) the 64-bit rule
+// stands, and an operation past 64 bits owes that it fits. When the tree needs more than 128 bits,
+// or the target's C compiler has no 128-bit integer (cortex-m4, MSVC), the operand keeps the 64-bit
+// rule too: a guard is then refused where it could overflow, as before, and never computed wrong.
+//
+// sema_exact_type returns the exact type of x (its own type when x is no integer `+ - *`), or NULL
+// past 128 bits; with commit it also stores each wide type. A width only grows toward the root, so a
+// root that fits means every node does, and the first pass decides before the second changes a node.
+// A non-negative literal beside an unsigned operand counts as the narrowest unsigned type holding it
+// where the result would be wide and signed only because of the literal's i32: `i + 1` on a usize is
+// a u65, not an i66, so `i + 1 < a.len` compares two unsigned values (no sign test, no i128 casts).
+
+// The exact type of x = `l op r` (an integer `+ - *`) from its operands' types: NULL past 128 bits.
+static Type *sema_exact_binop(Expr *x, Type *lt, Type *rt) {
+    TokenKind op = x->as.binary_expr.op;
+    sema_exact_now = true;
+    Type *t = path_f_result_type(lt, rt, op);
+    if (t && sema_is_wide(t) && t->int_signed_cache && op != TOKEN_MINUS) {
+        Type *plt = lt, *prt = rt;
+        for (int side = 0; side < 2; side++) {
+            Expr *lit = side ? x->as.binary_expr.right : x->as.binary_expr.left;
+            Type *other = side ? lt : rt;
+            int ob = 0; bool os = true; __int128 lv = 0;
+            if (!lit || lit->kind != EXPR_LITERAL || lit->as.literal_expr.is_bool || !sa_eval(lit, &lv) ||
+                lv < 0 || !parse_iN_uN(other, &ob, &os) || os) continue;
+            int w = 1;
+            while (w < 64 && (lv >> w) != 0) w++;
+            if (side) prt = make_int_type(w, false); else plt = make_int_type(w, false);
+        }
+        t = path_f_result_type(plt, prt, op);
+    }
+    sema_exact_now = false;
+    return t;
+}
+// A committed node is marked `exact`, so a later typing of it alone (a pass that types `n - 1` of
+// `i < n - 1` again) keeps its exact type instead of the 64-bit one.
+static Type *sema_exact_type(Expr *x, bool commit) {
+    if (!x || x->kind != EXPR_BINARY) return x ? x->type : NULL;
+    TokenKind op = x->as.binary_expr.op;
+    Expr *l = x->as.binary_expr.left, *r = x->as.binary_expr.right;
+    if ((op != TOKEN_PLUS && op != TOKEN_MINUS && op != TOKEN_ASTERISK) || !l || !r || !x->type ||
+        !l->type || !r->type || !is_integer_type(l->type) || !is_integer_type(r->type))
+        return x->type;
+    Type *lt = sema_exact_type(l, commit), *rt = sema_exact_type(r, commit);
+    if (!lt || !rt) return NULL;
+    Type *t = sema_exact_binop(x, lt, rt);
+    if (!t || !sema_is_wide(t)) return t ? x->type : NULL;   // at most 64 bits: the type it has
+    if (commit) { x->type = t; x->exact = true; }
+    return t;
+}
+static bool sema_target_has_int128(void) {
+    return target.pointer_size == 8 && !(target.triple && strstr(target.triple, "msvc"));
+}
+static void sema_exact_operand(Expr *x) {
+    if (!sema_wide || sema_exact_off || !sema_target_has_int128()) return;
+    if (sema_exact_type(x, false)) (void)sema_exact_type(x, true);
 }
 
 // P2/S3: reject a type-confused comparison (==, !=, <, <=, >, >=). Comparing a
@@ -3446,6 +3539,8 @@ void sema_infer_expr(Expr *e) {
             bop == TOKEN_ANGLE_BRACKET_LEFT || bop == TOKEN_ANGLE_BRACKET_LEFT_EQUAL ||
             bop == TOKEN_ANGLE_BRACKET_RIGHT || bop == TOKEN_ANGLE_BRACKET_RIGHT_EQUAL);
         if (is_cmp) {
+            sema_exact_operand(e->as.binary_expr.left);      // Phase 7: the operands are exact
+            sema_exact_operand(e->as.binary_expr.right);
             check_comparison_operands(e->as.binary_expr.left->type,
                 e->as.binary_expr.right->type, e->as.binary_expr.left,
                 e->as.binary_expr.right, token_kind_to_str(bop), e->line, e->col);
@@ -3577,12 +3672,18 @@ void sema_infer_expr(Expr *e) {
                     e->type = path_f_result_type(lt, rt, aop);   // signed: one bit wider
                 } else if (aop == TOKEN_PLUS || aop == TOKEN_MINUS || aop == TOKEN_ASTERISK) {
                     e->type = path_f_result_type(lt, rt, aop);
+                    if (e->exact) {      // a comparison's operand made this exact (sema_exact_type)
+                        Type *xt = sema_exact_binop(e, lt, rt);
+                        if (xt && sema_is_wide(xt)) e->type = xt;
+                    }
                     // Keystone rung 2: propagate the interval through +,-,* by
                     // interval arithmetic on the operands' intervals, so the result
                     // carries a tight on-type range for the next boundary. The
                     // result type is fresh (Path-F), so setting refine is safe.
+                    // Not for a WIDE result (Phase 7): Range is int64 and saturates, so `u64 * u64`
+                    // would be stated as at most i64::MAX, a false bound on its u128.
                     Refinement li = type_interval(lt), ri = type_interval(rt);
-                    if (li.known && ri.known && e->type && !e->type->refine.known) {
+                    if (li.known && ri.known && e->type && !e->type->refine.known && !sema_is_wide(e->type)) {
                         Range a = range_make(li.lo, li.hi), b = range_make(ri.lo, ri.hi);
                         Range res = (aop == TOKEN_PLUS)  ? range_add(a, b)
                                   : (aop == TOKEN_MINUS) ? range_sub(a, b)

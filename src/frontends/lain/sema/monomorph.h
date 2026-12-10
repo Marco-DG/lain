@@ -308,7 +308,7 @@ static bool mono_alias_refinement(Id *n, Id **base, int64_t *lo, int64_t *hi,
            : (bx->kind == EXPR_TYPE && bx->as.type_expr.type_value) ? bx->as.type_expr.type_value->base_type : NULL;
     if (!bn) return false;
     if (!mono_alias_refinement(bn, base, lo, hi, has_ne, ne, depth + 1)) {
-        signed char w; bool sg;
+        short w; bool sg;
         ast_parse_int_width(bn->name, bn->length, &w, &sg);
         if (w <= 0) return false;
         if (sg) { *lo = w >= 64 ? INT64_MIN : -(1LL << (w - 1)); *hi = w >= 64 ? INT64_MAX : (1LL << (w - 1)) - 1; }

@@ -2918,6 +2918,65 @@ static void vra_transfer_instr(Vra *V, Octagon *W, IrInstr *ins) {
 }
 
 // refine W along a branch edge from `br` taken in direction `then_dir`
+// ★ A COMPARISON OF WIDE VALUES IS A COMPARISON OVER THE INTEGERS (Phase 7). Each side is a sum of
+// narrower values, exactly: a widening cast keeps its value (a checked one traps otherwise), a
+// checked `+ -` on wide values never wraps (it traps instead), and a constant is itself. So
+// `(i as i128) + 1 < (n as i128)` is `i + 1 < n`, and its difference `i - n <= -2` is an octagon
+// fact on the NARROW i and n, which are dimensions. Kept only where the difference has at most two
+// variables, each with coefficient +-1; anything else (a product of two values, a modular step)
+// states nothing. Without it, `if i + 1 < a.len { a[i + 1] }` lost its guard once `i + 1` widened.
+typedef struct { int n; int var[2]; int coef[2]; __int128 c0; } VraWLin;
+static bool vra_wlin_add(VraWLin *r, int var, int coef) {
+    for (int k = 0; k < r->n; k++) if (r->var[k] == var) {
+        r->coef[k] += coef;
+        if (!r->coef[k]) { r->var[k] = r->var[r->n - 1]; r->coef[k] = r->coef[r->n - 1]; r->n--; }
+        return true;
+    }
+    if (!coef) return true;
+    if (r->n == 2) return false;
+    r->var[r->n] = var; r->coef[r->n] = coef; r->n++;
+    return true;
+}
+// r += sign * (v's form); false where v is not such a sum.
+static bool vra_wlin_of(Vra *V, const IrValue *v, int sign, VraWLin *r, int depth) {
+    if (!v || v->id < 0 || v->id >= V->nvar || depth > 8 || !v->type || v->type->kind != IRT_INT) return false;
+    if (V->cknown[v->id] && (v->type->is_signed || V->cval[v->id] >= 0)) { r->c0 += (__int128)sign * V->cval[v->id]; return true; }
+    if (!ir_type_is_wide(v->type)) return vra_wlin_add(r, v->id, sign);   // a narrow value: a dimension
+    const IrInstr *d = V->def[v->id];
+    if (!d || d->unchecked || d->wrap != IR_WRAP_CHECK) return false;
+    if (d->op == IR_CAST && d->n_operands >= 1 && d->operands[0] && d->operands[0]->type &&
+        d->operands[0]->type->kind == IRT_INT)
+        return vra_wlin_of(V, d->operands[0], sign, r, depth + 1);
+    if ((d->op == IR_ADD || d->op == IR_SUB) && d->n_operands == 2)
+        return vra_wlin_of(V, d->operands[0], sign, r, depth + 1) &&
+               vra_wlin_of(V, d->operands[1], d->op == IR_SUB ? -sign : sign, r, depth + 1);
+    return false;
+}
+// State `L - R (<= or >=) k` for the wide comparison on this edge, where it is octagonal.
+static void vra_refine_wide(Vra *V, Octagon *W, const IrValue *L, const IrValue *R, bool lt, bool le, bool gt,
+                            bool ge, bool eq) {
+    VraWLin f; memset(&f, 0, sizeof f);
+    if (!vra_wlin_of(V, L, 1, &f, 0) || !vra_wlin_of(V, R, -1, &f, 0)) return;
+    // L - R = c0 + sum: on this edge it is <= ub and/or >= lb
+    bool has_ub = lt || le || eq, has_lb = gt || ge || eq;
+    __int128 ub = (lt ? -1 : 0) - f.c0, lb = (gt ? 1 : 0) - f.c0;
+    for (int k = 0; k < f.n; k++) if (f.coef[k] != 1 && f.coef[k] != -1) return;
+    for (int side = 0; side < 2; side++) {
+        if (side == 0 ? !has_ub : !has_lb) continue;
+        // sum <= c, with sum's sign flipped for the lower side: -sum <= -lb
+        __int128 c = side == 0 ? ub : -lb;
+        int s0 = f.n > 0 ? (side == 0 ? f.coef[0] : -f.coef[0]) : 0;
+        int s1 = f.n > 1 ? (side == 0 ? f.coef[1] : -f.coef[1]) : 0;
+        if (c < -(__int128)(OCT_INF/2) || c > (__int128)(OCT_INF/2)) continue;
+        int64_t c64 = (int64_t)c;
+        if (f.n == 0) { if (c64 < 0 && W->dim > 0) { *oct_at(W, 0, 0) = -1; oct_set_clean(W, false); } continue; }
+        if (f.n == 1) { if (s0 > 0) oct_add_ub(W, f.var[0], c64); else oct_add_lb(W, f.var[0], -c64); continue; }
+        if (s0 > 0 && s1 > 0)      oct_add_sum_le(W, f.var[0], f.var[1], c64);
+        else if (s0 > 0)           oct_add_diff_le(W, f.var[0], f.var[1], c64);
+        else if (s1 > 0)           oct_add_diff_le(W, f.var[1], f.var[0], c64);
+        else                       oct_add_negsum_le(W, f.var[0], f.var[1], c64);
+    }
+}
 static void vra_refine_guard(Vra *V, Octagon *W, IrValue *cond, bool then_dir) {
     if (!cond) return;
     // A CONSTANT condition decides its branch, and the edge it rules out is dead (⊥). Only a
@@ -2932,9 +2991,7 @@ static void vra_refine_guard(Vra *V, Octagon *W, IrValue *cond, bool then_dir) {
     }
     IrInstr *ic = V->def[cond->id];
     if (!ic || ic->op!=IR_ICMP || ic->n_operands<2) return;
-    // A comparison of WIDE values (Phase 7) refines nothing: they are not dimensions here, and the
-    // int64 reasoning below (an unsigned type "fits", above all) is false for them.
-    if (ir_type_is_wide(ic->operands[0]->type) || ir_type_is_wide(ic->operands[1]->type)) return;
+    bool wide = ir_type_is_wide(ic->operands[0]->type) || ir_type_is_wide(ic->operands[1]->type);
     int a=ic->operands[0]->id, b=ic->operands[1]->id;
     IrCmp p = ic->aux.cmp;
     // normalize: on the else edge, the predicate negates
@@ -2947,6 +3004,10 @@ static void vra_refine_guard(Vra *V, Octagon *W, IrValue *cond, bool then_dir) {
         bool nl=ge, nle=gt, ng=le, nge=lt, neq=ne, nne=eq;
         lt=nl; le=nle; gt=ng; ge=nge; eq=neq; ne=nne;
     }
+    // A comparison of WIDE values (Phase 7): the wide values are not dimensions, and the int64
+    // reasoning below (an unsigned type "fits", above all) is false for them. What it states is read
+    // through the widenings, over the narrow values (vra_refine_wide), and nothing else.
+    if (wide) { (void)uns; vra_refine_wide(V, W, ic->operands[0], ic->operands[1], lt, le, gt, ge, eq); return; }
     // ★ AN UNSIGNED COMPARISON PROVES NON-NEGATIVITY. `(unsigned)i < n` is the C idiom for
     // "i is a valid index" precisely because a negative i becomes enormous and fails — and it
     // is what `i in arr` lowers to. The refinement read it as an ordinary `<` and got only the

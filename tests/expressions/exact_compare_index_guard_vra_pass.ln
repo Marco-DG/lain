@@ -1,0 +1,17 @@
+// LAINFLAGS: --wide --judge=vra
+// Phase 7 (in development): `i + 1` on a usize in a comparison is an exact u65 (the literal counts
+// as unsigned beside an unsigned operand), so the guard `i + 1 < a.len` compares a wide value. The
+// range analysis reads it through the widening, over the integers, as `i - a.len <= -2` on the
+// narrow values, so the index `a[i + 1]`, a usize `+` under the 64-bit rule, is proven as before.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func pick(a u8[], i usize) u8 {
+    if i + 1 < a.len { return a[i + 1] }
+    return 0
+}
+
+func main() i32 effects io {
+    a u8[4] = [1, 2, 3, 4]
+    libc_printf("%d %d\n", pick(a, 1) as i32, pick(a, 3) as i32)
+    return 0
+}

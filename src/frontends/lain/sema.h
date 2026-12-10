@@ -4774,7 +4774,9 @@ static void sema_resolve_module(DeclList *decls, const char *module_path,
                     // identifiers in them carry no binding and inference alone reports
                     // `'a' is not a value` for a parameter that is plainly in scope.
                     sema_resolve_expr(cn->expr);
+                    sema_exact_off++;          // a refinement keeps the 64-bit rule (Phase 7)
                     sema_infer_expr(cn->expr);
+                    sema_exact_off--;
                 }
             // ...and the SIZE expression of a dependent array type (`out i32[n]`,
             // `i32[a.len - 1]`) is a refinement too — same treatment, same reason.

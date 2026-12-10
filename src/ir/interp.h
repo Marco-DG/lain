@@ -325,8 +325,20 @@ static void ii_fail(int status, const char *kind, IrInstr *at, const char *fmt, 
 // ── integers: the mathematical value, and what a type does to it ──────────────────────────
 static int  it_bits(const IrType *t) { if (!t) return 64; if (t->kind == IRT_BOOL) return 1; return t->bits > 0 ? t->bits : 32; }
 static bool it_signed(const IrType *t) { return t && t->kind == IRT_INT && t->is_signed; }
-static __int128 it_min(const IrType *t) { int b = it_bits(t); return it_signed(t) ? -((__int128)1 << (b - 1)) : 0; }
-static __int128 it_max(const IrType *t) { int b = it_bits(t); return it_signed(t) ? ((__int128)1 << (b - 1)) - 1 : (((__int128)1 << b) - 1); }
+// A WIDE type's ends (Phase 7, ir/wide.h): `(__int128)1 << 127` is undefined, so the 128-bit and
+// u127 ends are spelled from the unsigned top. A u128 value from 2^127 up has no __int128: the run
+// stops as NOT MODELLED where one would be made (ii_settle), so u128's end here is 2^127 - 1.
+#define IT_I128_MAX ((__int128)(((unsigned __int128)1 << 127) - 1))
+static __int128 it_min(const IrType *t) {
+    int b = it_bits(t);
+    if (!it_signed(t)) return 0;
+    return b >= 128 ? -IT_I128_MAX - 1 : -((__int128)1 << (b - 1));
+}
+static __int128 it_max(const IrType *t) {
+    int b = it_bits(t);
+    if (it_signed(t)) return b >= 128 ? IT_I128_MAX : ((__int128)1 << (b - 1)) - 1;
+    return b >= 127 ? IT_I128_MAX : (((__int128)1 << b) - 1);
+}
 static bool it_fits(__int128 x, const IrType *t) { return x >= it_min(t) && x <= it_max(t); }
 static __int128 it_wrap_bits(__int128 x, int b, bool sgn) {
     unsigned __int128 u = (unsigned __int128)x;
@@ -337,12 +349,14 @@ static __int128 it_wrap_bits(__int128 x, int b, bool sgn) {
 static __int128 it_wrap(__int128 x, const IrType *t) { return it_wrap_bits(x, it_bits(t), it_signed(t)); }
 static __int128 it_clamp(__int128 x, const IrType *t) { __int128 lo = it_min(t), hi = it_max(t); return x < lo ? lo : x > hi ? hi : x; }
 
-static void iv_int(IVal *v, __int128 x) { memset(v, 0, sizeof *v); v->k = IV_INT; v->i = (uint64_t)x; }
+// Every integer keeps its exact value in z too: a WIDE one (Phase 7) is read from there.
+static void iv_int(IVal *v, __int128 x) { memset(v, 0, sizeof *v); v->k = IV_INT; v->i = (uint64_t)x; v->z = x; }
 static __int128 iv_get(const IVal *v, const IrType *t, IrInstr *at) {
     if (v->k == IV_UNINIT) II_PROOF(at, "read of an uninitialised value");
     if (v->k == IV_PTR || v->k == IV_FUNC) II_UNSUP(at, "a pointer used as an integer");
     if (v->k != IV_INT) II_UNSUP(at, "an integer operand of kind %d", v->k);
     if (t && t->kind == IRT_ZINT) return v->z;          // an exact value (ghost)
+    if (t && t->kind == IRT_INT && t->bits > 64) return v->z;   // a wide value (Phase 7)
     bool uns = t && ((t->kind == IRT_INT && !t->is_signed) || t->kind == IRT_BOOL);
     return uns ? (__int128)v->i : (__int128)(int64_t)v->i;
 }
@@ -668,6 +682,10 @@ static IrType *ii_ty(IrValue *v) { return v ? v->type : NULL; }
 // Integer arithmetic on two mathematical values, by the instruction's wrap mode. A CHECK-mode
 // result outside its type is a FALSE PROOF: the analysis accepted it as free of overflow.
 static __int128 ii_settle(__int128 x, bool ovf, IrType *rt, IrInstr *ins) {
+    // A u128 result past __int128 (u64 * u64 from 2^127 up) is a value of its type, which this
+    // model cannot hold: NOT MODELLED, never a false "overflows" (Phase 7).
+    if (ovf && rt && rt->kind == IRT_INT && !rt->is_signed && rt->bits >= 128)
+        II_UNSUP(ins, "a u128 value from 2^127 up");
     if (ins->wrap == IR_WRAP_MODULAR) return it_wrap(x, rt);
     // Only an unsigned 64-bit product can overflow 128 bits, and it is positive.
     if (ins->wrap == IR_WRAP_SATURATE) return ovf ? it_max(rt) : it_clamp(x, rt);
@@ -788,7 +806,10 @@ static bool ii_cmp_scalar(IrInstr *ins, IVal *a, IVal *b, IrType *ta, IrType *tb
         II_UNSUP(ins, "an ordering comparison of pointers");
     }
     __int128 x = iv_get(a, ta, ins), y = iv_get(b, tb, ins);
-    if (c >= IR_CMP_ULT) { x = (__int128)(uint64_t)x; y = (__int128)(uint64_t)y; }   // as unsigned 64-bit
+    // as unsigned 64-bit; a WIDE operand's (Phase 7) exact value is compared as it is, both being
+    // values of unsigned types or one a non-negative constant
+    bool wide = (ta && ta->kind == IRT_INT && ta->bits > 64) || (tb && tb->kind == IRT_INT && tb->bits > 64);
+    if (c >= IR_CMP_ULT && !wide) { x = (__int128)(uint64_t)x; y = (__int128)(uint64_t)y; }
     switch (c) {
         case IR_CMP_EQ: return x == y; case IR_CMP_NE: return x != y;
         case IR_CMP_SLT: case IR_CMP_ULT: return x < y; case IR_CMP_SLE: case IR_CMP_ULE: return x <= y;

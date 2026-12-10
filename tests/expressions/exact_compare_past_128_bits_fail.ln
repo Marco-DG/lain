@@ -1,0 +1,11 @@
+// EXPECT: [E086]
+// LAINFLAGS: --wide
+// Phase 7 (in development): `a * b * c` on three u64 needs 192 bits to be exact. A comparison
+// operand past 128 bits keeps the 64-bit rule, never a capped value: each product owes that it fits
+// a u64, and nothing bounds `a * b` here.
+func f(a u64, b u64, c u64) i32 {
+    if a * b * c < 10 { return 1 }
+    return 0
+}
+
+func main() i32 { return f(1, 2, 3) }

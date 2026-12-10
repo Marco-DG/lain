@@ -1,0 +1,30 @@
+// LAINFLAGS: --wide
+// Phase 7 (in development): an operand of a comparison is exact, up to 128 bits, so a guard means
+// what it says. `off + n > a.len` is never wrapped: at off = usize max it is true and the function
+// returns 0. `w * h <= cap` on u64 is false at w = h = 2^32 (a wrapping product would be 0, and
+// true). `x - 1 < y` on u64 at x = 0 compares -1 with 0. The interpreter and the C agree on each.
+// The index `off + n - 1` is no comparison: it keeps the 64-bit rule, owed, and the guard proves it.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func last(a u8[], off usize, n usize >= 1) u8 {
+    if off + n > a.len { return 0 }
+    return a[off + n - 1]
+}
+
+func fits(w u64, h u64, cap u64) i32 {
+    if w * h <= cap { return 1 }
+    return 0
+}
+
+func below(x u64, y u64) i32 {
+    if x - 1 < y { return 1 }
+    return 0
+}
+
+func main() i32 effects io {
+    a u8[4] = [10, 20, 30, 40]
+    libc_printf("%d %d %d\n", last(a, 1, 2) as i32, last(a, 18446744073709551615, 1) as i32, last(a, 3, 2) as i32)
+    libc_printf("%d %d\n", fits(4294967296, 4294967296, 100), fits(3, 4, 12))
+    libc_printf("%d\n", below(0, 0))
+    return 0
+}

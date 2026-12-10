@@ -2151,6 +2151,10 @@ static int ir_cmp_mixed(LowerCtx *c, IrValue *x, IrValue *y, bool xlit, bool yli
     IrInstr *ud = ir_cmp_def(c, uv);
     if (ud && ud->op == IR_CONST && ud->aux.imm >= 0) return 4;
     (void)uv;
+    // 5 and 6: a WIDE side (Phase 7). Compared inside the block, never through the sign test's branch,
+    // which would carry the wide value out of it (ir/wide.h): i128 holds every value of both sides
+    // (5), unless the unsigned side is a u128, whose sign test then stands beside the compare (6).
+    if (ir_type_is_wide(a) || ir_type_is_wide(b)) return u->bits >= 128 ? 6 : 5;
     if (ir_cbits(u) == 64) return 2;
     if (ir_cbits(u) == 32 && ir_cbits(s) <= 32) return 1;
     return 0;
@@ -2184,10 +2188,49 @@ static void ir_cmp_br_mixed(LowerCtx *c, TokenKind op, IrValue *x, IrValue *y, I
     IrCmp cmp = IR_CMP_EQ; ir_cmp_op(op, false, &cmp);
     ir_set_br_cond(c->cur, ir_icmp(c->f, c->cur, cmp, xs ? cv->result : x, xs ? y : cv->result), tb, fb);
 }
+// Mixed signedness with a WIDE side (ir_cmp_mixed's 5 and 6), as a value computed in the block.
+static IrValue *ir_cmp_wide_mixed(LowerCtx *c, TokenKind op, IrValue *x, IrValue *y, int mix) {
+    IrCmp cmp = IR_CMP_EQ;
+    if (mix == 5) {                       // i128 holds both: widen each, compare signed
+        IrType *w = ir_type_int(c->a, 128, true);
+        IrValue *xy[2] = { x, y };
+        for (int k = 0; k < 2; k++) {
+            if (xy[k]->type->bits == 128 && xy[k]->type->is_signed) continue;
+            IrInstr *cv = ir_instr(c->f, IR_CAST, w, 1);
+            cv->operands[0] = xy[k];
+            cv->aux.cast_kind = xy[k]->type->is_signed ? IR_CAST_SEXT : IR_CAST_ZEXT;
+            cv->wrap = IR_WRAP_CHECK;
+            ir_emit(c->cur, cv);
+            xy[k] = cv->result;
+        }
+        ir_cmp_op(op, true, &cmp);
+        return ir_icmp(c->f, c->cur, cmp, xy[0], xy[1]);
+    }
+    // A u128 against a signed s: where s < 0 the answer is fixed (s is below every unsigned value);
+    // elsewhere s converts exactly, so its cast is modular and read only there.
+    bool xs = x->type->is_signed;
+    IrValue *sv = xs ? x : y;
+    IrType *ut = xs ? y->type : x->type, *bt = ir_type_bool(c->a);
+    bool below = op == TOKEN_ANGLE_BRACKET_LEFT || op == TOKEN_ANGLE_BRACKET_LEFT_EQUAL;
+    bool above = op == TOKEN_ANGLE_BRACKET_RIGHT || op == TOKEN_ANGLE_BRACKET_RIGHT_EQUAL;
+    bool when_neg = op == TOKEN_BANG_EQUAL || (xs ? below : above);
+    IrValue *neg = ir_icmp(c->f, c->cur, IR_CMP_SLT, sv, ir_const_int(c->f, c->cur, 0, sv->type));
+    IrInstr *cv = ir_instr(c->f, IR_CAST, ut, 1);
+    cv->operands[0] = sv;
+    cv->aux.cast_kind = sv->type->bits < ut->bits ? IR_CAST_SEXT : IR_CAST_BITCAST;
+    cv->wrap = IR_WRAP_MODULAR;
+    ir_emit(c->cur, cv);
+    ir_cmp_op(op, false, &cmp);
+    IrValue *u = ir_icmp(c->f, c->cur, cmp, xs ? cv->result : x, xs ? y : cv->result);
+    if (when_neg) return ir_binop(c->f, c->cur, IR_OR, neg, u, bt);
+    IrValue *nonneg = ir_icmp(c->f, c->cur, IR_CMP_EQ, neg, ir_const_int(c->f, c->cur, 0, bt));
+    return ir_binop(c->f, c->cur, IR_AND, nonneg, u, bt);
+}
 // The comparison as a VALUE. `sgn` is used only when the operands are not two integers.
 static IrValue *ir_cmp_value(LowerCtx *c, TokenKind op, IrValue *x, IrValue *y, bool xlit, bool ylit, bool sgn) {
     IrCmp cmp = IR_CMP_EQ;
     int mix = ir_cmp_mixed(c, x, y, xlit, ylit);
+    if (mix == 5 || mix == 6) return ir_cmp_wide_mixed(c, op, x, y, mix);
     if (mix == 3) {                 // x >= 0 converts exactly to the unsigned side
         ir_cmp_op(op, false, &cmp);
         return ir_icmp(c->f, c->cur, cmp, x, y);
@@ -2581,7 +2624,9 @@ static IrValue *ir_lower_expr(LowerCtx *c, Expr *e) {
     isize sv_line = ir_cur_line, sv_col = ir_cur_col;
     IrValue *v = ir_lower_expr_raw(c, e);
     ir_cur_line = sv_line; ir_cur_col = sv_col;
-    if (c && c->cse_recording && e && v && c->cse_n < 32) {
+    // Never a WIDE value (Phase 7): the guard's `n - 1` in `while i < n - 1 decreasing n - 1 - i` is
+    // exact, a comparison operand, and the measure's is a usize, owed; one spelling, two values.
+    if (c && c->cse_recording && e && v && c->cse_n < 32 && !ir_type_is_wide(v->type)) {
         switch (e->kind) {                      // only the shapes ir_expr_same can match
             case EXPR_BINARY: case EXPR_MEMBER: case EXPR_IDENTIFIER:
                 c->cse_expr[c->cse_n] = e; c->cse_val[c->cse_n] = v; c->cse_n++;

@@ -1,0 +1,12 @@
+// EXPECT: [E086]
+// LAINFLAGS: --wide --target=cortex-m4-bare
+// Phase 7 (in development): an exact value past 64 bits is a 128-bit C integer, and the C compiler
+// of a 32-bit target has none. There a comparison's operands keep the 64-bit rule: `w * h` on two
+// u64 owes that it fits, and is refused here, where nothing bounds it, rather than emitted as C that
+// does not compile or wraps.
+func fits(w u64, h u64, cap u64) i32 {
+    if w * h <= cap { return 1 }
+    return 0
+}
+
+func main() i32 { return fits(3, 4, 12) }

@@ -29,7 +29,7 @@ static void vector_shape_check(Parser *parser, Type *elem, isize lanes) {
     else if (!elem || elem->kind != TYPE_SIMPLE || !elem->base_type)
         why = "a vector's lane must be an integer or float type";
     else {
-        signed char w = 0; bool sg = false;
+        short w = 0; bool sg = false;
         const char *n = elem->base_type->name; isize ln = elem->base_type->length;
         bool fl = ln == 3 && (strncmp(n, "f32", 3) == 0 || strncmp(n, "f64", 3) == 0);
         ast_parse_int_width(n, ln, &w, &sg);

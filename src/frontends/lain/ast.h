@@ -148,8 +148,9 @@ typedef struct Type {
 
     /* P2/S1: cached integer width/signedness on the node, so the type name
        ("i32") is parsed once instead of on every width query.
-       int_width_cache: 0 = not computed yet, -1 = not an integer, 1..64 = width. */
-    signed char int_width_cache;
+       int_width_cache: 0 = not computed yet, -1 = not an integer, 1..64 = width, and 65..128 for
+       a WIDE type sema builds (Phase 7), which no name parses to. */
+    short int_width_cache;
     bool        int_signed_cache;
 
     /* P2/Stage0: the mode/refinement-stripped canonical CORE of this type.
@@ -790,6 +791,8 @@ typedef struct Expr {
     bool  idx2d_ovf_ok; // `i*w` row-base of a recognized 2D index `a[i*w+j]` over
                         // `a[h*w]` (i<h,j<w): i*w < h*w = len(a), so it cannot
                         // overflow — the `*` overflow check skips it.
+    bool  exact;      // Phase 7 (--wide): a `+ - *` in a comparison's operand whose exact value
+                      // is past 64 bits; every typing of this node keeps it exact (sema_exact_type)
 } Expr;
 
 /*──────────────────────────────────────────────────────────────────╗
@@ -827,7 +830,7 @@ static bool id_bytes_equal(Id *a, Id *b) {
 // *w = -1 for non-fixed-width names. This is the AUTHORITATIVE source of a
 // TYPE_SIMPLE's integer width — set eagerly at construction (below), not
 // re-derived from the name string on each query.
-static void ast_parse_int_width(const char *n, isize len, signed char *w, bool *sgn) {
+static void ast_parse_int_width(const char *n, isize len, short *w, bool *sgn) {
     *w = -1; *sgn = false;
     // `int` is the documented alias of i32, and it was missing here for exactly the reason
     // usize/isize were below: is_integer_type() and type_integer_range() special-case it
@@ -848,7 +851,9 @@ static void ast_parse_int_width(const char *n, isize len, signed char *w, bool *
             if (n[k] < '0' || n[k] > '9') { ok = false; break; }
             v = v * 10 + (n[k] - '0');
         }
-        if (ok && v >= 1 && v <= 64) { *w = (signed char)v; *sgn = (n[0] == 'i'); }
+        // Past 64 bits no NAME is an integer: a wide type exists only inside the expression that
+        // computes it (contracts plan, Phase 7), built by sema's make_int_type, never written.
+        if (ok && v >= 1 && v <= 64) { *w = (short)v; *sgn = (n[0] == 'i'); }
         return;
     }
     // `usize`/`isize` are the pointer-width integers (size_t / ptrdiff_t). Treat

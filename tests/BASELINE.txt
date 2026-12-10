@@ -428,6 +428,30 @@ ty=Slice_u8 scalar
 rc=0
 out=24
 ty=Slice_u8 scalar
+### tests/expressions/exact_compare_guard_pass.ln
+rc=0
+out=30 0 0
+out=0 1
+out=1
+at=access 2
+at=const 4
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/expressions/exact_compare_index_guard_vra_pass.ln
+rc=0
+out=3 0
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/expressions/exact_compare_midpoint_pass.ln
+rc=0
+out=3 5 0
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
 ### tests/expressions/i64_literal_pass.ln
 rc=0
 out=5000000000

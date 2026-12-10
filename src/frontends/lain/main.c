@@ -211,6 +211,7 @@ int main(int argc, char **argv) {
 
 
     // sema = resolve identifiers → you’d call:
+    sema_wide = args.wide;
     sema_resolve_module(program, modname, &_sema_arena);
 
     // ── E106, AND IT USED TO LIVE IN THE BACKEND ─────────────────────────────────────────

@@ -41,7 +41,10 @@ static int ir_slice_tag(const IrType *e, char *buf, int n) {
 static void ir_ctype(const IrType *t, FILE *o) {
     if (!t) { fputs("void", o); return; }
     switch (t->kind) {
-        case IRT_INT:  fprintf(o, "%sint%d_t", t->is_signed?"":"u", ir_c_stdbits(t->bits)); break;
+        // A WIDE value (Phase 7, ir/wide.h) is a 128-bit C integer, on a target whose C compiler has one.
+        case IRT_INT:  if (t->bits > 64) fputs(t->is_signed ? "__int128" : "unsigned __int128", o);
+                       else fprintf(o, "%sint%d_t", t->is_signed?"":"u", ir_c_stdbits(t->bits));
+                       break;
         case IRT_BOOL: fputs("_Bool", o); break;
         case IRT_FLOAT: fputs(t->float_bits==32 ? "float" : "double", o); break;
         case IRT_FUNC: {     // the function-pointer typedef declared in ir_emit_type_decls.

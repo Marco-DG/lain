@@ -22,6 +22,8 @@ typedef struct
     char*       emit_certificate;   // --emit-certificate F: each function's proof certificate (C.2)
     char*       certificate_roundtrip; // --certificate-roundtrip F: parse a certificate, print it back
     char*       check_certificate;  // --check-certificate F: check F's certificates instead of searching (C.3a)
+    bool        wide;               // --wide: a comparison's operands are exact up to 128 bits (contracts
+                                    // plan, Phase 7; in development)
     bool        check_contracts;    // --check-contracts: run the program (refused or not) on the IR's
                                     // semantics and evaluate every contract as it runs (spec 12)
     bool        check_erasure;      // --check-erasure: the C emitted equals the C of the same program
@@ -80,6 +82,8 @@ static const LainFlag lain_flags[] = {
                                              " (the engine before the judge; for comparison)" },
     { "--judge=",                "shadow",   "let the range analysis decide, run the judge beside it, and report on"
                                              " stderr every check where the two disagree" },
+    { "--wide",                  NULL,       "in development: a comparison's operands are exact up to 128 bits"
+                                             " (`off + n > a.len` compares the true sum)" },
     { "--dump-ast",              NULL,       "print the AST after parsing" },
     { "--dump-niche",            NULL,       "print the niche layout decision for every enum" },
     { "--dump-effects",          NULL,       "print each function's inferred effect row" },
@@ -200,6 +204,8 @@ static Args args_parse(int argc, char** argv)
             args.interpret = true;
         } else if (strcmp(argv[i], "--check-contracts") == 0) {
             args.interpret = true; args.check_contracts = true;
+        } else if (strcmp(argv[i], "--wide") == 0) {
+            args.wide = true;
         } else if (strcmp(argv[i], "--check-erasure") == 0) {
             args.check_erasure = true;
         } else if (strcmp(argv[i], "--check-invariants") == 0) {
