@@ -1,0 +1,17 @@
+// EXPECT: [E012]
+// The element `b.arr[b.n]` is 3 at b = B([1, 2, 3, 4], 2), so `> 3` does not hold at the call.
+type B {
+    arr u8[4]
+    n usize < 4
+}
+
+func get(b B) u8
+    requires b.arr[b.n] > 3
+{
+    return b.arr[b.n]
+}
+
+func main() i32 {
+    b = B([1, 2, 3, 4], 2)
+    return get(b) as i32
+}

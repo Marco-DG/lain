@@ -374,10 +374,11 @@ hk_read_cell:
         *out = s; return true;
     }
     // a value the run never computed: SSA values are computed before any use, so this is GHOST code
-    // (a contract's, which the interpreter skips until --check-contracts): not evaluable, never passed
+    // (a contract's, which --check-hyps runs; one past a stop): not evaluable, never passed
     if (c->k == IV_UNINIT) { hk_why = HKW_GHOST; return false; }
     if (c->k != IV_INT) { hk_why = HKW_NOTINT; return false; }
     const IrType *t = o->vtype[x];
+    if (t && t->kind == IRT_ZINT) { *out = c->z; return true; }   // a contract's exact integer
     bool uns = t && ((t->kind == IRT_INT && !t->is_signed) || t->kind == IRT_BOOL);
     *out = uns ? (__int128)c->i : (__int128)(int64_t)c->i;
     return true;
@@ -754,7 +755,11 @@ int main(int argc, char **argv) {
         if (!strcmp(argv[k], "--no-finder")) finder = false;
         if (!strcmp(argv[k], "--smt")) smt = true;
         if (!strcmp(argv[k], "--stats")) stats = true;
-        if (!strcmp(argv[k], "--check-hyps")) check = true;
+        // the run evaluates contracts as it goes (--check-contracts): a call whose `requires`
+        // fails stops there, so no fact licensed by that precondition is checked past it (a
+        // callee's claim proved under it, its return claim at the caller); and a contract's
+        // values are evaluable, not skipped as ghost
+        if (!strcmp(argv[k], "--check-hyps")) { check = true; ii_check_contracts = true; }
         if (!strcmp(argv[k], "--ranks")) ranks = true;
         if (!strcmp(argv[k], "--ranks-free")) ranks = ranks_free = true;
         if (!strcmp(argv[k], "--why")) why = true;

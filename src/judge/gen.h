@@ -412,19 +412,23 @@ static bool jg_structure(JG *g) {
 // A LOAD through a CHECKED variable index into a fixed array of at most JELEM_MAXN elements, each
 // a cell: the version each element has at the load, and the index. The value read is one of them,
 // the one the index names (jb_state's IR_LOAD row): the load runs only where its bounds hold.
+// A GHOST load through an UNCHECKED index (a contract's `a[i]`: evaluation is total, phase 3)
+// reads that element where the index is in range and a value nothing is known of where it is not
+// (`oob`: two more cases, i <= -1 and i >= n, the value free).
 enum { JELEM_MAXN = 16 };
-typedef struct JELoad { int32_t n; int32_t ver[JELEM_MAXN]; IrValue *ix; } JELoad;
+typedef struct JELoad { int32_t n; int32_t ver[JELEM_MAXN]; IrValue *ix; bool oob; } JELoad;
 static const IrType *jg_pointee(JG *g, int32_t id);
-static JELoad *jg_elem_load(JG *g, IrValue *a, const int32_t *o) {
+static JELoad *jg_elem_load(JG *g, IrValue *a, const int32_t *o, bool ghost) {
     IrInstr *d = g->def[a->id];
-    if (!d || d->op != IR_ELEM_PTR || d->n_operands < 2 || !d->operands[0] || d->unchecked || g->iunsafe[a->id]) return NULL;
+    bool oob = d && d->unchecked && d->ghost && ghost;           // a contract's read: total, the element or free
+    if (!d || d->op != IR_ELEM_PTR || d->n_operands < 2 || !d->operands[0] || ((d->unchecked || g->iunsafe[a->id]) && !oob)) return NULL;
     IrValue *base = d->operands[0];
-    if (base->id < 0 || base->id >= g->nv || g->aroot[base->id] < 0) return NULL;
+    if (base->id < 0 || base->id >= g->nv || g->aroot[base->id] < 0 || g->iunsafe[base->id]) return NULL;
     const IrType *t = jg_pointee(g, base->id);
     if (!t || t->kind != IRT_ARRAY || t->array_len < 1 || t->array_len > JELEM_MAXN) return NULL;
     JELoad *el = JG_NEW(g, JELoad, 1);
     if (!el) return NULL;
-    el->n = (int32_t)t->array_len; el->ix = d->operands[1];
+    el->n = (int32_t)t->array_len; el->ix = d->operands[1]; el->oob = oob;
     for (int32_t k = 0; k < el->n; k++) {
         char pth[256]; snprintf(pth, sizeof pth, "%s[%lld]", g->apath[base->id], (long long)k);
         int32_t c = -1;
@@ -749,6 +753,15 @@ static bool jg_syn_array(JG *g, IrInstr *i) {
            t->array_len <= JELEM_MAXN && jg_is_int(t->elem);
 }
 enum { JELEM_BIG = 1 << 30 };
+// ...and a FIELD of a local root that is such an array (`b.arr` of `b = B([1, 2, 3, 4], 2)`): an
+// address of it, its root a local slot, its elements cells the same way (jg_cells)
+static bool jg_syn_field(JG *g, IrInstr *i) {
+    if (i->op != IR_FIELD_PTR || !i->result || i->result->id < 0 || i->result->id >= g->nv) return false;
+    int32_t id = i->result->id, r = g->aroot[id];
+    if (r < 0 || !g->def[r] || g->def[r]->op != IR_ALLOCA || !g->apath[id] || g->apath[id][0] != '.') return false;
+    const IrType *t = jg_pointee(g, id);
+    return t && t->kind == IRT_ARRAY && t->array_len >= 1 && t->array_len <= JELEM_MAXN && jg_is_int(t->elem);
+}
 // For a run-time reading only (vkey, voff): an element cell named by an address, `a[k]` of a fixed
 // integer array that is an ALLOCA, k constant. The harness reads it from the array's own address and
 // k, as an element no address names (csyn): the address value itself may be made only later in the
@@ -948,6 +961,7 @@ static bool jg_cells(JG *g) {
     for (int32_t r = 0; r < g->nrpo; r++)
         for (IrInstr *i = g->blk[g->rpo[r]]->instrs; i; i = i->next)
             if (jg_syn_array(g, i)) nsyn += (int32_t)i->aux.alloca_ty->array_len;
+            else if (jg_syn_field(g, i)) nsyn += (int32_t)jg_pointee(g, i->result->id)->array_len;
             else if (jg_big_array(g, i)) nsyn++;                       // C.7: its max cell
     for (IrParam *p = f->params; p; p = p->next)               // ...and the handed fields below, at most
         if (jg_handed_struct(g, p->value)) nsyn += p->value->type->elem->n_fields;
@@ -1035,6 +1049,26 @@ static bool jg_cells(JG *g) {
                 strcpy(ps, pth); strcpy(s2, nm);
                 g->cellv[c] = i->result; g->croot[c] = id; g->cpath[c] = ps; g->cty[c] = i->aux.alloca_ty->elem; g->cname[c] = s2;
                 g->csyn[c] = 1; g->coff[c] = k;
+            }
+        }
+    for (int32_t r = 0; r < g->nrpo; r++)                       // ...and those of a local's array field
+        for (IrInstr *i = g->blk[g->rpo[r]]->instrs; i; i = i->next) {
+            if (!jg_syn_field(g, i)) continue;
+            int32_t id = i->result->id, root = g->aroot[id];
+            const IrType *t = jg_pointee(g, id);
+            for (int32_t k = 0; k < (int32_t)t->array_len; k++) {
+                char pth[256]; snprintf(pth, sizeof pth, "%s[%lld]", g->apath[id], (long long)k);
+                bool have = false;
+                for (int32_t c2 = 0; c2 < g->ncells && !have; c2++) have = g->croot[c2] == root && !strcmp(g->cpath[c2], pth);
+                if (have) continue;
+                int32_t c = g->ncells++;
+                char *ps = JG_NEW(g, char, strlen(pth) + 1), nm[300];
+                snprintf(nm, sizeof nm, "%%s%lld%s", (long long)root, pth);
+                char *s2 = JG_NEW(g, char, strlen(nm) + 1);
+                if (!ps || !s2) return jg_fail(g, "out of memory");
+                strcpy(ps, pth); strcpy(s2, nm);
+                g->cellv[c] = i->result; g->croot[c] = root; g->cpath[c] = ps; g->cty[c] = t->elem; g->cname[c] = s2;
+                g->csyn[c] = 1; g->coff[c] = k;                 // the field decays to element 0 (interp.h)
             }
         }
     for (int32_t r = 0; r < g->nrpo; r++)                       // C.7: a large array's max cell
@@ -1137,7 +1171,7 @@ static bool jg_cells(JG *g) {
                 continue;
             }
             if (i->op == IR_LOAD && i->result && a && a->id >= 0 && a->id < g->nv && g->iroot[a->id] >= 0 && jg_is_int(i->result->type)) {
-                JELoad *el = jg_elem_load(g, a, o);
+                JELoad *el = jg_elem_load(g, a, o, i->ghost);
                 if (el && !g->eload) {
                     if (!(g->eload = JG_NEW(g, JELoad *, g->nv))) return jg_fail(g, "out of memory");
                     for (int32_t v = 0; v < g->nv; v++) g->eload[v] = NULL;
@@ -4022,8 +4056,15 @@ static void jb_state(JB *B, int32_t x) {
             int32_t xi = jb_val(B, el->ix);
             JHyp *h = jb_hyp(B, jb_str(B, "def %%v%lld element", id, 0, 0));
             if (!h) break;
-            h->disj = true; h->ndis = el->n;
-            if (!(h->dis = JG_NEW(g, JConj, el->n))) { B->fail = true; break; }
+            h->disj = true; h->ndis = el->n + (el->oob ? 2 : 0);
+            if (!(h->dis = JG_NEW(g, JConj, h->ndis))) { B->fail = true; break; }
+            for (int32_t q = 0; q < 2 && el->oob && !B->fail; q++) {   // outside: i <= -1, or i >= n
+                JConj *cj = &h->dis[el->n + q];
+                cj->nc = 1;
+                if (!(cj->c = JG_NEW(g, JCons, 1))) { B->fail = true; break; }
+                JLT u[1]; u[0].var = xi; u[0].c = q ? -1 : 1;
+                jb_cons(B, u, 1, J_LE, q ? -(__int128)el->n : -1, &cj->c[0]);
+            }
             for (int32_t k = 0; k < el->n && !B->fail; k++) {
                 JConj *cj = &h->dis[k];
                 cj->nc = 2;

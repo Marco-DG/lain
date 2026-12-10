@@ -103,6 +103,12 @@ at=nonnull 4
 at=pure 2
 ty=Cursor struct
 ty=Slice_u8 scalar
+### tests/contracts/index_field_element_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=B struct
 ### tests/contracts/invariant_total_pass.ln
 rc=0
 out=8589934597

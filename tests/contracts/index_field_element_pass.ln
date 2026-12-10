@@ -1,0 +1,21 @@
+// A contract reads an array field at an index read from another field: `b.arr[b.n] != 0` at
+// get(b), b = B([1, 2, 3, 4], 2). The field's elements had no cells (only a whole local array's
+// did), so the element `b.arr[b.n]` read was unknown and the call was E012 (MCW's pf1 probe i4),
+// though `b.arr[2] != 0` and `b.n == 2` each proved. The refusing twin is
+// index_field_element_fail.ln.
+type B {
+    arr u8[4]
+    n usize < 4
+}
+
+func get(b B) u8
+    requires b.arr[b.n] != 0
+{
+    return 200 / b.arr[b.n]
+}
+
+func main() i32 {
+    b = B([1, 2, 3, 4], 2)
+    if get(b) != 66 { return 1 }
+    return 0
+}
