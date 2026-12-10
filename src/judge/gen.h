@@ -5444,6 +5444,102 @@ static bool jgk_ne(JB *B, IrInstr *at, void *arg, JCons *goal) {
     t[0].var = jb_val(B, a->v); t[0].c = 1;
     return jb_cons(B, t, 1, J_NE, a->ne, goal);
 }
+// A WIDE integer (IRT_INT of 65 .. 128 bits, Phase 7; src/ir/wide.h keeps one inside its defining
+// block, made by CAST, CONST or + - *, read by + - *, ICMP or CAST). jg_range refuses its type, so
+// no reader states a range of it; jg_wide_owe owes its checked arithmetic and casts. Its static
+// range is a sign and a magnitude below 2^128 (an unsigned 128-bit type's top does not fit an
+// __int128), from CONST (its int64 imm), a value of at most 64 bits (jg_static_range), CAST and
+// checked + - * (each traps outside its type, so its range is clipped to it); else unknown.
+typedef struct { bool neg; unsigned __int128 m; } JWide;      // (-1)^neg * m
+typedef struct { JWide lo, hi; } JWRange;
+static bool jg_is_wide(const IrType *t) { return t && t->kind == IRT_INT && t->bits > 64; }
+static JWide jw_of(__int128 v) { JWide w; w.neg = v < 0; w.m = v < 0 ? (unsigned __int128)0 - (unsigned __int128)v : (unsigned __int128)v; return w; }
+static int jw_cmp(JWide a, JWide b) {
+    bool an = a.neg && a.m, bn = b.neg && b.m;
+    if (an != bn) return an ? -1 : 1;
+    int c = a.m < b.m ? -1 : a.m > b.m;
+    return an ? -c : c;
+}
+static bool jw_add(JWide a, JWide b, JWide *r) {               // false past 2^128 - 1
+    if (a.neg == b.neg) { r->neg = a.neg; r->m = a.m + b.m; return r->m >= a.m; }
+    if (a.m >= b.m) { r->neg = a.neg; r->m = a.m - b.m; } else { r->neg = b.neg; r->m = b.m - a.m; }
+    return true;
+}
+static bool jw_mul(JWide a, JWide b, JWide *r) {
+    if (a.m && b.m > ~(unsigned __int128)0 / a.m) return false;
+    r->neg = a.neg != b.neg; r->m = a.m * b.m; return true;
+}
+static bool jw_type(const IrType *t, JWRange *r) {             // an integer type's range, 1 .. 128 bits
+    if (!t || t->kind != IRT_INT || t->bits < 1 || t->bits > 128) return false;
+    unsigned __int128 h = (unsigned __int128)1 << (t->bits - 1);
+    if (t->is_signed) { r->lo.neg = true; r->lo.m = h; r->hi.neg = false; r->hi.m = h - 1; }
+    else { r->lo.neg = false; r->lo.m = 0; r->hi.neg = false; r->hi.m = h + (h - 1); }
+    return true;
+}
+// The corners of op over a and b (b unread for NEG), unclipped; false where one passes 2^128.
+static bool jw_corners(IrOp op, const JWRange *a, const JWRange *b, JWRange *r) {
+    JWide c[4]; int n = 0;
+    if (op == IR_NEG) { c[0] = a->hi; c[0].neg = !c[0].neg; c[1] = a->lo; c[1].neg = !c[1].neg; n = 2; }
+    else {
+        JWide bl = b->lo, bh = b->hi;
+        if (op == IR_SUB) { JWide t = bl; bl = bh; bh = t; bl.neg = !bl.neg; bh.neg = !bh.neg; }
+        if (op == IR_MUL) {
+            const JWide *x[2] = { &a->lo, &a->hi }, *y[2] = { &b->lo, &b->hi };
+            for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) if (!jw_mul(*x[i], *y[j], &c[n++])) return false;
+        } else if (!jw_add(a->lo, bl, &c[n++]) || !jw_add(a->hi, bh, &c[n++])) return false;
+    }
+    r->lo = r->hi = c[0];
+    for (int i = 1; i < n; i++) { if (jw_cmp(c[i], r->lo) < 0) r->lo = c[i]; if (jw_cmp(c[i], r->hi) > 0) r->hi = c[i]; }
+    return true;
+}
+static bool jw_inside(const JWRange *a, const JWRange *t) { return jw_cmp(a->lo, t->lo) >= 0 && jw_cmp(a->hi, t->hi) <= 0; }
+static bool jg_wide_range(JG *g, IrValue *v, JWRange *r, int depth) {
+    __int128 c; JRange s;
+    if (!v || !v->type || v->type->kind != IRT_INT) return false;
+    if (jg_const_of(g, v, &c)) { r->lo = r->hi = jw_of(c); return true; }
+    if (!jg_is_wide(v->type)) {
+        if (!jg_static_range(g, v, &s, 0)) return false;
+        r->lo = jw_of(s.lo); r->hi = jw_of(s.hi); return true;
+    }
+    IrInstr *d = v->id >= 0 && v->id < g->nv ? g->def[v->id] : NULL;
+    JWRange t, a, b;
+    if (!d || depth > 8 || !jw_type(v->type, &t) || d->wrap != IR_WRAP_CHECK || d->unchecked) return false;
+    if (d->op == IR_CAST) { if (d->n_operands < 1 || !jg_wide_range(g, d->operands[0], &a, depth + 1)) return false; *r = a; }
+    else if (d->op == IR_ADD || d->op == IR_SUB || d->op == IR_MUL || d->op == IR_NEG) {
+        if (d->n_operands < (d->op == IR_NEG ? 1 : 2) || !jg_wide_range(g, d->operands[0], &a, depth + 1) ||
+            (d->op != IR_NEG && !jg_wide_range(g, d->operands[1], &b, depth + 1)) || !jw_corners(d->op, &a, &b, r)) return false;
+    } else return false;
+    if (jw_cmp(r->lo, t.lo) < 0) r->lo = t.lo;                  // it traps outside its type
+    if (jw_cmp(r->hi, t.hi) > 0) r->hi = t.hi;
+    return jw_cmp(r->lo, r->hi) <= 0;
+}
+// A checked + - * or unary - with a wide result, or a checked CAST into a wide type: owed exactly
+// where static ranges decide it, fail closed elsewhere (R1). The operands' corners inside the type
+// owe nothing (u64 * u64 in a u128 never leaves it); corners past it, or an operand whose range is
+// unknown, an outside. A cast from at most 64 bits into a wide type can leave it only below (a
+// negative value into an unsigned type): `narrow.lo` against 0, a VC like any other.
+static bool jg_wide_owe(JG *g, JObls *L, IrInstr *i, int32_t blk, int32_t idx) {
+    JWRange t, a, b, r;
+    if (!jw_type(i->result->type, &t)) return jg_outside(g, L, i, blk, idx, "narrow.lo", "a wide integer of more than 128 bits");
+    if (i->op == IR_CAST) {
+        IrValue *o = i->operands[0];
+        if (!jg_is_wide(o->type) && o->type->kind == IRT_INT && !i->result->type->is_signed && o->type->is_signed) {
+            JRange s;
+            if (jg_static_range(g, o, &s, 0) && s.lo >= 0) return true;
+            JNarrowArg lo = { 0, false, o };
+            return jg_goal(g, L, i, blk, idx, -1, "narrow.lo", 0, jgk_narrow, &lo);
+        }
+        if (!jg_is_wide(o->type) && jg_is_int(o->type)) return true;   // [-2^63, 2^64 - 1] fits 65 bits
+        if (!jg_wide_range(g, o, &r, 0)) return jg_outside(g, L, i, blk, idx, "narrow.lo", "a cast of a wide integer whose range the generator does not know");
+    } else {
+        if (i->n_operands < (i->op == IR_NEG ? 1 : 2) || !jg_wide_range(g, i->operands[0], &a, 0) ||
+            (i->op != IR_NEG && !jg_wide_range(g, i->operands[1], &b, 0)))
+            return jg_outside(g, L, i, blk, idx, "narrow.lo", "wide arithmetic over an operand whose range the generator does not know");
+        if (!jw_corners(i->op, &a, &b, &r)) return jg_outside(g, L, i, blk, idx, "narrow.lo", "wide arithmetic whose corners pass 2^128");
+    }
+    if (jw_inside(&r, &t)) return true;
+    return jg_outside(g, L, i, blk, idx, jw_cmp(r.lo, t.lo) < 0 ? "narrow.lo" : "narrow.hi", "a wide value whose static range may leave its type");
+}
 // P2.3's LANDING: value v meets a slot of integer type `dt` (a store, a struct field, a sum
 // payload, a call argument, the result), owed as the interpreter checks it (ii_land,
 // ii_land_refined) and VRA proves it (vra_check_narrow): the slot's range, refinement included,
@@ -5455,6 +5551,8 @@ static bool jgk_ne(JB *B, IrInstr *at, void *arg, JCons *goal) {
 // past it has the value in range.
 static bool jg_land(JG *g, JObls *L, IrInstr *at, int32_t blk, int32_t idx, IrValue *v, const IrType *dt, int ord) {
     if (!v || !v->type || v->type->kind != IRT_INT || !dt || dt->kind != IRT_INT) return true;
+    if (jg_is_wide(v->type) || jg_is_wide(dt))                // src/ir/wide.h lands none: fail closed
+        return jg_outside_n(g, L, at, blk, idx, "narrow.lo", "a wide integer meets a slot", ord);
     JRange vr, dr;
     if (!jg_range(v->type, &vr) || !jg_range(dt, &dr)) return true;
     if (vr.lo < dr.lo) {
@@ -5557,7 +5655,7 @@ typedef struct { bool lo, hi, min, ypos; __int128 rlo, rhi, mval; } JDivOwe;
 static bool jg_div_result(const IrInstr *i, JDivOwe *d) {
     const IrType *xt = i->operands[0]->type, *yt = i->operands[1]->type;
     const IrType *rt = i->result ? i->result->type : NULL;
-    if (!rt || rt->kind != IRT_INT || rt->bits < 1 || rt->bits > 64) return false;
+    if (!rt || rt->kind != IRT_INT || rt->bits < 1 || rt->bits > 64 || jg_is_wide(xt) || jg_is_wide(yt)) return false;
     __int128 xlo = jg_width_lo(xt), xhi = jg_width_hi(xt), ylo = jg_width_lo(yt);
     d->rlo = jg_width_lo(rt); d->rhi = jg_width_hi(rt);
     d->lo = xlo < d->rlo; d->hi = xhi > d->rhi; d->min = false; d->ypos = false; d->mval = 0;
@@ -5642,7 +5740,7 @@ static bool jg_obligations(JG *g, JObls *L) {
                     if (!jg_goal(g, L, i, b->id, k, -1, "divzero", 0, jgk_divzero, NULL)) return false;
                     if (i->wrap != IR_WRAP_CHECK) break;             // `/%` and `/|` define the result
                     JDivOwe dw;
-                    if (!jg_div_result(i, &dw)) { if (!jg_outside(g, L, i, b->id, k, "divovf", "a division whose result is not an integer of at most 64 bits")) return false; break; }
+                    if (!jg_div_result(i, &dw)) { if (!jg_outside(g, L, i, b->id, k, "divovf", "a division whose result or operands are not integers of at most 64 bits")) return false; break; }
                     if (dw.min && !jg_goal(g, L, i, b->id, k, -1, "divovf", 0, jgk_divovf, &dw.mval)) return false;
                     JNarrowArg dl = { dw.rlo, false, i->operands[0] }, dh = { dw.rhi, true, i->operands[0] };
                     if (dw.lo && !jg_goal(g, L, i, b->id, k, -1, "divovf", 1, jgk_narrow, &dl)) return false;
@@ -5653,6 +5751,7 @@ static bool jg_obligations(JG *g, JObls *L) {
                 }
                 case IR_ADD: case IR_SUB: case IR_MUL: case IR_NEG: {
                     if (i->wrap != IR_WRAP_CHECK || i->unchecked || !i->result || !jg_is_int(i->result->type)) break;
+                    if (jg_is_wide(i->result->type)) { if (!jg_wide_owe(g, L, i, b->id, k)) return false; break; }
                     JRange rr;
                     if (!jg_range(i->result->type, &rr)) break;
                     if (i->op == IR_MUL) {
@@ -5687,6 +5786,7 @@ static bool jg_obligations(JG *g, JObls *L) {
                         if (!jg_goal(g, L, i, b->id, k, -1, "narrow.hi", 0, jgk_f2i, &fhi)) return false;
                         break;
                     }
+                    if (jg_is_wide(i->result->type)) { if (!jg_wide_owe(g, L, i, b->id, k)) return false; break; }
                     if (!jg_range(i->result->type, &rr)) break;
                     JNarrowArg lo = { rr.lo, false, i->operands[0] }, hi = { rr.hi, true, i->operands[0] };
                     if (!jg_goal(g, L, i, b->id, k, -1, "narrow.lo", 0, jgk_narrow, &lo)) return false;

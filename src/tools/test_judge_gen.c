@@ -5828,6 +5828,59 @@ int main(void) {
     }
     printf("  a ghost through a join (one expansion per arm) and entered as c*v\n");
 
+    // 100. WIDE integers (Phase 7, 65 .. 128 bits): a checked + - * with a wide result, or a checked
+    // cast into a wide type, owes nothing where the operands' static ranges keep it in its type, an
+    // outside where they may leave it or are unknown; a cast from a signed value into an unsigned
+    // wide type owes narrow.lo; a narrowing out of a wide value owes narrow.lo and narrow.hi; a
+    // division over a wide operand and a wide landing are outside.
+    {   IrType *u128 = ir_type_int(&A, 128, false), *i128 = ir_type_int(&A, 128, true);
+        for (int c = 0; c < 8; c++) {
+            IrFunc *f = ir_func_new(&A, nm("w100"), u64t, IR_FUNC_PURE);
+            bool sg = c == 1 || c == 2 || c == 3;
+            IrValue *x = ir_add_param(f, sg || c == 5 ? i64t : u64t, nm("x")), *y = ir_add_param(f, sg ? i64t : u64t, nm("y"));
+            IrBlock *b0 = f->entry; IrType *W = sg ? i128 : u128;
+            IrValue *X = ir_new_value(f, W), *Y = ir_new_value(f, W);
+            IrValue *src[2] = { x, y }, *dst[2] = { X, Y };
+            for (int k = 0; k < 2; k++) {
+                IrInstr *ins = ir_instr(f, IR_CAST, W, 1); ins->result = dst[k]; ins->operands[0] = src[k]; ir_emit(b0, ins);
+            }
+            IrValue *P = ir_binop(f, b0, IR_MUL, X, Y, W), *r = P;   // c 0: u64 * u64 in u128; c 1: i64 * i64 in i128
+            if (c == 2) r = ir_binop(f, b0, IR_MUL, P, X, W);         // a product of three: its corners pass 2^128
+            if (c == 3) r = ir_binop(f, b0, IR_ADD, P, P, W);         // 2 * 2^126: past i128's top
+            if (c == 4) r = ir_binop(f, b0, IR_SUB, P, X, W);         // below 0 in a u128
+            if (c == 6) r = ir_binop(f, b0, IR_UDIV, P, X, W);        // a division over a wide value
+            IrValue *n = ir_new_value(f, u64t);
+            {   IrInstr *ins = ir_instr(f, IR_CAST, u64t, 1); ins->result = n; ins->operands[0] = r; ir_emit(b0, ins); }
+            ir_set_ret(b0, c == 7 ? P : n);                           // c 7: a wide value returned
+            ir_finalize_cfg(f);
+            char why[200] = "", *ids = gen_ids(f, why);
+            char *txt = gen_with(f, NULL, 0, JGEN_ALL, why);
+            char key[64]; int pi = idx_of(b0, P), ri = idx_of(b0, r), ni = idx_of(b0, n);
+            snprintf(key, sizeof key, "bb%d.%d narrow", b0->id, pi);
+            bool mul_owes = ids && strstr(ids, key);
+            snprintf(key, sizeof key, "bb%d.%d narrow.lo 0 outside", b0->id, ri);
+            bool r_out_lo = ids && strstr(ids, key);
+            snprintf(key, sizeof key, "bb%d.%d narrow.hi 0 outside", b0->id, ri);
+            bool r_out_hi = ids && strstr(ids, key);
+            snprintf(key, sizeof key, "bb%d.%d narrow.hi 0\n", b0->id, ni);
+            bool narrow = ids && strstr(ids, key);
+            snprintf(key, sizeof key, "bb%d.0 narrow.lo 0\n", b0->id);
+            bool cast_lo = ids && strstr(ids, key);
+            int nout = ids ? count(ids, "outside") : -1;
+            bool good = ids && txt;
+            if (c == 0 || c == 1) good = good && !mul_owes && narrow && nout == 0 && !cast_lo;
+            if (c == 2) good = good && !mul_owes && r_out_lo && nout == 1 && txt && strstr(txt, "outside wide arithmetic whose corners pass 2^128");
+            if (c == 3) good = good && r_out_hi && nout == 1 && txt && strstr(txt, "outside a wide value whose static range may leave its type");
+            if (c == 4) good = good && r_out_lo && nout == 1;
+            if (c == 5) good = good && cast_lo && nout == 0;          // i64 x into a u128: x >= 0 owed
+            if (c == 6) good = good && txt && strstr(txt, "outside a division whose result or operands are not integers of at most 64 bits");
+            if (c == 7) good = good && txt && strstr(txt, "outside a wide integer meets a slot");
+            CHECK(good, "100 case %d: wide arithmetic owed as its static ranges decide (%s):\n%s\n%s", c, why, ids ? ids : "", txt ? txt : "");
+            free(ids); free(txt);
+        }
+    }
+    printf("  wide integers: arithmetic and casts owed by their static ranges, else outside\n");
+
     printf("%s\n", failures ? "test_judge_gen: FAILED" : "test_judge_gen: all passed");
     return failures ? 1 : 0;
 }
