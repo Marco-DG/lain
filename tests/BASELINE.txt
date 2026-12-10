@@ -88,6 +88,13 @@ at=const 4
 at=nonnull 2
 at=pure 2
 ty=Slice_u8 scalar
+### tests/contracts/exact_or_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
 ### tests/contracts/exact_window_cursor_pass.ln
 rc=0
 out=

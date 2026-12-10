@@ -1,0 +1,15 @@
+// EXPECT: [E012]
+// `i == a.len` is false at 7 == 3 in two ways, i above the length or below it, and its value 0
+// must state both: one case alone (i < a.len) contradicts 7 > 3, and a contradiction would prove
+// the call's requires, which neither side makes true.
+func pick(a u8[], i usize) u8
+    requires i == a.len or i < 2
+{
+    if i < a.len { return a[i] }
+    return 0
+}
+
+func main() i32 {
+    b u8[3] = [4, 5, 6]
+    return pick(b[0..3], 7) as i32
+}

@@ -4516,7 +4516,7 @@ static int jg_cond_value(JG *g, IrValue *cv) {
 static int jg_cond_ncases(JG *g, IrValue *cv, bool truth) {
     if (jg_cond_value(g, cv) >= 0) return 1;
     IrInstr *ic = jg_cond_cmp(g, cv);
-    if (!ic || ic->n_operands < 2 || !jg_is_int(ic->operands[0]->type) || !jg_is_int(ic->operands[1]->type)) return 1;
+    if (!ic || ic->n_operands < 2 || !jg_cmp_operands(ic)) return 1;
     int sk[2], ns = jg_cmp_split(g, ic, sk);
     if (ns < 0) return 1;
     if (ns > 0) return 1 << ns;
@@ -4570,8 +4570,7 @@ static void jb_cmp_def(JB *B, int32_t x, IrInstr *ic, int32_t id) {
     int k = jg_cond_value(g, ic->result);
     if (k >= 0) { jb_defk(B, x, NULL, 0, k, o); return; }
     int sk[2];
-    if (B->jS >= 0 || ic->n_operands < 2 || !jg_is_int(ic->operands[0]->type) || !jg_is_int(ic->operands[1]->type) ||
-        jg_cmp_split(g, ic, sk) < 0) return;
+    if (B->jS >= 0 || ic->n_operands < 2 || !jg_cmp_operands(ic) || jg_cmp_split(g, ic, sk) < 0) return;
     int32_t va = jb_val(B, ic->operands[0]), vb = jb_val(B, ic->operands[1]);
     JCons c[8][4]; int nc[8], nd = 0;                        // at most 2^2 cases a side, 3 conjuncts each
     for (int s = 1; s >= 0; s--)

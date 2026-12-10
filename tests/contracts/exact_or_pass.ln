@@ -1,0 +1,18 @@
+// A contract that is a disjunction of comparisons over the integers: `i >= a.len or i < 2` at
+// pick(b[0..3], 7) holds by its first side. Each side is a comparison's VALUE (an `or` reads two
+// bools), and the judge stated no value for a comparison of exact integers, so the call was E012
+// (MCW's pf1 probe i3c, without its index). The twins are exact_or_fail.ln and
+// exact_or_equality_fail.ln.
+func pick(a u8[], i usize) u8
+    requires i >= a.len or i < 2
+{
+    if i < a.len { return a[i] }
+    return 0
+}
+
+func main() i32 {
+    b u8[3] = [4, 5, 6]
+    if pick(b[0..3], 7) != 0 { return 1 }
+    if pick(b[0..3], 1) != 5 { return 2 }
+    return 0
+}
