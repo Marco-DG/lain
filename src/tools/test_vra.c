@@ -12,6 +12,7 @@
 #include "ir/ir.h"
 #include "ir/build.h"
 #include "analysis/vra.h"
+#include "ir/wide.h"
 #include <stdio.h>
 
 static Arena A;
@@ -529,8 +530,188 @@ static bool ret_narrowing_checked(bool wide) {
     vra_free(V); return res;
 }
 
+// ── WIDE VALUES (contracts plan, Phase 7) ─────────────────────────────────────────────────────
+// Hand-built, because no front end produces a value past 64 bits yet: these pin the VRA audit's
+// three fail-opens before sema's ceiling is raised (an i128 narrowing that owed nothing, a lookup
+// that fails before the check exists, u64's clamp carried into a wide copy), and the exactness
+// that makes the rule useful (u64 * u64 always fits u128). Each answer is a check's state at one
+// instruction: -1 no check there, 0 owed, 1 proven.
+static IrValue *wcast(IrFunc *f, IrBlock *b, IrValue *x, IrType *t, IrWrapMode wm) {
+    IrInstr *cv = ir_instr(f, IR_CAST, t, 1);
+    cv->operands[0] = x;
+    cv->aux.cast_kind = x->type->bits > t->bits ? IR_CAST_TRUNC : x->type->is_signed ? IR_CAST_SEXT : IR_CAST_ZEXT;
+    cv->wrap = wm;
+    ir_emit(b, cv);
+    return cv->result;
+}
+static void wide_expect(const char *what, bool holds) {
+    printf("  %-56s : %s\n", what, holds ? "holds" : "WRONG   <<< WRONG");
+    if (!holds) failures++;
+}
+static int check_at(Vra *V, VraCheckKind k, const IrInstr *at) {
+    for (int i = 0; i < V->nchecks; i++) if (V->checks[i].kind == k && V->checks[i].at == at) return V->checks[i].ok ? 1 : 0;
+    return -1;
+}
+static IrInstr *def_of(IrValue *v, IrBlock *b) {
+    for (IrInstr *i = b->instrs; i; i = i->next) if (i->result == v) return i;
+    return NULL;
+}
+// `(a as W) op (b as W)` on two parameters of type P, then `as T` (checked). which = 0: the
+// operation's own check; 1: the narrowing's.
+static int wide_op_then_narrow(IrType *P, IrType *Wt, IrOp op, IrType *T, int which) {
+    IrFunc *f = ir_func_new(&A, nm("w"), ir_type_int(&A,32,true), IR_FUNC_PROC);
+    IrValue *a = ir_add_param(f, P, nm("a")), *b = ir_add_param(f, P, nm("b"));
+    IrBlock *e = f->entry;
+    IrValue *wa = wcast(f, e, a, Wt, IR_WRAP_CHECK), *wb = wcast(f, e, b, Wt, IR_WRAP_CHECK);
+    IrValue *p = ir_binop(f, e, op, wa, wb, Wt);
+    IrValue *n = wcast(f, e, p, T, IR_WRAP_CHECK);
+    ir_set_ret(e, ir_const_int(f, e, 0, ir_type_int(&A,32,true))); (void)n;
+    ir_finalize_cfg(f);
+    Vra *V = vra_analyze(f);
+    int r = check_at(V, VRA_OVERFLOW, def_of(which ? n : p, e));
+    vra_free(V);
+    return r;
+}
+// A checked cast of a parameter of type P INTO the wide type Wt: owed where P has a value Wt lacks.
+static int widen_checked(IrType *P, IrType *Wt) {
+    IrFunc *f = ir_func_new(&A, nm("w"), ir_type_int(&A,32,true), IR_FUNC_PROC);
+    IrValue *x = ir_add_param(f, P, nm("x"));
+    IrBlock *e = f->entry;
+    IrValue *w = wcast(f, e, x, Wt, IR_WRAP_CHECK);
+    wcast(f, e, w, ir_type_int(&A,8,false), IR_WRAP_MODULAR);   // a use, as wide.h requires
+    ir_set_ret(e, ir_const_int(f, e, 0, ir_type_int(&A,32,true)));
+    ir_finalize_cfg(f);
+    Vra *V = vra_analyze(f); int r = check_at(V, VRA_OVERFLOW, def_of(w, e)); vra_free(V);
+    return r;
+}
+// `x as u128` for x of type P, narrowed back to T (checked): proven only if P's EXACT range fits T.
+static int widen_then_narrow(IrType *P, IrType *T) {
+    IrFunc *f = ir_func_new(&A, nm("w"), ir_type_int(&A,32,true), IR_FUNC_PROC);
+    IrValue *x = ir_add_param(f, P, nm("x"));
+    IrBlock *e = f->entry;
+    IrValue *w = wcast(f, e, x, ir_type_int(&A,128,false), IR_WRAP_CHECK);
+    IrValue *n = wcast(f, e, w, T, IR_WRAP_CHECK);
+    ir_set_ret(e, ir_const_int(f, e, 0, ir_type_int(&A,32,true)));
+    ir_finalize_cfg(f);
+    Vra *V = vra_analyze(f); int r = check_at(V, VRA_OVERFLOW, def_of(n, e)); vra_free(V);
+    return r;
+}
+// `x as u128` for x of type P, through a SIGNED i128, narrowed to T: the u64 escape ("hi ==
+// INT64_MAX may be larger") is keyed on an UNSIGNED type, so on an i128 copy of a u64 the clamp read
+// as a bound, and `u64 -> i128 -> i64` was "cannot lose": no check at all.
+static int widen_signed_then_narrow(IrType *P, IrType *T) {
+    IrFunc *f = ir_func_new(&A, nm("w"), ir_type_int(&A,32,true), IR_FUNC_PROC);
+    IrValue *x = ir_add_param(f, P, nm("x"));
+    IrBlock *e = f->entry;
+    IrValue *n = wcast(f, e, wcast(f, e, x, ir_type_int(&A,128,true), IR_WRAP_CHECK), T, IR_WRAP_CHECK);
+    ir_set_ret(e, ir_const_int(f, e, 0, ir_type_int(&A,32,true)));
+    ir_finalize_cfg(f);
+    Vra *V = vra_analyze(f); int r = check_at(V, VRA_OVERFLOW, def_of(n, e)); vra_free(V);
+    return r;
+}
+// `n = ((x as u128) * (x as u128)) as u16` on x u8, then `arr[n]` over arr i32[65026]: the
+// narrowing out of the wide value states n <= 65025 (a copy of a value the octagon does not track
+// would state nothing). Returns the index check's state.
+static int wide_narrowing_keeps_bounds(void) {
+    IrFunc *f = ir_func_new(&A, nm("w"), ir_type_int(&A,32,true), IR_FUNC_PROC);
+    IrType *u8 = ir_type_int(&A,8,false), *u16 = ir_type_int(&A,16,false), *u64 = ir_type_int(&A,64,false);
+    IrType *u128 = ir_type_int(&A,128,false), *i32 = ir_type_int(&A,32,true);
+    IrValue *x = ir_add_param(f, u8, nm("x"));
+    IrBlock *e = f->entry;
+    IrValue *w = wcast(f, e, x, u128, IR_WRAP_CHECK);
+    IrValue *n = wcast(f, e, ir_binop(f, e, IR_MUL, w, w, u128), u16, IR_WRAP_CHECK);
+    IrValue *arr = ir_alloca_array(f, e, arr_i32(65026));
+    IrValue *p = ir_elem_ptr(f, e, arr, wcast(f, e, n, u64, IR_WRAP_CHECK), i32);
+    ir_set_ret(e, ir_load(f, e, p, i32));
+    ir_finalize_cfg(f);
+    Vra *V = vra_analyze(f); int r = check_at(V, VRA_BOUNDS, def_of(p, e)); vra_free(V);
+    return r;
+}
+// `if (a as i128) <= i64::MAX { return 0 } else { arr[5] }` with a u64 and arr i32[1]: the else
+// arm runs at a = 2^63. Read as a copy of u64's clamp, `a as i128` was at most i64::MAX, the arm was
+// dead, and its out-of-bounds index recorded nothing. Returns the index check's state.
+static int wide_compare_keeps_arm_live(void) {
+    IrFunc *f = ir_func_new(&A, nm("w"), ir_type_int(&A,32,true), IR_FUNC_PROC);
+    IrType *u64 = ir_type_int(&A,64,false), *i128 = ir_type_int(&A,128,true), *i32 = ir_type_int(&A,32,true);
+    IrValue *a = ir_add_param(f, u64, nm("a"));
+    IrBlock *e = f->entry, *th = ir_new_block(f), *el = ir_new_block(f);
+    IrValue *w = wcast(f, e, a, i128, IR_WRAP_CHECK);
+    IrValue *c = ir_icmp(f, e, IR_CMP_SLE, w, ir_const_int(f, e, INT64_MAX, i128));
+    ir_set_br_cond(e, c, th, el);
+    ir_set_ret(th, ir_const_int(f, th, 0, i32));
+    IrValue *arr = ir_alloca_array(f, el, arr_i32(1));
+    IrValue *p = ir_elem_ptr(f, el, arr, ir_const_int(f, el, 5, u64), i32);
+    ir_set_ret(el, ir_load(f, el, p, i32));
+    ir_finalize_cfg(f);
+    Vra *V = vra_analyze(f); int r = check_at(V, VRA_BOUNDS, def_of(p, el)); vra_free(V);
+    return r;
+}
+// `r = ((a as u128) + 1) as% u64` then `100 / r`: r is 0 at a = 2^64 - 1. Read as a copy, r >= 1
+// and the division was proven. Returns the division check's state.
+static int wide_modular_cast_is_not_a_copy(void) {
+    IrFunc *f = ir_func_new(&A, nm("w"), ir_type_int(&A,64,false), IR_FUNC_PROC);
+    IrType *u64 = ir_type_int(&A,64,false), *u128 = ir_type_int(&A,128,false);
+    IrValue *a = ir_add_param(f, u64, nm("a"));
+    IrBlock *e = f->entry;
+    IrValue *w = ir_binop(f, e, IR_ADD, wcast(f, e, a, u128, IR_WRAP_CHECK), ir_const_int(f, e, 1, u128), u128);
+    IrValue *r = wcast(f, e, w, u64, IR_WRAP_MODULAR);
+    IrValue *q = ir_binop(f, e, IR_UDIV, ir_const_int(f, e, 100, u64), r, u64);
+    ir_set_ret(e, q);
+    ir_finalize_cfg(f);
+    Vra *V = vra_analyze(f); int k = check_at(V, VRA_DIVZERO, def_of(q, e)); vra_free(V);
+    return k;
+}
+// The shape ir/wide.h enforces: true where the verifier REFUSES the function.
+static bool wide_verify_refuses(int shape) {
+    IrType *u64 = ir_type_int(&A,64,false), *u128 = ir_type_int(&A,128,false), *i32 = ir_type_int(&A,32,true);
+    IrFunc *f = ir_func_new(&A, nm("w"), shape == 2 ? u128 : i32, IR_FUNC_PROC);
+    IrValue *a = ir_add_param(f, u64, nm("a"));
+    IrBlock *e = f->entry;
+    IrValue *w = wcast(f, e, a, u128, IR_WRAP_CHECK);
+    IrValue *p = ir_binop(f, e, IR_MUL, w, w, u128);
+    if (shape == 1) { IrValue *s = ir_alloca(f, e, u128); ir_store(f, e, s, p); }       // stored
+    if (shape == 3) {                                                                 // used in another block
+        IrBlock *nx = ir_new_block(f); ir_set_br(e, nx);
+        IrValue *n = wcast(f, nx, p, u64, IR_WRAP_CHECK); (void)n;
+        ir_set_ret(nx, ir_const_int(f, nx, 0, i32));
+    } else if (shape == 4) {                                                          // u128 constant below 0
+        ir_binop(f, e, IR_ADD, p, ir_const_int(f, e, -1, u128), u128);
+        ir_set_ret(e, ir_const_int(f, e, 0, i32));
+    } else if (shape == 2) ir_set_ret(e, p);                                          // returned
+    else { wcast(f, e, p, u64, IR_WRAP_CHECK); ir_set_ret(e, ir_const_int(f, e, 0, i32)); }   // 0: the good shape
+    ir_finalize_cfg(f);
+    return ir_wide_verify_module(f);
+}
+
 int main(void) {
     A = arena_new(memory_alloc, MEMORY_PAGE_MINIMUM_SIZE*256);
+    {   // WIDE VALUES (Phase 7): see wide_op_then_narrow and its neighbours
+        IrType *u8 = ir_type_int(&A,8,false), *u16 = ir_type_int(&A,16,false), *u64 = ir_type_int(&A,64,false);
+        IrType *i64 = ir_type_int(&A,64,true), *u128 = ir_type_int(&A,128,false), *i128 = ir_type_int(&A,128,true);
+        printf("  (the wide-shape verifier prints four 'internal error' lines on stderr here, on purpose)\n");
+        wide_expect("wide: u64*u64 in u128 cannot overflow", wide_op_then_narrow(u64,u128,IR_MUL,u64,0) == 1);
+        wide_expect("wide: ...and its narrowing to u64 is OWED", wide_op_then_narrow(u64,u128,IR_MUL,u64,1) == 0);
+        wide_expect("wide: u64*u64 in i128 may overflow (2^128 > i128)", wide_op_then_narrow(u64,i128,IR_MUL,u64,0) == 0);
+        wide_expect("wide: i64*i64 in i128 cannot overflow", wide_op_then_narrow(i64,i128,IR_MUL,i64,0) == 1);
+        wide_expect("wide: i128 -> i64 narrowing EXISTS and is owed", wide_op_then_narrow(i64,i128,IR_MUL,i64,1) == 0);
+        wide_expect("wide: u64-u64 in i128 -> u64 is owed", wide_op_then_narrow(u64,i128,IR_SUB,u64,1) == 0);
+        wide_expect("wide: u8*u8 in u128 -> u16 is proven (<= 65025)", wide_op_then_narrow(u8,u128,IR_MUL,u16,1) == 1);
+        wide_expect("wide: u8*u8 in u128 -> u8 is owed", wide_op_then_narrow(u8,u128,IR_MUL,u8,1) == 0);
+        wide_expect("wide: a checked i64 -> u128 is owed (a negative i64)", widen_checked(i64, u128) == 0);
+        wide_expect("wide: a checked u64 -> i128 owes nothing (it fits)",  widen_checked(u64, i128) == -1);
+        wide_expect("wide: u64 -> u128 -> u64 is proven (exact top)", widen_then_narrow(u64, u64) == 1);
+        wide_expect("wide: u64 -> u128 -> i64 is owed (2^64-1 > i64)", widen_then_narrow(u64, i64) == 0);
+        wide_expect("wide: u64 -> i128 -> i64 EXISTS and is owed",        widen_signed_then_narrow(u64, i64) == 0);
+        wide_expect("wide: u64 -> i128 -> u64 is proven",                 widen_signed_then_narrow(u64, u64) == 1);
+        wide_expect("wide: a checked narrowing out of it keeps its bounds", wide_narrowing_keeps_bounds() == 1);
+        wide_expect("wide: (a as i128) <= i64::MAX keeps its else arm", wide_compare_keeps_arm_live() == 0);
+        wide_expect("wide: `as%` out of a wide value is not a copy", wide_modular_cast_is_not_a_copy() == 0);
+        wide_expect("wide: the verifier accepts the expression shape", !wide_verify_refuses(0));
+        wide_expect("wide: the verifier refuses a stored wide value", wide_verify_refuses(1));
+        wide_expect("wide: the verifier refuses a returned wide value", wide_verify_refuses(2));
+        wide_expect("wide: the verifier refuses a use in another block", wide_verify_refuses(3));
+        wide_expect("wide: the verifier refuses a u128 constant below 0", wide_verify_refuses(4));
+    }
     vra_expect("ret of a 48-bit value from `-> i16` must NOT prove",
                ret_narrowing_checked(true),  false);
     vra_expect("ret of an i16 from `-> i16` is no narrowing",

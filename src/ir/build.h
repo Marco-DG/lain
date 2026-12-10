@@ -39,6 +39,11 @@ bool irtype_int_range(const IrType *t, int64_t *lo, int64_t *hi) {
     if (t->kind == IRT_BOOL) { *lo = 0; *hi = 1; return true; }
     if (t->kind != IRT_INT)  return false;
     int b = t->bits;
+    // ★ A WIDE TYPE HAS NO RANGE HERE. The answer is int64, and for a type past 64 bits every
+    // int64 pair is a false bound: i128 read as [INT64_MIN, INT64_MAX] made `x as i64` "cannot
+    // lose" and its narrowing owe nothing (the plan's VRA audit). The u64 clamp below is read as
+    // "may be larger" at every site that meets it; nothing reads a wide clamp that way.
+    if (b > 64) return false;
     if (t->is_signed) {
         if (b >= 64) { *lo = INT64_MIN;             *hi = INT64_MAX; }
         else         { *lo = -(1LL << (b - 1));     *hi = (1LL << (b - 1)) - 1; }

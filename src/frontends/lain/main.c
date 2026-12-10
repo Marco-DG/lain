@@ -23,6 +23,7 @@
 #include "analysis/report.h"
 #include "ir/emit_c.h"
 #include "ir/ghost.h"
+#include "ir/wide.h"
 #include "ir/interp.h"   // --interpret: the IR's semantics, executable (DECIDE-W step 1)
 #include "analysis/judge_shadow.h"   // --judge=shadow: the proof engine's judge beside VRA (PE.6)
 #include "analysis/judge_authority.h"   // --judge=authority: the judge decides (PE.10)
@@ -255,6 +256,7 @@ int main(int argc, char **argv) {
         IrFunc *mod = ir_lower_module(program, &ir_arena);
         ir_mod = mod;
         if (ir_ghost_verify_module(mod)) { sema_destroy(); return 70; }   // contracts: non-interference
+        if (ir_wide_verify_module(mod))  { sema_destroy(); return 70; }   // Phase 7: a wide value stays in its expression
         // How each sum is represented, from the one decision (layout.h), before any analysis:
         // a `T | markers` union that would need a tag is refused here (E064).
         if (ir_emit_layout_report(mod, &ir_arena, args.dump_niche, args.filename)) { sema_destroy(); return 1; }

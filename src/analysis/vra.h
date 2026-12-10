@@ -180,6 +180,10 @@ typedef struct {
     int64_t  line, col;
 } VraCheck;
 
+// A wide value's exact bounds (Phase 7; see "WIDE VALUES" below): sign and magnitude, so that
+// u128's top, 2^128 - 1, is a bound like any other.
+typedef struct { bool neg; unsigned __int128 mag; } VraZ;
+typedef struct { bool set; VraZ lo, hi; } VraWide;
 typedef struct {
     IrFunc  *f;
     int      nvar;      // = next_value_id
@@ -197,6 +201,7 @@ typedef struct {
     int     *defblk;    // defblk[val id] = id of the block defining it (-1 = param)
     int     *ipos;      // ipos[val id] = position of its defining instruction in that block
     int64_t *cval; bool *cknown;   // constant values (from IR_CONST)
+    VraWide *wide;     // wide[val id] = a WIDE value's exact bounds, from its definition (vra_wide_def)
     bool    *modwrap;  // a MODULAR +,−,× that MAY wrap: its ℤ reading is false (vra_zexact)
     int     *slicelen;  // slice value id → its canonical length var (−1 = none)
     int     *cellcanon; // value id → canonical id of the PLACE it names (field_ptr aliasing)
@@ -1103,6 +1108,154 @@ static void vra_interval(Vra *V, const Octagon *W, int id,
     oct_interval(W, id, lo, hl, hi, hh);
 }
 
+static bool vra_bound_fits(int64_t c);                                         // fwd
+// ── WIDE VALUES (contracts plan, Phase 7) ────────────────────────────────────────────────────
+// `+ - *` are exact up to 128 bits, and a value past 64 bits is carried HERE, not in the octagon.
+// The octagon never packs one (an unmapped dimension is TOP and absorbs every write), and its type
+// has no int64 range (irtype_int_range): every int64 pair is a false bound for it, which is the
+// audit's three fail-opens (a clamp read as "cannot lose", a lookup that fails before the check is
+// created, a widening copy that carries u64's clamp as a bound). ir/wide.h keeps a wide value inside
+// the expression that computes it, so only its own transfer, the IR_CAST transfer out of it, and
+// the overflow and narrowing checks read it: they read these exact bounds and nothing else.
+//
+// A bound is SIGN AND MAGNITUDE, because u128's top, 2^128 - 1, is past __int128. An operation
+// whose bound would pass 2^128 - 1 in magnitude gives no bound, and its value is then anywhere in
+// its type.
+typedef unsigned __int128 vra_u128;
+static VraZ vz_of(__int128 v) {
+    VraZ z; z.neg = v < 0; z.mag = v < 0 ? (vra_u128)0 - (vra_u128)v : (vra_u128)v; return z;
+}
+static VraZ vz_u(vra_u128 m) { VraZ z; z.neg = false; z.mag = m; return z; }
+static VraZ vz_neg(VraZ a) { a.neg = a.mag ? !a.neg : false; return a; }
+static int vz_cmp(VraZ a, VraZ b) {
+    if (!a.mag) a.neg = false;
+    if (!b.mag) b.neg = false;
+    if (a.neg != b.neg) return a.neg ? -1 : 1;
+    if (a.mag == b.mag) return 0;
+    return ((a.mag < b.mag) != a.neg) ? -1 : 1;
+}
+static bool vz_add(VraZ a, VraZ b, VraZ *r) {
+    if (a.neg == b.neg) { r->neg = a.neg; if (__builtin_add_overflow(a.mag, b.mag, &r->mag)) return false; }
+    else if (a.mag >= b.mag) { r->neg = a.neg; r->mag = a.mag - b.mag; }
+    else { r->neg = b.neg; r->mag = b.mag - a.mag; }
+    if (!r->mag) r->neg = false;
+    return true;
+}
+static bool vz_mul(VraZ a, VraZ b, VraZ *r) {
+    r->neg = a.neg != b.neg;
+    if (__builtin_mul_overflow(a.mag, b.mag, &r->mag)) return false;
+    if (!r->mag) r->neg = false;
+    return true;
+}
+// [lo, hi] of `a op b` from the operands' bounds, exactly; false when a bound passes 2^128 - 1.
+static bool vz_op(IrOp op, VraZ al, VraZ ah, VraZ bl, VraZ bh, VraZ *lo, VraZ *hi) {
+    if (op == IR_ADD) return vz_add(al, bl, lo) && vz_add(ah, bh, hi);
+    if (op == IR_SUB) return vz_add(al, vz_neg(bh), lo) && vz_add(ah, vz_neg(bl), hi);
+    if (op != IR_MUL) return false;
+    VraZ p[4];
+    if (!vz_mul(al, bl, &p[0]) || !vz_mul(al, bh, &p[1]) || !vz_mul(ah, bl, &p[2]) || !vz_mul(ah, bh, &p[3]))
+        return false;
+    *lo = *hi = p[0];
+    for (int k = 1; k < 4; k++) {
+        if (vz_cmp(p[k], *lo) < 0) *lo = p[k];
+        if (vz_cmp(p[k], *hi) > 0) *hi = p[k];
+    }
+    return true;
+}
+static bool vz_to_i64(VraZ z, int64_t *out) {
+    if (!z.neg && z.mag <= (vra_u128)INT64_MAX) { *out = (int64_t)z.mag; return true; }
+    if (z.neg && z.mag <= (vra_u128)1 << 63) { *out = (int64_t)(-(__int128)z.mag); return true; }
+    return false;
+}
+// T's exact range for any integer width 1..128, before its refinement (which only narrows it).
+static bool vz_type_range(const IrType *t, VraZ *lo, VraZ *hi) {
+    if (!t || t->kind != IRT_INT || t->bits < 1 || t->bits > 128) return false;
+    int n = t->bits;
+    if (t->is_signed) { lo->neg = true; lo->mag = (vra_u128)1 << (n - 1); *hi = vz_u(((vra_u128)1 << (n - 1)) - 1); }
+    else { *lo = vz_u(0); *hi = vz_u(n == 128 ? ~(vra_u128)0 : ((vra_u128)1 << n) - 1); }
+    return true;
+}
+// ...and a TARGET's range, its refinement included. A wide target has none to include (no wide
+// type can be named, wide.h); one with a refinement would be refused here rather than guessed.
+static bool vz_target_range(const IrType *t, VraZ *lo, VraZ *hi) {
+    if (!vz_type_range(t, lo, hi)) return false;
+    if (!t->has_refine) return true;
+    int64_t l, h;
+    if (ir_type_is_wide(t) || !irtype_int_range(t, &l, &h)) return false;
+    if (vz_cmp(vz_of(l), *lo) > 0) *lo = vz_of(l);
+    bool u64top = !t->is_signed && t->bits >= 64 && h == INT64_MAX;    // the clamp, not a bound
+    if (!u64top && vz_cmp(vz_of(h), *hi) < 0) *hi = vz_of(h);
+    return true;
+}
+// v's exact bounds here. A wide value: what its definition gave (vra_wide_def), else its type. A
+// narrower one: its constant, or its type's exact range (u64's top is 2^64 - 1, never the domain's
+// clamp) tightened by what the octagon holds as facts.
+static bool vra_wbounds(Vra *V, const Octagon *W, const IrValue *v, VraZ *lo, VraZ *hi) {
+    if (!v || !v->type || !vz_type_range(v->type, lo, hi)) return false;
+    int id = v->id;
+    if (id < 0 || id >= V->nvar) return true;
+    if (ir_type_is_wide(v->type)) {
+        if (V->wide && V->wide[id].set) { *lo = V->wide[id].lo; *hi = V->wide[id].hi; }
+        return true;
+    }
+    if (V->cknown[id]) {
+        int64_t c = V->cval[id];
+        if (v->type->is_signed || c >= 0) *lo = *hi = vz_of(c);
+        else if (v->type->bits == 64) *lo = *hi = vz_u((vra_u128)(uint64_t)c);  // a u64 past i64::MAX, by its bits
+        return true;
+    }
+    int64_t l, h; bool hl, hh;
+    vra_interval(V, W, id, &l, &hl, &h, &hh);
+    bool u64top = !v->type->is_signed && v->type->bits >= 64 && h == INT64_MAX;
+    if (hl && vz_cmp(vz_of(l), *lo) > 0) *lo = vz_of(l);
+    if (hh && !u64top && vz_cmp(vz_of(h), *hi) < 0) *hi = vz_of(h);
+    return true;
+}
+// The bounds a wide definition gives its result. Where they leave the result type the value is
+// anywhere in it: a checked operation there traps, a modular one wraps, a clamping one clamps.
+static void vra_wide_def(Vra *V, const Octagon *W, const IrInstr *ins) {
+    const IrValue *r = ins->result;
+    if (!V->wide || !r || r->id < 0 || r->id >= V->nvar) return;
+    VraWide *w = &V->wide[r->id];
+    VraZ tlo, thi, lo, hi;
+    w->set = false;
+    if (!vz_type_range(r->type, &tlo, &thi)) return;
+    bool exact = false;
+    if (ins->op == IR_CONST) {
+        if (r->type->is_signed || ins->aux.imm >= 0) { lo = hi = vz_of(ins->aux.imm); exact = true; }
+    } else if (ins->op == IR_CAST && ins->n_operands >= 1) {
+        exact = vra_wbounds(V, W, ins->operands[0], &lo, &hi);
+    } else if (ins->n_operands >= 2) {
+        VraZ al, ah, bl, bh;
+        exact = vra_wbounds(V, W, ins->operands[0], &al, &ah) && vra_wbounds(V, W, ins->operands[1], &bl, &bh) &&
+                vz_op(ins->op, al, ah, bl, bh, &lo, &hi);
+    }
+    if (!exact || vz_cmp(lo, tlo) < 0 || vz_cmp(hi, thi) > 0) { lo = tlo; hi = thi; }
+    w->lo = lo; w->hi = hi; w->set = true;
+}
+// A cast OUT OF a wide value into a narrower type (wide.h: a wide value's only way out). The source
+// is TOP in the octagon, so this is never a copy: the result is the source's exact bounds where they
+// fit the target, those bounds met with the target's where a checked cast traps or `as|` clamps
+// outside it, and the target's whole range where `as%` wraps.
+static void vra_cast_from_wide(Vra *V, Octagon *W, const IrInstr *ins, int r) {
+    oct_forget(W, r);
+    const IrType *t = ins->result ? ins->result->type : NULL;
+    VraZ lo, hi, tlo, thi;
+    if (!t || !vz_type_range(t, &tlo, &thi)) return;
+    if (!vra_wbounds(V, W, ins->operands[0], &lo, &hi) ||
+        (ins->wrap == IR_WRAP_MODULAR && (vz_cmp(lo, tlo) < 0 || vz_cmp(hi, thi) > 0)) || ins->unchecked) {
+        lo = tlo; hi = thi;
+    } else {
+        if (vz_cmp(lo, tlo) < 0) lo = tlo;
+        if (vz_cmp(hi, thi) > 0) hi = thi;
+        if (vz_cmp(lo, hi) > 0) { lo = tlo; hi = thi; }   // always out of range: traps or clamps to one end
+    }
+    int64_t l, h;
+    if (vz_to_i64(lo, &l) && vra_bound_fits(l)) oct_add_lb(W, r, l);
+    else if (!t->is_signed) oct_add_lb(W, r, 0);
+    if (vz_to_i64(hi, &h) && vra_bound_fits(h)) oct_add_ub(W, r, h);
+}
+
 // ── the constant table IS the domain for constants ───────────────────────────────────────
 // With constants packed out of the octagon, every RELATIONAL site has to consult the table
 // too, or the relation is silently lost: `idx − len ≤ −1` against a fixed array's constant
@@ -1925,6 +2078,8 @@ static void vra_transfer_instr(Vra *V, Octagon *W, IrInstr *ins) {
     // VRA learns nothing from it; the judge states and owes it. A ghost obligation is refused below.
     if (ins->ghost) return;
     int r = ins->result ? ins->result->id : -1;
+    // A WIDE result (Phase 7) is not a dimension of the octagon: its exact bounds are kept beside it.
+    if (r >= 0 && ir_type_is_wide(ins->result->type)) { vra_wide_def(V, W, ins); return; }
     switch (ins->op) {
         case IR_CONST:
             if (r>=0){ oct_forget(W,r); if (!vra_is_float(ins->result)) oct_add_const(W,r,ins->aux.imm); }
@@ -2634,6 +2789,11 @@ static void vra_transfer_instr(Vra *V, Octagon *W, IrInstr *ins) {
                 else                           { oct_add_lb(W, r, 0); oct_add_ub(W, r, 1); }
                 break;
             }
+            // OUT OF A WIDE VALUE (Phase 7): never a copy, for any wrap mode (see "WIDE VALUES").
+            if (r>=0 && ins->n_operands && ins->operands[0] && ir_type_is_wide(ins->operands[0]->type)) {
+                vra_cast_from_wide(V, W, ins, r);
+                break;
+            }
             if (r>=0){ // treat as a copy (widenings preserve value; a narrowing that
                        // changes it would be a separate proven-safe obligation)
                 if (vra_is_int(ins->result) && ins->n_operands) {
@@ -2772,6 +2932,9 @@ static void vra_refine_guard(Vra *V, Octagon *W, IrValue *cond, bool then_dir) {
     }
     IrInstr *ic = V->def[cond->id];
     if (!ic || ic->op!=IR_ICMP || ic->n_operands<2) return;
+    // A comparison of WIDE values (Phase 7) refines nothing: they are not dimensions here, and the
+    // int64 reasoning below (an unsigned type "fits", above all) is false for them.
+    if (ir_type_is_wide(ic->operands[0]->type) || ir_type_is_wide(ic->operands[1]->type)) return;
     int a=ic->operands[0]->id, b=ic->operands[1]->id;
     IrCmp p = ic->aux.cmp;
     // normalize: on the else edge, the predicate negates
@@ -3411,6 +3574,14 @@ static bool vra_guard_counter_fits(Vra *V, Octagon *W, IrInstr *ins, int64_t thi
 // is then just the common case of it.
 static bool vra_type_may_lose(const IrType *from, const IrType *to) {
     if (!from || !to || from->kind != IRT_INT || to->kind != IRT_INT) return false;
+    // ★ A WIDE TYPE IS DECIDED BY ITS EXACT RANGE, before any lookup: irtype_int_range has none
+    // for it, and "no range" read as "cannot lose" created no obligation for `y i64 = x` on an
+    // i128 x. A refined target may exclude a value, so it may lose one.
+    if (ir_type_is_wide(from) || ir_type_is_wide(to)) {
+        VraZ fl, fh, tl, th;
+        if (to->has_refine || to->has_ne || !vz_type_range(from, &fl, &fh) || !vz_type_range(to, &tl, &th)) return true;
+        return vz_cmp(fl, tl) < 0 || vz_cmp(fh, th) > 0;
+    }
     int64_t flo, fhi, tlo, thi;
     if (!irtype_int_range(from, &flo, &fhi) || !irtype_int_range(to, &tlo, &thi)) return false;
     // A target that EXCLUDES a value the source may hold can lose it too (`NonZero` from i32).
@@ -3434,6 +3605,22 @@ static void vra_check_narrow(Vra *V, Octagon *W, IrValue *val, IrType *target,
     if (!val || !val->type || !target) return;
     if (val->type->kind != IRT_INT || target->kind != IRT_INT) return;
     if (!vra_type_may_lose(val->type, target)) return;      // the target holds every value
+    // A WIDE value or target (Phase 7): the check is created, and proven only from exact bounds.
+    if (ir_type_is_wide(val->type) || ir_type_is_wide(target)) {
+        VraCheck c; memset(&c,0,sizeof c);
+        c.kind = VRA_OVERFLOW; c.at = at; c.line = line; c.col = col;
+        VraZ lo, hi, tl, th;
+        c.ok = vra_wbounds(V, W, val, &lo, &hi) && vz_target_range(target, &tl, &th) &&
+               vz_cmp(lo, tl) >= 0 && vz_cmp(hi, th) <= 0;
+        if (c.ok && target->has_ne && vz_cmp(lo, vz_of(target->refine_ne)) <= 0 &&
+            vz_cmp(vz_of(target->refine_ne), hi) <= 0) c.ok = false;
+        if (!c.ok) {
+            c.narrow = (at && at->op == IR_CAST && at->source_as) ? 1 : 0;
+            c.nar_bits = target->bits; c.nar_signed = target->is_signed;
+        }
+        vra_add_check(V, c);
+        return;
+    }
     int64_t tlo, thi, vlo, vhi;
     if (!irtype_int_range(target, &tlo, &thi)) return;
     vra_range(V, W, val, &vlo, &vhi);
@@ -3517,6 +3704,18 @@ static void vra_check_overflow(Vra *V, Octagon *W, IrInstr *ins) {
     // Nothing is lost at 64 bits: there is no u65, so a u64 add's result type IS u64 and the
     // obligation stays exactly where it was.
     IrType *tt = (ins->result && ins->result->type) ? ins->result->type : a->type;
+    // A WIDE operation (Phase 7): exact by its operands' bounds, so `u64 * u64` in u128 always fits.
+    // The check is created before any lookup that could fail for a wide type.
+    if (ir_type_is_wide(tt) || ir_type_is_wide(a->type) || ir_type_is_wide(b->type)) {
+        VraCheck c; memset(&c,0,sizeof c);
+        c.kind = VRA_OVERFLOW; c.at = ins; c.line = ins->line; c.col = ins->col;
+        VraZ al, ah, bl, bh, lo, hi, tl, th;
+        c.ok = !tt->has_refine && !tt->has_ne && vz_type_range(tt, &tl, &th) &&
+               vra_wbounds(V, W, a, &al, &ah) && vra_wbounds(V, W, b, &bl, &bh) &&
+               vz_op(ins->op, al, ah, bl, bh, &lo, &hi) && vz_cmp(lo, tl) >= 0 && vz_cmp(hi, th) <= 0;
+        vra_add_check(V, c);
+        return;
+    }
     if (!irtype_int_range(tt, &tlo, &thi)) return;
     int64_t alo,ahi,blo,bhi; vra_range(V,W,a,&alo,&ahi); vra_range(V,W,b,&blo,&bhi);
     __int128 rlo,rhi; vra_arith_range(ins->op, alo,ahi, blo,bhi, &rlo,&rhi);
@@ -5994,6 +6193,9 @@ static Vra *vra_analyze(IrFunc *f) {
                 // ★ A SLICE's dimension is its LENGTH (see vra_prepass, "flow-sensitive").
                 keep = rv->type && (rv->type->kind==IRT_INT || rv->type->kind==IRT_BOOL ||
                                     rv->type->kind==IRT_SLICE);
+            // ★ NOR IS A WIDE VALUE (Phase 7): unmapped, it is TOP and absorbs every write, so no
+            // fact about it can be stated in the octagon at all (see "WIDE VALUES").
+            if (keep && ir_type_is_wide(rv->type)) keep = false;
             if (keep) V->odim[rv->id] = V->noct++;
         }
     if (V->noct == 0) V->noct = 1;                 // never size the matrix to zero
@@ -6019,6 +6221,7 @@ static Vra *vra_analyze(IrFunc *f) {
     V->def=calloc(V->nvar,sizeof(IrInstr*)); V->defblk=calloc(V->nvar,sizeof(int)); V->ipos=calloc(V->nvar,sizeof(int));
     V->val=calloc(V->nvar,sizeof(IrValue*));
     V->cval=calloc(V->nvar,sizeof(int64_t)); V->cknown=calloc(V->nvar,sizeof(bool));
+    V->wide=calloc(V->nvar,sizeof(VraWide));
     V->modwrap=calloc(V->nvar,sizeof(bool));
     V->slicelen=calloc(V->nvar,sizeof(int)); V->subslice_gep=calloc(V->nvar,sizeof(bool));
     V->escaped=calloc(V->nvar,sizeof(bool));
@@ -7553,7 +7756,7 @@ static void vra_dump_state(Vra *V, FILE *o) {
 static void vra_free(Vra *V){
     if(!V) return;
     for(int i=0;i<V->f->next_block_id;i++) free(V->in[i]);
-    free(V->in); free(V->reached); free(V->inclosed); free(V->def); free(V->defblk); free(V->ipos); free(V->idom); free(V->dom_po); free(V->cval); free(V->cknown); free(V->modwrap);
+    free(V->in); free(V->reached); free(V->inclosed); free(V->def); free(V->defblk); free(V->ipos); free(V->idom); free(V->dom_po); free(V->cval); free(V->cknown); free(V->wide); free(V->modwrap);
     free(V->slicelen); free(V->cellcanon); free(V->val); free(V->subslice_gep); free(V->escaped); free(V->persist); free(V->shape_rank); free(V->shape_ext); free(V->elem_lo); free(V->elem_hi); free(V->elem_known); free(V->cret_lo); free(V->cret_hi); free(V->cret_state); free(V->accum_cell); free(V->uniq_store); free(V->strict_esc); free(V->odim); free(V->checks); cert_free(V->cert); free(V);
 }
 

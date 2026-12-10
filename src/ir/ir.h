@@ -205,8 +205,12 @@ typedef struct IrType {
 } IrType;
 
 // The integer interval [lo,hi] implied by an IRT_INT type — seeds the numeric domain
-// and gates overflow/narrowing. Returns false for non-integer types.
+// and gates overflow/narrowing. Returns false for non-integer types, and for a WIDE one.
 bool irtype_int_range(const IrType *t, int64_t *lo, int64_t *hi);
+// A value wider than 64 bits (contracts plan, Phase 7): `+ - *` are exact up to 128 bits. It lives
+// inside the expression that computes it (ir/wide.h verifies the shape), and its type has no int64
+// range, so a site that owes an obligation on one decides it by this first, never by the lookup.
+static inline bool ir_type_is_wide(const IrType *t) { return t && t->kind == IRT_INT && t->bits > 64; }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Values (local/internal/design/ir.md §3). Every value is defined exactly once (SSA) and
