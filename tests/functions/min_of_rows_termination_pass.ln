@@ -1,0 +1,23 @@
+// Termination by a MIN of rows (the Piecewise benchmark): each trip lowers the smaller of p and q
+// and resets the other to anything, so neither falls on every trip, but min(p, q) does and stays
+// >= 0 while the loop runs. The finder's min is owed as a transition invariant, a relation per row
+// (that row ends below both before, both >= 0 before), the bounds atoms over a constant row
+// (fd_max_as_ti).
+func race(p0 i32, q0 i32, n1 i32, n2 i32) i32 {
+    var p i32 = p0
+    var q i32 = q0
+    while q > 0 and p > 0 and p != q {
+        if q < p {
+            q = q - 1
+            p = n1
+        } else {
+            p = p - 1
+            q = n2
+        }
+    }
+    return p
+}
+func main() i32 {
+    if race(5, 3, 9, 7) < 0 { return 1 }
+    return 0
+}

@@ -1,0 +1,19 @@
+// Termination by a MAX of rows: x steps toward 0 from either side, so neither x nor -x falls on
+// every trip, but max(x, -x) does and stays >= 0 while the loop runs (Cook, See and Zuleger, TACAS
+// 2013, Fig. 8a). The finder's max is owed as a transition invariant, a relation per row: the trip
+// starts with that row the max, it falls, and the other row ends below it (fd_max_as_ti).
+func settle(x0 i32) i32 {
+    var x i32 = x0
+    while x != 0 {
+        if x > 0 {
+            x = x - 1
+        } else {
+            x = x + 1
+        }
+    }
+    return x
+}
+func main() i32 {
+    if settle(5) + settle(-4) != 0 { return 1 }
+    return 0
+}

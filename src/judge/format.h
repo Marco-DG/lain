@@ -191,9 +191,9 @@ typedef struct { int32_t nt; int32_t key[JCLAIM_MAXT]; uint8_t tk[JCLAIM_MAXT]; 
 // asked under the premises that no prefix row fell (`premise rank.pre j`), and that the prefix
 // rows do not rise there is owed too (`rank.pre` q). A loop's only (a recursion's refuses it).
 // With ti m (2 .. JRANK_MAXC) it is a DISJUNCTIVE TRANSITION INVARIANT instead (Podelski and
-// Rybalchenko, LICS 2004), a loop's: rows 0 .. m - 1 (ncomp m, each a component of its own, no
-// regions or prefix, every edge free), T_i the trips from s to s' with f_i(s) >= 0 and f_i(s') <=
-// f_i(s) - 1. gen.h owes on each back edge that a trip is in some T_i, and that a trip after a run
+// Rybalchenko, LICS 2004), a loop's: rows 0 .. m - 1 (each a component of its own, no regions or
+// prefix, every edge free; a row after them only cross atoms read), T_i the trips from s to s' with
+// f_i(s) >= 0 and f_i(s') <= f_i(s) - 1 and its cross atoms. gen.h owes on each back edge that a trip is in some T_i, and that a trip after a run
 // in T_i (from a state s0 whose terms are fresh) ends the run in some T_j (`rank.ti`). 0: not one.
 enum { JRANK_MAXC = 8, JRANK_MAXT = 8, JRANK_MAXE = 8, JRANK_MAXL = 16, JRANK_MAXR = 4, JRANK_ENTRY = -1, JRANK_MAXU = 8, JRANK_MAXX = 8 };
 typedef struct {

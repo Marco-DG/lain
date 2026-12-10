@@ -6974,13 +6974,13 @@ static bool jg_rank_obligations(JG *g, JObls *L, const JRank *rk, int32_t nrk) {
             for (int32_t i = 0; i < r->nt; i++)
                 if (r->coef[j][i] > big || r->coef[j][i] < -big) return jg_fail(g, "a ranking claim's coefficient out of range");
         }
-        // its components: c is rows c0r[c] .. c0r[c] + cn[c] - 1, where cn[c] >= 2 their MAX (gk 1)
-        // or their MIN (gk 2), one kind per component
-        int32_t c0r[JRANK_MAXC], cn[JRANK_MAXC], gk[JRANK_MAXC], nc = 0;
+        // its components: a row, or a row and the rows after it that continue its MAX (cont 1) or
+        // MIN (2), one kind per component; nc of them
+        int32_t nc = 0; bool grp = false;
         for (int32_t j = 0; j < r->ncomp; j++) {
             int32_t k = r->cont[j];
-            if (k > 2 || (j == 0 && k) || (k && cn[nc - 1] > 1 && gk[nc - 1] != k)) return jg_fail(g, "a ranking claim's max or min of rows out of shape");
-            if (k) { cn[nc - 1]++; gk[nc - 1] = k; } else { c0r[nc] = j; cn[nc] = 1; gk[nc] = 0; nc++; }
+            if (k > 2 || (j == 0 && k) || (k && r->cont[j - 1] && r->cont[j - 1] != k)) return jg_fail(g, "a ranking claim's max or min of rows out of shape");
+            nc += !k; grp |= k != 0;
         }
         // a PIECEWISE one (JRank.nreg): its fields as jg_regions_bad checks them, every edge free
         const char *rb = jg_regions_bad(r);
@@ -7001,6 +7001,7 @@ static bool jg_rank_obligations(JG *g, JObls *L, const JRank *rk, int32_t nrk) {
         for (int32_t e = 0; r->nreg && e < r->nedge; e++) if (r->fall[e] != -1) return jg_fail(g, "a piecewise ranking claim with a fixed falling component");
         for (int32_t e = 0; e < r->nedge; e++) {
             if (r->fall[e] < -1 || r->fall[e] >= nc) return jg_fail(g, "a ranking claim's falling component out of range");
+            if (r->fall[e] >= 0 && grp) return jg_fail(g, "a ranking claim with a max or min of rows and a fixed falling component");
             bool is = false;
             for (IrEdge *pe = H->preds; pe; pe = pe->next)
                 if (pe->block->id == r->from[e] && g->rpoix[r->from[e]] >= 0 && jg_back_edge(g, r->from[e], H->id)) is = true;
@@ -7025,53 +7026,22 @@ static bool jg_rank_obligations(JG *g, JObls *L, const JRank *rk, int32_t nrk) {
             // before it stays: ADFG's argument, for any function of the state, so for a MAX or MIN
             // of rows too. A PIECEWISE ranking's edges are all free (jg_region_vcs)
             if (r->ti ? !jg_ti_vcs(g, L, r, P, np, H) : r->nreg ? !jg_region_vcs(g, L, r, P, np, H) : fall < 0 && !jg_lex_vcs(g, L, r, P, np, H, 0, r->ncomp, -1, 0)) return false;
-            // a component that is the MAX of rows R: keeping or falling by d is, for each row a,
-            // f_a(post) <= f_b(pre) - d for some b in R: one VC per a (ordinal 1000*(q + 1) + c, a
-            // the q-th row), its goal against R's last row under the premises that no other b
-            // gave it (`premise rank.max c`); bounded is f_b(pre) >= 0 for some b, one VC (ordinal
-            // c) under the premises that no other b is. Atoms all, no fresh variable.
-            // The MIN of rows R: keeping or falling by d is, for some row a, f_a(post) <= f_b(pre)
-            // - d for every b: under the premises that no a before R's last did (`premise rank.min
-            // c`, each the disjunction over b of f_a(post) - f_b(pre) >= 1 - d), the last does,
-            // one VC per b (ordinal 1000*(q + 1) + c, b the q-th row); bounded is every
-            // f_b(pre) >= 0, one VC per b, no premise
+            // a FIXED edge (fall j >= 0): components 0 .. j - 1 kept (`rank.keep` j), j fallen by 1
+            // at least (`rank.fall` j) and >= 0 before (`rank.bound` j), each one row's atom, no
+            // premise (a max or min of rows is a transition invariant's, fd_max_as_ti)
             for (int32_t j = 0; j <= fall; j++)
-                for (int what = j < fall ? 0 : 1; what <= (j < fall ? 0 : 2); what++)
-                for (int32_t q = 0; q < (cn[j] == 1 || (gk[j] == 1 && what == 2) ? 1 : cn[j]); q++) {
+                for (int what = j < fall ? 0 : 1; what <= (j < fall ? 0 : 2); what++) {
                     JB B = jb_begin(g, P->id, np, -1);
                     if (B.fail) return jg_fail(g, "out of memory building a VC");   // its arrays are not there
                     B.to = H->id;
                     int32_t pre[JRANK_MAXT], post[JRANK_MAXT];
-                    for (int32_t i = 0; i < r->nt; i++) {
-                        pre[i] = jb_cterm(&B, r->key[i], r->tk[i], g->instate + (size_t)H->id * (size_t)g->ncells, H->id, r->targ[i]);
-                        post[i] = jb_cterm(&B, r->key[i], r->tk[i], g->outstate + (size_t)P->id * (size_t)g->ncells, H->id, r->targ[i]);
-                    }
-                    int32_t last = c0r[j] + cn[j] - 1, a = c0r[j] + q, d = what == 1 ? 1 : 0;
-                    JCons goal; bool ok;
-                    if (gk[j] != 2) {                          // one row, or a MAX
-                        for (int32_t b = c0r[j]; b < last && !B.fail; b++) {
-                            JCons pc;
-                            if (what == 2 ? !jg_rank_not(&B, r, b, pre, post, true, 0, &pc) : !jg_rank_cross(&B, r, a, b, pre, post, true, d - 1, &pc)) B.fail = true;
-                            else { JHyp *h = jb_hyp(&B, jb_str(&B, "premise rank.max %lld", j, 0, 0)); if (h) h->cons = pc; }
-                        }
-                        ok = !B.fail && (cn[j] == 1 || what == 2 ? jg_rank_goal(&B, r, last, pre, post, what, &goal)
-                                                                  : jg_rank_cross(&B, r, a, last, pre, post, false, -d, &goal));
-                    } else {                                   // a MIN: a is the q-th row as b
-                        for (int32_t a2 = c0r[j]; what != 2 && a2 < last && !B.fail; a2++) {
-                            JCons cs[JRANK_MAXC];
-                            for (int32_t b = c0r[j]; b <= last && !B.fail; b++)
-                                if (!jg_rank_cross(&B, r, a2, b, pre, post, true, d - 1, &cs[b - c0r[j]])) B.fail = true;
-                            if (!B.fail) jb_orn(&B, jb_str(&B, "premise rank.min %lld", j, 0, 0), cs, cn[j]);
-                        }
-                        ok = !B.fail && (what == 2 ? jg_rank_goal(&B, r, a, pre, post, what, &goal)
-                                                   : jg_rank_cross(&B, r, last, a, pre, post, false, -d, &goal));
-                    }
-                    if (!ok) return jg_fail(g, "out of memory building a ranking VC");
+                    jb_rank_terms(&B, r, H, P, pre, post);
+                    JCons goal;
+                    if (B.fail || !jg_rank_goal(&B, r, j, pre, post, what, &goal)) return jg_fail(g, "out of memory building a ranking VC");
                     JObl *o = jg_push(g, L);
                     const char *kind = measure ? (what == 1 ? "measure.fall" : "measure.bound")
                                                : what == 0 ? "rank.keep" : what == 1 ? "rank.fall" : "rank.bound";
-                    if (!o || !jb_finish(&B, NULL, kind, cn[j] == 1 || (gk[j] == 1 && what == 2) ? j : 1000 * (q + 1) + j, &goal, o))
-                        return jg_fail(g, "out of memory building a VC");
+                    if (!o || !jb_finish(&B, NULL, kind, j, &goal, o)) return jg_fail(g, "out of memory building a VC");
                     o->to = H; o->claim = -1;                // an obligation: a ranking claim is never a fact
                 }
         }

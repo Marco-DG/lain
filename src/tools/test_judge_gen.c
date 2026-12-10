@@ -3713,16 +3713,16 @@ int main(void) {
     }
     printf("  a free back edge owes the lexicographic decrease itself, under premises\n");
     // 70. a component that is the MAX of rows: `while x != 0 { if x > 0 { x-- } else { x++ } }` over
-    // an i32 cell, ranked max(x, -x) (rows x and -x, cont[1] = 1). (0) rank.fall 1000 and 2000, one
-    // per row, each under one `premise rank.max 0`, and rank.bound 0 under one; no rank.keep; (1)
-    // <0, max(x, -x)>, falling at 1: rank.keep 0 (a row of its own), rank.fall 1001 and 2001,
-    // rank.bound 1; refused: (2) cont[0] = 1; (3) cont[1] = 3; (4) fall 1 (one component, two
-    // rows); (6) max(x + 5, -x + 2), the constants moved right: the row x's goal x' + x <= -4, the
-    // row -x's premise x + x' <= -3; a FREE edge (c41): (5) over the max, rank.lex 0 (m' <= m - 1)
+    // an i32 cell, ranked max(x, -x) (rows x and -x, cont[1] = 1). Refused on a FIXED edge (mx1: a
+    // max is a transition invariant's, fd_max_as_ti): (0) falling at 0; (1) <0, max(x, -x)>, falling
+    // at 1; (6) max(x + 5, -x + 2); and (2) cont[0] = 1; (3) cont[1] = 3; (4) fall 1 (one component,
+    // two rows). (8) As fd_max_as_ti restates it, T_0 (x falls, -x after below x before) and T_1:
+    // 9 rank.ti VCs, none of a fixed edge's, (I)'s goal x' + x <= -1 under `premise rank.ti 0`.
+    // A FREE edge (c41): (5) over the max, rank.lex 0 (m' <= m - 1)
     // and 1 (m >= 0), each under m and m' defined exactly (`def rank.max 0 pre` and `post`: m >= x,
     // m >= -x, m <= x or m <= -x; the bound names m alone) and nothing per row; (7) over min(x + 5,
     // -x + 2), its definitions' signs and constants (m <= x + 5, m <= -x + 2, m >= x + 5 or m >= -x + 2)
-    for (int c = 0; c < 8; c++) {
+    for (int c = 0; c < 9; c++) {
         IrFunc *f = ir_func_new(&A, nm("abs71"), i32t, IR_FUNC_PURE);
         IrValue *xp = ir_add_param(f, i32t, nm("xp"));
         IrBlock *b0 = f->entry, *b1 = ir_new_block(f), *b2 = ir_new_block(f), *b3 = ir_new_block(f), *b4 = ir_new_block(f),
@@ -3749,6 +3749,12 @@ int main(void) {
         if (c == 4) { r.fall[0] = 1; bad = "falling component out of range"; }
         if (c == 5 || c == 7) r.fall[0] = -1;
         if (c == 7) r.cont[1] = 2;
+        if (c == 0 || c == 1 || c == 6) bad = "a max or min of rows and a fixed falling component";
+        if (c == 8) {
+            r.cont[1] = 0; r.fall[0] = -1; r.ti = 2; r.nx = 2;
+            r.xrel[0] = 0; r.xa[0] = 1; r.xb[0] = 0; r.xk[0] = -1;   // -x' - x <= -1
+            r.xrel[1] = 1; r.xa[1] = 0; r.xb[1] = 1; r.xk[1] = -1;   // x' + x <= -1
+        }
         gen_rk = &r; gen_nrk = 1;
         char why[200] = "";
         char *t = gen_with(f, NULL, 0, JGEN_ALL, why);
@@ -3801,52 +3807,23 @@ int main(void) {
             free(rc); gen_rk = NULL; gen_nrk = 0; gen_mod = NULL;
             continue;
         }
-        const char *want[4] = { "rank.fall 1000", "rank.fall 2000", "rank.bound 0", NULL };
-        const char *want1[5] = { "rank.keep 0", "rank.fall 1001", "rank.fall 2001", "rank.bound 1", NULL };
-        const char **w = c == 1 ? want1 : want;
-        bool ok = t != NULL;
-        for (int k = 0; ok && w[k]; k++) {
-            char key[48]; snprintf(key, sizeof key, "bb%d.0 %s\n", b6->id, w[k]);
-            ok = strstr(t, key) != NULL;
-            char k2[48]; snprintf(k2, sizeof k2, "bb%d.0 %s", b6->id, w[k]);
-            const char *v = ok ? vc_of(t, k2) : "";
-            int np = count(v, "premise rank.max");
-            ok = ok && np == (strstr(w[k], "keep") ? 0 : 1);
-            if (!ok) CHECK(false, "case %d: %s with its premise:\n%s", c, w[k], v);
-        }
-        CHECK(ok && count(t, " rank.") == (c == 1 ? 4 : 3) + count(t, "premise rank."), "case %d: those VCs only:\n%s", c, t ? t : why);
-        if (c == 0 || c == 6) {                                // the bound's premise: x (+ 5) < 0 before the trip
-            char key[48]; snprintf(key, sizeof key, "bb%d.0 rank.bound 0", b6->id);
-            const char *pr = strstr(vc_of(t, key), "premise rank.max 0 : "), *nl = pr ? strchr(pr, '\n') : NULL;
-            char hx[40]; snprintf(hx, sizeof hx, ": 1*%%s%d@head.bb%d <= %s\n", x->id, b1->id, c ? "-6" : "-1");
-            CHECK(pr && nl && !strncmp(pr + strlen("premise rank.max 0 "), hx, strlen(hx)), "case %d: the bound's premise, x%s <= -1:\n%s", c, c ? " + 5" : "", vc_of(t, key));
-        }
-        if (c == 6) {
-            char key[48]; snprintf(key, sizeof key, "bb%d.0 rank.fall 1000", b6->id);
-            const char *g = strstr(vc_of(t, key), "goal ");
-            CHECK(g && strstr(g, "<= -4\n"), "case 6: the row x's goal, x' + 5 - (-x + 2) <= -1:\n%s", vc_of(t, key));
-            snprintf(key, sizeof key, "bb%d.0 rank.fall 2000", b6->id);
-            const char *pr = strstr(vc_of(t, key), "premise rank.max 0 : ");
-            CHECK(pr && !strncmp(strchr(pr, '\n') - 5, "<= -3\n", 6), "case 6: the row -x's premise, x + 5 - (-x' + 2) <= 0:\n%s", vc_of(t, key));
-        }
-        if (c == 0) {                                           // a = x: premise x - x' <= 0, goal x' + x <= -1
-            char key[48]; snprintf(key, sizeof key, "bb%d.0 rank.fall 1000", b6->id);
-            const char *v = vc_of(t, key), *g = strstr(v, "goal ");
-            char hx[32], jx[32]; snprintf(hx, sizeof hx, "1*%%s%d@head.bb%d", x->id, b1->id); snprintf(jx, sizeof jx, "1*%%s%d@join.bb%d", x->id, b6->id);
-            CHECK(g && strstr(g, hx) && strstr(g, jx) && !strstr(g, "-1*%s") && strstr(g, "<= -1\n"), "case 0: the row x's goal against -x, x' + x <= -1:\n%s", v);
-        }
+        char key[48]; snprintf(key, sizeof key, "bb%d.0 rank.ti 2", b6->id);
+        const char *v = t ? vc_of(t, key) : "", *g = strstr(v, "goal ");
+        char hx[32], jx[32]; snprintf(hx, sizeof hx, "1*%%s%d@head.bb%d", x->id, b1->id); snprintf(jx, sizeof jx, "1*%%s%d@join.bb%d", x->id, b6->id);
+        CHECK(t && count(t, " rank.ti ") == 9 + count(t, "premise rank.ti ") && !strstr(t, "rank.fall") && !strstr(t, "rank.bound")
+              && count(v, "premise rank.ti 0") == 1 && g && strstr(g, hx) && strstr(g, jx) && !strstr(g, "-1*%s") && strstr(g, "<= -1\n"),
+              "case 8: the max restated: 9 VCs, (I)'s goal x' + x <= -1:\n%s", t ? t : why);
         free(t);
         gen_rk = NULL; gen_nrk = 0; gen_mod = NULL;
     }
-    printf("  a ranking component that is the max of rows: one VC per row, under premises\n");
+    printf("  a ranking component that is the max of rows: a free edge's, or a transition invariant's\n");
     // 71. a component that is the MIN of rows (Piecewise): `while p > 0 and q > 0 { if q < p { q--;
-    // p = n1 } else { p--; q = n2 } }` over i32 cells, ranked min(p, q) (cont[1] = 2). (0) rank.fall
-    // 1000 and 2000, one per row before the trip, the goal on the last row q after it, each under
-    // one `premise rank.min 0` of two cases (p after the trip not below p or not below q, both
-    // before it); rank.bound 1000 and 2000, one per row, no premise; (1) refused: rows p, q, p's
-    // negation with cont 1, 2 (a max and a min in one component); (2) min(p, q, p + q): three falls,
-    // each under two premises (rows p and q) of three cases
-    for (int c = 0; c < 3; c++) {
+    // p = n1 } else { p--; q = n2 } }` over i32 cells, ranked min(p, q) (cont[1] = 2). Refused: (0)
+    // on a fixed edge (mx1), (2) min(p, q, p + q) there too, (1) rows p, q, p's negation with cont 1,
+    // 2 (a max and a min in one component). (3) As fd_max_as_ti restates it, over rows p, q and a
+    // constant 0: T_0 (p falls below q before, q >= 0) and T_1: 12 rank.ti VCs, (I)'s goal on T_1's
+    // bound p >= 0 before the trip alone, -p <= 0
+    for (int c = 0; c < 4; c++) {
         IrFunc *f = ir_func_new(&A, nm("pw72"), i32t, IR_FUNC_PURE);
         IrValue *pp = ir_add_param(f, i32t, nm("p0")), *qp = ir_add_param(f, i32t, nm("q0")),
                 *n1 = ir_add_param(f, i32t, nm("n1")), *n2 = ir_add_param(f, i32t, nm("n2"));
@@ -3870,46 +3847,28 @@ int main(void) {
         r.ncomp = 2; r.coef[0][0] = 1; r.coef[1][1] = 1; r.cont[1] = 2; r.fall[0] = 0;
         if (c == 1) { r.ncomp = 3; r.coef[2][0] = -1; r.cont[1] = 1; r.cont[2] = 2; }
         if (c == 2) { r.ncomp = 3; r.coef[2][0] = 1; r.coef[2][1] = 1; r.cont[2] = 2; }
+        if (c == 3) {
+            r.cont[1] = 0; r.fall[0] = -1; r.ncomp = 3; r.ti = 2; r.nx = 4;
+            r.xrel[0] = 0; r.xa[0] = 0; r.xb[0] = 1; r.xk[0] = -1;   // p' - q <= -1
+            r.xrel[1] = 0; r.xa[1] = 2; r.xb[1] = 1; r.xk[1] = 0;    // -q <= 0
+            r.xrel[2] = 1; r.xa[2] = 1; r.xb[2] = 0; r.xk[2] = -1;   // q' - p <= -1
+            r.xrel[3] = 1; r.xa[3] = 2; r.xb[3] = 0; r.xk[3] = 0;    // -p <= 0
+        }
         gen_rk = &r; gen_nrk = 1;
         char why[200] = "";
         char *t = gen_with(f, NULL, 0, JGEN_ALL, why);
-        if (c == 1) { CHECK(!t && strstr(why, "max or min of rows out of shape"), "case 1: refused: got \"%s\"", why); free(t); gen_rk = NULL; gen_nrk = 0; continue; }
-        if (c == 2) {
-            bool ok3 = t != NULL;
-            for (int k = 1; ok3 && k <= 3; k++) {
-                char key[48]; snprintf(key, sizeof key, "bb%d.0 rank.fall %d", b6->id, 1000 * k);
-                const char *v = vc_of(t, key);
-                int np = 0;
-                for (const char *pr = strstr(v, "premise rank.min 0 : or { "); pr; pr = strstr(pr + 1, "premise rank.min 0 : or { ")) {
-                    const char *nl = strchr(pr, '\n'); int bars = 0;
-                    for (const char *u = pr; nl && (u = strstr(u, " | ")) && u < nl; u++) bars++;
-                    if (bars == 2) np++;
-                }
-                ok3 = np == 2;
-                if (!ok3) CHECK(false, "case 2: %s under two premises of three cases:\n%s", key, v);
-            }
-            CHECK(ok3, "case 2: min(p, q, p + q)'s three falls:\n%s", t ? t : why);
+        if (c != 3) {
+            CHECK(!t && strstr(why, c == 1 ? "max or min of rows out of shape" : "a max or min of rows and a fixed falling component"), "case %d: refused: got \"%s\"", c, why);
             free(t); gen_rk = NULL; gen_nrk = 0; continue;
         }
-        bool ok = t && count(t, " rank.") == 4 + count(t, "premise rank.");
-        char hp[32], hq[32], jq[32];
-        snprintf(hp, sizeof hp, "%%s%d@head.bb%d", p->id, b1->id); snprintf(hq, sizeof hq, "%%s%d@head.bb%d", q->id, b1->id);
-        snprintf(jq, sizeof jq, "%%s%d@join.bb%d", q->id, b6->id);
-        for (int k = 0; ok && k < 4; k++) {
-            char key[48]; snprintf(key, sizeof key, "bb%d.0 rank.%s %d", b6->id, k < 2 ? "fall" : "bound", 1000 * (k % 2 + 1));
-            const char *v = vc_of(t, key), *g = strstr(v, "goal ");
-            const char *pr = strstr(v, "premise rank.min 0 : or { "), *nl = pr ? strchr(pr, '\n') : NULL;
-            int bars = 0;
-            for (const char *u = pr; u && nl && (u = strstr(u, " | ")) && u < nl; u++) bars++;
-            if (k < 2) ok = g && strstr(g, jq) && strstr(g, k ? hq : hp) && strstr(g, "<= -1\n") && count(v, "premise rank.") == 1 && bars == 1;
-            else ok = g && strstr(g, k == 2 ? hp : hq) && !strstr(g, "@join") && !strstr(v, "premise rank.");
-            if (!ok) CHECK(false, "case 0: %s, its goal and premise:\n%s", key, v);
-        }
-        CHECK(ok, "case 0: two falls and two bounds on the min:\n%s", t ? t : why);
+        char key[48], hp[32]; snprintf(key, sizeof key, "bb%d.0 rank.ti 3", b6->id); snprintf(hp, sizeof hp, "-1*%%s%d@head.bb%d", p->id, b1->id);
+        const char *v = t ? vc_of(t, key) : "", *g = strstr(v, "goal ");
+        CHECK(t && count(t, " rank.ti ") == 12 + count(t, "premise rank.ti ") && !strstr(t, "rank.fall") && g && strstr(g, hp)
+              && !strstr(g, "@join") && strstr(g, "<= 0\n"), "case 3: the min restated: 12 VCs, T_1's bound -p <= 0:\n%s", t ? t : why);
         free(t);
         gen_rk = NULL; gen_nrk = 0; gen_mod = NULL;
     }
-    printf("  a ranking component that is the min of rows: under premises, one VC per row before the trip\n");
+    printf("  a ranking component that is the min of rows: a transition invariant's, its bounds a constant row's atoms\n");
     // 72. a PIECEWISE ranking (regions): UrbanMine's Fig. 3, `while x != 0 and y > 0 { if x > 0 { if
     // p { x--; y = v1 } else { y-- } } else { if q { x++ } else { y--; x = v2 } } }` over i32 cells,
     // region 0 P (x - 1 >= 0, <x, y>), region 1 N (-x - 1 >= 0, <y, -x>), the edge free. (0) on the
@@ -4172,8 +4131,8 @@ int main(void) {
         gen_rk = NULL; gen_nrk = 0; gen_mod = NULL;
     }
     // (2) the duplicate pair sorted first: the closing block made first (bb1, nothing before it
-    // owes), the inner ranking a max (its falls ordinals 1000 and 2000), so the two loops share only
-    // `rank.bound 0`, which sorts before every other ID: refused all the same
+    // owes), so of the IDs the two loops share there, `rank.bound 0` and `rank.fall 0`, the bound
+    // sorts before every other ID: refused all the same
     {   IrFunc *f = ir_func_new(&A, nm("dup73b"), u32t, IR_FUNC_PURE);
         IrValue *cp = ir_add_param(f, u32t, nm("c"));
         IrBlock *b0 = f->entry, *bl = ir_new_block(f), *h1 = ir_new_block(f), *h2 = ir_new_block(f), *bx = ir_new_block(f);
@@ -4191,8 +4150,8 @@ int main(void) {
         JRank r2[2]; memset(r2, 0, sizeof r2);
         r2[0].blk = h1->id; r2[0].fn = f; r2[0].ncomp = 1; r2[0].nt = 1; r2[0].key[0] = i->id; r2[0].coef[0][0] = -1; r2[0].c0[0] = 10;
         r2[0].nedge = 2; r2[0].from[0] = h2->id; r2[0].from[1] = bl->id;
-        r2[1].blk = h2->id; r2[1].fn = f; r2[1].ncomp = 2; r2[1].nt = 1; r2[1].key[0] = j->id; r2[1].coef[0][0] = -1; r2[1].c0[0] = 5;
-        r2[1].coef[1][0] = -1; r2[1].c0[1] = 4; r2[1].cont[1] = 1; r2[1].nedge = 1; r2[1].from[0] = bl->id;
+        r2[1].blk = h2->id; r2[1].fn = f; r2[1].ncomp = 1; r2[1].nt = 1; r2[1].key[0] = j->id; r2[1].coef[0][0] = -1; r2[1].c0[0] = 5;
+        r2[1].nedge = 1; r2[1].from[0] = bl->id;
         gen_rk = r2; gen_nrk = 2;
         char why[200] = "";
         char *t = gen_with(f, NULL, 0, JGEN_ALL, why);

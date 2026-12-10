@@ -3,7 +3,8 @@
 // their key alone: s31's GHOST (a product of a header's versions, named by its first factor's cell
 // and told apart by its index, targ: y*y and y*y*y share key y). A ghost compared by key alone made
 // two products one claim (a bound on y*y taken as already proposed by y*y*y's), and `y + y*y` was
-// filtered out as one cell named twice, which gen.h's jg_claim_shape accepts.
+// filtered out as one cell named twice, which gen.h's jg_claim_shape accepts. And fd_max_as_ti's
+// restatement of a fixed MAX or MIN of rows as a transition invariant (mx1), field by field.
 //
 //   gcc -std=c99 -o /tmp/test_finder_forms src/tools/test_finder_forms.c -I src && /tmp/test_finder_forms
 #include <stdio.h>
@@ -37,6 +38,30 @@ int main(void) {
     check("y*y + y*y*y: two ghosts of one key", fd_claim_shape_ok(&two), true);
     check("y*y + y*y: one ghost twice (gen.h refuses it)", fd_claim_shape_ok(&twice), false);
     check("y + y: one cell twice", fd_claim_shape_ok(&cell2), false);
+    printf("── fd_max_as_ti: a fixed MAX or MIN restated as a transition invariant (mx1) ──\n");
+    for (int kind = 1; kind <= 2; kind++) {                  // fd_rank_max's max(x, -x), min(p, q)
+        JRank r; memset(&r, 0, sizeof r);
+        r.ncomp = 2; r.nt = 2; r.nedge = 2; r.coef[0][0] = 1; r.coef[1][kind - 1] = kind == 1 ? -1 : 1; r.cont[1] = (uint8_t)kind;
+        r.c0[0] = 3; r.c0[1] = 4;
+        JRank fx = r; fx.fall[1] = -1;                       // one edge free: not fd_rank_max's, kept
+        fd_max_as_ti(&fx);
+        check(kind == 1 ? "max: a free edge, kept as it is" : "min: a free edge, kept as it is", fx.ti == 0 && fx.cont[1] == kind, true);
+        fd_max_as_ti(&r);
+        bool ok = r.ti == 2 && r.cont[1] == 0 && r.fall[0] == -1 && r.fall[1] == -1 && r.c0[0] == 3 && r.c0[1] == 4;
+        if (kind == 1)                                       // T_a: g_b(s) - g_a(s0) <= -1, b != a
+            ok = ok && r.ncomp == 2 && r.nx == 2 && r.xrel[0] == 0 && r.xa[0] == 1 && r.xb[0] == 0 && r.xk[0] == -1
+                    && r.xrel[1] == 1 && r.xa[1] == 0 && r.xb[1] == 1 && r.xk[1] == -1;
+        else                                                 // T_a: g_a(s) - g_b(s0) <= -1, 0 - g_b(s0) <= 0
+            ok = ok && r.ncomp == 3 && r.c0[2] == 0 && r.coef[2][0] == 0 && r.coef[2][1] == 0 && r.nx == 4
+                    && r.xrel[0] == 0 && r.xa[0] == 0 && r.xb[0] == 1 && r.xk[0] == -1 && r.xrel[1] == 0 && r.xa[1] == 2 && r.xb[1] == 1 && r.xk[1] == 0
+                    && r.xrel[2] == 1 && r.xa[2] == 1 && r.xb[2] == 0 && r.xk[2] == -1 && r.xrel[3] == 1 && r.xa[3] == 2 && r.xb[3] == 0 && r.xk[3] == 0;
+        check(kind == 1 ? "max(x, -x): T_0, T_1, the other row below" : "min(p, q): T_0, T_1, a constant row's bounds", ok, true);
+    }
+    {   JRank r; memset(&r, 0, sizeof r);                   // a min of three rows: past the cross atoms
+        r.ncomp = 3; r.nt = 1; r.nedge = 1; r.cont[1] = r.cont[2] = 2;
+        fd_max_as_ti(&r);
+        check("min of three rows: kept as it is", r.ti == 0 && r.cont[2] == 2, true);
+    }
     printf(fails ? "FAILED: %d\n" : "all passed\n", fails);
     return fails ? 1 : 0;
 }

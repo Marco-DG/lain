@@ -100,6 +100,23 @@ static bool run(IrFunc *mod, Stub *s, bool solver, size_t rsize, char *err) {
     return judge_module(mod, &lim, &calls, sink, NULL, &m, err, 200);
 }
 
+// A loop's MAX (kind 1) or MIN (2) of rows 0 .. m - 1 as fd_max_as_ti restates it (the generator
+// owes a fixed edge one row's fall): a transition invariant, T_a for each row, every edge free.
+static void as_ti(JRank *r, int kind) {
+    int32_t m = r->ncomp, nx = 0;
+    for (int32_t a = 0; a < m; a++)
+        for (int32_t b = 0; b < m; b++) {
+            if (b == a) continue;
+            if (kind == 1) { r->xrel[nx] = (uint8_t)a; r->xa[nx] = (uint8_t)b; r->xb[nx] = (uint8_t)a; r->xk[nx] = -1; nx++; continue; }
+            r->xrel[nx] = (uint8_t)a; r->xa[nx] = (uint8_t)a; r->xb[nx] = (uint8_t)b; r->xk[nx] = -1; nx++;
+            r->xrel[nx] = (uint8_t)a; r->xa[nx] = (uint8_t)m; r->xb[nx] = (uint8_t)b; r->xk[nx] = 0; nx++;
+        }
+    if (kind == 2) r->ncomp = m + 1;                         // row m all zero: 0 - g_b(s0) <= 0
+    memset(r->cont, 0, sizeof r->cont);
+    for (int32_t e = 0; e < r->nedge; e++) r->fall[e] = -1;
+    r->nx = (uint8_t)nx; r->ti = (uint8_t)m;
+}
+
 int main(void) {
     A = arena_new(memory_alloc, MEMORY_PAGE_MINIMUM_SIZE * 256);
     u32t = ir_type_int(&A, 32, false);
@@ -1033,9 +1050,9 @@ int main(void) {
     }
 
     // a MAX component (c36): `while x != 0 { if x > 0 { x-- } else { x++ } }` over an i32 cell.
-    // (0) max(x, -x): its two rank.fall (one per row) and rank.bound proved; (1) x alone: its
+    // (0) max(x, -x), restated as fd_max_as_ti does (as_ti): its 9 rank.ti proved; (1) x alone: its
     // rank.fall not implied (the else path raises x); (2) max(x, -x) with the else path x + 2 (-1
-    // goes to 1, |x| stays 1): a rank.fall not implied
+    // goes to 1, |x| stays 1): a rank.ti not implied
     for (int c = 0; c < 3; c++) {
         IrType *mi32 = ir_type_int(&A, 32, true);
         IrFunc *af = ir_func_new(&A, nm("abs36"), mi32, IR_FUNC_PURE);
@@ -1056,19 +1073,20 @@ int main(void) {
         sa.propose = P_RANK; sa.nrank = 1;
         JRank *rr = &sa.rank[0];
         rr->blk = a1->id; rr->fn = af; rr->nt = 1; rr->key[0] = ax->id; rr->nedge = 1; rr->from[0] = a6->id; rr->fall[0] = 0;
-        rr->ncomp = c == 1 ? 1 : 2; rr->coef[0][0] = 1; rr->coef[1][0] = -1; rr->cont[1] = c == 1 ? 0 : 1;
+        rr->ncomp = c == 1 ? 1 : 2; rr->coef[0][0] = 1; rr->coef[1][0] = -1;
+        if (c != 1) as_ti(rr, 1);
         CHECK(run(af, &sa, true, sizeof region, err), "judges: %s", err);
-        char p1[48], pb[48], nf[48];                         // a record names its kind, not its ordinal
-        snprintf(p1, sizeof p1, "proved bb%d.0 rank.fall", a6->id);
-        snprintf(pb, sizeof pb, "proved bb%d.0 rank.bound", a6->id); snprintf(nf, sizeof nf, "not-implied bb%d.0 rank.fall", a6->id);
-        if (c == 0) CHECK(count_in(recs, p1) == 2 && count_in(recs, pb) == 1 && !strstr(recs, nf), "max(x, -x): both falls and the bound proved:\n%s", recs);
-        else CHECK(strstr(recs, nf) != NULL, "case %d: a rank.fall not implied:\n%s", c, recs);
+        char pt[48], nf[48];                                 // a record names its kind, not its ordinal
+        snprintf(pt, sizeof pt, "proved bb%d.0 rank.ti", a6->id);
+        snprintf(nf, sizeof nf, "not-implied bb%d.0 rank.%s", a6->id, c == 1 ? "fall" : "ti");
+        if (c == 0) CHECK(count_in(recs, pt) == 9 && !strstr(recs, "not-implied"), "max(x, -x): its 9 rank.ti proved:\n%s", recs);
+        else CHECK(strstr(recs, nf) != NULL, "case %d: a %s not implied:\n%s", c, nf + 12, recs);
     }
 
     // a MIN component (c37), Piecewise: `while p > 0 and q > 0 { if q < p { q--; p = n1 } else {
-    // p--; q = n2 } }` over i32 cells. (0) min(p, q): its two rank.fall and two rank.bound proved;
-    // (1) max(p, q): a rank.fall not implied (the arbitrary one rises); (2) min(p, q) with the else
-    // path keeping p (p = p): a rank.fall not implied
+    // p--; q = n2 } }` over i32 cells, each claim restated as fd_max_as_ti does (as_ti). (0) min(p,
+    // q): its 12 rank.ti proved; (1) max(p, q): a rank.ti not implied (the arbitrary one rises); (2)
+    // min(p, q) with the else path keeping p (p = p): a rank.ti not implied
     for (int c = 0; c < 3; c++) {
         IrType *mi32 = ir_type_int(&A, 32, true);
         IrFunc *pf = ir_func_new(&A, nm("pw37"), mi32, IR_FUNC_PURE);
@@ -1092,13 +1110,13 @@ int main(void) {
         sp.propose = P_RANK; sp.nrank = 1;
         JRank *rr = &sp.rank[0];
         rr->blk = q1->id; rr->fn = pf; rr->nt = 2; rr->key[0] = pc->id; rr->key[1] = qc->id; rr->nedge = 1; rr->from[0] = q6->id; rr->fall[0] = 0;
-        rr->ncomp = 2; rr->coef[0][0] = 1; rr->coef[1][1] = 1; rr->cont[1] = c == 1 ? 1 : 2;
+        rr->ncomp = 2; rr->coef[0][0] = 1; rr->coef[1][1] = 1;
+        as_ti(rr, c == 1 ? 1 : 2);
         CHECK(run(pf, &sp, true, sizeof region, err), "judges: %s", err);
-        char pf_[48], pb[48], nf[48];                        // a record names its kind, not its ordinal
-        snprintf(pf_, sizeof pf_, "proved bb%d.0 rank.fall", q6->id); snprintf(pb, sizeof pb, "proved bb%d.0 rank.bound", q6->id);
-        snprintf(nf, sizeof nf, "not-implied bb%d.0 rank.fall", q6->id);
-        if (c == 0) CHECK(count_in(recs, pf_) == 2 && count_in(recs, pb) == 2 && !strstr(recs, nf), "min(p, q): both falls and both bounds proved:\n%s", recs);
-        else CHECK(strstr(recs, nf) != NULL, "case %d: a rank.fall not implied:\n%s", c, recs);
+        char pt[48], nf[48];                                 // a record names its kind, not its ordinal
+        snprintf(pt, sizeof pt, "proved bb%d.0 rank.ti", q6->id); snprintf(nf, sizeof nf, "not-implied bb%d.0 rank.ti", q6->id);
+        if (c == 0) CHECK(count_in(recs, pt) == 12 && !strstr(recs, "not-implied"), "min(p, q): its 12 rank.ti proved:\n%s", recs);
+        else CHECK(strstr(recs, nf) != NULL, "case %d: a rank.ti not implied:\n%s", c, recs);
     }
 
     // a PIECEWISE ranking (c38), UrbanMine's Fig. 3 over i32 cells: `while x != 0 and y > 0 { if x > 0

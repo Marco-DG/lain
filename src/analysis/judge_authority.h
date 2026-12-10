@@ -159,6 +159,22 @@ static void jau_name(IrFunc *f, int32_t key, char *b, size_t n) {
         for (IrInstr *i = bb->instrs; i && !v; i = i->next) if (i->result && i->result->id == key) v = i->result;
     if (v) jau_src(f, v, b, n, 0); else snprintf(b, n, "%%%d", (int)key);
 }
+// A transition invariant in the shape fd_max_as_ti restates a MAX (1) or MIN (2) of its rows in, else
+// 0. Its VCs then say that max (min) falls and is >= 0: a trip in T_a leaves every row (row a) below
+// row a (every row) before, which is >= 0 (each is).
+static int jau_ti_group(const JRank *r) {
+    int32_t m = r->ti, n = 0; bool mx = r->ncomp == m, mn = r->ncomp == m + 1 && r->c0[m] == 0;
+    for (int32_t t = 0; mn && t < r->nt; t++) mn = r->coef[m][t] == 0;
+    for (int32_t a = 0; a < m; a++)
+        for (int32_t b = 0; b < m; b++) {
+            if (b == a) continue;
+            mx = mx && n < r->nx && r->xrel[n] == a && r->xa[n] == b && r->xb[n] == a && r->xk[n] == -1;
+            mn = mn && n + 1 < r->nx && r->xrel[n] == a && r->xa[n] == a && r->xb[n] == b && r->xk[n] == -1
+                    && r->xrel[n + 1] == a && r->xa[n + 1] == m && r->xb[n + 1] == b && r->xk[n + 1] == 0;
+            n += mn ? 2 : 1;
+        }
+    return mx && n == r->nx ? 1 : mn && n == r->nx ? 2 : 0;
+}
 static void jau_row(IrFunc *f, const JRank *r, int32_t j, char *b, size_t n) {
     size_t at = 0; b[0] = 0;
     long long k = (long long)r->c0[j];
@@ -237,12 +253,15 @@ static void jau_print_measures(const JRank *rk, int32_t nrk) {
             continue;
         }
         if (!wm && r->ti) {                                  // a transition invariant: one of its rows falls between any two states of a run
-            for (int32_t j = 0; j < r->ncomp; j++) {
+            int grp = jau_ti_group(r);
+            for (int32_t j = 0; j < r->ti; j++) {            // a row after them only bounds (fd_max_as_ti's min)
                 jau_row(f, r, j, row, sizeof row);
-                at += (size_t)snprintf(all + at, at < sizeof all ? sizeof all - at : 0, "%s%s", j ? "`, `" : "", row);
+                at += (size_t)snprintf(all + at, at < sizeof all ? sizeof all - at : 0, "%s%s", j ? (grp ? ", " : "`, `") : "", row);
             }
-            fprintf(stderr, "[measure] %.*s: loop at line %lld: between any two states of a run one of `%s` decreases (the judge's)\n",
-                    fn ? (int)fn->length : 1, fn ? fn->name : "?", (long long)line, all);
+            if (grp) fprintf(stderr, "[measure] %.*s: loop at line %lld: `%s(%s)` decreases (the judge's)\n",
+                             fn ? (int)fn->length : 1, fn ? fn->name : "?", (long long)line, grp == 1 ? "max" : "min", all);
+            else fprintf(stderr, "[measure] %.*s: loop at line %lld: between any two states of a run one of `%s` decreases (the judge's)\n",
+                         fn ? (int)fn->length : 1, fn ? fn->name : "?", (long long)line, all);
             continue;
         }
         if (wm || r->nreg == 0) {

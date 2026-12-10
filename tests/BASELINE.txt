@@ -588,6 +588,14 @@ at=const 2
 rc=0
 out=
 at=const 2
+### tests/functions/max_of_rows_termination_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/min_of_rows_termination_pass.ln
+rc=0
+out=
+at=const 2
 ### tests/functions/mutual_recursion_engine_pass.ln
 rc=33
 out=

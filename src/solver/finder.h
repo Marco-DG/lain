@@ -1127,6 +1127,30 @@ static bool fd_rank_max(JFinder *F, IrFunc *f, int32_t H, const FdLoop *L, const
     }
     return false;
 }
+// A loop's ranking that is one MAX or MIN of rows g_0 .. g_{m-1}, falling on every edge (fd_rank_max's),
+// restated as the transition invariant the generator owes instead (mx1). A trip lowers the max: it is
+// in T_a, a its argmax before (g_a >= 0, g_a falls, every g_b after is below g_a before), m <= 3. A
+// trip lowers the min: it is in T_a, a the row the min falls to (g_a falls below every g_b before,
+// every g_b >= 0 before), m = 2, the bounds cross atoms over a constant row m (0 - g_b(s0) <= 0).
+// Each union is transitive (T_a then T_c is in T_a), so (C) is provable.
+static void fd_max_as_ti(JRank *r) {
+    int32_t m = r->ncomp; uint8_t kind = m >= 2 ? r->cont[1] : 0;
+    if (r->ti || r->nreg || r->npre || r->unroll || r->cont[0] || (kind != 1 && kind != 2) || m > (kind == 1 ? 3 : 2)) return;
+    for (int32_t j = 1; j < m; j++) if (r->cont[j] != kind) return;
+    for (int32_t e = 0; e < r->nedge; e++) if (r->fall[e] != 0) return;
+    int32_t nx = 0;
+    for (int32_t a = 0; a < m; a++)
+        for (int32_t b = 0; b < m; b++) {
+            if (b == a) continue;
+            if (kind == 1) { r->xrel[nx] = (uint8_t)a; r->xa[nx] = (uint8_t)b; r->xb[nx] = (uint8_t)a; r->xk[nx] = -1; nx++; continue; }
+            r->xrel[nx] = (uint8_t)a; r->xa[nx] = (uint8_t)a; r->xb[nx] = (uint8_t)b; r->xk[nx] = -1; nx++;
+            r->xrel[nx] = (uint8_t)a; r->xa[nx] = (uint8_t)m; r->xb[nx] = (uint8_t)b; r->xk[nx] = 0; nx++;
+        }
+    if (kind == 2) { memset(r->coef[m], 0, sizeof r->coef[m]); r->c0[m] = 0; r->ncomp = m + 1; }
+    memset(r->cont, 0, sizeof r->cont);
+    for (int32_t e = 0; e < r->nedge; e++) r->fall[e] = -1;
+    r->nx = (uint8_t)nx; r->ti = (uint8_t)m;
+}
 // PE.13 (2), with the generator's REGIONS (c38): a PIECEWISE lexicographic ranking, for a loop whose
 // paths test the sign of one header version and rank differently on each side (UrbanMine-ESOP2014
 // Fig3: in x >= 1 the pair <x, y> falls, in x <= -1 the pair <y, -x>, and one path may jump from the
@@ -6676,6 +6700,7 @@ static JClaim *finder_propose_run(JFinder *F, int32_t *ncl) {
                 got = true; stage = "unroll";
             }
             if (!got) continue;
+            fd_max_as_ti(&r);                                // the generator owes a fixed edge one row's fall
             JRank *x = realloc(F->rk, sizeof *x * (size_t)(F->nrk + 1));
             if (!x) { ir_cg_free(&CG0); goto oom; }
             F->rk = x; F->rk[F->nrk++] = r;
