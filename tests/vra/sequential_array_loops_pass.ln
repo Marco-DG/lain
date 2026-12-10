@@ -1,0 +1,18 @@
+// Six loops over one array in one function, one total. Each later loop's header was given
+// candidates over every earlier loop's index and element variable, which nothing reads there:
+// 47, 124 and 220 claims for one, two and three loops, 0.2, 3.3, 7.0 and 21.6 s to compile one
+// to four of them, and with six the finder's meter ran out first: loops 4 to 6 were E086 ("this
+// running total can overflow") after 45 s. A claim over such a version is no longer proposed
+// (fd_claim_dead).
+func main() i32 {
+    a u8[3] = [8, 9, 10]
+    var t i32 = 0
+    for c1 in a { t += c1 as i32 }
+    for c2 in a { t += c2 as i32 }
+    for c3 in a { t += c3 as i32 }
+    for c4 in a { t += c4 as i32 }
+    for c5 in a { t += c5 as i32 }
+    for c6 in a { t += c6 as i32 }
+    if t != 162 { return 1 }
+    return 0
+}

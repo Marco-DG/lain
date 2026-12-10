@@ -4194,6 +4194,9 @@ at=access 2
 at=nonnull 2
 at=pure 2
 ty=Slice_u32 scalar
+### tests/vra/sequential_array_loops_pass.ln
+rc=0
+out=
 ### tests/vra/shl_u64_top_bit_vra_pass.ln
 rc=0
 out=

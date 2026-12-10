@@ -3291,10 +3291,11 @@ static int fd_sub_partners(IrFunc *f, int32_t key, int32_t *out, const IrType **
 // trap port has six (its guard's two, its body's three, its first loop's one), and its second
 // loop's 174 candidates ran the generator's region out ("out of memory building a VC") in every
 // round after the first, so that header kept only round 0's bounds. A candidate filter only.
-static bool fd_dead_temp(IrFunc *f, int32_t H, int32_t key) {
+// `named`: a source variable too (fd_claim_dead).
+static bool fd_dead_cell(IrFunc *f, int32_t H, int32_t key, bool named) {
     IrValue *a = fd_value_by_id(f, key);
     IrInstr *ad = a ? fd_def_in(f, a) : NULL;
-    if (!ad || ad->op != IR_ALLOCA || a->src_name || f->next_block_id <= 0) return false;
+    if (!ad || ad->op != IR_ALLOCA || (a->src_name && !named) || f->next_block_id <= 0) return false;
     for (IrBlock *b = f->blocks; b; b = b->next)               // the address: loads and stores only
         for (IrInstr *i = b->instrs; i; i = i->next)
             for (int o = 0; o < i->n_operands; o++)
@@ -3324,6 +3325,89 @@ static bool fd_dead_temp(IrFunc *f, int32_t H, int32_t key) {
     }
     free(at); free(stk); free(seen);
     return dead;
+}
+static bool fd_dead_temp(IrFunc *f, int32_t H, int32_t key) { return fd_dead_cell(f, H, key, false); }
+// Whether cell `key` is never read again from block H on: no load of it in any block H reaches (H
+// itself included), and its address goes nowhere but loads and stores. Every earlier loop's index
+// and element variable at a later loop's header. Not merely dead at H (fd_dead_temp's test): a
+// cell that every path stores before it reads may still be read after that store, and a claim
+// over its version at H is history the loop keeps (`var c = s[i]` before an inner loop that the
+// claims tie to c: skip_identifier_termination_pass.ln).
+static bool fd_cell_unread(IrFunc *f, int32_t H, int32_t key) {
+    IrValue *a = fd_value_by_id(f, key);
+    IrInstr *ad = a ? fd_def_in(f, a) : NULL;
+    if (!ad || ad->op != IR_ALLOCA || f->next_block_id <= 0) return false;
+    for (IrBlock *b = f->blocks; b; b = b->next)               // the address: loads and stores only
+        for (IrInstr *i = b->instrs; i; i = i->next)
+            for (int o = 0; o < i->n_operands; o++)
+                if (i->operands[o] == a && !((i->op == IR_LOAD || i->op == IR_STORE) && o == 0)) return false;
+    int32_t nb = f->next_block_id;
+    IrBlock **at = calloc((size_t)nb, sizeof *at), **stk = malloc(sizeof *stk * (size_t)nb);
+    uint8_t *seen = calloc((size_t)nb, 1);
+    bool unread = at && stk && seen;
+    for (IrBlock *b = f->blocks; unread && b; b = b->next) if (b->id >= 0 && b->id < nb) at[b->id] = b;
+    int32_t sp = 0;
+    if (unread && H >= 0 && H < nb && at[H]) { stk[sp++] = at[H]; seen[H] = 1; } else unread = false;
+    while (unread && sp > 0) {
+        IrBlock *b = stk[--sp];
+        for (IrInstr *i = b->instrs; i && unread; i = i->next)
+            if (i->op == IR_LOAD && i->n_operands >= 1 && i->operands[0] == a) unread = false;
+        IrBlock *nx[2] = { b->term.a, b->term.kind == IR_TERM_BR_COND ? b->term.b : NULL };
+        if (b->term.kind == IR_TERM_RET || b->term.kind == IR_TERM_UNREACHABLE) nx[0] = NULL;
+        for (int k = 0; k < 2; k++)
+            if (nx[k] && nx[k]->id >= 0 && nx[k]->id < nb && !seen[nx[k]->id]) { seen[nx[k]->id] = 1; stk[sp++] = nx[k]; }
+        for (IrSwitchCase *sc = b->term.kind == IR_TERM_SWITCH ? b->term.cases : NULL; sc; sc = sc->next)
+            if (sc->target && sc->target->id >= 0 && sc->target->id < nb && !seen[sc->target->id]) { seen[sc->target->id] = 1; stk[sp++] = sc->target; }
+    }
+    free(at); free(stk); free(seen);
+    return unread;
+}
+// Whether no store of cell `key` from OUTSIDE H's natural loop (fd_loop_body; H alone at a join)
+// reaches block H. Its version at H is then the first one, which nothing wrote (a later loop's
+// cell at an earlier header), or what the loop's own last trip left, which every trip overwrites
+// before reading (a loop's element variable at its header); never a value from before the loop
+// that the loop keeps, which can be history (fd_claim_dead).
+static bool fd_cell_unstored(IrFunc *f, int32_t H, int32_t key) {
+    IrValue *a = fd_value_by_id(f, key);
+    int32_t nb = f->next_block_id;
+    if (!a || nb <= 0 || H < 0 || H >= nb) return false;
+    IrBlock **at = calloc((size_t)nb, sizeof *at), **stk = malloc(sizeof *stk * (size_t)nb);
+    uint8_t *seen = calloc((size_t)nb, 1), *in = calloc((size_t)nb, 1);
+    // the loop's own stores count for a slot the lowering made (a checked operation's: karr's
+    // equalities name them, karr_guarded_ghost_rank_pass.ln), so only a source variable's go
+    bool none = at && stk && seen && in && (!a->src_name || fd_loop_body(f, H, in, nb));
+    for (IrBlock *b = f->blocks; none && b; b = b->next) if (b->id >= 0 && b->id < nb) at[b->id] = b;
+    int32_t sp = 0;
+    if (none && at[H]) { stk[sp++] = at[H]; seen[H] = 1; } else none = false;
+    while (none && sp > 0) {                                   // backwards over the predecessors
+        IrBlock *b = stk[--sp];
+        for (IrInstr *i = in[b->id] ? NULL : b->instrs; i && none; i = i->next)
+            if (i->op == IR_STORE && i->n_operands >= 1 && i->operands[0] == a) none = false;
+        for (IrEdge *pe = b->preds; pe && none; pe = pe->next)
+            if (pe->block && pe->block->id >= 0 && pe->block->id < nb && !seen[pe->block->id]) { seen[pe->block->id] = 1; stk[sp++] = pe->block; }
+    }
+    free(at); free(stk); free(seen); free(in);
+    return none;
+}
+// Whether a cut-point claim names a cell whose version at its block says nothing: nothing reads
+// the cell from the block on (fd_cell_unread: an earlier loop's index or element variable at a
+// later loop's header), or every path from the block stores it before it loads it and no store
+// from outside the block's loop reaches it (fd_dead_cell and fd_cell_unstored: a later loop's
+// cell at an earlier header, a loop's own element variable at its header; for a slot the
+// lowering made, no store at all). A version stored before the loop and dead in it is kept: it is
+// history the claims may need (`var c = s[i]` before an inner loop,
+// skip_identifier_termination_pass.ln). Such a version is fixed there, and nothing owed past the
+// block reads it, so a claim over it can say nothing anything later uses; and each loop was given
+// the pairs of every other one's:
+// one function with N sequential `for c in a { t += c }` loops proposed 47, 124, 220 claims for
+// N = 1, 2, 3, its Houdini 13 iterations a round over all of them, and took 0.2, 3.3, 7.0, 21.6 s
+// for N = 1 to 4 (MCW, 2026-12-07). No candidate is proposed over such a version.
+static bool fd_claim_dead(const JClaim *c) {
+    if (c->blk < 0 || !c->fn) return false;
+    for (int k = 0; k < c->nt; k++)
+        if (c->tk[k] == JTERM_VALUE && (fd_cell_unread(c->fn, c->blk, c->key[k]) ||
+                                        (fd_dead_cell(c->fn, c->blk, c->key[k], true) && fd_cell_unstored(c->fn, c->blk, c->key[k])))) return true;
+    return false;
 }
 // Whether the code a branch runs at `t` stores to cell `key` before it meets other code: t itself,
 // then on through what a checked operation leaves. `if r >= h { r = r -? h else panic(..) }` goes
@@ -3654,7 +3738,7 @@ static bool bound_candidates(JFinder *F, const JCand *cd, int32_t ncd, const JCl
         bool dup = false;
         for (int32_t v2 = 0; v2 < nv && !dup; v2++) dup = same_form(&as[v2], &got) && as[v2].fn == got.fn && as[v2].rhs <= got.rhs;
         for (int32_t v2 = nv; v2 < *nc && !dup; v2++) dup = same_form(&(*cl)[v2], &got) && (*cl)[v2].fn == got.fn && (*cl)[v2].rhs == got.rhs;
-        if (dup) continue;
+        if (dup || fd_claim_dead(&got)) continue;
         if (*nc == *ccl) {
             int32_t nn = *ccl ? *ccl * 2 : 64;
             JClaim *x = realloc(*cl, sizeof *x * (size_t)nn);
@@ -4308,7 +4392,7 @@ static bool fd_entry_max(JFinder *F, IrFunc *f, const JClaim *as, int32_t nv, co
     return any;
 }
 static bool fd_push_claim(JFinder *F, const JClaim *got, const JClaim *as, int32_t nv, JClaim **cl, int32_t *nc, int32_t *ccl) {
-    if (!fd_claim_shape_ok(got)) return true;
+    if (!fd_claim_shape_ok(got) || fd_claim_dead(got)) return true;
     // as bound_candidates: a verified claim as tight covers it, a candidate only when the same (a
     // tighter candidate may fail: `y >= 2` from y's entry value pushed before `y >= 1` kept the one
     // Houdini proves from ever being proposed, HeizmannHoenickeLeikePodelski-ATVA2013-Fig5)
