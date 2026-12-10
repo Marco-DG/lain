@@ -1,0 +1,23 @@
+// A struct's array field, read back right after the struct is built from a local array: each
+// element of the field is that array's element at the constructor. Every element of the field
+// was a fresh unknown, so `assert x == 2` was E012 (MCW's pf1 probe i6). The refusing twin is
+// struct_array_field_from_constructor_fail.ln.
+type B {
+    arr u8[4]
+    n usize < 4
+}
+
+func get(b B) u8 {
+    if b.arr[1] > 0 {
+        return 200 / b.arr[1]
+    }
+    return 0
+}
+
+func main() i32 {
+    b = B([1, 2, 3, 4], 2)
+    x = b.arr[1]
+    assert x == 2
+    if get(b) != 100 { return 1 }
+    return 0
+}

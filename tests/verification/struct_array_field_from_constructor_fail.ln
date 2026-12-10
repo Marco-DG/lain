@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// The element read back is the constructor's, so a different value is refused: the copy states
+// element 1 of the field equal to element 1 of the array handed in, not anything about it.
+type B {
+    arr u8[4]
+    n usize < 4
+}
+
+func main() i32 {
+    b = B([1, 2, 3, 4], 2)
+    x = b.arr[1]
+    assert x == 3
+    return 0
+}

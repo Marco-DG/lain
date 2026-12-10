@@ -3456,6 +3456,12 @@ rc=0
 out=
 at=nonnull 2
 at=pure 2
+### tests/verification/struct_array_field_from_constructor_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=B struct
 ### tests/vra/accum_bound_after_loop_pass.ln
 rc=0
 out=

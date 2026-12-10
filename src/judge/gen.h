@@ -228,8 +228,10 @@ enum { JCOFF_MAXU = -2, JCOFF_MAXS = -3, JEK_MAX = -2 };
 // (its frame rule, s15) keeps the version it replaced, hprev, where a callee's frame summary
 // names it; one a STORE of a call's struct result makes is that result's field spart, spv the
 // result (a part no constructor names: stored stays NULL, so no reader takes it for the value).
+// One a store of a constructor makes in an array field's element is a COPY of the array's element
+// it was handed, `copy` that element's version then (jg_copy_cell).
 typedef struct { int kind; int32_t cell, blk, idx; IrValue *stored; IrType *slot;
-                 IrInstr *es; int32_t ek, eprev; int32_t hprev; IrValue *spv; int16_t spart; } JVer;
+                 IrInstr *es; int32_t ek, eprev; int32_t hprev; IrValue *spv; int16_t spart; int32_t copy; } JVer;
 typedef struct {
     JMem *m; IrFunc *f; char *err; size_t errcap;
     IrFunc *mod;                   // the module: where callees are looked up (NULL: every call is unknown)
@@ -255,7 +257,7 @@ typedef struct {
     uint8_t *rclass;               // by value id, for a root: JR_LOCAL, JR_BORROWED or JR_LEAKED
     IrInstr **one; int32_t *oneblk, *oneidx;   // by ALLOCA value id: its one store (every other use a load)
     int32_t *eff_cell; IrValue **eff_val; int32_t neff, eff_gen; int32_t *eff_stamp;  // jg_changes
-    IrValue **eff_spv; int16_t *eff_spart;                       // a store's part of a call's struct result
+    IrValue **eff_spv; int16_t *eff_spart; int32_t *eff_copy;   // a store's part of a call's struct result; the cell an element copies
     IrValue **partv; int16_t *partk; int32_t nparts, cparts;     // the struct parts VCs name (jb_part, s15)
     JVer *ver; int32_t nver, cver;
     int32_t *instate;              // by block id * ncells: the version at the block's entry
@@ -492,7 +494,7 @@ static bool jg_pushver(JG *g, int kind, int32_t cell, int32_t blk, int32_t idx, 
     v->kind = kind; v->cell = cell; v->blk = blk; v->idx = idx; v->stored = stored;
     v->slot = (IrType *)g->cty[cell];
     v->es = NULL; v->ek = v->eprev = -1;
-    v->hprev = -1; v->spv = NULL; v->spart = -1;
+    v->hprev = -1; v->spv = NULL; v->spart = -1; v->copy = -1;
     return true;
 }
 
@@ -594,7 +596,7 @@ static void jg_eff(JG *g, int32_t c, IrValue *val) {
     if (g->eff_stamp[c] == g->eff_gen) return;                // one change per cell per instruction
     g->eff_stamp[c] = g->eff_gen;
     g->eff_cell[g->neff] = c; g->eff_val[g->neff] = val;
-    g->eff_spv[g->neff] = NULL; g->eff_spart[g->neff] = -1; g->neff++;
+    g->eff_spv[g->neff] = NULL; g->eff_spart[g->neff] = -1; g->eff_copy[g->neff] = -1; g->neff++;
 }
 static void jg_havoc_root(JG *g, int32_t r, const char *under) {
     for (int32_t c = 0; c < g->ncells; c++) if (g->croot[c] == r && jg_inside(g->cpath[c], under)) jg_eff(g, c, NULL);
@@ -651,6 +653,29 @@ static int16_t jg_call_part(JG *g, IrValue *v, const char *rest, const IrType *c
     if (*p || k >= v->type->n_fields || !jg_is_int(v->type->fields[k]) || !ct || !jg_is_int(ct)) return -1;
     return (int16_t)k;
 }
+// A store of a CONSTRUCTOR right after it into a slot, at path `rest` (exactly `.k[...]`) below the
+// store's: field k is a fixed array the constructor was handed by its address (`B([1, 2, 3, 4],
+// 2)`: struct_new %arr, ...), so the element there is that array's element at the same path as it
+// is at the constructor, which is the instruction before the store. That element's cell, where it
+// is one of the same integer type in another root; else -1 (the element a fresh version).
+static int32_t jg_copy_cell(JG *g, IrInstr *st, const char *rest, int32_t c) {
+    IrValue *v = st->operands[1];
+    IrInstr *d = v && v->id >= 0 && v->id < g->nv ? g->def[v->id] : NULL;
+    if (!d || d->op != IR_STRUCT_NEW || d->next != st || rest[0] != '.' || !v->type || v->type->kind != IRT_STRUCT) return -1;
+    int64_t k = 0; const char *p = rest + 1;
+    if (*p < '0' || *p > '9') return -1;
+    while (*p >= '0' && *p <= '9' && k < 30000) k = k * 10 + (*p++ - '0');
+    if (*p != '[' || k >= d->n_operands || k >= v->type->n_fields || !v->type->fields[k] || v->type->fields[k]->kind != IRT_ARRAY) return -1;
+    IrValue *a = d->operands[k];
+    if (!a || a->id < 0 || a->id >= g->nv || g->aroot[a->id] < 0 || g->aroot[a->id] == g->croot[c]) return -1;
+    const IrType *at = jg_pointee(g, a->id);
+    if (!at || at->kind != IRT_ARRAY || at->array_len != v->type->fields[k]->array_len) return -1;
+    size_t n = strlen(g->apath[a->id]);
+    for (int32_t c2 = 0; c2 < g->ncells; c2++)
+        if (g->croot[c2] == g->aroot[a->id] && !strncmp(g->cpath[c2], g->apath[a->id], n) && !strcmp(g->cpath[c2] + n, p))
+            return jg_is_int(g->cty[c2]) && jg_is_int(g->cty[c]) && jg_lands_exact(g->cty[c2], g->cty[c]) ? c2 : -1;
+    return -1;
+}
 // The cells instruction `i` may change, into g->eff_*: each with the value a store makes it, or
 // NULL for a fresh version (P2.2's frame rule, as above).
 static void jg_changes(JG *g, IrInstr *i) {
@@ -667,6 +692,8 @@ static void jg_changes(JG *g, IrInstr *i) {
                 if (k >= 0 && g->eff_stamp[c] == g->eff_gen && g->neff > 0 && g->eff_cell[g->neff - 1] == c) {
                     g->eff_spv[g->neff - 1] = i->operands[1]; g->eff_spart[g->neff - 1] = k;
                 }
+                int32_t cc = part || k >= 0 ? -1 : jg_copy_cell(g, i, rest, c);
+                if (cc >= 0 && g->eff_stamp[c] == g->eff_gen && g->neff > 0 && g->eff_cell[g->neff - 1] == c) g->eff_copy[g->neff - 1] = cc;
             }
             jg_max_touch(g, g->aroot[a], g->apath[a]);            // C.7: an element's store, the max's too
         } else if (g->iroot[a] >= 0) {                        // any element of the array it indexes
@@ -1006,7 +1033,8 @@ static bool jg_cells(JG *g) {
         }
     if (!(g->eff_cell = JG_NEW(g, int32_t, g->ncells ? g->ncells : 1)) || !(g->eff_val = JG_NEW(g, IrValue *, g->ncells ? g->ncells : 1)) ||
         !(g->eff_stamp = JG_NEW(g, int32_t, g->ncells ? g->ncells : 1)) ||
-        !(g->eff_spv = JG_NEW(g, IrValue *, g->ncells ? g->ncells : 1)) || !(g->eff_spart = JG_NEW(g, int16_t, g->ncells ? g->ncells : 1)))
+        !(g->eff_spv = JG_NEW(g, IrValue *, g->ncells ? g->ncells : 1)) || !(g->eff_spart = JG_NEW(g, int16_t, g->ncells ? g->ncells : 1)) ||
+        !(g->eff_copy = JG_NEW(g, int32_t, g->ncells ? g->ncells : 1)))
         return jg_fail(g, "out of memory");
     for (int32_t c = 0; c < g->ncells; c++) g->eff_stamp[c] = 0;
     g->eff_gen = 0;
@@ -1115,6 +1143,7 @@ static bool jg_cells(JG *g) {
                 o[c] = g->nver - 1;
                 if (!g->eff_val[e] && i->op == IR_CALL) g->ver[o[c]].hprev = prev;   // a frame summary's pre (s15)
                 if (!g->eff_val[e] && g->eff_spv[e]) { g->ver[o[c]].spv = g->eff_spv[e]; g->ver[o[c]].spart = g->eff_spart[e]; }
+                if (!g->eff_val[e] && g->eff_copy[e] >= 0) g->ver[o[c]].copy = o[g->eff_copy[e]];   // another root: as before i
                 for (int32_t q = 0; q < en && !g->eff_val[e]; q++)
                     if (ecell[q] == c) { g->ver[o[c]].es = i; g->ver[o[c]].ek = q; g->ver[o[c]].eprev = prev; }
                 if (!g->eff_val[e] && g->csyn[c] && g->coff[c] <= JCOFF_MAXU && jg_max_store(g, i, c)) {   // C.7
@@ -3815,6 +3844,12 @@ static void jb_state(JB *B, int32_t x) {
     if (B->kind[x] == 1) {                                     // a cell's version
         JVer *v = &g->ver[B->key[x]];
         jb_type(B, x, v->slot, g->cname[v->cell], -1);
+        if (v->kind == JV_HAVOC && v->copy >= 0) {                // a constructor's array element (jg_copy_cell)
+            JLT t[1]; t[0].var = jb_ver(B, v->copy); t[0].c = 1;
+            char o[160]; snprintf(o, sizeof o, "store %s@havoc.bb%lld.%lld copy", g->cname[v->cell], (long long)v->blk, (long long)v->idx);
+            char *os = JG_NEW(g, char, strlen(o) + 1);
+            if (os) jb_def(B, x, t, 1, strcpy(os, o)); else B->fail = true;
+        }
         if (v->kind == JV_HAVOC && v->spv && v->spart >= 0) {     // a store of a call's struct result's field
             JLT t[1]; t[0].var = jb_part(B, v->spv, v->spart); t[0].c = 1;
             jb_def(B, x, t, 1, jb_str(B, "store part %%v%lld.%lld", v->spv->id, v->spart, 0));
