@@ -1,6 +1,7 @@
-// A loop over a cursor from another module ends because `next`'s `ensures` says so: pos rises by
-// one and the length stays, so `k.src.len - k.pos` falls. Nothing of next's body crosses the module
-// boundary; only its contract does.
+// A loop over a cursor from another module ends because `next`'s `ensures` says pos rises by one,
+// and its write footprint says it never writes `src`, so `k.src.len - k.pos` falls. Nothing else
+// of next's body crosses the module boundary. Without the footprint it needed `ensures cur.src.len
+// == old cur.src.len` too (E011 without it); footprint_nested_write_fail.ln is the twin.
 import tests.contracts.cursor_lib.{Cursor, next}
 import std.c.{libc_printf}
 

@@ -1,5 +1,6 @@
 // A library for cross_module_cursor_pass.ln. Across a module boundary a caller sees only what a
-// signature states (spec 12, contracts), so `next` states its progress and what it leaves alone.
+// signature states (spec 12, contracts) and the callee's write footprint, so `next` states its
+// progress, and what it leaves alone (`cur.src`, which it never writes) needs no `ensures`.
 type Cursor {
     src u8[]
     pos usize <= src.len
@@ -8,7 +9,6 @@ type Cursor {
 func next(var cur Cursor) u8
     requires cur.pos < cur.src.len
     ensures cur.pos == old cur.pos + 1
-    ensures cur.src.len == old cur.src.len
 {
     var x = cur.src[cur.pos]
     cur.pos = cur.pos + 1

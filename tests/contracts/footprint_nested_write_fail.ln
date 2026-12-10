@@ -1,0 +1,24 @@
+// EXPECT: [E011]
+// `step` writes `cur.src` through its call to `keep`, so its per-field write footprint holds `src`
+// as well as `pos`: after each call the caller knows nothing of `k.src.len`, and `k.src.len -
+// k.pos` is not known to fall. The loop is refused, as a footprint that missed the nested call's
+// write would not refuse it. The passing form is cross_module_cursor_pass.ln.
+import tests.contracts.footprint_lib.{Cursor2, step}
+
+func count(var k Cursor2) u32
+    requires k.src.len <= 4294967295
+{
+    var n u32 = 0
+    while k.pos < k.src.len {
+        var x = step(var k)
+        if x == 48 and n < 4294967295 { n = n + 1 }
+    }
+    return n
+}
+
+func main() i32 {
+    var s = "a0b0"
+    var k = Cursor2(s[0..s.len], 0)
+    if count(var k) != 2 { return 1 }
+    return 0
+}

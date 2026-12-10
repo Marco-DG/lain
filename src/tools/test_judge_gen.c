@@ -527,15 +527,18 @@ int main(void) {
     }
     // 16. a struct's FIELDS are cells (P2.1), and P2.2's frame rule: a constructor's store gives each
     // field its value; a call handed no reference to the struct, or a read-only one, keeps them; a
-    // call handed a mutable one makes them fresh, and so does a call to a callee the generator
-    // cannot see, once the struct has been handed to calls at all
+    // call handed a mutable one makes the fields its callee writes fresh (wr writes field 0: 1.4's
+    // per-field footprint), and so does a call to a callee the generator cannot see, once the
+    // struct has been handed to calls at all
     for (int known = 1; known >= 0; known--) {
         IrType *S = ir_type_new(&A, IRT_STRUCT);
         IrType *ps = ir_type_new(&A, IRT_PTR); ps->elem = S;
         IrType *pws = ir_type_new(&A, IRT_PTR); pws->elem = S; pws->ptr_mut = true;
         IrFunc *rd = ir_func_new(&A, nm("rd"), u32t, IR_FUNC_PURE), *wr = ir_func_new(&A, nm("wr"), u32t, IR_FUNC_PURE);
         IrFunc *nop = ir_func_new(&A, nm("nop"), u32t, IR_FUNC_PURE), *f = ir_func_new(&A, nm(known ? "g18" : "g19"), u32t, IR_FUNC_PURE);
-        ir_add_param(rd, ps, nm("p")); ir_add_param(wr, pws, nm("p")); ir_add_param(nop, u32t, nm("x"));
+        ir_add_param(rd, ps, nm("p")); ir_add_param(nop, u32t, nm("x"));
+        IrValue *wp = ir_add_param(wr, pws, nm("p"));
+        ir_store(wr, wr->entry, ir_field_ptr(wr, wr->entry, wp, 0, u32t), ir_const_int(wr, wr->entry, 9, u32t));   // writes field 0 (1.4: the footprint)
         ir_set_ret(rd->entry, ir_const_int(rd, rd->entry, 0, u32t)); ir_set_ret(wr->entry, ir_const_int(wr, wr->entry, 0, u32t));
         ir_set_ret(nop->entry, ir_const_int(nop, nop->entry, 0, u32t));
         rd->next = wr; wr->next = nop; nop->next = f;
@@ -4657,7 +4660,9 @@ int main(void) {
         if (c == 2) {                                          // h: stored, read, then handed to wrh
             IrType *pmu = ir_type_new(&A, IRT_PTR); pmu->elem = u32t; pmu->ptr_mut = true;
             wrh = ir_func_new(&A, nm("wrh78"), u32t, IR_FUNC_PURE);
-            ir_add_param(wrh, pmu, nm("p")); ir_set_ret(wrh->entry, ir_const_int(wrh, wrh->entry, 0, u32t));
+            IrValue *hp = ir_add_param(wrh, pmu, nm("p"));
+            ir_store(wrh, wrh->entry, hp, ir_const_int(wrh, wrh->entry, 3, u32t));   // writes *p (1.4: the footprint)
+            ir_set_ret(wrh->entry, ir_const_int(wrh, wrh->entry, 0, u32t));
             ir_finalize_cfg(wrh);
             h = ir_alloca(f, b0, u32t);
             ir_store(f, b2, h, lt);

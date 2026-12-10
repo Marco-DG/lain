@@ -83,6 +83,7 @@
 #include "ir/callgraph.h"  // the module's call graph and its recursion components: the set VRA reads
 #include "judge/format.h"
 #include "judge/mem.h"
+#include "judge/fieldwrites.h"   // jg_field_writes: what a call writes below an argument (1.4)
 
 // A FRESH variable's value, for a harness that evaluates a VC at run time: (sum of coef * var) / den,
 // an exact division; or, with fval >= 0, the integral part of that FLOAT value (a conversion's,
@@ -676,6 +677,23 @@ static int32_t jg_copy_cell(JG *g, IrInstr *st, const char *rest, int32_t c) {
             return jg_is_int(g->cty[c2]) && jg_is_int(g->cty[c]) && jg_lands_exact(g->cty[c2], g->cty[c]) ? c2 : -1;
     return -1;
 }
+// What a call to cf writes below an argument at (r, under), its parameter j: the cells on cf's
+// per-field footprint (jg_field_writes; the whole place where cf is unknown or the place
+// holds a max cell, which every element's write reaches)
+static void jg_havoc_arg(JG *g, IrFunc *cf, int j, int32_t r, const char *under) {
+    JFieldWrites w;
+    bool fw = cf && g->mod && jg_field_writes(cf, g->mod, j, &w);
+    for (int32_t c = 0; fw && c < g->ncells; c++)
+        if (g->croot[c] == r && jg_inside(g->cpath[c], under) && g->csyn[c] && g->coff[c] <= JCOFF_MAXU) fw = false;
+    if (!fw) { jg_havoc_root(g, r, under); return; }
+    size_t n = strlen(under);
+    for (int32_t c = 0; c < g->ncells; c++) {
+        if (g->croot[c] != r || !jg_inside(g->cpath[c], under)) continue;
+        bool hit = false;
+        for (int q = 0; q < w.n && !hit; q++) hit = jg_inside(g->cpath[c] + n, w.p[q]) || jg_inside(w.p[q], g->cpath[c] + n);
+        if (hit) jg_eff(g, c, NULL);
+    }
+}
 // The cells instruction `i` may change, into g->eff_*: each with the value a store makes it, or
 // NULL for a fresh version (P2.2's frame rule, as above).
 static void jg_changes(JG *g, IrInstr *i) {
@@ -714,7 +732,7 @@ static void jg_changes(JG *g, IrInstr *i) {
         const IrType *pt = pp && pp->value ? pp->value->type : NULL;
         bool readonly = pt && pt->kind == IRT_PTR && !pt->is_raw && !pt->ptr_mut;
         if (readonly) continue;
-        if (g->aroot[o->id] >= 0) jg_havoc_root(g, g->aroot[o->id], g->apath[o->id]);
+        if (g->aroot[o->id] >= 0) jg_havoc_arg(g, cf, k - first, g->aroot[o->id], g->apath[o->id]);
         else if (g->iroot[o->id] >= 0) jg_havoc_root(g, g->iroot[o->id], g->iunsafe[o->id] ? "" : g->ipath[o->id]);
     }
     if (!cf || (cf->effects & IR_EFFECT_UNMODELLED_WRITE)) jg_havoc_class(g, JR_BORROWED);

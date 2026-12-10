@@ -1661,6 +1661,10 @@ func main() i32 {
 }
 ```
 
+What a call leaves alone needs no `ensures`: a caller keeps every fact about the fields the
+callee does not write, through any calls it makes (its write footprint, read from its body, in
+another module as in this one). `advance` writes `cur.pos` only, so `main` still knows `k.src`.
+
 A call that cannot establish a `requires` is refused where it is made:
 
 ```lain

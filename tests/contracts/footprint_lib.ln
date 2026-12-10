@@ -1,0 +1,23 @@
+// A library for footprint_nested_write_fail.ln: `step` writes its cursor's `src` too, through the
+// call to `keep`. keep's contract keeps the length for step's own proof, but step's says nothing
+// of `src`, so a caller may assume nothing about it after the call.
+type Cursor2 {
+    src u8[]
+    pos usize <= src.len
+}
+
+func keep(var c Cursor2)
+    ensures c.src.len == old c.src.len
+{
+    c.src = c.src[0..c.src.len]
+}
+
+func step(var cur Cursor2) u8
+    requires cur.pos < cur.src.len
+    ensures cur.pos == old cur.pos + 1
+{
+    var x = cur.src[cur.pos]
+    keep(var cur)
+    cur.pos = cur.pos + 1
+    return x
+}
