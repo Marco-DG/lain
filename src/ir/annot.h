@@ -67,7 +67,9 @@ static IrCAnnot ir_c_annot(IrFunc *f, IrFunc *mod) {
     // gcc's `pure`, which forbids EVERY memory write. So `proc bump2(p *var i32, q *var i32)`
     // — which mutates both its arguments — had `effects == 0` and was being handed `pure`.
     // The two facts are complementary and both are needed; the footprint is the other half.
-    if (mod && ir_param_writes(f, mod) != 0) return a;
+    // A write through a raw pointer the function was handed inside a value is neither: the
+    // owned-only half of ir_func_writes_nothing_visible refuses it.
+    if (mod && !ir_func_writes_nothing_visible(f, mod)) return a;
     a.pure_attr  = true;
     a.const_attr = !ir_annot_reads_memory(f);
     return a;

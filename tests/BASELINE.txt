@@ -1775,7 +1775,6 @@ out=
 ### tests/trust/block_local_var_write_pass.ln
 rc=0
 out=
-at=const 2
 at=nonnull 4
 ty=P struct
 ### tests/trust/bool_typing_pass.ln
@@ -2130,7 +2129,6 @@ rc=0
 out=
 at=const 4
 at=nonnull 6
-at=pure 6
 ty=Box_fn_i32_to_i32 struct
 ty=Box_fn_u8_to_u8 struct
 ### tests/trust/instance_named_like_declaration_pass.ln
@@ -2146,7 +2144,7 @@ rc=0
 out=
 at=const 14
 at=nonnull 6
-at=pure 6
+at=pure 2
 ty=Box_fn_i32_to_i32 struct
 ty=Two_i32_u8 struct
 ty=__U_i32_NotFound_Err_code_i32 struct
@@ -2625,7 +2623,6 @@ rc=0
 out=
 at=access 2
 at=nonnull 2
-at=pure 2
 ty=Slice_u8 scalar
 ### tests/trust/range_membership_eval_pass.ln
 rc=0
@@ -2661,12 +2658,10 @@ out=
 ### tests/trust/recursion_through_own_pointer_ranked_pass.ln
 rc=0
 out=2
-at=const 2
 ty=Slice_u8 scalar
 ### tests/trust/recursion_through_pointer_ranked_pass.ln
 rc=0
 out=40
-at=const 2
 ty=Slice_u8 scalar
 ### tests/trust/ref_binding_read_through_pass.ln
 rc=0
@@ -3129,17 +3124,14 @@ ty=Slice_u8 scalar
 ### tests/trust/vla_large_probed_pass.ln
 rc=0
 out=7
-at=const 2
 ty=Slice_u8 scalar
 ### tests/trust/vla_signed_length_guarded_pass.ln
 rc=0
 out=0 1 7
-at=const 2
 ty=Slice_u8 scalar
 ### tests/trust/vla_wide_element_bounded_pass.ln
 rc=0
 out=0 1 7
-at=const 2
 ty=Slice_i32 scalar
 ty=Slice_u8 scalar
 ### tests/trust/void_return_written_pass.ln
@@ -3463,7 +3455,6 @@ ty=Slice_i32 scalar
 ### tests/types/vla_stack_array_pass.ln
 rc=4
 out=
-at=const 2
 ty=Slice_u8 scalar
 ### tests/types/vra_l1_autosize_pass.ln
 rc=0

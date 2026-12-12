@@ -36,19 +36,6 @@ static int ireff_param_index(IrFunc *f, IrValue *v) {
     for (IrParam *p = f->params; p; p = p->next, i++) if (p->value == v) return i;
     return -1;
 }
-static int ireff_root_param(IrFunc *f, IrInstr **def, int nvar, IrValue *v) {
-    for (int guard=0; v && v->id>=0 && v->id<nvar && guard<10000; guard++) {
-        IrInstr *d = def[v->id];
-        if (!d) return ireff_param_index(f, v);       // no defining instr ⇒ a parameter
-        switch (d->op) {
-            case IR_ELEM_PTR: case IR_FIELD_PTR:
-            case IR_SLICE_DATA: case IR_MAKE_SLICE:
-                v = d->n_operands>=1 ? d->operands[0] : NULL; break;
-            default: return -1;
-        }
-    }
-    return -1;
-}
 // Retention needs a MASK, not a single root, and it must root through more than the
 // address-forming ops:
 //
@@ -75,6 +62,66 @@ static IrRetainFootprint ireff_addr_mask(IrFunc *f, IrInstr **def, int nvar, IrV
         default: return 0;
     }
 }
+// ★ WHERE A WRITE LANDS: the parameters an address may point into. Address steps lead to their
+// base, and two more sources are followed. An address LOADED from one of
+// the function's own slots is whatever was stored there: a reference binding (`var a = var p.x`)
+// keeps &p.x in a slot, and `a = 30` stores through a load of it. A walk that stopped at the load
+// called that a write to nothing, so `setx(p var P) i32 { var a = var p.x; a = 30; return 1 }`
+// was emitted `__attribute__((pure))`, and gcc, not inlining the call, printed the field's old
+// value. A returned borrow (`var r = get(var p)`) points into the call's arguments, and a borrow
+// kept in a struct (`Holder(var p.x)`) into the constructor's operands. A slot whose
+// address is used other than as a load's or a store's address (handed to a call, stored, cast)
+// may hold anything: every parameter. An address loaded from anywhere else (a raw pointer in a
+// parameter's field) is not a parameter's own place; ir_func_writes_only_owned answers for it.
+static IrInstr *ireff_own_slot(IrInstr **def, int nvar, IrValue *v) {
+    for (int g = 0; v && v->id>=0 && v->id<nvar && g<10000; g++) {
+        IrInstr *d = def[v->id];
+        if (!d) return NULL;
+        if (d->op == IR_ALLOCA) return d;
+        if (d->op==IR_ELEM_PTR || d->op==IR_FIELD_PTR || d->op==IR_SLICE_DATA || d->op==IR_MAKE_SLICE ||
+            d->op==IR_SUBSLICE) { v = d->n_operands>=1 ? d->operands[0] : NULL; continue; }
+        return NULL;
+    }
+    return NULL;
+}
+static IrWriteFootprint ireff_write_roots(IrFunc *f, IrInstr **def, int nvar, IrValue *v, int depth) {
+    if (depth > 64) return ~(IrWriteFootprint)0;
+    if (!v || v->id<0 || v->id>=nvar) return 0;
+    IrInstr *d = def[v->id];
+    if (!d) { int k = ireff_param_index(f, v); return (k>=0 && k<64) ? (IrWriteFootprint)1<<k : 0; }
+    IrWriteFootprint m = 0;
+    switch (d->op) {
+        case IR_ELEM_PTR: case IR_FIELD_PTR: case IR_SLICE_DATA: case IR_MAKE_SLICE:
+        case IR_SUBSLICE: case IR_CAST: case IR_SUM_PAYLOAD:
+            return ireff_write_roots(f, def, nvar, d->n_operands>=1 ? d->operands[0] : NULL, depth+1);
+        case IR_STRUCT_NEW: case IR_ARRAY_NEW: case IR_SUM_NEW:   // a borrow kept in a value
+        case IR_CALL:                                   // a returned borrow: into the arguments
+            for (int a = 0; a < d->n_operands; a++) m |= ireff_write_roots(f, def, nvar, d->operands[a], depth+1);
+            return m;
+        case IR_PHI:
+            for (IrPhiArg *pa = d->phi_args; pa; pa = pa->next) m |= ireff_write_roots(f, def, nvar, pa->value, depth+1);
+            return m;
+        case IR_LOAD: {
+            IrInstr *slot = ireff_own_slot(def, nvar, d->n_operands>=1 ? d->operands[0] : NULL);
+            if (!slot) return 0;
+            for (IrBlock *b=f->blocks;b;b=b->next)
+                for (IrInstr *i=b->instrs;i;i=i->next)
+                    for (int o = 0; o < i->n_operands; o++) {
+                        if (ireff_own_slot(def, nvar, i->operands[o]) != slot) continue;
+                        if (i->op == IR_LOAD && o == 0) continue;
+                        if (i->op==IR_ELEM_PTR || i->op==IR_FIELD_PTR || i->op==IR_SLICE_DATA ||
+                            i->op==IR_MAKE_SLICE || i->op==IR_SUBSLICE) continue;   // a step: its uses are seen
+                        if (i->op == IR_STORE && o == 0) {
+                            if (i->n_operands >= 2) m |= ireff_write_roots(f, def, nvar, i->operands[1], depth+1);
+                            continue;
+                        }
+                        return ~(IrWriteFootprint)0;    // the slot's address escapes
+                    }
+            return m;
+        }
+        default: return 0;
+    }
+}
 static IrWriteFootprint ir_param_writes(IrFunc *f, IrFunc *mod) {
     if (!f) return ~(IrWriteFootprint)0;
     if (f->is_extern) return ~(IrWriteFootprint)0;    // no body ⇒ assume it writes everything
@@ -91,8 +138,7 @@ static IrWriteFootprint ir_param_writes(IrFunc *f, IrFunc *mod) {
     for (IrBlock *b=f->blocks;b;b=b->next)
         for (IrInstr *i=b->instrs;i;i=i->next) {
             if (i->op == IR_STORE && i->n_operands>=1) {
-                int k = ireff_root_param(f, def, nvar, i->operands[0]);
-                if (k>=0 && k<64) w |= (IrWriteFootprint)1<<k;
+                w |= ireff_write_roots(f, def, nvar, i->operands[0], 0);
             } else if (i->op == IR_OPAQUE && i->aux.opaque.writes) {
                 w = ~(IrWriteFootprint)0;              // unmodelled ⇒ may write anything
             } else if (i->op == IR_CALL) {
@@ -100,8 +146,7 @@ static IrWriteFootprint ir_param_writes(IrFunc *f, IrFunc *mod) {
                 IrWriteFootprint cw = callee ? ir_param_writes(callee, mod) : ~(IrWriteFootprint)0;
                 for (int a=0; a<i->n_operands; a++) {
                     if (a<64 && !((cw>>a)&1u)) continue;      // callee does not write there
-                    int k = ireff_root_param(f, def, nvar, i->operands[a]);
-                    if (k>=0 && k<64) w |= (IrWriteFootprint)1<<k;
+                    w |= ireff_write_roots(f, def, nvar, i->operands[a], 0);
                 }
             }
         }
@@ -156,6 +201,14 @@ static bool ir_func_writes_only_owned_v(IrFunc *f, IrFunc *mod, IrFunc **seen, i
 static bool ir_func_writes_only_owned(IrFunc *f, IrFunc *mod) {
     IrFunc *seen[256]; int n = 0;
     return ir_func_writes_only_owned_v(f, mod, seen, &n);
+}
+// ★ WRITES NOTHING ITS CALLER CAN SEE: no write through a parameter, and every store into its own
+// locals or a parameter's place (so, with the first, its own locals only). Both halves are needed.
+// ir_param_writes counts a parameter's own place; a raw pointer the function was handed inside a
+// value (`pokei(b Box(*var i32)) i32 { unsafe { *b.p = 5 } return 1 }`) writes the caller's
+// memory through neither, and was emitted `pure`. Read by gcc's `pure` (ir/annot.h).
+static maybe_unused bool ir_func_writes_nothing_visible(IrFunc *f, IrFunc *mod) {
+    return ir_param_writes(f, mod) == 0 && ir_func_writes_only_owned(f, mod);
 }
 
 // ── RETENTION footprint: does a parameter's ADDRESS outlive the call? ────────────────────
