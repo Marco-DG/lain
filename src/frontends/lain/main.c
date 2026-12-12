@@ -351,6 +351,7 @@ int main(int argc, char **argv) {
     if (ir_emit_refuse_opaque(ir_mod, args.filename)) { sema_destroy(); return 1; }
     FILE *out = fopen(args.output_file, "w");
     if (!out) { fprintf(stderr, "lain: cannot open '%s' for writing.\n", args.output_file); sema_destroy(); return 1; }
+    ir_erase_lemma_calls(ir_mod);     // and so are lemma calls (contracts plan 4.3, analysis/effects.h)
     ir_strip_ghost(ir_mod);           // contracts are erased: the C is the program's without them
     if (!args.check_erasure) {
         ir_emit_module_c(ir_mod, out, &ir_arena);
@@ -374,6 +375,7 @@ int main(int argc, char **argv) {
         static Arena ar2; ar2 = arena_new(memory_alloc, MEMORY_PAGE_MINIMUM_SIZE*4096);
         IrFunc *m2 = ir_lower_module(program, &ar2);
         ir_mark_imported(m2, modname);  // as the first lowering was: an imported function's #line
+        ir_erase_lemma_calls(m2);
         ir_strip_ghost(m2);
         ir_emit_module_c(m2, t2, &ar2);
         rewind(t1); rewind(t2);

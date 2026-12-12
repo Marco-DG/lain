@@ -1,0 +1,25 @@
+// Contracts plan 4.3: a LEMMA is a function with no result and no effects whose `ensures` follows
+// from its parameters, so its body is empty: the judge proves the `ensures` at the body's end, and a
+// call states it, its `requires` owed there, like any call's. An empty body is no `extern` (E145 said
+// so until a NULL statement list stopped meaning "no body"). The call never reaches the C
+// (lemma_call_erased.sh).
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func mid_in(lo usize, hi usize >= lo)
+    ensures lo <= (lo + hi) / 2 and (lo + hi) / 2 <= hi
+{
+}
+
+func pick(a u8[], lo usize, hi usize) u8 {
+    if lo <= hi and hi < a.len {
+        mid_in(lo, hi)
+        return a[(lo + hi) / 2]
+    }
+    return 0
+}
+
+func main() i32 effects io {
+    a u8[5] = [10, 20, 30, 40, 50]
+    libc_printf("%d %d %d\n", pick(a, 1, 3) as i32, pick(a, 4, 4) as i32, pick(a, 3, 1) as i32)
+    return 0
+}

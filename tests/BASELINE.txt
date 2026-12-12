@@ -120,6 +120,13 @@ ty=Slice_u8 scalar
 ### tests/contracts/invariant_word_is_a_name_pass.ln
 rc=0
 out=
+### tests/contracts/lemma_empty_body_pass.ln
+rc=0
+out=30 50 0
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
 ### tests/contracts/requires_conjuncts_pass.ln
 rc=0
 out=1

@@ -1,0 +1,12 @@
+// EXPECT: [E144]
+// Contracts plan 4.3: a lemma's `ensures` is proved, never believed. At lo = hi the midpoint is hi,
+// so `(lo + hi) / 2 < hi` does not follow from `hi >= lo`, and the empty body does not establish it.
+func too_strong(lo usize, hi usize >= lo)
+    ensures (lo + hi) / 2 < hi
+{
+}
+
+func main() i32 {
+    too_strong(2, 3)
+    return 0
+}

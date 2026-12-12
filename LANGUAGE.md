@@ -1727,6 +1727,34 @@ every value of its range, and names the first value that breaks it.
 every contract as it goes: the first that does not hold stops the run with `CONTRACT FAILED` and
 its place (exit 95). A contract is useful in testing the day it is written, before it is proved.
 
+A **lemma** is a function with no result, no effects and no write its caller can see (through a
+parameter, a reference bound to one, or a raw pointer it was handed), written for its `ensures`.
+Its body is often empty: the `ensures` is then proved from the parameters alone (`[E144]` if it
+does not follow). A call to it states the `ensures` where it is made, and, like a contract, emits
+no C:
+
+```lain
+// VERIFY: exit 0
+func mid_in(lo usize, hi usize >= lo)
+    ensures lo <= (lo + hi) / 2 and (lo + hi) / 2 <= hi
+{
+}
+
+func pick(a u8[], lo usize, hi usize) u8 {
+    if lo <= hi and hi < a.len {
+        mid_in(lo, hi)                   // the midpoint is between lo and hi from here
+        return a[(lo + hi) / 2]
+    }
+    return 0
+}
+
+func main() i32 {
+    b u8[4] = [1, 2, 3, 4]
+    if pick(b, 1, 3) != 3 { return 1 }
+    return 0
+}
+```
+
 A comparison of one read-only parameter with a literal, a name or a `.len` belongs on the
 parameter's type, so `requires i < a.len` is `[E143]` with the spelling `i usize < a.len`. A
 contract's arithmetic is exact, so `ensures cur.pos == old cur.pos + 1` is proved over the integers,

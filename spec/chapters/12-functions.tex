@@ -463,6 +463,15 @@ Contracts are \emph{erased}: they compute nothing at run time, and a program's e
 byte-identical to that of the same program with its contracts removed (\texttt{--check-erasure}
 checks it).
 
+\pnum
+A \emph{lemma} is a function with no result, an empty effect row
+(\S\,\ref{sec:fn.distinction}), and no write its caller can see (none through a parameter,
+a reference bound to one, or a raw pointer it was handed), declared for its
+\lain{ensures}.  Its body may be empty: the \lain{ensures} is then owed at the end of the body
+from the parameters' refinements and the \lain{requires} alone (\diagcode{E144}).  A call to a
+lemma is erased like a contract: its \lain{requires} is owed and its \lain{ensures} assumed, as
+at any call, and the call emits no C, since nothing it does can be observed.
+
 \section{Function pointers}
 \label{sec:fn.pointer}
 \index{function pointer}

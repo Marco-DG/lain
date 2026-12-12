@@ -2195,15 +2195,14 @@ static void sema_contract_canonical(Decl *fn, Expr *e) {
         sema_contract_refuse(e, "E143", msg);
     }
 }
+// A function with a Lain body, never an extern (those are refused before, E145): an EMPTY body is a
+// NULL statement list too, and it is where a lemma's proof is (its `ensures` follows from its
+// `requires`), so a NULL body is no sign of an extern here.
 static void sema_check_contracts(Decl *fn) {
-    bool ext = fn->as.function_decl.body == NULL;
     for (int k = 0; k < 2; k++) {
         bool ens = k == 1;
         for (ExprList *c = ens ? fn->as.function_decl.post_contracts : fn->as.function_decl.pre_contracts; c; c = c->next) {
             if (!c->expr) continue;
-            if (ens && ext)
-                sema_contract_refuse(c->expr, "E145", "an `extern` cannot promise an `ensures`: Lain cannot see its body, and a "
-                                     "fact nobody proves is an axiom. Check the result in a Lain wrapper instead");
             Expr *mc = clone_expr(sema_arena, c->expr);
             sema_forall_ok++;
             sema_resolve_expr(mc);

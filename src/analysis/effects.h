@@ -193,4 +193,32 @@ static maybe_unused void ir_effects_module(IrFunc *mod) {
     for (IrFunc *f=mod; f; f=f->next) if (!f->is_extern) ir_effects(f, mod);
 }
 
+// Contracts plan 4.3 (R5): a LEMMA call never reaches the C. A call is one when its callee is a Lain
+// function with no result, an empty effect row (no IO, no allocation, no panic, and it ends) and no
+// write its caller can see (ir_func_writes_nothing_visible: none through a parameter, a binding to
+// one, or a raw pointer it was handed): the call then has no behaviour anyone can observe, and it is there for
+// what the analyses read from it, its `requires` owed at the call and its `ensures` stated after.
+// Run after them, before the C is emitted, on every lowering the C is made from (--check-erasure's
+// second one too, where ir_effects computes the rows on demand, from the same declarations).
+static maybe_unused bool ir_is_lemma_call(const IrInstr *i, IrFunc *mod) {
+    if (i->op != IR_CALL || !i->aux.callee) return false;
+    if (i->result && i->result->type && i->result->type->kind != IRT_UNIT) return false;
+    IrFunc *g = ireff_find(mod, i->aux.callee);
+    if (!g || g->is_extern || (g->ret_type && g->ret_type->kind != IRT_UNIT)) return false;
+    return ir_effects(g, mod) == 0 && ir_func_writes_nothing_visible(g, mod);
+}
+static maybe_unused void ir_erase_lemma_calls(IrFunc *mod) {
+    for (IrFunc *f = mod; f; f = f->next) {
+        if (f->is_extern) continue;
+        for (IrBlock *b = f->blocks; b; b = b->next) {
+            IrInstr **pp = &b->instrs, *last = NULL;
+            while (*pp) {
+                if (ir_is_lemma_call(*pp, mod)) { *pp = (*pp)->next; continue; }
+                last = *pp; pp = &(*pp)->next;
+            }
+            b->instrs_tail = last;
+        }
+    }
+}
+
 #endif // LAIN_EFFECTS_H
