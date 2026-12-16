@@ -417,6 +417,9 @@ typedef struct IrInstr {
     } aux;
     IrPhiArg  *phi_args;    // IR_PHI
     bool       unchecked;   // ELEM_PTR / arithmetic inside an `unsafe` block
+    // Part of a loop's WRITTEN `decreasing` measure (lower.h): a claim for the proof, never code
+    // that runs, so an enclosing `unsafe` block's waive pass leaves it checked and exact.
+    bool       measure;
     // GHOST: lowered from a contract (spec 12). Read by the analyses like any instruction; never
     // emitted (ir/ghost.h removes it before the C backend), and run by the interpreter only under
     // --check-contracts. ir_ghost_verify keeps real code from depending on it.

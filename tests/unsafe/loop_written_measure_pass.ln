@@ -1,0 +1,23 @@
+// A loop written inside an `unsafe` block ranks by the measure written on it, as in safe code.
+// The block's waive pass made every instruction it emitted unchecked and its unsigned
+// arithmetic wrapping, the measure's `n - i` included: a wrapping subtraction no judge reads as
+// a measure, so `decreasing n - i` was E082 while the same loop with the clause dropped ranked.
+// The measure is compile-time only, a value for the proof, and stays checked and exact.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func fill(a var u32[], n usize) {
+    unsafe {
+        var i usize = 0
+        while i < n and i < a.len decreasing n - i {
+            a[i] = (i as u32) * 3
+            i = i + 1
+        }
+    }
+}
+
+func main() i32 effects io {
+    var a u32[5] = [0, 0, 0, 0, 0]
+    fill(var a, 4)
+    libc_printf("%u %u %u\n", a[1], a[3], a[4])
+    return 0
+}

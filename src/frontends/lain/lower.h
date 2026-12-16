@@ -4940,8 +4940,22 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             //
             // The value is discarded; only its obligations matter. Nothing is stored, so no
             // analysis sees a new write and the loop's shape is unchanged.
-            if (s->as.while_stmt.measure_written && s->as.while_stmt.measure)
+            // NOT WAIVED BY `unsafe`. The measure is compile-time only (LANGUAGE.md), a value for
+            // the proof: inside an `unsafe` block the block's waive pass made `decreasing 4 - i`
+            // a WRAPPING subtraction, which no judge reads as a measure (E082), while the same
+            // loop with the clause dropped ranked. Its instructions are marked, and STMT_UNSAFE
+            // skips them: the subtraction stays checked, its no-underflow obligation the
+            // measure's non-negativity, as in safe code.
+            if (s->as.while_stmt.measure_written && s->as.while_stmt.measure) {
+                IrBlock *mb0 = c->cur; IrInstr *mt0 = mb0 ? mb0->instrs_tail : NULL;
+                int32_t mnb0 = c->f->next_block_id;
+                bool unsafe_was = c->unsafe; c->unsafe = false;   // nor flagged as it is built
                 head->measure_val = ir_lower_expr(c, s->as.while_stmt.measure);   // I.74: kept
+                c->unsafe = unsafe_was;
+                for (IrInstr *i = (mt0 ? mt0->next : (mb0 ? mb0->instrs : NULL)); i; i = i->next) i->measure = true;
+                for (IrBlock *b = c->f->blocks; b; b = b->next)
+                    if (b->id >= mnb0) for (IrInstr *i = b->instrs; i; i = i->next) i->measure = true;
+            }
             c->cse_n = cse_save; c->cse_recording = cse_rec_save;
             ir_lower_stmts(c, s->as.while_stmt.body);
             if (!ir_is_set_term(c->cur)) ir_set_br(c->cur, head);
@@ -5229,9 +5243,9 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             bool b0_set = b0 && ir_is_set_term(b0);
             int32_t nb0 = c->f->next_block_id;
             ir_lower_stmts(c, s->as.unsafe_stmt.body);
-            for (IrInstr *i = (t0 ? t0->next : (b0 ? b0->instrs : NULL)); i; i = i->next) ir_waive(i);
+            for (IrInstr *i = (t0 ? t0->next : (b0 ? b0->instrs : NULL)); i; i = i->next) if (!i->measure) ir_waive(i);
             for (IrBlock *b = c->f->blocks; b; b = b->next)
-                if (b->id >= nb0) for (IrInstr *i = b->instrs; i; i = i->next) ir_waive(i);
+                if (b->id >= nb0) for (IrInstr *i = b->instrs; i; i = i->next) if (!i->measure) ir_waive(i);
             // ...and every TERMINATOR the body set: a `return` inside the block narrows its value
             // into the return type there, and that narrowing is waived like the others. A
             // terminator still unset belongs to code after the block.

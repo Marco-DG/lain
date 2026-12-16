@@ -1,0 +1,15 @@
+// EXPECT: [E082]
+// Inside `unsafe` the measure is still checked: `2 - i` is below 0 at i = 3, where the loop
+// still runs, and is refused as it is in safe code. (`unsafe` waives the body's checks, never the
+// proof's claim.)
+func f() {
+    unsafe {
+        var i usize = 0
+        while i < 4 decreasing 2 - i {
+            i = i + 1
+        }
+    }
+}
+func main() i32 {
+    return 0
+}

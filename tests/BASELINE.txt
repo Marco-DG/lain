@@ -3483,6 +3483,13 @@ at=const 2
 rc=0
 out=
 at=const 2
+### tests/unsafe/loop_written_measure_pass.ln
+rc=0
+out=3 9 0
+at=access 2
+at=nonnull 2
+ty=Slice_u32 scalar
+ty=Slice_u8 scalar
 ### tests/unsafe/ptr_var_write_pass.ln
 rc=0
 out=111
