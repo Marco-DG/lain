@@ -1,0 +1,16 @@
+// EXPECT: [E012]
+// An `assert` inside a loop is proved from what is inferred about the loop. `x` is even at every
+// test, but no inferred fact says so: as `invariant x % 2 == 0` on the loop it is proved
+// (try_invariants.sh), and the refusal names the loop.
+func f(n i32 in 0..100) i32 {
+    var i = 0
+    var x u32 = 0
+    while i < n {
+        assert x % 2 == 0
+        x = x + 2
+        i = i + 1
+    }
+    return i
+}
+
+func main() i32 { return f(3) }

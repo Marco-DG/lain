@@ -1,5 +1,5 @@
 // EXPECT: [E012]
-// EXPECT-TEXT: Error Ln 9, Col 5: a required precondition is not established here
+// EXPECT-TEXT: Error Ln 9, Col 5: this `assert` is not provably true here
 // I.109's other side: the analysis now knows T[1] EXACTLY, so an assertion of a different value is
 // not established. Before I.109 it was refused for a weaker reason (only the hull [1, 4] was known);
 // it must stay refused now that the value is known.

@@ -67,6 +67,11 @@ at=pure 2
 rc=0
 out=5 3 4 5
 ty=Slice_u8 scalar
+### tests/contracts/assert_as_invariant_pass.ln
+rc=0
+out=6
+at=const 2
+ty=Slice_u8 scalar
 ### tests/contracts/contract_u64_literal_pass.ln
 rc=0
 out=

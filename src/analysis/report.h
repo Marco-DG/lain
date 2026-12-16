@@ -30,8 +30,33 @@ static void (*ir_diag_mark)(isize line, isize col, const char *label, int w, boo
 // format argument, so no rule saw it. With no line it now names the function, as ir_diag_locus
 // does for the emitter's errors.
 static const IrFunc *ir_diag_fn = NULL;
+// --try-invariants=L:C:N (frontends/lain/assert_hint.h): the run that tries an assert as its loop's
+// invariant watches two positions, the assert's and its condition's (the invariant's), and keeps
+// the code of a finding at each: E012 at the first, E146, E147 or E148 at the second.
+static isize ir_diag_watch[4] = { 0, 0, 0, 0 };
+static int   ir_diag_watch_code[2] = { 0, 0 };
+// Is the E012 at (line, col) an `assert`? -1 no; 0 yes, in no loop; otherwise the line of the
+// innermost loop around it. Asked only for a function of the main file (main.c).
+static isize (*ir_diag_assert_loop)(isize line, isize col) = NULL;
+// That assert's note, held until the finding's own lines are out (the judge adds its reason after
+// ir_report_check returns): printed when the next finding starts, or when the function's end.
+static isize ir_diag_note_loop = 0;
+static void ir_diag_flush_note(void) {
+    if (ir_diag_note_loop > 0)
+        fprintf(stderr, "       inside a loop an assert is proved only from what is inferred about the loop; if it\n"
+                        "       holds at every test of the loop (Ln %lld), state that as `invariant` there, which is\n"
+                        "       owed on entry and on each way back and is a fact in the body (--try-invariants tries it)\n",
+                (long long)ir_diag_note_loop);
+    ir_diag_note_loop = 0;
+}
 static void ir_diag(const char *file, isize line, isize col, const char *code, const char *msg) {
     if (ir_diag_fn && ir_diag_fn->src_file) file = ir_diag_fn->src_file;   // an imported module (I.98)
+    for (int w = 0; w < 2; w++)
+        if (line && line == ir_diag_watch[2*w] && col == ir_diag_watch[2*w + 1] && !ir_diag_watch_code[w]) {
+            int v = 0;
+            for (const char *q = code + 1; *q >= '0' && *q <= '9'; q++) v = v * 10 + (*q - '0');
+            ir_diag_watch_code[w] = v ? v : 1;
+        }
     fprintf(stderr, "[%s] Error", code);
     ir_diag_locus(line, col, ir_diag_fn);
     fprintf(stderr, ": %s\n", msg);
@@ -45,6 +70,7 @@ static void ir_diag(const char *file, isize line, isize col, const char *code, c
 // 1 when printed.
 static int ir_report_check(const char *file, Vra *V, VraCheck *c) {
     int n = 0;
+    ir_diag_flush_note();
     switch (c->kind) {
         case VRA_BOUNDS:
             ir_diag(file, c->line, c->col, "E085",
@@ -191,7 +217,10 @@ static int ir_report_check(const char *file, Vra *V, VraCheck *c) {
             else if (c->diag == 135)
                 ir_diag(file, c->line, c->col, "E135",
                         "a [noreturn] function can return here — every path must end in a panic, a call that does not return, or a loop that does not end (with `effects diverge`)");
-            else
+            else if (c->diag == 0 && ir_diag_excerpt && ir_diag_assert_loop && ir_diag_assert_loop(c->line, c->col) >= 0) {
+                ir_diag(file, c->line, c->col, "E012", "this `assert` is not provably true here");
+                ir_diag_note_loop = ir_diag_assert_loop(c->line, c->col);   // printed after the finding's own lines
+            } else
                 ir_diag(file, c->line, c->col, "E012", "a required precondition is not established here");
             n++; break;
         case VRA_TERMINATION:
@@ -466,6 +495,7 @@ static int ir_report_findings(IrFunc *f, IrFunc *mod, const char *file, bool num
     if (ir_report_numeric_later) { vra_free(V); return n; }   // nor here: the judge's, after (not judged yet)
     if (ir_report_numeric_hook) {               // the judge decides (--judge=authority)
         n += ir_report_numeric_hook(f, file, V);
+        ir_diag_flush_note();
         vra_free(V);
         f->judged = true;
         return n;
@@ -493,6 +523,7 @@ static int ir_report_findings(IrFunc *f, IrFunc *mod, const char *file, bool num
             continue;                              // a consequence of its loop's E011 (I.159, I.205)
         n += ir_report_check(file, V, c);
     }
+    ir_diag_flush_note();
     free(noterm);
     vra_free(V);
     f->judged = true;

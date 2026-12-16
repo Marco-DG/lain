@@ -29,6 +29,7 @@
 #include "analysis/judge_authority.h"   // --judge=authority: the judge decides (PE.10)
 #include "static_eval.h"  // DECIDE-W step 2: module constants computed at compile time
 #include "analysis/containment.h"   // --check-invariants: the analysis's states against a real run
+#include "assert_hint.h"   // an `assert` in a loop that would be proved as an `invariant` (contracts 2.5)
 
 void expr_print_ast(Expr *expr, int depth);
 void stmt_print_ast(Stmt *stmt, int depth);
@@ -82,6 +83,9 @@ int main(int argc, char **argv) {
     Arena _sema_arena = arena_new(memory_alloc, MEMORY_PAGE_MINIMUM_SIZE*4096);
 
     Args args = args_parse(argc, argv);
+    // where this compiler was started, for the runs --try-invariants makes: main changes directory below
+    static char start_cwd[4096];
+    if (!getcwd(start_cwd, sizeof start_cwd)) start_cwd[0] = '\0';
 
     // C.2: read a certificate and print it back. The format's own test: emitting, parsing and
     // re-emitting must give the same text (tests/codegen/certificate_roundtrip.sh), because the
@@ -212,6 +216,12 @@ int main(int argc, char **argv) {
 
     // sema = resolve identifiers → you’d call:
     sema_wide = args.wide;
+    // --try-invariants=L:C:N (assert_hint.h): this run tries an assert as its loop's invariant,
+    // written into the AST before sema so that it is checked as one the programmer wrote
+    long try_n = 0;
+    if (args.try_invariant && !ah_inject(program, modname, args.try_invariant, &ast_arena, &try_n)) return 4;
+    ah_program = program; ah_modname = modname;
+    ir_diag_assert_loop = ah_assert_loop;
     sema_resolve_module(program, modname, &_sema_arena);
 
     // ── E106, AND IT USED TO LIVE IN THE BACKEND ─────────────────────────────────────────
@@ -316,6 +326,9 @@ int main(int argc, char **argv) {
                 if (here) ir_dump_effects_row(f, mod);
             }
         if (args.judge_authority && jau_internal[0]) { sema_destroy(); return 70; }   // a compiler bug, not a verdict
+        // the run that tries an assert as an invariant answers here, in its exit status (assert_hint.h)
+        if (args.try_invariant) { sema_destroy(); return ah_verdict(found, try_n); }
+        if (found && args.try_invariants) ah_try_all(argc, argv, start_cwd, found);
         if (found && !args.check_contracts) { sema_destroy(); return 1; }
         if (found) fprintf(stderr, "lain --check-contracts: the program is refused (above); it runs anyway, "
                                    "every operation and every contract checked as it goes\n");
