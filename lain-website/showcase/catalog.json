@@ -1,0 +1,4455 @@
+{
+  "home": {
+    "title": "lain",
+    "specimens": [
+      {
+        "label": "`while i < haystack.len`",
+        "file": "find.ln",
+        "expect": "pass",
+        "modes": [
+          {
+            "kind": "cert"
+          },
+          {
+            "kind": "c",
+            "fn": [
+              "find"
+            ]
+          }
+        ]
+      },
+      {
+        "label": "`while i <= haystack.len`",
+        "file": "find_off_by_one.ln",
+        "expect": "E085",
+        "base": "find.ln"
+      }
+    ]
+  },
+  "parts": [
+    {
+      "id": "guarantees",
+      "title": "The guarantees",
+      "families": [
+        {
+          "id": "proofs",
+          "title": "What the compiler proves",
+          "spec": "",
+          "cards": [
+            {
+              "id": "linear-values",
+              "title": "Linear types",
+              "spec": "4.3",
+              "grammar": [
+                "field",
+                "parameter"
+              ],
+              "specimens": [
+                {
+                  "label": "Opened, written, closed",
+                  "file": "file_ok.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "main"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "Never closed",
+                  "file": "file_leak.ln",
+                  "expect": "E003",
+                  "base": "file_ok.ln"
+                },
+                {
+                  "label": "Closed twice",
+                  "file": "file_twice.ln",
+                  "expect": "E002",
+                  "base": "file_ok.ln"
+                },
+                {
+                  "label": "Written after close",
+                  "file": "file_after.ln",
+                  "expect": "E001",
+                  "base": "file_ok.ln"
+                },
+                {
+                  "label": "Closed on one path",
+                  "file": "file_branch.ln",
+                  "expect": "E016"
+                },
+                {
+                  "label": "Closed by `defer`",
+                  "file": "file_defer.ln",
+                  "expect": "pass",
+                  "base": "file_ok.ln"
+                }
+              ],
+              "prose": [
+                "A value of a linear type must be consumed exactly once. Linear types let the compiler check that a resource, such as an open file or a block of allocated memory, is released when it is no longer needed and is not used after it has been released.",
+                {
+                  "h": "Resources"
+                },
+                "Many values stand for a resource that has to be released. A file is opened, written to any number of times, and closed; once closed, it must not be written to or closed again. The figure shows these operations, together with the three errors a program can make with them.",
+                {
+                  "figure": "lifecycle",
+                  "variant": "mistakes",
+                  "nodes": [
+                    "open_file",
+                    "write_file",
+                    "close_file"
+                  ],
+                  "mistakes": [
+                    {
+                      "label": "never closed",
+                      "file": "file_leak.ln"
+                    },
+                    {
+                      "label": "closed twice",
+                      "file": "file_twice.ln"
+                    },
+                    {
+                      "label": "written after close",
+                      "file": "file_after.ln"
+                    }
+                  ],
+                  "caption": "The operations on a file. The dashed arrows are errors."
+                },
+                "A C compiler accepts all three. A file that is never closed is leaked, and writing to or closing a file that has already been closed is undefined behaviour.",
+                {
+                  "h": "Files in Lain"
+                },
+                "In Lain, `open_file` returns a value of type `File`, which is linear. `write_file` takes the file as a shared borrow, so it can be called any number of times. `close_file` takes it with `mov` and consumes it; after that call, `f` can no longer be used. The following program opens a file, writes two lines to it and closes it.",
+                {
+                  "program": "file_ok.ln",
+                  "from": 3
+                },
+                {
+                  "h": "Errors"
+                },
+                "A program that does not consume a linear value is rejected. If the call to `close_file` is removed, the compiler reports E003 at the point where `f` goes out of scope.",
+                {
+                  "program": "file_leak.ln",
+                  "from": 3
+                },
+                "Consuming a value a second time is error E002.",
+                {
+                  "program": "file_twice.ln",
+                  "from": 3
+                },
+                "Using a value after it has been consumed is error E001.",
+                {
+                  "program": "file_after.ln",
+                  "from": 3
+                },
+                "Each of the three errors in the figure is therefore detected at compile time.",
+                {
+                  "figure": "lifecycle",
+                  "variant": "checked",
+                  "nodes": [
+                    "open_file",
+                    "write_file",
+                    "close_file"
+                  ],
+                  "mistakes": [
+                    {
+                      "label": "never closed",
+                      "file": "file_leak.ln"
+                    },
+                    {
+                      "label": "closed twice",
+                      "file": "file_twice.ln"
+                    },
+                    {
+                      "label": "written after close",
+                      "file": "file_after.ln"
+                    }
+                  ],
+                  "caption": "The same operations in Lain. Each error is rejected with the code shown."
+                },
+                {
+                  "h": "Control flow"
+                },
+                "A linear value must be consumed exactly once on every path through a function. A value that is consumed in one branch of an `if` and not in the other is error E016. For the same reason, a value declared outside a loop cannot be consumed inside it, since the body may run more than once.",
+                {
+                  "program": "file_branch.ln",
+                  "from": 3
+                },
+                "A `defer` statement consumes a value on every path with a single call. The deferred statement runs when the function returns, whichever `return` is taken.",
+                {
+                  "program": "file_defer.ln",
+                  "from": 3
+                },
+                {
+                  "h": "Defining a linear type"
+                },
+                "A struct type is linear if one of its fields is declared with `mov`. `File` is defined in the standard library as follows.",
+                {
+                  "excerpt": "std/fs.ln",
+                  "parts": [
+                    [
+                      "type File {",
+                      "}"
+                    ],
+                    [
+                      "func close_file(",
+                      "}"
+                    ]
+                  ]
+                },
+                "A linear value is consumed by destructuring it. The parameter of `close_file` is written `mov {handle} File`, which takes the value apart into its field `handle`; the handle is then passed to C's `fclose`, which is itself declared to take its argument with `mov`. A struct that contains a linear value is linear as well, and the field that holds it must also be declared `mov`.",
+                {
+                  "h": "Run-time cost"
+                },
+                "Linearity is checked during compilation only. The generated C contains no reference counts or flags; the C of the first program in the panel shows `main`."
+              ]
+            },
+            {
+              "id": "exclusive-borrows",
+              "title": "Exclusive borrows",
+              "spec": "4.4",
+              "grammar": [
+                "parameter"
+              ],
+              "specimens": [
+                {
+                  "label": "`add_first(var c, a)`",
+                  "file": "bor_add_first.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    },
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "add_first"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "`add_first(var c, c)`",
+                  "file": "bor_add_first_alias.ln",
+                  "expect": "E139",
+                  "base": "bor_add_first.ln",
+                  "modes": [
+                    {
+                      "kind": "check"
+                    }
+                  ]
+                },
+                {
+                  "label": "Writing a shared parameter",
+                  "file": "own_modes_write.ln",
+                  "expect": "E009"
+                }
+              ],
+              "prose": [
+                "A function parameter borrows its argument: the function uses the caller's value for the duration of the call, without copying it and without owning it. A borrow is either shared, for reading, or exclusive, for writing, and the compiler checks that the two kinds never overlap.",
+                {
+                  "h": "Aliasing"
+                },
+                "Two names alias when they refer to the same memory. A function that writes through one name and reads through the other then reads its own writes where it expected its input. `add_first` adds `x[0]` to each element of `z`:",
+                {
+                  "program": "bor_add_first.ln",
+                  "from": 3
+                },
+                "Called with two arrays that both hold 1, 2, 3, 4, it leaves `2 3 4 5` in `c`. If the same array is passed as both arguments, the first iteration changes `x[0]` from 1 to 2, and the other three elements are increased by 2 instead of 1. Nothing in the body of `add_first` is wrong; the result depends on how it is called.",
+                {
+                  "h": "Shared and exclusive borrows"
+                },
+                "A parameter declared without a mode, such as `x i32[4]`, is a shared borrow: the function may read the argument but not change it. A parameter declared `var`, such as `z var i32[4]`, is an exclusive borrow: the function may change the argument, and for the duration of the call no other parameter may refer to it. A value may have any number of shared borrows at a time, or one exclusive borrow, but never both.",
+                "The call `add_first(var c, c)` lends `c` exclusively and shared at once, and is rejected with E139:",
+                {
+                  "program": "bor_add_first_alias.ln",
+                  "from": 9
+                },
+                "The refused program can still be run with `--check-contracts`, which executes it operation by operation. It prints `2 4 5 6`, the result of the aliased call.",
+                "The other half of the rule is checked inside the function. A shared parameter cannot be written, and a function that assigns to a field of one is rejected with E009.",
+                {
+                  "h": "What the C compiler is told"
+                },
+                "Because an exclusive borrow overlaps no other parameter, the generated C declares both pointers of `add_first` with `restrict`. This tells the C compiler that a write through `z` does not change what `x` points to, so it may keep `x[0]` in a register for the whole loop. In C the qualifier is written by hand and nothing checks it; here it follows from rules the compiler has already checked.",
+                "Borrows are checked during compilation only. They produce no code, and a borrowed argument is passed as a plain pointer."
+              ]
+            },
+            {
+              "id": "bounds-proved",
+              "title": "Bounds proved",
+              "spec": "8.6",
+              "grammar": [
+                "index"
+              ],
+              "specimens": [
+                {
+                  "label": "`while i < haystack.len`",
+                  "file": "find.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "find"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "`while i <= haystack.len`",
+                  "file": "find_off_by_one.ln",
+                  "expect": "E085",
+                  "base": "find.ln"
+                },
+                {
+                  "label": "Four sources of a bound",
+                  "file": "bnd_sources.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`a[0]` on any slice",
+                  "file": "bnd_sources_bad.ln",
+                  "expect": "E085"
+                }
+              ],
+              "prose": [
+                "An index into an array or a slice must be at least 0 and less than the length. Lain proves this for every index during compilation, from the facts that hold where the index is used. A program in which one index cannot be proved is rejected, and the generated C contains no bounds checks.",
+                {
+                  "h": "Off by one"
+                },
+                "`find` returns the position of the first byte of `haystack` equal to `target`, or the length of the slice when there is none. A slice is a pointer together with a length, and `haystack.len` is that length.",
+                {
+                  "program": "find.ln"
+                },
+                "The body of the loop runs only while `i < haystack.len` holds, so `haystack[i]` is within bounds. With `<=` in place of `<`, the body also runs with `i` equal to the length, and the access reads the byte after the slice. A C compiler accepts that version, and the program reads whatever lies in memory there. Lain rejects it with E085:",
+                {
+                  "program": "find_off_by_one.ln"
+                },
+                {
+                  "figure": "index",
+                  "file": "find_off_by_one_main.ln",
+                  "caption": "The values of `i` under each condition, for a slice of length 3."
+                },
+                {
+                  "h": "Where the facts come from"
+                },
+                "The fact that bounds an index can come from a condition, from the type of a parameter, or from the length of an array. `peek` tests `i < a.len` before the access. `at` requires its caller to pass an `i` in `0..a.len`. `first` accepts only slices with at least one element, so `a[0]` exists. In `masked`, `i & 15` is at most 15, a valid index of a `u8[16]`.",
+                {
+                  "program": "bnd_sources.ln"
+                },
+                "Without such a fact the access is rejected: `a[0]` on a slice that may be empty is error E085.",
+                {
+                  "program": "bnd_sources_bad.ln"
+                },
+                {
+                  "h": "Run-time cost"
+                },
+                "Since every index is proved, none is checked at run time. The C tab shows `find` as emitted: the access is a plain load, `&v8[v7]`, and the only comparison in the function is the condition of the loop."
+              ]
+            },
+            {
+              "id": "overflow-proved",
+              "title": "Overflow proved",
+              "spec": "17.3",
+              "grammar": [
+                "additive-expression",
+                "multiplicative-expression"
+              ],
+              "specimens": [
+                {
+                  "label": "`(lo + hi) / 2`",
+                  "file": "ovf_mid.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    },
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "mid"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "`var s i32 = lo + hi`",
+                  "file": "ovf_mid_store.ln",
+                  "expect": "E086"
+                },
+                {
+                  "label": "`x i32 >= 0 and <= 1000`",
+                  "file": "double_bounded.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`x i32`",
+                  "file": "double_unbounded.ln",
+                  "expect": "E086",
+                  "base": "double_bounded.ln"
+                },
+                {
+                  "label": "`*%` in a hash",
+                  "file": "ovf_hash.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`*` in a hash",
+                  "file": "ovf_hash_plain.ln",
+                  "expect": "E086"
+                }
+              ],
+              "prose": [
+                "An `i32` holds the integers from −2³¹ to 2³¹ − 1, and an arithmetic result outside that range does not fit. Lain proves for each operation that its result fits where it is stored, and rejects a program in which it cannot.",
+                {
+                  "h": "A midpoint"
+                },
+                "`mid` returns the integer halfway between `lo` and `hi`:",
+                {
+                  "program": "ovf_mid.ln",
+                  "from": 3
+                },
+                "In C the same function overflows when `lo + hi` exceeds 2³¹ − 1; compiled with gcc, it returns −147483647 for these arguments, a negative number between two positive ones. In Lain the sum of two `i32` values is computed in a type wide enough for any such sum, and the quotient, which lies between `lo` and `hi`, fits the `i32` it is returned as. The program prints `2000000001`. The C tab shows how: the sum and the division are done in `int64_t`.",
+                {
+                  "h": "Where the obligation falls"
+                },
+                "An operation is computed exactly, and its result must fit only where it is stored in a narrower type. Storing `lo + hi` in an `i32` variable is rejected with E086, and the message gives arguments for which the sum does not fit, `mid(2147483647, 2147483647)`:",
+                {
+                  "program": "ovf_mid_store.ln"
+                },
+                {
+                  "h": "Proving that a result fits"
+                },
+                "The facts that bound the operands usually come from their types. In `double`, the refinement limits `x` to the range 0 to 1000, so `x * 2` is at most 2000 and fits:",
+                {
+                  "program": "double_bounded.ln"
+                },
+                "Without the refinement, `x * 2` may not fit, and the return is rejected with E086:",
+                {
+                  "program": "double_unbounded.ln"
+                },
+                {
+                  "h": "When wrapping is intended"
+                },
+                "Some computations are meant to wrap, such as a hash. The operator `*%` multiplies modulo 2³², so `hash` is accepted. Written with `*`, the same multiplication is rejected with E086. The operators that saturate or fail instead are described under Overflow policy operators.",
+                {
+                  "program": "ovf_hash.ln",
+                  "from": 3
+                },
+                {
+                  "h": "Run-time cost"
+                },
+                "No overflow check is generated. A proved operation is plain C arithmetic, done in a wider type where the exact result needs one."
+              ]
+            },
+            {
+              "id": "division-proved",
+              "title": "Division proved",
+              "spec": "8.1",
+              "grammar": [
+                "multiplicative-expression",
+                "refinement"
+              ],
+              "specimens": [
+                {
+                  "label": "`people u32 >= 1`",
+                  "file": "share_checked.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "share"
+                      ]
+                    }
+                  ],
+                  "base": "share_unchecked.ln"
+                },
+                {
+                  "label": "`people u32`",
+                  "file": "share_unchecked.ln",
+                  "expect": "E015"
+                }
+              ],
+              "prose": [
+                "The divisor of an integer division must be provably nonzero. Here the parameter `people` is declared `u32 >= 1`, which guarantees it. Without the refinement, `total / people` is rejected with E015."
+              ]
+            },
+            {
+              "id": "definite-initialisation",
+              "title": "Definite initialisation",
+              "spec": "16.1",
+              "grammar": [
+                "variable-declaration"
+              ],
+              "specimens": [
+                {
+                  "label": "Both branches write `y`",
+                  "file": "pick_init.ln",
+                  "expect": "pass",
+                  "base": "pick_uninit.ln"
+                },
+                {
+                  "label": "Only one branch writes `y`",
+                  "file": "pick_uninit.ln",
+                  "expect": "E005"
+                }
+              ],
+              "prose": [
+                "A variable may be declared without an initial value, but it must be assigned on every path before it is read; Lain never zero-initialises a variable. If only one branch of the `if` assigns `y`, the read in `return y` is rejected with E005."
+              ]
+            },
+            {
+              "id": "termination-of-loops",
+              "title": "Termination of loops",
+              "spec": "6.3",
+              "grammar": [
+                "while-statement",
+                "loop-invariant"
+              ],
+              "specimens": [
+                {
+                  "label": "With `else { break }`",
+                  "file": "zune_year.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "Without it",
+                  "file": "zune_year_hang.ln",
+                  "expect": "E011",
+                  "base": "zune_year.ln"
+                },
+                {
+                  "label": "`decreasing b`",
+                  "file": "st_decreasing.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`decreasing i` where `i` rises",
+                  "file": "st_decreasing_bad.ln",
+                  "expect": "E082"
+                },
+                {
+                  "label": "`effects diverge`",
+                  "file": "st_while_diverge.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "No `diverge`",
+                  "file": "st_while_forever.ln",
+                  "expect": "E011",
+                  "base": "st_while_diverge.ln"
+                }
+              ],
+              "prose": [
+                "A function that does not declare the `diverge` effect must return on every input, so each of its loops must be shown to end. A loop that the compiler cannot prove finite is rejected with E011.",
+                {
+                  "h": "A loop that never ends"
+                },
+                "`year_of` converts a count of days since 1 January 1980 into a year. It is, simplified, the loop that froze every Zune 30 music player on 31 December 2008, the 366th day of a leap year:",
+                {
+                  "program": "zune_year_hang.ln",
+                  "from": 7
+                },
+                "When `days` is 366 and the year is a leap year, neither branch changes anything, and the loop repeats forever. The compiler rejects the function. Its message shows the path on which `days` does not decrease, and the input on which the loop never ends, `year_of(366)`.",
+                {
+                  "h": "Measures"
+                },
+                "A loop is shown to end with a measure: an integer quantity that is non-negative while the loop runs and decreases on every iteration. Here the measure is `days`, which stays above 365 while the loop runs. With an `else { break }` branch, every iteration either decreases `days` or leaves the loop, and the function is accepted:",
+                {
+                  "program": "zune_year.ln",
+                  "from": 7
+                },
+                "The compiler finds the measure itself for many loops, such as a counter rising toward a bound or, as here, a value falling toward one.",
+                {
+                  "h": "Writing the measure"
+                },
+                "Where the compiler cannot find a measure, it is written after `decreasing`. In `gcd`, `b` decreases because each new value of `b` is the remainder of a division by the old one:",
+                {
+                  "program": "st_decreasing.ln"
+                },
+                "A measure that is written is checked, even where the compiler could have found another. The loop in `f` ends, but `decreasing i` is false, since `i` rises, and it is rejected with E082:",
+                {
+                  "program": "st_decreasing_bad.ln"
+                },
+                {
+                  "h": "Loops that are not meant to end"
+                },
+                "A server or an event loop runs until something outside the program stops it. A function containing such a loop declares the `diverge` effect, and every function that calls it must declare the effect in turn:",
+                {
+                  "program": "st_while_diverge.ln"
+                },
+                "Without the declaration, the same function is rejected with E011.",
+                {
+                  "h": "Run-time cost"
+                },
+                "Termination is proved during compilation. The generated C contains the loop as written, with no counter and no time limit."
+              ]
+            },
+            {
+              "id": "termination-of-recursion",
+              "title": "Termination of recursion",
+              "spec": "5.1",
+              "grammar": [],
+              "specimens": [
+                {
+                  "label": "`factorial`",
+                  "file": "factorial.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`search`",
+                  "file": "rec_search.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`collatz`",
+                  "file": "collatz.ln",
+                  "expect": "E011"
+                },
+                {
+                  "label": "`collatz`, `effects diverge`",
+                  "file": "rec_collatz_diverge.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`decreasing n`",
+                  "file": "rec_digits.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`decreasing m`, arguments swapped",
+                  "file": "rec_measure_bad.ln",
+                  "expect": "E082"
+                }
+              ],
+              "prose": [
+                "A recursive function must also be shown to terminate. As for a loop, this takes a measure: an integer quantity that is non-negative and smaller at each recursive call than on entry to the function.",
+                {
+                  "h": "An argument that decreases"
+                },
+                "In `factorial`, the argument decreases by one at each call, toward the base case `n <= 1`:",
+                {
+                  "program": "factorial.ln"
+                },
+                "The measure need not be a single argument. `search` looks for `x` in a sorted slice `a`, between the positions `lo` and `hi`. Each call either returns or recurses on one half of that range, so the size of the range decreases:",
+                {
+                  "program": "rec_search.ln"
+                },
+                "The compiler finds both measures itself.",
+                {
+                  "h": "A recursion without a measure"
+                },
+                "`collatz` halves an even argument and replaces an odd one by three times itself plus one. Whether it reaches 1 from every positive integer is the Collatz conjecture, an open problem, and no measure is known. The function is rejected with E011:",
+                {
+                  "program": "collatz.ln"
+                },
+                "A function that is allowed not to terminate declares the `diverge` effect, and the same body is then accepted:",
+                {
+                  "program": "rec_collatz_diverge.ln"
+                },
+                {
+                  "h": "Writing the measure"
+                },
+                "A measure may be written after the return type with `decreasing`. It must be a single parameter or the difference of two. In `digits`, `n / 10` is less than `n` whenever `n` is at least 10:",
+                {
+                  "program": "rec_digits.ln"
+                },
+                "A written measure is checked at every recursive call. In `f`, the call `f(m, n)` swaps the arguments, so the measure at the call is the value of `n`, which need not be smaller than `m`, and the function is rejected with E082:",
+                {
+                  "program": "rec_measure_bad.ln"
+                },
+                {
+                  "h": "Run-time cost"
+                },
+                "The measure exists only in the proof. The generated C calls the function recursively, as written."
+              ]
+            },
+            {
+              "id": "the-effect-row",
+              "title": "The effect row",
+              "spec": "5.1",
+              "grammar": [
+                "effects-clause",
+                "effect-name"
+              ],
+              "specimens": [
+                {
+                  "label": "`func greet() effects io`",
+                  "file": "greet_io.ln",
+                  "expect": "pass",
+                  "base": "greet_silent.ln",
+                  "modes": [
+                    {
+                      "kind": "dump",
+                      "flag": "--dump-effects",
+                      "label": "effects"
+                    },
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`func greet()`",
+                  "file": "greet_silent.ln",
+                  "expect": "E011"
+                },
+                {
+                  "label": "`effects io, raises, alloc`",
+                  "file": "fn_row.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`effects io`",
+                  "file": "fn_row_short.ln",
+                  "expect": "E130",
+                  "base": "fn_row.ln"
+                },
+                {
+                  "label": "`add`, no row",
+                  "file": "fn_pure.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "add"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "Calling `getchar`",
+                  "file": "fn_terminate_extern.ln",
+                  "expect": "E011"
+                }
+              ],
+              "prose": [
+                "The effect row of a function lists what it does besides computing its result: `io` for input and output, `alloc` for memory allocation, `raises` for a panic, and `diverge` for not terminating. It is written after the return type, following `effects`. A function without a row has none of these effects.",
+                {
+                  "h": "Declaring an effect"
+                },
+                "`greet` writes to standard output through `libc_printf`, whose row is `io`, so `greet` must declare `effects io`. So must `main`, which calls `greet`:",
+                {
+                  "program": "greet_io.ln",
+                  "from": 3
+                },
+                "Without the declaration, `greet` is rejected with E011:",
+                {
+                  "program": "greet_silent.ln",
+                  "from": 3
+                },
+                "The compiler works out the effects of each function from its body and from the functions it calls. The effects tab shows them for this program, as printed by `--dump-effects`.",
+                {
+                  "h": "The row covers every callee"
+                },
+                "A row must include the effects of everything the function calls. `save` opens a file with `open_file` from the standard library, which allocates, and panics when the file cannot be opened, so the row of `save` is `io, raises, alloc`:",
+                {
+                  "program": "fn_row.ln",
+                  "from": 4
+                },
+                "Declared with `effects io` only, `save` is rejected with E130, and the message lists the missing effects.",
+                {
+                  "h": "What a caller can rely on"
+                },
+                "Since the row is checked, a caller can rely on it. A function with no row, such as `add`, reads only its arguments, changes nothing outside itself, and returns for every input:",
+                {
+                  "program": "fn_pure.ln"
+                },
+                "The generated C marks it `__attribute__((const))`, which allows the C compiler to merge repeated calls with the same arguments, or remove a call whose result is not used.",
+                {
+                  "h": "C functions"
+                },
+                "A function declared with `extern` has no body to infer effects from, so its row is taken as written, and an `extern` without a row is assumed to have every effect. `abs` is declared with an empty row and is pure. `getchar` has no row, so `next_char`, which calls it, is rejected with E011:",
+                {
+                  "program": "fn_terminate_extern.ln"
+                }
+              ]
+            },
+            {
+              "id": "contracts",
+              "title": "Contracts",
+              "spec": "5.7",
+              "grammar": [
+                "contract-clause"
+              ],
+              "specimens": [
+                {
+                  "label": "`window(b, 1, 2)`",
+                  "file": "con_window.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "window"
+                      ],
+                      "erasure": true
+                    }
+                  ]
+                },
+                {
+                  "label": "`window(b, 3, 2)`",
+                  "file": "con_window_bad.ln",
+                  "expect": "E012",
+                  "base": "con_window.ln",
+                  "modes": [
+                    {
+                      "kind": "check"
+                    }
+                  ]
+                },
+                {
+                  "label": "`next` with `ensures`",
+                  "file": "con_cursor.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`next` without `ensures`",
+                  "file": "con_cursor_noens.ln",
+                  "expect": "E012",
+                  "base": "con_cursor.ln"
+                },
+                {
+                  "label": "`ensures` not established",
+                  "file": "con_cursor_bad.ln",
+                  "expect": "E144",
+                  "base": "con_cursor.ln"
+                }
+              ],
+              "prose": [
+                "A contract states what a function requires of its caller and what it guarantees in return. The compiler proves each `requires` at every call and each `ensures` at every return, and a caller may use what a callee ensures in its own proofs.",
+                {
+                  "h": "Preconditions"
+                },
+                "Some facts relate several parameters, and cannot be written in the type of any one of them. `window` reads the last of `n` bytes of `a` starting at `off`, which is within bounds only if `off + n <= a.len`:",
+                {
+                  "program": "con_window.ln"
+                },
+                "The body may assume the precondition, so `a[off + n - 1]` is proved within bounds. Each call must establish it: `window(b, 1, 2)` is accepted, and `window(b, 3, 2)`, which would read past the end of `b`, is rejected with E012:",
+                {
+                  "program": "con_window_bad.ln",
+                  "from": 8
+                },
+                {
+                  "h": "Postconditions"
+                },
+                "An `ensures` clause states a fact about the state after the call; in it, `old` gives the value an expression had on entry. `next` reads the byte at the cursor and advances it by one:",
+                {
+                  "program": "con_cursor.ln"
+                },
+                "`two` calls `next` twice. Its precondition leaves room for two bytes, and the postcondition of the first call shows that one byte is left for the second. Without the `ensures`, the caller knows only that `next` may have changed `c.pos`, and the second call is rejected with E012:",
+                {
+                  "program": "con_cursor_noens.ln",
+                  "from": 14
+                },
+                "A postcondition is proved at every return of the function. If `next` moves the cursor to the end instead of by one, it is rejected with E144.",
+                {
+                  "h": "Run-time cost"
+                },
+                "Contracts are not compiled into the program. The C tab shows `window` as emitted, and `--check-erasure` confirms that the C is the same, byte for byte, as that of the program with its contracts removed. A refused program can still be run with `--check-contracts`, which checks every contract as it executes and stops at the first that does not hold; the RUN ANYWAY tab shows it stopping at `window(b, 3, 2)`."
+              ]
+            },
+            {
+              "id": "certificates",
+              "title": "Certificates",
+              "spec": "8.6",
+              "grammar": [],
+              "specimens": [
+                {
+                  "label": "The certificate as written",
+                  "file": "find.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "cert"
+                    }
+                  ]
+                },
+                {
+                  "label": "One line of it changed",
+                  "file": "find.ln",
+                  "expect": "refused",
+                  "tamper": {
+                    "from": "ret in [0, 9223372036854775807]",
+                    "to": "ret in [0, 100]"
+                  }
+                }
+              ],
+              "prose": [
+                "Every proof the compiler relies on is written to a certificate, which a separate checker verifies before any C is generated. The checker does not search for proofs; it replays each step in exact integer arithmetic. A certificate that does not check stops the compilation. In the second example one line of the certificate has been altered, and the compiler refuses it."
+              ]
+            },
+            {
+              "id": "derived-c-attributes",
+              "title": "Derived C attributes",
+              "spec": "README",
+              "grammar": [],
+              "specimens": [
+                {
+                  "label": "No effects",
+                  "file": "get.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "get"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "`effects io`",
+                  "file": "get_io.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "get"
+                      ]
+                    }
+                  ],
+                  "base": "get.ln"
+                }
+              ],
+              "prose": [
+                "Facts established by the compiler are passed to the C compiler as function attributes. Since `get` has no effects, it is declared `pure` in the generated C; the version with `effects io` is not. The declared length `n` of `a` becomes `access(read_only, 2, 1)`."
+              ]
+            },
+            {
+              "id": "niche-packing",
+              "title": "Niche packing",
+              "spec": "14.6",
+              "grammar": [
+                "type",
+                "marker"
+              ],
+              "specimens": [
+                {
+                  "label": "`Small | NotFound | Denied`",
+                  "file": "niche_markers.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`u32 | none`",
+                  "file": "niche_full.ln",
+                  "expect": "E064"
+                }
+              ],
+              "prose": [
+                "A union of a value type and one or more markers needs no separate tag when the value type has unused bit patterns. `Small` is a `u8` restricted to values below 200, so the compiler represents `NotFound` as 200 and `Denied` as 201, and the union occupies one byte. A `u32` has no unused patterns, so `u32 | none` is rejected with E064.",
+                {
+                  "figure": "niche",
+                  "file": "niche_markers.ln",
+                  "caption": "The byte of `Small | NotFound | Denied`."
+                }
+              ]
+            },
+            {
+              "id": "the-interpreter",
+              "title": "The interpreter",
+              "spec": "5.7",
+              "grammar": [],
+              "specimens": [
+                {
+                  "label": "`while i <= haystack.len`",
+                  "file": "find_off_by_one_main.ln",
+                  "expect": "E085",
+                  "modes": [
+                    {
+                      "kind": "check"
+                    }
+                  ]
+                },
+                {
+                  "label": "`window(b, 3, 2)`",
+                  "file": "window_cursor_broken.ln",
+                  "expect": "E012",
+                  "modes": [
+                    {
+                      "kind": "check"
+                    }
+                  ]
+                }
+              ],
+              "prose": [
+                "`lain --check-contracts` runs a program in the interpreter, including a program the compiler rejects, and checks every contract and bound during execution. It stops at the first violation and reports where it occurred."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "language",
+      "title": "The language",
+      "families": [
+        {
+          "id": "lexical",
+          "title": "Lexical structure",
+          "spec": "05",
+          "cards": [
+            {
+              "id": "keywords",
+              "title": "Keywords",
+              "spec": "1.1",
+              "grammar": [
+                "keyword"
+              ],
+              "specimens": [
+                {
+                  "label": "`requires`, `ensures`, `old` are names",
+                  "file": "contract_words.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`var type = 1`",
+                  "file": "keyword_as_name.ln",
+                  "expect": "E100"
+                }
+              ],
+              "prose": [
+                "The 32 words below are reserved and cannot be used as identifiers. `requires`, `ensures` and `old` are not reserved: they have a special meaning only inside a contract, and elsewhere they are ordinary names."
+              ]
+            },
+            {
+              "id": "operators-and-punctuation",
+              "title": "Operators and punctuation",
+              "spec": "1.2",
+              "grammar": [
+                "additive-operator",
+                "multiplicative-operator"
+              ],
+              "specimens": [
+                {
+                  "label": "Wrapping, saturating, checked",
+                  "file": "ops.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`a > 0 && b > 0`",
+                  "file": "ops_and_and.ln",
+                  "expect": "E100"
+                }
+              ],
+              "prose": [
+                "Besides the plain arithmetic operators, Lain has wrapping (`a +% b`), saturating (`a +| b`) and checked (`a +? b else 0`) forms; the value after `else` is the result of a checked operation that overflows. The logical operators are written `and` and `or`. `&&` is not an operator, and is rejected with E100."
+              ]
+            },
+            {
+              "id": "literals",
+              "title": "Literals",
+              "spec": "1.3",
+              "grammar": [
+                "integer-literal",
+                "hex-literal",
+                "binary-literal",
+                "char-literal"
+              ],
+              "specimens": [
+                {
+                  "label": "Every literal form",
+                  "file": "literals.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                }
+              ],
+              "prose": [
+                "Integer literals may be written in decimal, hexadecimal (`0xFF`), binary (`0b1010`) or octal, and may contain underscores between digits (`1_000_000`). A character literal such as `'A'` denotes the code of the character."
+              ]
+            },
+            {
+              "id": "comments",
+              "title": "Comments",
+              "spec": "1.4",
+              "grammar": [
+                "comment"
+              ],
+              "specimens": [
+                {
+                  "label": "Line, block and nested comments",
+                  "file": "comments.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "A block comment never closed",
+                  "file": "comment_unclosed.ln",
+                  "expect": "E100"
+                }
+              ],
+              "prose": [
+                "A line comment starts with `//` and extends to the end of the line. A block comment is enclosed in `/*` and `*/`, and block comments may be nested. A block comment that is never closed is a syntax error (E100)."
+              ]
+            },
+            {
+              "id": "statement-termination",
+              "title": "Statement termination",
+              "spec": "1.5",
+              "grammar": [
+                "end"
+              ],
+              "specimens": [
+                {
+                  "label": "With and without `;`",
+                  "file": "semis.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "A line end after `+`",
+                  "file": "line_end_after_plus.ln",
+                  "expect": "E100"
+                }
+              ],
+              "prose": [
+                "A statement ends at a semicolon or at the end of the line, so semicolons are optional. Inside parentheses or brackets a line break does not end the statement, and an argument list may therefore span several lines. After a binary operator such as `+`, a line break does end it, and the next line is a syntax error (E100)."
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bindings",
+          "title": "Bindings",
+          "spec": "06, 10",
+          "cards": [
+            {
+              "id": "immutable-by-default",
+              "title": "Immutable by default",
+              "grammar": [
+                "binding-declaration"
+              ],
+              "prose": [
+                "A name introduced with `=` alone is an immutable binding: it must be given a value, and that value cannot be changed. Assigning to `x` a second time is rejected with E009. Immutability extends to the parts of a value, so a field of the immutable `p` cannot be assigned either."
+              ],
+              "specimens": [
+                {
+                  "label": "`x = 10`",
+                  "file": "bind_immutable.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`x = 20` after `x = 10`",
+                  "file": "bind_immutable_assign.ln",
+                  "expect": "E009"
+                },
+                {
+                  "label": "`p.x = 3`",
+                  "file": "bind_immutable_field.ln",
+                  "expect": "E009"
+                }
+              ]
+            },
+            {
+              "id": "var",
+              "title": "var",
+              "grammar": [
+                "variable-declaration"
+              ],
+              "prose": [
+                "The keyword `var` declares a mutable variable. The initial value may be omitted, in which case the type is required and the storage is not written; a large buffer such as `var buf u8[4]` costs nothing to declare. There is no special value for an uninitialised variable: `undefined` is an ordinary identifier, and using it is rejected with E106."
+              ],
+              "specimens": [
+                {
+                  "label": "`var y = 10`",
+                  "file": "bind_var.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`= undefined`",
+                  "file": "bind_var_undefined.ln",
+                  "expect": "E106"
+                }
+              ]
+            },
+            {
+              "id": "type-annotations",
+              "title": "Type annotations",
+              "grammar": [
+                "binding-declaration",
+                "variable-declaration"
+              ],
+              "prose": [
+                "A type may be written after the name in any declaration; without it, the type is inferred from the initial value. The type of a string literal such as `\"Lain\"` is `u8[:0]`, a slice of bytes followed by a zero. A literal must fit the declared type: `small u8 = 300` is rejected with E086, because 300 is outside the range of `u8`."
+              ],
+              "specimens": [
+                {
+                  "label": "`var z i64 = 30`",
+                  "file": "bind_annot.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`small u8 = 300`",
+                  "file": "bind_annot_range.ln",
+                  "expect": "E086"
+                }
+              ]
+            },
+            {
+              "id": "globals",
+              "title": "Globals",
+              "grammar": [
+                "constant-declaration"
+              ],
+              "prose": [
+                "A declaration at the top level of a module defines a compile-time constant, such as `LIMIT` in the example. There are no mutable global variables: a top-level `var` is rejected with E100, and state that a function needs must be passed to it as a parameter."
+              ],
+              "specimens": [
+                {
+                  "label": "`LIMIT i32 = 100`",
+                  "file": "bind_global.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`var counter i32 = 0`",
+                  "file": "bind_global_var.ln",
+                  "expect": "E100"
+                }
+              ]
+            },
+            {
+              "id": "binding-versus-assignment",
+              "title": "Binding versus assignment",
+              "grammar": [
+                "assignment-statement"
+              ],
+              "prose": [
+                "The statement `x = 10` has one of three meanings. If no `x` is in scope, it declares a new immutable binding. If `x` was declared with `var`, it assigns to it. If `x` is an immutable binding, it is an error, and the second program is rejected with E009 at `x = 40`."
+              ],
+              "specimens": [
+                {
+                  "label": "`y = 30` assigns",
+                  "file": "bind_vs_assign.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`x = 40` assigns an immutable",
+                  "file": "bind_vs_assign_immutable.ln",
+                  "expect": "E009",
+                  "base": "bind_vs_assign.ln"
+                }
+              ]
+            },
+            {
+              "id": "block-scope-and-shadowing",
+              "title": "Block scope and shadowing",
+              "grammar": [
+                "block"
+              ],
+              "prose": [
+                "A name declared in a block is visible from its declaration to the end of that block. `step` is declared inside the `if` block, so using it after the block is rejected with E106. A name may not be declared again while it is in scope, in the same block or in an inner one; there is no shadowing, and the redeclaration of `x` is rejected with E013."
+              ],
+              "specimens": [
+                {
+                  "label": "`step` inside its block",
+                  "file": "scope_block.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`step` after its block",
+                  "file": "scope_outside.ln",
+                  "expect": "E106"
+                },
+                {
+                  "label": "`var x` declared twice",
+                  "file": "scope_shadow.ln",
+                  "expect": "E013"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "types",
+          "title": "Types",
+          "spec": "07",
+          "cards": [
+            {
+              "id": "integers-and-implicit-widening",
+              "title": "Integers and implicit widening",
+              "grammar": [
+                "integer-literal"
+              ],
+              "prose": [
+                "The integer types are `i8`, `i16`, `i32` and `i64`, their unsigned counterparts `u8` to `u64`, and `isize` and `usize`; `int` is another name for `i32`. A value of a narrower type may be used where a wider one is expected, so `y i32 = x` needs no cast, and in `x + 1000` the result has the wider type. Conversion to a narrower type is not implicit: `b u8 = n` is accepted only if the compiler can prove that `n` fits, and here it is rejected with E086."
+              ],
+              "specimens": [
+                {
+                  "label": "`y i32 = x`",
+                  "file": "ty_widen.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`b u8 = n`",
+                  "file": "ty_narrow.ln",
+                  "expect": "E086"
+                }
+              ]
+            },
+            {
+              "id": "floats",
+              "title": "Floats",
+              "grammar": [
+                "float-literal"
+              ],
+              "prose": [
+                "`f32` and `f64` are IEEE 754 floating-point numbers, with the arithmetic and comparison operators but without `%`. A float is initialised from a float literal, and an integer is converted with `as`, as in `n as f64`. An integer literal is not converted implicitly: `pi f64 = 3` is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`n as f64`",
+                  "file": "ty_float.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`pi f64 = 3`",
+                  "file": "ty_float_int.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "bool",
+              "title": "Bool",
+              "prose": [
+                "`bool` has the two values `true` and `false`, and is the type of comparisons and of the logical operators `and`, `or` and `!`. An integer is not a `bool`, and `ready bool = 1` is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`ready and !done`",
+                  "file": "ty_bool.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`ready bool = 1`",
+                  "file": "ty_bool_int.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "pointers",
+              "title": "Pointers",
+              "grammar": [
+                "core-type"
+              ],
+              "prose": [
+                "A pointer type is written with a leading `*`. A `*i32` may be read through but not written, a `*var i32` may be written as well, and a pointer declared `mov` owns what it points to and is linear. Taking an address with `&` is safe, while reading or writing through a pointer is allowed only inside `unsafe`. Writing through the read-only `q` is rejected with E009, inside `unsafe` too."
+              ],
+              "specimens": [
+                {
+                  "label": "`*var i32` and `*i32`",
+                  "file": "ty_ptr.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`*q = 6`",
+                  "file": "ty_ptr_write.ln",
+                  "expect": "E009"
+                }
+              ]
+            },
+            {
+              "id": "arrays",
+              "title": "Arrays",
+              "grammar": [
+                "array-suffix"
+              ],
+              "prose": [
+                "An array has a fixed length, which is part of its type: `i32[3]` holds three `i32`, and is allocated on the stack. An array may be filled element by element or from a literal such as `[1, 2, 3]`. Every index must be provably within bounds, and `b[3]` on an array of three elements is rejected with E085."
+              ],
+              "specimens": [
+                {
+                  "label": "`i32[3]`",
+                  "file": "ty_array.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`b[3]`",
+                  "file": "ty_array_oob.ln",
+                  "expect": "E085"
+                }
+              ]
+            },
+            {
+              "id": "slices",
+              "title": "Slices",
+              "grammar": [
+                "array-suffix"
+              ],
+              "prose": [
+                "A slice is a view of consecutive elements of an array, made of a pointer to its first element and a length `.len`; its type is written with empty brackets after the element type. `arr[1..4]` is the slice of the elements 1, 2 and 3, since the upper bound is excluded. Indexing a slice is checked like indexing an array, and `s[3]` on a slice of length 3 is rejected with E085."
+              ],
+              "specimens": [
+                {
+                  "label": "`arr[1..4]`",
+                  "file": "ty_slice.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`s[3]`",
+                  "file": "ty_slice_oob.ln",
+                  "expect": "E085"
+                }
+              ]
+            },
+            {
+              "id": "sentinel-slices",
+              "title": "Sentinel slices",
+              "grammar": [
+                "array-suffix"
+              ],
+              "prose": [
+                "The type `u8[:0]` is a slice of bytes followed by a zero, the layout of a C string. The zero may be read at index `s.len`, so a loop that scans for it, like the one in `cstrlen`, needs no separate bound test and is proved to stay within bounds. The zero may not be overwritten: `s[s.len] = 1` is rejected with E085."
+              ],
+              "specimens": [
+                {
+                  "label": "`while s[i] != 0`",
+                  "file": "ty_sentinel.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`s[s.len] = 1`",
+                  "file": "ty_sentinel_write.ln",
+                  "expect": "E085"
+                }
+              ]
+            },
+            {
+              "id": "string-literals",
+              "title": "String literals",
+              "grammar": [
+                "string-literal"
+              ],
+              "prose": [
+                "A string literal has type `u8[:0]`, and can therefore be passed to C through its `.data` pointer. A slice that is not followed by a zero cannot be used where a `u8[:0]` is expected: passing `b[0..2]` to `greet` is rejected with E089."
+              ],
+              "specimens": [
+                {
+                  "label": "`greet(\"hi\")`",
+                  "file": "ty_string.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`greet(b[0..2])`",
+                  "file": "ty_string_plain.ln",
+                  "expect": "E089"
+                }
+              ]
+            },
+            {
+              "id": "structs",
+              "title": "Structs",
+              "grammar": [
+                "struct-declaration"
+              ],
+              "prose": [
+                "A struct is declared with `type` and a list of fields. A value is built by passing every field in order, as in `Point(10, 20)`, or declared and then filled field by field. Assignment copies a struct, so changing `p2.x` leaves `p` unchanged. A constructor must be given every field, and `Point(10)` is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`Point(10, 20)`",
+                  "file": "ty_struct.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`Point(10)`",
+                  "file": "ty_struct_args.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "struct-invariants",
+              "title": "Struct invariants",
+              "spec": "11.2",
+              "grammar": [
+                "field",
+                "refinement"
+              ],
+              "specimens": [
+                {
+                  "label": "`Cursor(b, 4)`",
+                  "file": "cursor_ok.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`Cursor(b, 9)`",
+                  "file": "cursor_out_of_range.ln",
+                  "expect": "E121",
+                  "base": "cursor_ok.ln"
+                }
+              ],
+              "prose": [
+                "The type of a struct field may refer to the other fields. In `Cursor`, the field `pos` is declared `usize <= src.len`. The compiler proves this invariant wherever a `Cursor` is constructed or one of its fields is assigned; `Cursor(b, 9)` is rejected with E121, since `b` has length 4."
+              ]
+            },
+            {
+              "id": "enums-and-their-width",
+              "title": "Enums and their width",
+              "grammar": [
+                "enum-declaration",
+                "backing-width"
+              ],
+              "prose": [
+                "An enum is a type with a fixed list of values. It is stored in the smallest unsigned integer that holds them, one byte for `Color`, unless a width is given after the name, as in `type Kind u16`. Enum values are not compared with `==`; `c == Color.Red` is rejected with E012, and a `case` is used instead."
+              ],
+              "specimens": [
+                {
+                  "label": "`type Kind u16`",
+                  "file": "ty_enum.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`c == Color.Red`",
+                  "file": "ty_enum_eq.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "algebraic-data-types",
+              "title": "Algebraic data types",
+              "grammar": [
+                "variant"
+              ],
+              "prose": [
+                "A variant of a type may carry fields, which makes the type an algebraic data type: a `Shape` is a `Circle` with a radius, a `Rect` with two sides, or a `Point`. A value is built with the variant's name, as in `Shape.Circle(10)`. Its fields are read with a `case`. Reading them directly, as `s.Circle.radius`, does not check which variant the value holds, and is allowed only inside `unsafe`; outside it is rejected with E125."
+              ],
+              "specimens": [
+                {
+                  "label": "`s.Circle.radius` in `unsafe`",
+                  "file": "ty_adt.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`s.Circle.radius` outside",
+                  "file": "ty_adt_direct.ln",
+                  "expect": "E125"
+                }
+              ]
+            },
+            {
+              "id": "opaque-extern-types",
+              "title": "Opaque extern types",
+              "grammar": [
+                "extern-declaration"
+              ],
+              "prose": [
+                "`extern type` declares a type defined in C whose size and layout Lain does not know. Such a type can only be used behind a pointer, as `Window` is in the declarations of the example. A variable of the type itself has no size, and `var f FILE` is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`*Window`",
+                  "file": "ty_opaque.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`var f FILE`",
+                  "file": "ty_opaque_value.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "void",
+              "title": "void",
+              "prose": [
+                "`void` has no values. It appears only as the target of a pointer, `*void`, which corresponds to a void pointer in C. A variable of type `void` is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`*void`",
+                  "file": "ty_void_ptr.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`var x void`",
+                  "file": "ty_void.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "nested-types",
+              "title": "Nested types",
+              "prose": [
+                "Types cannot be nested. A type that belongs with another is given a name of its own, such as `TokenKind`; a dotted name such as `Token.Kind` is rejected with E100."
+              ],
+              "specimens": [
+                {
+                  "label": "`type TokenKind`",
+                  "file": "ty_nested.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`type Token.Kind`",
+                  "file": "ty_nested_dot.ln",
+                  "expect": "E100"
+                }
+              ]
+            },
+            {
+              "id": "refinement-types",
+              "title": "Refinement types",
+              "grammar": [
+                "alias-declaration",
+                "refinement"
+              ],
+              "prose": [
+                "A refinement type is an integer type restricted by a condition, and an alias gives it a name: `Percent` is a `u8` no greater than 100. A value is accepted as a `Percent` only where the compiler can prove the condition, and inside the function the condition is known to hold. The call `half(150)` is rejected with E086."
+              ],
+              "specimens": [
+                {
+                  "label": "`type Percent = u8 <= 100`",
+                  "file": "ty_refine.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`half(150)`",
+                  "file": "ty_refine_bad.ln",
+                  "expect": "E086"
+                }
+              ]
+            },
+            {
+              "id": "lengths-in-types",
+              "title": "Lengths in types",
+              "grammar": [
+                "array-suffix"
+              ],
+              "prose": [
+                "The length of a slice parameter can be constrained in its type. `a i32[>= 1]` accepts only slices with at least one element, so `a[a.len - 1]` is within bounds and does not underflow. The constraint is checked at every call, and passing the empty slice `b[0..0]` is rejected with E087."
+              ],
+              "specimens": [
+                {
+                  "label": "`a i32[>= 1]`",
+                  "file": "ty_len.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`last(b[0..0])`",
+                  "file": "ty_len_empty.ln",
+                  "expect": "E087"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "expressions",
+          "title": "Expressions",
+          "spec": "08",
+          "cards": [
+            {
+              "id": "arithmetic",
+              "title": "Arithmetic",
+              "grammar": [
+                "additive-expression",
+                "multiplicative-expression"
+              ],
+              "prose": [
+                "The arithmetic operators are `+`, `-`, `*`, `/` and `%`, the last two truncating toward zero. Each operation carries a proof obligation: the result must fit its type, and the divisor of `/` and `%` must be nonzero. In `arith` the refinement type `Small` bounds both operands, which discharges every obligation.",
+                "An addition or subtraction on two `i32` is computed in a type wide enough for any result, so `widened` is accepted as it stands. The obligation falls on the narrowing: storing `a + b` in an `i32`, as `narrowed` does, is rejected with E086, and the message gives two arguments for which the sum does not fit."
+              ],
+              "specimens": [
+                {
+                  "label": "Bounded operands",
+                  "file": "ex_arith.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`i32 + i32` returned as `i64`",
+                  "file": "ex_arith_wide.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`i32 + i32` stored in an `i32`",
+                  "file": "ex_arith_narrow.ln",
+                  "expect": "E086"
+                }
+              ]
+            },
+            {
+              "id": "comparison",
+              "title": "Comparison",
+              "grammar": [
+                "relational-expression",
+                "equality-expression"
+              ],
+              "prose": [
+                "The comparison operators are `==`, `!=`, `<`, `>`, `<=` and `>=`, and their result is a `bool`. A `bool` is not converted to an integer implicitly, so returning `a < b` from a function that returns `i32` is rejected with E012; the conversion is written with `as`."
+              ],
+              "specimens": [
+                {
+                  "label": "The six comparisons",
+                  "file": "ex_compare.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`a < b` as an `i32`",
+                  "file": "ex_compare_int.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "and-or",
+              "title": "and, or",
+              "grammar": [
+                "or-expression",
+                "and-expression"
+              ],
+              "prose": [
+                "The logical operators are the keywords `and` and `or`, and the prefix operator `!`. Their operands must be of type `bool`: `x and n`, where `n` is an `i32`, is rejected with E012, and the message suggests writing `n != 0`."
+              ],
+              "specimens": [
+                {
+                  "label": "`(x > 0 and x < 100) or x == -1`",
+                  "file": "ex_logic.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`x and n`",
+                  "file": "ex_logic_int.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "bitwise",
+              "title": "Bitwise",
+              "grammar": [
+                "bitor-expression",
+                "shift-expression"
+              ],
+              "prose": [
+                "The bitwise operators `&`, `|`, `^` and `~` and the shifts `<<` and `>>` take integer operands. A right shift rounds down and cannot overflow. A left shift must be proved not to lose bits: in `shifts`, the condition `a < 16 and n < 4` bounds `a << n` by 120, which fits a `u8`. Without a bound on `a`, `a << n` is rejected with E086, and `<<%` is the shift that discards the bits shifted out."
+              ],
+              "specimens": [
+                {
+                  "label": "`a << n` with `a < 16`",
+                  "file": "ex_bits.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`a << n` unbounded",
+                  "file": "ex_bits_shift.ln",
+                  "expect": "E086"
+                }
+              ]
+            },
+            {
+              "id": "compound-assignment",
+              "title": "Compound assignment",
+              "grammar": [
+                "assignment-operator"
+              ],
+              "prose": [
+                "A compound assignment such as `x += 100` stands for the plain assignment it abbreviates, and likewise for the other operators in the grammar. It carries the same proof obligation as that assignment. In `compound`, `x` is at most 15 after `x &= 15`, so `x += 100` is accepted; in `bump`, `x` may be 255 and the same statement is rejected with E086."
+              ],
+              "specimens": [
+                {
+                  "label": "`x += 100` after `x &= 15`",
+                  "file": "ex_compound.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`x += 100` on any `u8`",
+                  "file": "ex_compound_over.ln",
+                  "expect": "E086"
+                }
+              ]
+            },
+            {
+              "id": "as-casts",
+              "title": "as (casts)",
+              "grammar": [
+                "cast-expression"
+              ],
+              "prose": [
+                "`as` converts a value from one numeric type to another. A conversion that keeps every value, such as `42 as i64`, is always accepted. One that may lose the value, such as a narrowing, is accepted only where the compiler can prove that the value fits: `x as u8` is accepted when `x` is 200 and rejected with E086 when it is 300. The message names `as%`, which wraps, and `as|`, which clamps, for a value that may not fit."
+              ],
+              "specimens": [
+                {
+                  "label": "`x as u8` with `x` = 200",
+                  "file": "ex_as.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`x as u8` with `x` = 300",
+                  "file": "ex_as_bad.ln",
+                  "expect": "E086"
+                }
+              ]
+            },
+            {
+              "id": "precedence",
+              "title": "Precedence",
+              "prose": [
+                "Operators bind in the order of the grammar, from the unary operators and `as`, through multiplication, addition, shifts and the bitwise operators, to comparison, `and` and `or`. The bitwise operators bind more tightly than comparison, unlike in C, so `x & 1 == 0` compares `x & 1` with zero. A shift binds less tightly than addition: `1 << 2 + 1` is 8."
+              ],
+              "specimens": [
+                {
+                  "label": "`x & 1 == 0`",
+                  "file": "ex_prec.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "structural-equality",
+              "title": "Structural equality",
+              "prose": [
+                "`==` and its negation apply to integers, `bool`, pointers, and a slice of bytes compared with a string literal, as in `s == \"red\"`, which compares the lengths and the bytes. They do not apply to structs, arrays, enums, algebraic data types or unions: `p == q` on two `Point` values is rejected with E012. Such values are compared field by field, or with `case`."
+              ],
+              "specimens": [
+                {
+                  "label": "`s == \"red\"`",
+                  "file": "ex_eq.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`p == q`",
+                  "file": "ex_eq_struct.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "numeric-conversions",
+              "title": "Numeric conversions",
+              "prose": [
+                "An integer is widened implicitly, and so is an `f32` to an `f64`, since both conversions are exact. A conversion that may round or truncate is written with `as`: `d as f32` rounds to the nearest `f32`, and `3.75 as i32` truncates toward zero. Storing an `f64` in an `f32` without `as` is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`d as f32`, `3.75 as i32`",
+                  "file": "ex_conv.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`x f32 = d`",
+                  "file": "ex_conv_f32.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "evaluation-order",
+              "title": "Evaluation order",
+              "prose": [
+                "Operands and arguments are evaluated from left to right. In `add(say(1), say(2))`, the call `say(1)` completes before `say(2)` begins, so the program prints `1 2` before the sum."
+              ],
+              "specimens": [
+                {
+                  "label": "`add(say(1), say(2))`",
+                  "file": "ex_order.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "overflow-policy-operators",
+              "title": "Overflow-policy operators",
+              "grammar": [
+                "additive-expression"
+              ],
+              "prose": [
+                "Where overflow is expected, the operator states what happens. `x +% 10` wraps modulo 2⁸, `x +| 10` saturates at 255, and `x +? 10 else 0` gives the value after `else` when the result does not fit. The casts `as%`, `as|` and `as?` do the same for a conversion. A policy operator computes in a single type, so its operands must have one: `a +| b` on a `u32` and an `i32` is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "Wrap, saturate, check",
+                  "file": "ex_policy.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`a +| b` on `u32` and `i32`",
+                  "file": "ex_policy_mixed.ln",
+                  "expect": "E012"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "statements",
+          "title": "Statements",
+          "spec": "09",
+          "cards": [
+            {
+              "id": "if",
+              "title": "if",
+              "grammar": [
+                "if-statement"
+              ],
+              "prose": [
+                "An `if` statement takes a condition without parentheses and a body in braces, which are required. A chain of conditions is written `else if`; there is no `elif`, and the second program is rejected with E100. Inside each branch the compiler knows that the condition held, or did not, and uses the fact in its proofs."
+              ],
+              "specimens": [
+                {
+                  "label": "`else if`",
+                  "file": "st_if.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`elif`",
+                  "file": "st_if_elif.ln",
+                  "expect": "E100"
+                }
+              ]
+            },
+            {
+              "id": "for-over-a-range",
+              "title": "for over a range",
+              "grammar": [
+                "for-statement"
+              ],
+              "prose": [
+                "`for i in 0..a.len` runs its body once for each integer from 0 up to, but not including, `a.len`. A range written with `..=` includes its upper bound, so `0..=3` covers the four indices of `a` in `largest`. Such a loop always terminates, and inside the body `i` is known to lie in the range, so in `sum` the access `a[i]` needs no run-time check. The bounds of a range must be integers, and a range over an `f64` is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`for i in 0..a.len`",
+                  "file": "st_for.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`for i in 0..a` on an `f64`",
+                  "file": "st_for_float.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "while",
+              "title": "while",
+              "grammar": [
+                "while-statement"
+              ],
+              "prose": [
+                "A `while` loop runs its body as long as its condition holds. Unless the function declares the `diverge` effect, the compiler must prove that the loop terminates; for `count_up` it finds the measure itself. A loop whose end depends on a value the compiler knows nothing about, such as `ready` in `serve`, is accepted only in a function declared `effects diverge`, and without the declaration it is rejected with E011."
+              ],
+              "specimens": [
+                {
+                  "label": "`while i < 5`",
+                  "file": "st_while.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`while true` with `effects diverge`",
+                  "file": "st_while_diverge.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`while true` without it",
+                  "file": "st_while_forever.ln",
+                  "expect": "E011",
+                  "base": "st_while_diverge.ln"
+                }
+              ]
+            },
+            {
+              "id": "break-and-continue",
+              "title": "break and continue",
+              "prose": [
+                "`break` leaves the innermost loop, and `continue` goes on to its next iteration. In the example the iteration with `i == 5` is skipped, and the loop ends when `i == 8`, so the program prints `1 2 3 4 6 7`."
+              ],
+              "specimens": [
+                {
+                  "label": "`continue` at 5, `break` at 8",
+                  "file": "st_break.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "defer",
+              "title": "defer",
+              "spec": "6.7",
+              "grammar": [
+                "defer-statement"
+              ],
+              "specimens": [
+                {
+                  "label": "Order of running",
+                  "file": "defer_order.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "A block after `defer`",
+                  "file": "defer_block.ln",
+                  "expect": "E100"
+                }
+              ],
+              "prose": [
+                "A `defer` statement schedules a single statement to run when the enclosing scope is left. In the example, the call deferred inside the `if` block runs at the end of that block, and the one deferred in `main` runs at the `return`, so the program prints `12-3`. `defer` takes a statement, and a block after it is a syntax error (E100)."
+              ]
+            },
+            {
+              "id": "assert",
+              "title": "assert",
+              "grammar": [
+                "assertion-statement"
+              ],
+              "prose": [
+                "An `assert` statement states a fact that the compiler must prove at the point where it is written. It produces no code. Its use is to make the compiler report a missing fact at the line where it is needed: `assert n < a.len` is proved from `a.len > 0`, while `assert n < 10` cannot be proved and is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`assert n < a.len`",
+                  "file": "st_assert.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`assert n < 10`",
+                  "file": "st_assert_false.ln",
+                  "expect": "E012",
+                  "base": "st_assert.ln"
+                }
+              ]
+            },
+            {
+              "id": "assume",
+              "title": "assume",
+              "grammar": [
+                "assertion-statement"
+              ],
+              "prose": [
+                "An `assume` statement states a fact that the compiler accepts without proof, and every later proof that uses it depends on its being true. It is therefore allowed only inside an `unsafe` block. In `ratio`, the assumption `x > 0` proves that the divisor of `10 / x` is nonzero; outside `unsafe` the same statement is rejected with E129."
+              ],
+              "specimens": [
+                {
+                  "label": "`assume x > 0` in `unsafe`",
+                  "file": "st_assume.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`assume x > 0` outside",
+                  "file": "st_assume_safe.ln",
+                  "expect": "E129"
+                }
+              ]
+            },
+            {
+              "id": "loop-invariants",
+              "title": "Loop invariants",
+              "grammar": [
+                "loop-invariant"
+              ],
+              "prose": [
+                "A loop may state, with `invariant`, a condition that holds each time control returns to its test. The compiler proves it on entry to the loop and at the end of every path through the body, and then uses it, both in the body and after the loop. In `total`, the invariant `s <= i * 4294967295` is what shows that `s + a[i]` cannot overflow. An invariant that the body does not preserve is rejected with E147."
+              ],
+              "specimens": [
+                {
+                  "label": "`invariant s <= i * 4294967295`",
+                  "file": "st_invariant.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`invariant k <= i`",
+                  "file": "st_invariant_bad.ln",
+                  "expect": "E147"
+                }
+              ]
+            },
+            {
+              "id": "decreasing",
+              "title": "decreasing",
+              "grammar": [
+                "while-statement"
+              ],
+              "prose": [
+                "`decreasing` gives a loop a termination measure: an expression that is non-negative while the condition holds and strictly smaller after each iteration. In `gcd`, `b` decreases because the new `b` is a remainder of division by the old one. The measure written is checked even where the compiler could have found another: the loop in `f` ends, because the distance from `i` to `n` decreases, but `decreasing i` is false and is rejected with E082."
+              ],
+              "specimens": [
+                {
+                  "label": "`decreasing b`",
+                  "file": "st_decreasing.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`decreasing i` where `i` rises",
+                  "file": "st_decreasing_bad.ln",
+                  "expect": "E082"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "match",
+          "title": "Pattern matching",
+          "spec": "15",
+          "cards": [
+            {
+              "id": "case-on-an-enum",
+              "title": "case on an enum",
+              "spec": "6.5",
+              "grammar": [
+                "match-statement"
+              ],
+              "specimens": [
+                {
+                  "label": "Every colour",
+                  "file": "case_color.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`Purple:`",
+                  "file": "case_color_purple.ln",
+                  "expect": "E106",
+                  "base": "case_color.ln"
+                }
+              ],
+              "prose": [
+                "A `case` on an enum has one arm for each variant, and needs no `else` when every variant is listed. An arm that names a value the enum does not have, such as `Purple`, is rejected with E106."
+              ]
+            },
+            {
+              "id": "case-on-an-integer",
+              "title": "case on an integer",
+              "spec": "6.5",
+              "grammar": [
+                "pattern",
+                "pattern-value"
+              ],
+              "specimens": [
+                {
+                  "label": "With `else`",
+                  "file": "case_char.ln",
+                  "expect": "pass",
+                  "base": "case_char_no_else.ln"
+                },
+                {
+                  "label": "Without `else`",
+                  "file": "case_char_no_else.ln",
+                  "expect": "E014"
+                }
+              ],
+              "prose": [
+                "The patterns of a `case` on an integer or a character may be single values, lists of values separated by commas, or ranges such as `'a'..='z'`, where `..=` includes the upper bound. Since such patterns cannot cover every value of the type, an `else` arm is required; without it the `case` is rejected with E014."
+              ]
+            },
+            {
+              "id": "case-on-bool",
+              "title": "case on bool",
+              "spec": "6.5",
+              "grammar": [
+                "pattern-value"
+              ],
+              "specimens": [
+                {
+                  "label": "`true` and `false`",
+                  "file": "case_bool.ln",
+                  "expect": "pass",
+                  "base": "case_bool_only_true.ln"
+                },
+                {
+                  "label": "Only `true`",
+                  "file": "case_bool_only_true.ln",
+                  "expect": "E014"
+                }
+              ],
+              "prose": [
+                "A `case` on a `bool` must have an arm for `true` and one for `false`. A `case` with only `true` is rejected with E014."
+              ]
+            },
+            {
+              "id": "adt-payloads",
+              "title": "ADT payloads",
+              "spec": "6.5",
+              "grammar": [
+                "variant",
+                "pattern"
+              ],
+              "specimens": [
+                {
+                  "label": "Payloads bound in `case`",
+                  "file": "adt_shapes.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`s.radius`",
+                  "file": "adt_field_read.ln",
+                  "expect": "E128"
+                }
+              ],
+              "prose": [
+                "A variant of an algebraic data type may carry fields. In a `case` arm they are bound by position, as in `Rect(w, h)`. The fields of a variant cannot be read with a dot, and `s.radius` is rejected with E128."
+              ]
+            },
+            {
+              "id": "non-consuming-case",
+              "title": "Non-consuming case",
+              "spec": "6.5",
+              "grammar": [
+                "match-statement"
+              ],
+              "specimens": [
+                {
+                  "label": "`case &x` reads `x`",
+                  "file": "case_borrowed.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`case &x` writes `x`",
+                  "file": "case_borrowed_write.ln",
+                  "expect": "E004",
+                  "base": "case_borrowed.ln"
+                }
+              ],
+              "prose": [
+                "`case &x` inspects `x` through a shared borrow instead of consuming it, so `x` can still be used after the `case`. Inside the arms `x` is borrowed and cannot be assigned, and the assignment `x = 99` is rejected with E004."
+              ]
+            },
+            {
+              "id": "exhaustiveness",
+              "title": "Exhaustiveness",
+              "spec": "6.6",
+              "grammar": [
+                "match-statement",
+                "arm-head"
+              ],
+              "specimens": [
+                {
+                  "label": "Every variant covered",
+                  "file": "case_complete.ln",
+                  "expect": "pass",
+                  "base": "case_missing_arm.ln"
+                },
+                {
+                  "label": "`Amber` missing",
+                  "file": "case_missing_arm.ln",
+                  "expect": "E014"
+                }
+              ],
+              "prose": [
+                "A `case` must cover every variant of the type it inspects, either by listing it or with `else`. If the arm for `Amber` is removed, the `case` is rejected with E014, and the message names the missing variant."
+              ]
+            }
+          ]
+        },
+        {
+          "id": "ownership",
+          "title": "Ownership and borrowing",
+          "spec": "11",
+          "cards": [
+            {
+              "id": "parameter-modes",
+              "title": "Parameter modes",
+              "grammar": [
+                "parameter"
+              ],
+              "prose": [
+                "A parameter has one of three modes. A plain parameter, such as `d Data` in `read`, is a shared borrow: the function may read the argument but not change it, and writing to `d.value` is rejected with E009. A `var` parameter is an exclusive borrow, which the function may modify. A `mov` parameter takes ownership of the argument. The C tab shows how each mode is passed: a pointer to `const`, a pointer, and a value."
+              ],
+              "specimens": [
+                {
+                  "label": "Shared, `var` and `mov`",
+                  "file": "own_modes.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "read",
+                        "set",
+                        "take"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "Writing a shared parameter",
+                  "file": "own_modes_write.ln",
+                  "expect": "E009"
+                }
+              ]
+            },
+            {
+              "id": "mov",
+              "title": "mov",
+              "prose": [
+                "`mov` transfers ownership of a value, and the variable it was moved from can no longer be used. After `var b = mov a`, the value belongs to `b`, and reading `a.id` is rejected with E001."
+              ],
+              "specimens": [
+                {
+                  "label": "`var b = mov a`",
+                  "file": "own_mov.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`a.id` after the move",
+                  "file": "own_mov_use.ln",
+                  "expect": "E001",
+                  "base": "own_mov.ln"
+                }
+              ]
+            },
+            {
+              "id": "linear-fields",
+              "title": "Linear fields",
+              "grammar": [
+                "field"
+              ],
+              "prose": [
+                "A struct that holds a linear value is itself linear, and the field that holds it must be declared `mov`, so that a type's linearity is always visible in its declaration. `Conn` holds an `Fd`, and its field is written `mov fd Fd`; without `mov` the declaration is rejected with E083. Consuming a `Conn` means taking it apart and consuming the `Fd` it contains."
+              ],
+              "specimens": [
+                {
+                  "label": "`mov fd Fd`",
+                  "file": "own_linear_field.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`fd Fd` without `mov`",
+                  "file": "own_linear_field_bad.ln",
+                  "expect": "E083"
+                }
+              ]
+            },
+            {
+              "id": "the-read-write-rule",
+              "title": "The read-write rule",
+              "prose": [
+                "At any point a value may have either any number of shared borrows or a single exclusive one, never both. A call is checked as a whole: `copy_into(src, var dst)` borrows two different values, while `copy_into(src, var src)` would read and write the same value through two parameters, and is rejected with E004."
+              ],
+              "specimens": [
+                {
+                  "label": "`copy_into(src, var dst)`",
+                  "file": "own_rw.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`copy_into(src, var src)`",
+                  "file": "own_rw_bad.ln",
+                  "expect": "E004",
+                  "base": "own_rw.ln"
+                }
+              ]
+            },
+            {
+              "id": "two-phase-borrows",
+              "title": "Two-phase borrows",
+              "prose": [
+                "In `v.push_n(v.cap)` the receiver `v` is borrowed exclusively, and the argument reads `v.cap`. The exclusive borrow is only reserved while the arguments are evaluated, and becomes active when the call begins, so the read is allowed. During the reserved phase only reads are permitted: an argument that modifies `v`, such as `grow(var v)`, is rejected with E004."
+              ],
+              "specimens": [
+                {
+                  "label": "`v.push_n(v.cap)`",
+                  "file": "own_twophase.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`v.push_n(grow(var v))`",
+                  "file": "own_twophase_bad.ln",
+                  "expect": "E004"
+                }
+              ]
+            },
+            {
+              "id": "non-lexical-lifetimes",
+              "title": "Non-lexical lifetimes",
+              "prose": [
+                "A borrow lasts until the last use of the reference, not until the end of its block. `var x = var p.x` names the field `p.x`; `x` and `y` refer to different fields, and since neither is used after the assignments, `p` can be read again at the `return`. In the second program `q` borrows all of `p` and is used after `p.y = 5`, so the assignment conflicts with the borrow and is rejected with E004."
+              ],
+              "specimens": [
+                {
+                  "label": "`var x = var p.x`",
+                  "file": "own_nll.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`p.y = 5` while `q` is in use",
+                  "file": "own_nll_bad.ln",
+                  "expect": "E004"
+                }
+              ]
+            },
+            {
+              "id": "caller-site-annotations",
+              "title": "Caller-site annotations",
+              "prose": [
+                "The mode of each argument is written at the call as well as in the declaration: a shared borrow needs nothing, an exclusive borrow is written `var data`, and a transfer of ownership `mov data`. A call that modifies or consumes an argument is therefore visible where it is made. Passing `data` to the `var` parameter of `set` without writing `var` is rejected with E017."
+              ],
+              "specimens": [
+                {
+                  "label": "`set(var data)`",
+                  "file": "own_callsite.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`set(data)`",
+                  "file": "own_callsite_bad.ln",
+                  "expect": "E017",
+                  "base": "own_callsite.ln"
+                }
+              ]
+            },
+            {
+              "id": "destructuring-parameters",
+              "title": "Destructuring parameters",
+              "grammar": [
+                "parameter"
+              ],
+              "prose": [
+                "A `mov` parameter may be destructured in the signature. `mov {a, b} Pair` takes the argument apart and binds its fields to `a` and `b`; for a linear type, this is how a value is consumed. The names must be fields of the type, and `mov {a, c} Pair` is rejected with E128."
+              ],
+              "specimens": [
+                {
+                  "label": "`mov {a, b} Pair`",
+                  "file": "own_destructure.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`mov {a, c} Pair`",
+                  "file": "own_destructure_bad.ln",
+                  "expect": "E128"
+                }
+              ]
+            },
+            {
+              "id": "return-ownership",
+              "title": "Return ownership",
+              "grammar": [
+                "return-type"
+              ],
+              "prose": [
+                "A function returns a value by copy, by ownership with `return mov`, or as a reference with `return var`. `counter` returns a reference to the field `counter` of its `var` parameter, through which the caller may modify it. The `var` is required in the `return` statement as well, and `return c.counter` in a function that returns `var i32` is rejected with E017."
+              ],
+              "specimens": [
+                {
+                  "label": "`return mov item`, `return var c.counter`",
+                  "file": "own_return.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`return c.counter`",
+                  "file": "own_return_bad.ln",
+                  "expect": "E017"
+                }
+              ]
+            },
+            {
+              "id": "dangling-references",
+              "title": "Dangling references",
+              "prose": [
+                "A reference may not outlive the value it refers to. A function may return a reference into one of its `var` parameters, which belong to the caller, but not into one of its own locals, whose storage ends with the call: `return var local` is rejected with E010."
+              ],
+              "specimens": [
+                {
+                  "label": "`return var local`",
+                  "file": "own_dangle.ln",
+                  "expect": "E010"
+                }
+              ]
+            },
+            {
+              "id": "move-laundering",
+              "title": "Move laundering",
+              "prose": [
+                "A value that must be released, such as a `mov` pointer, may leave a function only under a return type declared `mov`, which passes the obligation to release it on to the caller. Returning it as a plain value would end the obligation without releasing anything, so `launder` is rejected with E140."
+              ],
+              "specimens": [
+                {
+                  "label": "`mov *i32` returned as `mov`",
+                  "file": "own_launder_ok.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`mov *i32` returned as `*i32`",
+                  "file": "own_launder.ln",
+                  "expect": "E140"
+                }
+              ]
+            },
+            {
+              "id": "move-and-borrow-in-one-call",
+              "title": "Move and borrow in one call",
+              "prose": [
+                "A value cannot be moved and borrowed in the same call, since the callee would hold a borrow of a value it also owns. `keep(mov d, e)` moves one value and borrows another, while `keep(mov d, d)` moves and borrows `d`, and is rejected with E008."
+              ],
+              "specimens": [
+                {
+                  "label": "`keep(mov d, e)`",
+                  "file": "own_movborrow.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`keep(mov d, d)`",
+                  "file": "own_movborrow_bad.ln",
+                  "expect": "E008",
+                  "base": "own_movborrow.ln"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "functions",
+          "title": "Functions",
+          "spec": "12",
+          "cards": [
+            {
+              "id": "the-empty-row",
+              "title": "The empty row",
+              "grammar": [
+                "function-declaration"
+              ],
+              "prose": [
+                "A function declared without an `effects` clause has the empty row: it performs no input or output, does not allocate, does not panic, and terminates on every input. The compiler checks this from the body and the functions it calls, and the C compiler is told that the function is `const` or `pure`. A function with the empty row that calls `log_line`, which performs I/O, is rejected with E011."
+              ],
+              "specimens": [
+                {
+                  "label": "`add`, no row",
+                  "file": "fn_pure.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "add"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "`add` calling `log_line`",
+                  "file": "fn_pure_io.ln",
+                  "expect": "E011"
+                }
+              ]
+            },
+            {
+              "id": "the-effect-row-syntax",
+              "title": "The effect row (syntax)",
+              "grammar": [
+                "effects-clause",
+                "effect-name"
+              ],
+              "prose": [
+                "An `effects` clause lists the effects a function may have: `io` for input and output, `alloc` for allocation, `raises` for a panic, and `diverge` for a loop or recursion that may not end. The row must cover everything the body does, including what the functions it calls do. `save` opens a file, which may allocate and panic, so a row that names only `io` is rejected with E130, and the message lists the missing effects."
+              ],
+              "specimens": [
+                {
+                  "label": "`effects io, raises, alloc`",
+                  "file": "fn_row.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`effects io`",
+                  "file": "fn_row_short.ln",
+                  "expect": "E130",
+                  "base": "fn_row.ln"
+                }
+              ]
+            },
+            {
+              "id": "return-types-and-void",
+              "title": "Return types and void",
+              "grammar": [
+                "return-type"
+              ],
+              "prose": [
+                "A function's return type follows its parameters. A function without one returns no value, and in it a `return` without an expression leaves the function early; `return 1` in such a function is rejected with E012. A function with a return type must return a value on every path, and `sign`, which reaches its end when `x` is 0, is rejected with E018."
+              ],
+              "specimens": [
+                {
+                  "label": "`if !valid { return }`",
+                  "file": "fn_void.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`return 1` without a return type",
+                  "file": "fn_void_value.ln",
+                  "expect": "E012"
+                },
+                {
+                  "label": "A path without `return`",
+                  "file": "fn_noreturn.ln",
+                  "expect": "E018"
+                }
+              ]
+            },
+            {
+              "id": "ufcs",
+              "title": "UFCS",
+              "prose": [
+                "A call written after a value and a dot, such as `v.push(42)`, is another way of writing a call that passes that value as the first argument, for a value of any type. The first argument is passed in the mode the function declares: `push` declares `var v`, so `v.push(42)` lends `v` exclusively. If the type has no field of that name and no function of that name is in scope, the call is rejected with E128."
+              ],
+              "specimens": [
+                {
+                  "label": "`v.push(42)`",
+                  "file": "fn_ufcs.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`v.pop()`",
+                  "file": "fn_ufcs_missing.ln",
+                  "expect": "E128"
+                }
+              ]
+            },
+            {
+              "id": "function-pointers",
+              "title": "Function pointers",
+              "prose": [
+                "A function-pointer type is written `*func`, followed by the parameter and return types and, where needed, an effect row. A function may be used as such a value if its row is contained in the pointer's, since a call through the pointer is charged the pointer's row. `twice` takes a pure function, so `inc` may be passed to it, while `shout`, which performs I/O, is rejected with E122."
+              ],
+              "specimens": [
+                {
+                  "label": "`twice(inc, 5)`",
+                  "file": "fn_ptr.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`twice(shout, 5)`",
+                  "file": "fn_ptr_row.ln",
+                  "expect": "E122"
+                }
+              ]
+            },
+            {
+              "id": "contract-syntax",
+              "title": "Contract syntax",
+              "grammar": [
+                "contract-clause"
+              ],
+              "prose": [
+                "Contracts follow the effect row, each on its own line, before the body; the opening brace then begins a line of its own. `requires` states a precondition, and `ensures` a postcondition in which `old` gives the value of an expression on entry. A contract is used for a fact that relates several values, such as two fields of `cur`; a fact about a single parameter is written in its type instead. The postcondition is proved at every return, and the second `advance`, which does not establish it, is rejected with E144."
+              ],
+              "specimens": [
+                {
+                  "label": "`requires` and `ensures`",
+                  "file": "fn_contract.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`ensures` not established",
+                  "file": "fn_contract_ensures.ln",
+                  "expect": "E144",
+                  "base": "fn_contract.ln"
+                }
+              ]
+            },
+            {
+              "id": "recursion",
+              "title": "Recursion",
+              "prose": [
+                "A function may call itself, and functions may call each other, as long as the compiler can show that the recursion ends. In `fib` the argument decreases toward the base case `n < 2`, and in `is_even` and `is_odd` the argument decreases at each call from one to the other. In `steps`, the argument halves on one branch and grows on the other, no measure decreases at every call, and the recursion is rejected with E011."
+              ],
+              "specimens": [
+                {
+                  "label": "`fib`",
+                  "file": "fn_recursion.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`is_even` and `is_odd`",
+                  "file": "fn_recursion_mutual.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`steps`, a Collatz count",
+                  "file": "fn_recursion_collatz.ln",
+                  "expect": "E011"
+                }
+              ]
+            },
+            {
+              "id": "termination-guarantees",
+              "title": "Termination guarantees",
+              "grammar": [
+                "extern-declaration"
+              ],
+              "prose": [
+                "The row of an `extern` function cannot be inferred, since it has no body, so the one written is believed. With no row at all, an `extern` is assumed to have every effect. `abs` is declared with the empty row and may be called from a pure function. `getchar` has no row, so a function that calls it must declare `io`, `diverge`, `raises` and `alloc`, and `next_char` is rejected with E011."
+              ],
+              "specimens": [
+                {
+                  "label": "`extern func abs(n i32) i32 effects`",
+                  "file": "fn_terminate.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "Calling `getchar`",
+                  "file": "fn_terminate_extern.ln",
+                  "expect": "E011"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "constraints",
+          "title": "Constraints and ranges",
+          "spec": "13",
+          "cards": [
+            {
+              "id": "parameter-constraints",
+              "title": "Parameter constraints",
+              "grammar": [
+                "refinement"
+              ],
+              "prose": [
+                "A condition written after a parameter's type restricts the values the parameter may take. Inside the function the condition is known to hold, so in `safe_div` the divisor `b` is nonzero. At each call the compiler proves that the argument satisfies it: `safe_div(10, 2)` is accepted, and `safe_div(10, 0)` is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`b i32 != 0`",
+                  "file": "co_param.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`safe_div(10, 0)`",
+                  "file": "co_param_bad.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "return-constraints",
+              "title": "Return constraints",
+              "grammar": [
+                "return-type"
+              ],
+              "prose": [
+                "A condition after the return type is a promise about the result, which the compiler proves at every `return`. `abs` returns a value no less than zero; its parameter excludes the smallest `i32`, whose negation does not fit. If the negative branch returns `x` unchanged, that `return` is rejected with E086."
+              ],
+              "specimens": [
+                {
+                  "label": "`i32 >= 0`",
+                  "file": "co_return.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`return x` when `x < 0`",
+                  "file": "co_return_bad.ln",
+                  "expect": "E086",
+                  "base": "co_return.ln"
+                }
+              ]
+            },
+            {
+              "id": "in-over-ranges",
+              "title": "in over ranges",
+              "grammar": [
+                "relational-expression"
+              ],
+              "prose": [
+                "`in` tests membership in a range. As a parameter constraint, `i usize in 0..a.len` makes `i` a valid index of `a`, which the caller must establish: `get(a, 15)` is rejected with E012. As the condition of an `if`, `pos in 0..s.len` proves the index `s[pos]` in the body."
+              ],
+              "specimens": [
+                {
+                  "label": "`i usize in 0..a.len`",
+                  "file": "co_range.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`get(a, 15)`",
+                  "file": "co_range_bad.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "in-over-lists",
+              "title": "in over lists",
+              "prose": [
+                "`c in [' ', 9, 10, 13]` holds when `c` is equal to one of the elements, and evaluates `c` once. The elements must be constants: numbers, characters, and arithmetic on them. A list that contains the parameter `sep` is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`c in [' ', 9, 10, 13]`",
+                  "file": "co_list.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`c in [' ', sep]`",
+                  "file": "co_list_var.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "relations-between-parameters",
+              "title": "Relations between parameters",
+              "prose": [
+                "A constraint may refer to an earlier parameter. In `gap`, `b i32 > a` together with the bounds on both makes `b - a` positive and free of overflow. In `clamp`, the return type states that the result lies between `lo` and `hi`, which the compiler proves at each `return`; returning `x + 1` is rejected with E086."
+              ],
+              "specimens": [
+                {
+                  "label": "`b i32 > a`, `hi i32 >= lo`",
+                  "file": "co_rel.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`return x + 1`",
+                  "file": "co_rel_bad.ln",
+                  "expect": "E086"
+                }
+              ]
+            },
+            {
+              "id": "several-constraints",
+              "title": "Several constraints",
+              "grammar": [
+                "comparison-list"
+              ],
+              "prose": [
+                "Several conditions on one value are joined with `and`, and all of them must hold. `scale` accepts an `x` from 0 to 100 other than 50, and the call `scale(50)` is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`>= 0 and <= 100 and != 50`",
+                  "file": "co_several.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`scale(50)`",
+                  "file": "co_several_bad.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "a-guard-as-proof",
+              "title": "A guard as proof",
+              "prose": [
+                "The compiler tracks relations between variables as well as their ranges. In the first `rel`, `x` is `y + 1`, so `x <= y` can never hold, the branch is unreachable, and the division by zero in it needs no proof. In the second, `x` and `y` are independent parameters with the same range, the branch can be taken, and `5 /% 0` is rejected with E015."
+              ],
+              "specimens": [
+                {
+                  "label": "`x = y + 1`",
+                  "file": "co_guard.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`x` and `y` independent",
+                  "file": "co_guard_bad.ln",
+                  "expect": "E015"
+                }
+              ]
+            },
+            {
+              "id": "facts-after-a-loop",
+              "title": "Facts after a loop",
+              "prose": [
+                "Facts established by a loop remain known after it. After the `for` loop, `x` is 10, and `assert x == 10` is proved; after the `while` loop, `j` is 10, so `t[j - 1]` is within bounds. A claim the loop does not support, such as `assert x == 11`, is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`assert x == 10`",
+                  "file": "co_loopfacts.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`assert x == 11`",
+                  "file": "co_loopfacts_bad.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "octagon-relations",
+              "title": "Octagon relations",
+              "prose": [
+                "The compiler tracks bounds on the difference of two variables through arithmetic. In `middle`, `hi usize >= lo` makes `hi - lo` non-negative, and the compiler derives that `mid` lies between `lo` and `hi`, hence below the length of `a`. Without the constraint the subtraction may underflow, and it is rejected with E086."
+              ],
+              "specimens": [
+                {
+                  "label": "`hi usize >= lo`",
+                  "file": "co_octagon.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`hi usize`",
+                  "file": "co_octagon_bad.ln",
+                  "expect": "E086",
+                  "base": "co_octagon.ln"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "generics",
+          "title": "Generics",
+          "spec": "14",
+          "cards": [
+            {
+              "id": "type-parameters",
+              "title": "Type parameters",
+              "grammar": [
+                "parameter"
+              ],
+              "prose": [
+                "A type parameter is an ordinary parameter of type `type`, written first, and the following parameters may use it as their type. The type is given as an argument at each call: `max_val(i32, 3, 5)` and `max_val(u8, 200, 100)`. The other arguments are checked against the type given, and `500` is rejected with E086 as an argument of type `u8`."
+              ],
+              "specimens": [
+                {
+                  "label": "`max_val(T type, a T, b T)`",
+                  "file": "gen_param.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`max_val(u8, 3, 500)`",
+                  "file": "gen_param_bad.ln",
+                  "expect": "E086"
+                }
+              ]
+            },
+            {
+              "id": "generic-types",
+              "title": "Generic types",
+              "grammar": [
+                "type-declaration"
+              ],
+              "prose": [
+                "A type declaration takes type parameters in the same way. `Option(T type)` is either `Some` with a value of type `T`, or `None`, and `Option(i32)` is the type for an `i32`. A value given to `Option(u8).Some` must fit a `u8`, and `300` is rejected with E086. `Option(i32)` has no spare bit pattern to mark `None`, so it is stored with a tag, and the compiler says so with W120."
+              ],
+              "specimens": [
+                {
+                  "label": "`Option(T type)`",
+                  "file": "gen_type.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`Option(u8).Some(300)`",
+                  "file": "gen_type_bad.ln",
+                  "expect": "E086"
+                }
+              ]
+            },
+            {
+              "id": "monomorphisation",
+              "title": "Monomorphisation",
+              "prose": [
+                "Each type a generic function is used with produces a separate copy of the function, specialized to that type. `use_both` calls `larger` with `i32` and with `u8`, and the C tab shows two functions, one for each type. There is no run-time dispatch, and each copy is checked and optimized like any other function."
+              ],
+              "specimens": [
+                {
+                  "label": "`larger(i32, …)` and `larger(u8, …)`",
+                  "file": "gen_mono.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "larger_i32",
+                        "larger_u8"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "errors",
+          "title": "Error model",
+          "spec": "",
+          "cards": [
+            {
+              "id": "unions-a-value-or-a-marker",
+              "title": "Unions: a value or a marker",
+              "grammar": [
+                "type"
+              ],
+              "prose": [
+                "A function that can fail says so in its return type. `Pos | NotFound` holds either a value of type `Pos` or the marker `NotFound`; a marker is a name, declared by writing it in a union type. A variable that holds a union must have its type written out, and `var r = find(\"abc\", 'b')` is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`Pos | NotFound`",
+                  "file": "er_union.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`var r = find(…)`",
+                  "file": "er_union_infer.ln",
+                  "expect": "E012",
+                  "base": "er_union.ln"
+                }
+              ]
+            },
+            {
+              "id": "testing-a-union",
+              "title": "Testing a union",
+              "prose": [
+                "A union cannot be used as its value type until a test has excluded the markers, and returning `x` from `first` is rejected with E063. `if x` holds when `x` contains a value, and inside the branch `x` is that value. A `case` lists the markers by name, binding the data a marker carries, as `ParseErr(line)` does, and matches the value with `else:`."
+              ],
+              "specimens": [
+                {
+                  "label": "`case r`",
+                  "file": "er_test.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`if x { return x }`",
+                  "file": "er_test_if.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`return x` untested",
+                  "file": "er_test_use.ln",
+                  "expect": "E063"
+                }
+              ]
+            },
+            {
+              "id": "else",
+              "title": "else",
+              "grammar": [
+                "expression"
+              ],
+              "prose": [
+                "`get(ok) else 0` is the value in `get(ok)` if there is one, and 0 otherwise. The right side of `else` may also leave the function, as `else return Failed` does, or stop the program with a panic. `else` binds more loosely than any other operator. On a value that is not a union it is rejected with E066."
+              ],
+              "specimens": [
+                {
+                  "label": "`else 0`, `else return Failed`",
+                  "file": "er_else.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`x else 0` on an `i32`",
+                  "file": "er_else_plain.ln",
+                  "expect": "E066"
+                }
+              ]
+            },
+            {
+              "id": "try",
+              "title": "try",
+              "grammar": [
+                "unary-operator"
+              ],
+              "prose": [
+                "`try open_it(p, a)` is the value that `open_it` returns, and if it returns a marker, `load` returns that marker. The function's return type must list every marker `try` can pass on. `load` lists `NotFound` and `Denied`; when it lists only `NotFound`, the second `try` is rejected with E065, and the message names `Denied`."
+              ],
+              "specimens": [
+                {
+                  "label": "`try open_it`, `try check`",
+                  "file": "er_try.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`Denied` not in the return type",
+                  "file": "er_try_bad.ln",
+                  "expect": "E065",
+                  "base": "er_try.ln"
+                }
+              ]
+            },
+            {
+              "id": "checked-operators",
+              "title": "Checked operators",
+              "prose": [
+                "The checked operators `+?`, `-?`, `*?` and `as?` compute the same results as `+`, `-`, `*` and `as`, but fail on overflow or on a value that does not fit. The failure is handled immediately with `else`, so no union is ever stored. A checked operator without `else` is rejected with E067."
+              ],
+              "specimens": [
+                {
+                  "label": "`+?`, `as?`, `*?`",
+                  "file": "er_checked.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`a +? a` without `else`",
+                  "file": "er_checked_bare.ln",
+                  "expect": "E067"
+                }
+              ]
+            },
+            {
+              "id": "option-and-result",
+              "title": "Option and Result",
+              "prose": [
+                "The standard library defines `Result` as a generic algebraic data type: a `Result(i32, i32)` holds either `Ok` with a value or `Err` with an error code. It is matched with `case` like any other such type, and a `case` without an arm for `Err` is rejected with E014."
+              ],
+              "specimens": [
+                {
+                  "label": "`Result(i32, i32)`",
+                  "file": "er_result.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "No arm for `Err`",
+                  "file": "er_result_missing.ln",
+                  "expect": "E014",
+                  "base": "er_result.ln"
+                }
+              ]
+            },
+            {
+              "id": "what-a-union-costs",
+              "title": "What a union costs",
+              "prose": [
+                "A union whose markers carry no data takes the same space as its value type. Each marker is stored as a bit pattern that the value type cannot hold: an address in the first page of memory for a pointer, or a value excluded by a refinement. With `Small` defined as `u8 < 200`, `Small | NotFound | Denied` is one byte. An `i32` has no unused patterns, so `i32 | none` is rejected with E064; a refinement of the value type makes room for the marker."
+              ],
+              "specimens": [
+                {
+                  "label": "`@sizeof` of two unions",
+                  "file": "er_cost.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`i32 | none`",
+                  "file": "er_cost_full.ln",
+                  "expect": "E064"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "builtins",
+          "title": "Builtins",
+          "spec": "",
+          "cards": [
+            {
+              "id": "sizeof-and-alignof",
+              "title": "sizeof and alignof",
+              "grammar": [
+                "builtin-expression"
+              ],
+              "prose": [
+                "`@sizeof(Token)` and `@alignof(Token)` give the size and the alignment of a type, in bytes, as the C compiler lays it out. They are used in module-level `assert` statements to state a layout in the program instead of a comment. An assertion over constants alone is checked by Lain, and `assert BUF % 16 == 0` with `BUF` equal to 60 is rejected with E134; an assertion about a type's layout is passed to the C compiler as a static assertion with the same code."
+              ],
+              "specimens": [
+                {
+                  "label": "`assert @sizeof(Token) == 8`",
+                  "file": "bi_size.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`assert BUF % 16 == 0`",
+                  "file": "bi_size_bad.ln",
+                  "expect": "E134"
+                }
+              ]
+            },
+            {
+              "id": "likely-and-unlikely",
+              "title": "likely and unlikely",
+              "grammar": [
+                "builtin-expression"
+              ],
+              "prose": [
+                "`@unlikely(a[i] == 0)` has the value of `a[i] == 0`, and marks the branch as rarely taken; `@likely` marks one as usually taken. They do not change what the program computes. The current C back end does not yet pass the hint on to the C compiler."
+              ],
+              "specimens": [
+                {
+                  "label": "`@unlikely(a[i] == 0)`",
+                  "file": "bi_likely.ln",
+                  "expect": "pass"
+                }
+              ]
+            },
+            {
+              "id": "ctz-clz-popcount",
+              "title": "ctz, clz, popcount",
+              "grammar": [
+                "builtin-expression"
+              ],
+              "prose": [
+                "`@ctz(x)` counts the zero bits below the lowest set bit of `x`, `@clz(x)` the zero bits above the highest, and `@popcount(x)` the set bits. For the `u32` value 40, binary 101000, they give 3, 26 and 2. The compiler knows the range of each result: for a nonzero `u32`, `@ctz(x)` is less than 32, so it is a valid index into a `u8[32]` but not into a `u8[16]`, where the access is rejected with E085."
+              ],
+              "specimens": [
+                {
+                  "label": "`@ctz`, `@clz`, `@popcount` of 40",
+                  "file": "bi_bits.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`t[@ctz(x)]` on `u8[32]`",
+                  "file": "bi_bits_range.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`t[@ctz(x)]` on `u8[16]`",
+                  "file": "bi_bits_range_bad.ln",
+                  "expect": "E085",
+                  "base": "bi_bits_range.ln"
+                }
+              ]
+            },
+            {
+              "id": "os-arch-and-comptime",
+              "title": "os, arch and comptime",
+              "grammar": [
+                "builtin-expression",
+                "comptime-statement"
+              ],
+              "prose": [
+                "`@os` is an integer constant that identifies the system the program is compiled for: 1 on Linux, 2 on Windows and 3 on macOS. `@arch` identifies the processor: 1 on x86-64 and 2 on AArch64. `comptime if` selects a branch while compiling, and only that branch is emitted. Its condition must be a constant, and a condition on the parameter `n` is rejected with E137."
+              ],
+              "specimens": [
+                {
+                  "label": "`comptime if @os == 1`",
+                  "file": "bi_os.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    },
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "main"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "`comptime if n == 1`",
+                  "file": "bi_os_runtime.ln",
+                  "expect": "E137"
+                }
+              ]
+            },
+            {
+              "id": "the-simd-set",
+              "title": "The SIMD set",
+              "grammar": [
+                "builtin-expression"
+              ],
+              "prose": [
+                "A vector type holds several values of one type, as `u8x16` holds sixteen bytes, and arithmetic and comparison on vectors apply lane by lane. `@load(u8x16, buf, i * 16)` reads sixteen bytes of `buf` from the offset `i * 16`, `@movemask` collects the top bit of each lane into an integer, and `@popcount` counts the lanes that compared equal. A load from an array is checked like an index: in `spaces` the offsets 0 and 16 fit `buf`, while a 32-byte load from a 16-byte array is rejected with E085."
+              ],
+              "specimens": [
+                {
+                  "label": "Counting spaces, 16 bytes at a time",
+                  "file": "bi_simd.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`@load(u8x32, a, 0)` on `u8[16]`",
+                  "file": "bi_simd_oob.ln",
+                  "expect": "E085"
+                }
+              ]
+            },
+            {
+              "id": "assume-aligned",
+              "title": "assume_aligned",
+              "grammar": [
+                "builtin-expression"
+              ],
+              "prose": [
+                "`@assume_aligned(p, 16)` states that the pointer `p` is aligned to 16 bytes. It is part of the grammar, but the code generator does not implement it yet, and a program that uses it is rejected with E100."
+              ],
+              "specimens": [
+                {
+                  "label": "`@assume_aligned(p, 16)`",
+                  "file": "bi_aligned.ln",
+                  "expect": "E100"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "modules",
+          "title": "Modules",
+          "spec": "16",
+          "cards": [
+            {
+              "id": "import",
+              "title": "import",
+              "grammar": [
+                "import-declaration"
+              ],
+              "prose": [
+                "`import geom` loads the module in the file of that name, shown first, and its declarations are then named through the last part of the path: `geom.Rect`, `geom.area`. A list in braces imports names to be used without the prefix, as in `import geom.{Rect, area}`. A path with no file behind it is rejected with E106, and a name from an imported module used without its prefix or an import list is rejected with E105."
+              ],
+              "specimens": [
+                {
+                  "label": "geom.ln",
+                  "file": "geom.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`import geom`",
+                  "file": "mod_import.ln",
+                  "expect": "pass",
+                  "with": [
+                    "geom.ln"
+                  ],
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`import geom.{Rect, area}`",
+                  "file": "mod_import_braces.ln",
+                  "expect": "pass",
+                  "with": [
+                    "geom.ln"
+                  ],
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`area` without the prefix",
+                  "file": "mod_bare.ln",
+                  "expect": "E105",
+                  "with": [
+                    "geom.ln"
+                  ]
+                },
+                {
+                  "label": "`import shapes`",
+                  "file": "mod_import_missing.ln",
+                  "expect": "E106"
+                }
+              ]
+            },
+            {
+              "id": "flat-namespace-and-c-names",
+              "title": "Flat namespace and C names",
+              "prose": [
+                "All the modules of a program share one namespace, so two modules may not declare the same name. `geom` declares `area`, and a second `area` in the importing module is rejected with E013. In the emitted C, a function's name is prefixed with its module's, and `area` becomes `geom_area`."
+              ],
+              "specimens": [
+                {
+                  "label": "`geom.area` in C",
+                  "file": "geom.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "area"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "A second `area`",
+                  "file": "mod_flat.ln",
+                  "expect": "E013",
+                  "with": [
+                    "geom.ln"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "private",
+              "title": "private",
+              "grammar": [
+                "attribute"
+              ],
+              "prose": [
+                "A top-level declaration is visible to every module that imports its own, unless it is marked `[private]`, in which case it can be used only inside its module. `area` calls `clampd` in `geom`, and the call `geom.clampd(5)` from another module is rejected with E084."
+              ],
+              "specimens": [
+                {
+                  "label": "geom.ln",
+                  "file": "geom.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`geom.clampd(5)`",
+                  "file": "mod_private.ln",
+                  "expect": "E084",
+                  "with": [
+                    "geom.ln"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "name-resolution",
+              "title": "Name resolution",
+              "prose": [
+                "Functions, types and module constants may be used before the line that declares them, so `main` can call `helper`, which follows it. A local variable is different: it exists only from its declaration onward, and using `x` on the line before it is declared is rejected with E106."
+              ],
+              "specimens": [
+                {
+                  "label": "`helper` declared after `main`",
+                  "file": "mod_forward.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`x` used before its declaration",
+                  "file": "mod_forward_local.ln",
+                  "expect": "E106"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "interop",
+          "title": "C interoperability",
+          "spec": "17",
+          "cards": [
+            {
+              "id": "c-include",
+              "title": "c_include",
+              "prose": [
+                "A Lain program includes no C header. Each C function it calls is declared with `extern`, and the emitted C declares the function with the prototype the `extern` gives. A header would declare it a second time with C's own types, which may differ, so `c_include` is rejected with E100."
+              ],
+              "specimens": [
+                {
+                  "label": "`extern func puts`",
+                  "file": "io_include.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`c_include \"<stdio.h>\"`",
+                  "file": "io_include_bad.ln",
+                  "expect": "E100"
+                }
+              ]
+            },
+            {
+              "id": "extern-functions",
+              "title": "Extern functions",
+              "grammar": [
+                "extern-declaration"
+              ],
+              "prose": [
+                "`extern func` declares a function written in C, with its parameter types, its return type and its effect row. The row is taken as written. `mov` marks ownership as for a Lain function: `malloc` returns a `mov *void` that the caller owns, and `free` takes it back. A program that does not pass the pointer to `free` is rejected with E003."
+              ],
+              "specimens": [
+                {
+                  "label": "`abs`, `malloc`, `free`",
+                  "file": "io_extern.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "No `free`",
+                  "file": "io_extern_leak.ln",
+                  "expect": "E003",
+                  "base": "io_extern.ln"
+                }
+              ]
+            },
+            {
+              "id": "extern-types",
+              "title": "Extern types",
+              "grammar": [
+                "extern-declaration"
+              ],
+              "prose": [
+                "`extern type FILE` declares a type defined in C whose contents Lain does not know. It is used only through pointers, such as the `mov *FILE` that `fopen` returns. A variable of type `FILE` itself has no known size, and is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`extern type FILE`",
+                  "file": "io_type.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`x FILE = *f`",
+                  "file": "io_type_deref.ln",
+                  "expect": "E012",
+                  "base": "io_type.ln"
+                }
+              ]
+            },
+            {
+              "id": "variadics",
+              "title": "Variadics",
+              "grammar": [
+                "extern-parameters"
+              ],
+              "prose": [
+                "An `extern` function may end its parameter list with `...`, as C's `printf` does, and then accepts any number of further arguments. Only an `extern` may: a Lain function declared with `...` is rejected with E100."
+              ],
+              "specimens": [
+                {
+                  "label": "`extern func printf(fmt *u8, ...)`",
+                  "file": "io_variadic.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`func sum(n i32, ...)`",
+                  "file": "io_variadic_lain.ln",
+                  "expect": "E100"
+                }
+              ]
+            },
+            {
+              "id": "type-mapping",
+              "title": "Type mapping",
+              "prose": [
+                "Each Lain type has a fixed C type: `i32` is `int32_t`, `u8` is `uint8_t`, `usize` is `uint64_t`, and both `*u8` and `*var u8` are `uint8_t*`. A slice is passed as two arguments, its length and then a pointer to its data, as the C tab shows. A slice has no single C type, so an `extern` function that takes one is rejected with E131."
+              ],
+              "specimens": [
+                {
+                  "label": "Six parameter types",
+                  "file": "io_map.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "f"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "`extern func take(s u8[])`",
+                  "file": "io_map_slice.ln",
+                  "expect": "E131"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "unsafe",
+          "title": "Unsafe code",
+          "spec": "18",
+          "cards": [
+            {
+              "id": "unsafe-blocks",
+              "title": "unsafe blocks",
+              "grammar": [
+                "unsafe-statement"
+              ],
+              "prose": [
+                "Reading or writing through a raw pointer is allowed only inside an `unsafe` block, which marks the lines whose correctness the compiler does not check. In `main`, `*p = 42` writes `x` through a pointer. The same dereference outside `unsafe` is rejected with E060."
+              ],
+              "specimens": [
+                {
+                  "label": "`*p = 42` in `unsafe`",
+                  "file": "un_block.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`return *p`",
+                  "file": "un_block_bad.ln",
+                  "expect": "E060"
+                }
+              ]
+            },
+            {
+              "id": "what-unsafe-waives",
+              "title": "What unsafe waives",
+              "prose": [
+                "`unsafe` waives the proofs about single operations: dereferences, pointer casts, bounds, overflow and division by zero. In `pick`, `a[i]` is accepted without a proof that `i` is in bounds. It does not waive the rules other code relies on. Moving a value twice is still rejected with E002, and storing an unbounded `i32` in a refined type is still rejected with E086."
+              ],
+              "specimens": [
+                {
+                  "label": "`a[i]` unchecked",
+                  "file": "un_waive.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "Two moves of `r`",
+                  "file": "un_waive_move.ln",
+                  "expect": "E002"
+                },
+                {
+                  "label": "`s Small = x`",
+                  "file": "un_waive_refine.ln",
+                  "expect": "E086"
+                }
+              ]
+            },
+            {
+              "id": "raw-pointers",
+              "title": "Raw pointers",
+              "prose": [
+                "A raw pointer, such as `p = &s`, is an address that the ownership and borrow rules do not follow. A field read through it, `p.v`, is a dereference although no star is written, so it also needs `unsafe`; outside it is rejected with E060."
+              ],
+              "specimens": [
+                {
+                  "label": "`p.v` in `unsafe`",
+                  "file": "un_raw.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`p.v` outside",
+                  "file": "un_raw_field.ln",
+                  "expect": "E060"
+                }
+              ]
+            },
+            {
+              "id": "address-of",
+              "title": "Address-of",
+              "grammar": [
+                "unary-operator"
+              ],
+              "prose": [
+                "`&x` gives a raw pointer to `x`. Taking an address is allowed anywhere, because a pointer that is never used cannot do harm; reading or writing through it requires `unsafe`, and `*p = 100` outside a block is rejected with E060."
+              ],
+              "specimens": [
+                {
+                  "label": "`p = &x`",
+                  "file": "un_addr.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`*p = 100` outside `unsafe`",
+                  "file": "un_addr_write.ln",
+                  "expect": "E060",
+                  "base": "un_addr.ln"
+                }
+              ]
+            },
+            {
+              "id": "nesting",
+              "title": "Nesting",
+              "prose": [
+                "An `unsafe` block may contain another, and the inner block adds nothing. The permission ends with the outer block: a dereference after its closing brace is rejected with E060."
+              ],
+              "specimens": [
+                {
+                  "label": "Nested blocks",
+                  "file": "un_nest.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`*p = 0` after the block",
+                  "file": "un_nest_after.ln",
+                  "expect": "E060",
+                  "base": "un_nest.ln"
+                }
+              ]
+            },
+            {
+              "id": "null",
+              "title": "Null",
+              "prose": [
+                "A pointer type has no null value. A C function that may return a null pointer is declared to return a union with `none`, such as `*u8 | none`, and the pointer is obtained only after a test. In `home_first`, the test `if h` comes before `h` is stored as a `*u8`; without it the conversion is rejected with E063."
+              ],
+              "specimens": [
+                {
+                  "label": "`if h`",
+                  "file": "un_null.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "No test",
+                  "file": "un_null_bad.ln",
+                  "expect": "E063",
+                  "base": "un_null.ln"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "memory",
+          "title": "Memory",
+          "spec": "19",
+          "cards": [
+            {
+              "id": "the-stack",
+              "title": "The stack",
+              "prose": [
+                "Local variables, arrays and structs are stored on the stack, and there is no hidden heap allocation. A local's storage ends when its function returns, so a reference to it cannot be returned: `return var x` is rejected with E010."
+              ],
+              "specimens": [
+                {
+                  "label": "An array and a struct",
+                  "file": "mem_stack.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`return var x`",
+                  "file": "mem_stack_escape.ln",
+                  "expect": "E010"
+                }
+              ]
+            },
+            {
+              "id": "the-heap",
+              "title": "The heap",
+              "prose": [
+                "Heap memory is obtained through C, with `malloc` and `free` declared as `extern` functions. The pointer `malloc` returns is linear: it must be passed to `free` exactly once. A second `free` is rejected with E002."
+              ],
+              "specimens": [
+                {
+                  "label": "`malloc` and `free`",
+                  "file": "mem_heap.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "Two calls to `free`",
+                  "file": "mem_heap_twice.ln",
+                  "expect": "E002",
+                  "base": "mem_heap.ln"
+                }
+              ]
+            },
+            {
+              "id": "no-collector",
+              "title": "No collector",
+              "prose": [
+                "There is no garbage collector and no reference counting. Memory is released where the program says, and the linear types make sure that it says so on every path. In `work`, `defer free(mov p)` releases the block at both returns, and the C tab shows a call to `free` before each `return`."
+              ],
+              "specimens": [
+                {
+                  "label": "`defer free(mov p)`",
+                  "file": "mem_nogc.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "work"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "zero-values",
+              "title": "Zero values",
+              "prose": [
+                "A variable may be declared without a value, and nothing is set to zero for it. Instead every path to a read must contain a write. In the first `pick` both branches assign `y`; in the second, the path where `c` is false does not, and `return y` is rejected with E005."
+              ],
+              "specimens": [
+                {
+                  "label": "Both branches assign `y`",
+                  "file": "mem_zero.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "One branch assigns `y`",
+                  "file": "mem_zero_bad.ln",
+                  "expect": "E005",
+                  "base": "mem_zero.ln"
+                }
+              ]
+            },
+            {
+              "id": "struct-initialisation",
+              "title": "Struct initialisation",
+              "prose": [
+                "A struct is built all at once with its constructor, `Point(10, 20)`, or declared without a value and filled one field at a time. Each field must be written before the struct is read, and reading `q.y` when only `q.x` has been written is rejected with E019."
+              ],
+              "specimens": [
+                {
+                  "label": "Constructor and field by field",
+                  "file": "mem_struct.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`q.y` not written",
+                  "file": "mem_struct_bad.ln",
+                  "expect": "E019",
+                  "base": "mem_struct.ln"
+                }
+              ]
+            },
+            {
+              "id": "paths-at-any-depth",
+              "title": "Paths at any depth",
+              "prose": [
+                "Initialization is tracked along paths of fields and constant indices at any depth, such as `ps[0].a[1]`. A write initializes exactly the part it names, and a read requires every part it reaches. In the second program `ps[0].a[1]` is never written, and the read is rejected with E005."
+              ],
+              "specimens": [
+                {
+                  "label": "`ps[0].a[0]`, `ps[0].a[1]`, `ps[0].b`",
+                  "file": "mem_paths.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`ps[0].a[1]` not written",
+                  "file": "mem_paths_bad.ln",
+                  "expect": "E005",
+                  "base": "mem_paths.ln"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "stdlib",
+          "title": "Standard library",
+          "spec": "20",
+          "cards": [
+            {
+              "id": "bump",
+              "title": "bump",
+              "prose": [
+                "`std.bump` is an arena allocator over a buffer that the caller owns. `bump_alloc` returns the offset of a block within the buffer, or -1 when the request does not fit, and `bump_reset` frees every block at once.",
+                {
+                  "excerpt": "std/bump.ln",
+                  "parts": [
+                    [
+                      "type BumpAlloc {",
+                      "}"
+                    ],
+                    [
+                      "func bump_alloc(",
+                      "}"
+                    ],
+                    [
+                      "func bump_reset(",
+                      "}"
+                    ]
+                  ]
+                },
+                "Because the result may be -1, it must be tested before it is used as an index: `backing[off] = 1` without a test is rejected with E085."
+              ],
+              "specimens": [
+                {
+                  "label": "16 bytes from a 64-byte buffer",
+                  "file": "std_bump.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`backing[off]` untested",
+                  "file": "std_bump_bad.ln",
+                  "expect": "E085"
+                }
+              ]
+            },
+            {
+              "id": "c",
+              "title": "c",
+              "prose": [
+                "`std.c` declares the C functions that the rest of the library uses, each with its effect row and, for `fopen` and `fclose`, the ownership of the `FILE` pointer.",
+                {
+                  "excerpt": "std/c.ln",
+                  "parts": [
+                    [
+                      "extern type FILE",
+                      "extern func libc_puts(s *u8) i32 effects io"
+                    ]
+                  ]
+                },
+                "The pointer returned by `fopen` must be passed to `fclose`, and a program that does not close it is rejected with E003."
+              ],
+              "specimens": [
+                {
+                  "label": "`fopen`, `fputs`, `fclose`",
+                  "file": "std_c.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "No `fclose`",
+                  "file": "std_c_leak.ln",
+                  "expect": "E003",
+                  "base": "std_c.ln"
+                }
+              ]
+            },
+            {
+              "id": "fs",
+              "title": "fs",
+              "prose": [
+                "`std.fs` wraps a C `FILE` pointer in the linear type `File`. `open_file` stops the program with a panic if the file cannot be opened, so a `File` never holds a null pointer.",
+                {
+                  "excerpt": "std/fs.ln",
+                  "parts": [
+                    [
+                      "type File {",
+                      "}"
+                    ],
+                    [
+                      "func open_file(",
+                      "}"
+                    ],
+                    [
+                      "func close_file(",
+                      "}"
+                    ],
+                    [
+                      "func write_file(",
+                      "}"
+                    ]
+                  ]
+                },
+                "Since `open_file` may panic, a function that calls it must declare `raises`, and `save` without it is rejected with E130."
+              ],
+              "specimens": [
+                {
+                  "label": "`open_file`, `write_file`, `close_file`",
+                  "file": "std_fs.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`effects io, alloc`",
+                  "file": "std_fs_row.ln",
+                  "expect": "E130",
+                  "base": "std_fs.ln"
+                }
+              ]
+            },
+            {
+              "id": "io",
+              "title": "io",
+              "prose": [
+                "`std.io` writes text to standard output: `print` without a newline, `println` with one.",
+                {
+                  "excerpt": "std/io.ln",
+                  "parts": [
+                    [
+                      "func print(",
+                      "}"
+                    ],
+                    [
+                      "func println(",
+                      "}"
+                    ]
+                  ]
+                },
+                "Both have the `io` effect, so a function that calls them without declaring `io` is rejected with E011."
+              ],
+              "specimens": [
+                {
+                  "label": "`print`, `println`",
+                  "file": "std_io.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`println` in a pure function",
+                  "file": "std_io_row.ln",
+                  "expect": "E011"
+                }
+              ]
+            },
+            {
+              "id": "math",
+              "title": "math",
+              "prose": [
+                "`std.math` has `min`, `max`, `abs` and `clamp` on `i32`. The result of `abs` is declared non-negative; the negation saturates, so the smallest `i32` gives the largest instead of overflowing.",
+                {
+                  "excerpt": "std/math.ln",
+                  "parts": [
+                    [
+                      "func min(",
+                      "}"
+                    ],
+                    [
+                      "func max(",
+                      "}"
+                    ],
+                    [
+                      "func abs(",
+                      "}"
+                    ],
+                    [
+                      "func clamp(",
+                      "}"
+                    ]
+                  ]
+                },
+                "The return type of `abs` promises `i32 >= 0` and nothing more, so `math.abs(x) + 1` may overflow and is rejected with E086."
+              ],
+              "specimens": [
+                {
+                  "label": "`min`, `clamp`, `abs`",
+                  "file": "std_math.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`math.abs(x) + 1`",
+                  "file": "std_math_bad.ln",
+                  "expect": "E086"
+                }
+              ]
+            },
+            {
+              "id": "mem",
+              "title": "mem",
+              "prose": [
+                "`std.mem` allocates heap memory as an owned `mov *u8`, which must be released with `mem_free` exactly once.",
+                {
+                  "excerpt": "std/mem.ln",
+                  "parts": [
+                    [
+                      "func mem_alloc(",
+                      "}"
+                    ],
+                    [
+                      "func mem_free(",
+                      "}"
+                    ],
+                    [
+                      "func mem_alloc_zeroed(",
+                      "}"
+                    ]
+                  ]
+                },
+                "A block that is allocated and never freed is rejected with E003."
+              ],
+              "specimens": [
+                {
+                  "label": "`mem_alloc`, `mem_free`",
+                  "file": "std_mem.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "No `mem_free`",
+                  "file": "std_mem_leak.ln",
+                  "expect": "E003",
+                  "base": "std_mem.ln"
+                }
+              ]
+            },
+            {
+              "id": "option",
+              "title": "option",
+              "prose": [
+                "`std.option` defines `Option(T)` and functions on it, such as `unwrap_or`, each taking the type as its first argument.",
+                {
+                  "excerpt": "std/option.ln",
+                  "parts": [
+                    [
+                      "type Option(",
+                      "}"
+                    ],
+                    [
+                      "func unwrap_or(",
+                      "}"
+                    ]
+                  ]
+                },
+                "`Option(u8)` and `Option(i32)` are different types, and passing the first to `unwrap_or(i32, a, 0)` is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`unwrap_or`",
+                  "file": "std_option.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`Option(u8)` as `Option(i32)`",
+                  "file": "std_option_bad.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "result",
+              "title": "result",
+              "prose": [
+                "`std.result` defines `Result(T, E)`, with a value in `Ok` or an error in `Err`, and functions on it, such as `is_ok` and `ok_or`.",
+                {
+                  "excerpt": "std/result.ln",
+                  "parts": [
+                    [
+                      "type Result(",
+                      "}"
+                    ],
+                    [
+                      "func ok_or(",
+                      "}"
+                    ]
+                  ]
+                },
+                "Both type arguments are part of the type: `R` is `Result(i32, u8)`, and passing it to `ok_or(i32, i32, a, 0)` is rejected with E012."
+              ],
+              "specimens": [
+                {
+                  "label": "`ok_or`, `is_ok`",
+                  "file": "std_result.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`ok_or(i32, i32, a, 0)`",
+                  "file": "std_result_bad.ln",
+                  "expect": "E012"
+                }
+              ]
+            },
+            {
+              "id": "string",
+              "title": "string",
+              "prose": [
+                "The string module of the standard library declares nothing yet; its comment gives the reason.",
+                {
+                  "excerpt": "std/string.ln",
+                  "parts": [
+                    [
+                      "// Standard string utilities",
+                      "// because Lain emits *u8 as uint8_t* but C expects char*."
+                    ]
+                  ]
+                },
+                "Text is handled with byte slices and the operations of the language: a string literal such as `\"banana\"` is a slice of bytes followed by a zero, its bytes are read by index, and `.data` passes it to C, as in the `printf` call below."
+              ],
+              "specimens": [
+                {
+                  "label": "Counting a byte",
+                  "file": "std_string.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

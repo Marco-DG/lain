@@ -1,0 +1,6 @@
+func ratio(x i32) i32 {
+    unsafe {
+        assume x > 0
+    }
+    return 10 / x
+}

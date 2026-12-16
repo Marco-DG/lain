@@ -1,0 +1,6 @@
+type Data { value i32 }
+
+func read(d Data) i32 {
+    d.value = 2
+    return d.value
+}

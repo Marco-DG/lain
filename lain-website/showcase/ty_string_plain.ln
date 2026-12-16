@@ -1,0 +1,11 @@
+import std.c.{printf}
+
+func greet(msg u8[:0]) effects io {
+    printf("Message: %s\n", msg.data)
+}
+
+func main() i32 effects io {
+    b u8[2] = [104, 105]
+    greet(b[0..2])
+    return 0
+}

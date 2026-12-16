@@ -1,0 +1,10 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    var y = 10
+    y = y + 5
+    var buf u8[4]
+    buf[0] = 7
+    printf("%d %d\n", y, buf[0])
+    return 0
+}

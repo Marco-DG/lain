@@ -1,0 +1,11 @@
+type Pair { a i32, b i32 }
+
+func sum(mov {a, b} Pair) i64 {
+    return a + b
+}
+
+func main() i32 {
+    p = Pair(3, 4)
+    if sum(mov p) != 7 { return 1 }
+    return 0
+}

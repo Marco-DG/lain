@@ -1,0 +1,9 @@
+type Shape {
+    Circle { radius i32 }
+    Rect { w i32, h i32 }
+    Point
+}
+
+func get_radius(s Shape) i32 {
+    return s.radius
+}

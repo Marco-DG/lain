@@ -1,0 +1,10 @@
+import std.c.{printf}
+
+func safe_div(a i32, b i32 != 0) i64 {
+    return a / b
+}
+
+func main() i32 effects io {
+    printf("%ld\n", safe_div(10, 2))
+    return 0
+}

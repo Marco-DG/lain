@@ -1,0 +1,5 @@
+func main() i32 {
+    x i32 = 300
+    y = x as u8
+    return 0
+}

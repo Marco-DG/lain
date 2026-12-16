@@ -1,0 +1,9 @@
+import std.fs.{open_file, write_file, close_file}
+
+func log(done bool) effects io, raises, alloc {
+    f = open_file("notes.txt", "w")
+    write_file(f, "one\n")
+    if done {
+        close_file(mov f)
+    }
+}

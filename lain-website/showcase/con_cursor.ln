@@ -1,0 +1,21 @@
+type Cursor {
+    src u8[]
+    pos usize <= src.len
+}
+
+func next(var c Cursor) u8
+    requires c.pos < c.src.len
+    ensures c.pos == old c.pos + 1
+{
+    x = c.src[c.pos]
+    c.pos = c.pos + 1
+    return x
+}
+
+func two(var c Cursor) u8
+    requires c.pos + 2 <= c.src.len
+{
+    a = next(var c)
+    b = next(var c)
+    return a +% b
+}

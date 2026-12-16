@@ -1,0 +1,4 @@
+func main() i32 {
+    pi f64 = 3
+    return 0
+}

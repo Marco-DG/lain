@@ -1,0 +1,13 @@
+import std.c.{printf}
+
+LIMIT i32 = 100
+
+func clamp(x i32) i32 {
+    if x > LIMIT { return LIMIT }
+    return x
+}
+
+func main() i32 effects io {
+    printf("%d\n", clamp(250))
+    return 0
+}

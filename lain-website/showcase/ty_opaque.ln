@@ -1,0 +1,12 @@
+extern type Window
+
+extern func open_win(w i32, h i32) mov *Window
+    effects io
+extern func title(w *Window, s *u8) effects io
+extern func close_win(w mov *Window) effects io
+
+func show() effects io {
+    w = open_win(640, 480)
+    title(w, "lain")
+    close_win(mov w)
+}

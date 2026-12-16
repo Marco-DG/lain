@@ -1,0 +1,16 @@
+import std.c.{printf}
+
+func add_first(z var i32[4], x i32[4]) {
+    for i in 0..4 {
+        z[i] = z[i] +% x[0]
+    }
+}
+
+func main() i32 effects io {
+    a i32[4] = [1, 2, 3, 4]
+    var c i32[4] = [1, 2, 3, 4]
+    add_first(var c, a)
+    for i in 0..4 { printf("%d ", c[i]) }
+    printf("\n")
+    return 0
+}

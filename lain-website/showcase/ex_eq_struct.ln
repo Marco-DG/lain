@@ -1,0 +1,5 @@
+type Point { x i32, y i32 }
+
+func same(p Point, q Point) bool {
+    return p == q
+}

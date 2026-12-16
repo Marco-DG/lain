@@ -1,58 +1,30 @@
 import styles from "./page.module.css";
 import NaviShell from "@/components/NaviShell";
+import Pager from "@/components/Pager";
+import Specimen from "@/components/Specimen";
+import { catalog, neighbours, tree, TOTAL } from "@/lib/language";
 
+// The home is card 000 of the overview: the pager is under the pitch from the first screen,
+// and the sidebar holds the tree of every card. The two samples on the right used to be
+// hand-tokenised JSX (one printed an [E001] the compiler does not print for that program);
+// they are now `find` and its one-character mutation, as the compiler judged them.
 export default function Home() {
+  const { next } = neighbours("home");
   return (
-    <NaviShell>
-      {/* CENTER PANEL: PITCH & FEATURES */}
-      <section className={styles.mainContent}>
-        <h2 className={styles.title}>lain</h2>
-        <span className={styles.subtitle}>systems programming language</span>
+    <NaviShell tree={tree()} current="home" build={`lain ${catalog.compiler}`}>
+      <section className={styles.column}>
+        <div className={styles.mainContent}>
+          <h2 className={styles.title}>lain</h2>
+          <span className={styles.subtitle}>systems programming language</span>
 
-        <p className={styles.pitch}>
-          Lain is a statically-typed, ahead-of-time compiled systems programming language designed for deterministic resource management and formal safety. By unifying linear logic with value-range analysis, the Lain compiler enforces memory-safe constructs and eliminates undefined behavior at compile-time with zero runtime overhead.
-        </p>
-
+          <p className={styles.pitch}>
+            Lain is a statically-typed, ahead-of-time compiled systems programming language designed for deterministic resource management and formal safety. By unifying linear logic with value-range analysis, the Lain compiler enforces memory-safe constructs and eliminates undefined behavior at compile-time with zero runtime overhead.
+          </p>
+        </div>
+        <Pager prev={null} next={next} num={0} total={TOTAL} />
       </section>
 
-      {/* RIGHT PANEL: CODE DATA WINDOW */}
-      <aside className={styles.codePanel}>
-
-        <div className={styles.codeScroll}>
-          <div className={styles.codeBlock}>
-            <div className={styles.codeComment}>LINEAR OWNERSHIP</div>
-            <pre><code>
-              <span className={styles.kw}>type</span> File {'{'} <span className={styles.kw}>mov</span> handle <span className={styles.type}>int</span> {'}'}{"\n"}
-              {"\n"}
-              <span className={styles.kw}>func</span> close_file(<span className={styles.kw}>mov</span> {'{'}handle{'}'} File) <span className={styles.kw}>effects</span> io {'{'}{"\n"}
-              {'  '}fclose(handle){"\n"}
-              {'}'}{"\n"}
-              {"\n"}
-              <span className={styles.kw}>func</span> main() <span className={styles.kw}>effects</span> io {'{'}{"\n"}
-              {'  '}<span className={styles.kw}>var</span> f = open_file(<span className={styles.str}>"data.txt"</span>, <span className={styles.str}>"r"</span>){"\n"}
-              {'  '}close_file(<span className={styles.kw}>mov</span> f){"\n"}
-              {"\n"}
-              {'  '}<span className={styles.err}>// ERROR [E001]: f was moved</span>{"\n"}
-              {'  '}<span className={styles.err}>// close_file(mov f)</span>{"\n"}
-              {'}'}
-            </code></pre>
-          </div>
-
-          <div className={styles.codeBlock}>
-            <div className={styles.codeComment}>VALUE RANGE ANALYSIS</div>
-            <pre><code>
-              <span className={styles.kw}>func</span> safe_div(a <span className={styles.type}>u32</span>, b <span className={styles.type}>u32</span> != 0) <span className={styles.type}>u32</span> {'{'}{"\n"}
-              {'  '}<span className={styles.kw}>return</span> a / b{"\n"}
-              {'}'}{"\n"}
-              {"\n"}
-              <span className={styles.kw}>func</span> get(arr <span className={styles.type}>int</span>[10], i <span className={styles.type}>int</span> <span className={styles.kw}>in</span> arr) <span className={styles.type}>int</span> {'{'}{"\n"}
-              {'  '}<span className={styles.kw}>return</span> arr[i]{"\n"}
-              {'}'}
-            </code></pre>
-          </div>
-        </div>
-
-      </aside>
+      <Specimen specimens={catalog.home.specimens} keywords={catalog.keywords} />
     </NaviShell>
   );
 }

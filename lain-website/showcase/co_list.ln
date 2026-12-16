@@ -1,0 +1,12 @@
+import std.c.{printf}
+
+func is_space(c u8) bool {
+    return c in [' ', 9, 10, 13]
+}
+
+func main() i32 effects io {
+    a = is_space(' ')
+    b = is_space('a')
+    printf("%d %d\n", a, b)
+    return 0
+}

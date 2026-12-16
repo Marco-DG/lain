@@ -1,0 +1,27 @@
+import std.c.{printf}
+
+type Small = u8 < 200
+
+func get(ok bool) Small | NotFound {
+    if ok {
+        v Small = 7
+        return v
+    }
+    return NotFound
+}
+
+func or_zero(ok bool) Small {
+    return get(ok) else 0
+}
+
+func or_fail(ok bool) Small | Failed {
+    v = get(ok) else return Failed
+    return v
+}
+
+func main() i32 effects io {
+    a = or_zero(true)
+    b = or_zero(false)
+    printf("%d %d\n", a, b)
+    return 0
+}

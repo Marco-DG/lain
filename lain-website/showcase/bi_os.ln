@@ -1,0 +1,11 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    comptime if @os == 1 {
+        printf("linux\n")
+    } else {
+        printf("other\n")
+    }
+    printf("%d %d\n", @os, @arch)
+    return 0
+}

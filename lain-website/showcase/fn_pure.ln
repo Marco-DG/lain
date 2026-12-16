@@ -1,0 +1,4 @@
+func add(a i32 in 0..=1000,
+         b i32 in 0..=1000) i32 {
+    return a + b
+}

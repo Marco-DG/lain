@@ -1,0 +1,7 @@
+type Vec { len i32 }
+
+func main() i32 {
+    var v = Vec(0)
+    v.pop()
+    return 0
+}

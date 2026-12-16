@@ -1,0 +1,8 @@
+import std.result.{Result, ok_or}
+
+type R = Result(i32, u8)
+
+func main() i32 {
+    a = R.Ok(7)
+    return ok_or(i32, i32, a, 0)
+}

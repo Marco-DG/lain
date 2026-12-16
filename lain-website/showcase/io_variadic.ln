@@ -1,0 +1,7 @@
+extern func printf(fmt *u8, ...) i32
+    effects io
+
+func main() i32 effects io {
+    printf("%d %s\n", 42, "lain")
+    return 0
+}

@@ -1,0 +1,14 @@
+import std.c.{printf}
+
+func hash(s u8[]) u32 {
+    var h u32 = 2166136261
+    for i in 0..s.len {
+        h = (h ^ s[i]) *% 16777619
+    }
+    return h
+}
+
+func main() i32 effects io {
+    printf("%u\n", hash("lain"))
+    return 0
+}

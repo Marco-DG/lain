@@ -1,0 +1,9 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    var z i64 = 30
+    small u8 = 200
+    name u8[:0] = "Lain"
+    printf("%ld %d %zu\n", z, small, name.len)
+    return 0
+}

@@ -1,0 +1,6 @@
+func f(a f64) i32 {
+    for i in 0..a {
+        return 1
+    }
+    return 0
+}

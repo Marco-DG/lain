@@ -1,0 +1,65 @@
+.bar {
+    flex: none;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 1.5rem;
+    padding: 1.1rem 3rem;
+    border-top: 1px solid var(--border-main);
+    background: var(--bg-color);
+}
+
+.side { min-width: 0; display: flex; }
+.right { justify-content: flex-end; }
+
+.link {
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    font-family: var(--font-serif);
+    font-size: 1.2rem;
+    color: var(--text-dim);
+    transition: color 0.2s;
+}
+
+.link:hover { color: var(--text-main); }
+.link:hover .arrow { transform: translateX(0); color: #5eead4; }
+
+.arrow {
+    flex: none;
+    color: var(--accent-teal);
+    font-family: var(--font-mono);
+}
+
+.title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.count {
+    font-family: var(--font-mono);
+    font-size: 1rem;
+    letter-spacing: 0.15em;
+    color: var(--text-muted);
+    display: flex;
+    gap: 0.5rem;
+}
+
+.cur { color: var(--accent-teal); }
+.of { opacity: 0.6; }
+
+@media (max-width: 1400px) {
+    .bar { padding: 1rem 2rem; gap: 1rem; }
+}
+
+/* On a phone the page scrolls, so the bar sticks to the bottom of the screen */
+@media (max-width: 1024px) {
+    .bar { position: sticky; bottom: 0; z-index: 5; padding: 0.8rem 1rem; }
+}
+
+@media (max-width: 560px) {
+    .link { font-size: 1.05rem; }
+}

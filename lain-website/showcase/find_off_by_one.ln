@@ -1,0 +1,8 @@
+func find(haystack u8[], target u8) usize {
+    var i usize = 0
+    while i <= haystack.len {
+        if haystack[i] == target { return i }
+        i = i + 1
+    }
+    return haystack.len
+}

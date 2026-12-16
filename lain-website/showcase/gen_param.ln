@@ -1,0 +1,13 @@
+import std.c.{printf}
+
+func max_val(T type, a T, b T) T {
+    if a > b { return a }
+    return b
+}
+
+func main() i32 effects io {
+    x = max_val(i32, 3, 5)
+    y = max_val(u8, 200, 100)
+    printf("%d %d\n", x, y)
+    return 0
+}

@@ -1,0 +1,5 @@
+func steps(n u32) u32 {
+    if n <= 1 { return 0 }
+    if n % 2 == 0 { return steps(n / 2) +% 1 }
+    return steps(3 *% n +% 1) +% 1
+}

@@ -1,0 +1,4 @@
+func find(ok bool) i32 | none {
+    if ok { return 1 }
+    return none
+}

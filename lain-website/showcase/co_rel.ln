@@ -1,0 +1,11 @@
+func gap(a i32 in 0..=1000,
+         b i32 > a and <= 1000) i32 {
+    return b - a
+}
+
+func clamp(x i32, lo i32,
+           hi i32 >= lo) i32 >= lo and <= hi {
+    if x < lo { return lo }
+    if x > hi { return hi }
+    return x
+}

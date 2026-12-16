@@ -1,0 +1,8 @@
+type Light { Red, Amber, Green }
+
+func wait(l Light) i32 {
+    case l {
+        Red:   return 30
+        Green: return 0
+    }
+}

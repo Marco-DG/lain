@@ -1,0 +1,10 @@
+func gcd(a0 u32, b0 u32) u32 {
+    var a = a0
+    var b = b0
+    while b != 0 decreasing b {
+        t = a % b
+        a = b
+        b = t
+    }
+    return a
+}

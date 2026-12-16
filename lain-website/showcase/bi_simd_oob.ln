@@ -1,0 +1,4 @@
+func first(a u8[16]) u8 {
+    v u8x32 = @load(u8x32, a, 0)
+    return v[0]
+}

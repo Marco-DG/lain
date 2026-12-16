@@ -1,0 +1,4 @@
+func local_ref() var i32 {
+    var x = 42
+    return var x
+}

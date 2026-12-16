@@ -1,0 +1,9 @@
+type Point { x i32, y i32 }
+
+func main() i32 {
+    p = Point(10, 20)
+    var q Point
+    q.x = 10
+    q.y = 20
+    return p.x + q.y
+}

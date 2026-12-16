@@ -1,0 +1,9 @@
+type Cursor {
+    src u8[]
+    pos usize <= src.len
+}
+func main() i32 {
+    var b u8[4] = [1, 2, 3, 4]
+    var k = Cursor(b, 4)
+    return 0
+}

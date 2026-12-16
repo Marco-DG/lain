@@ -1,0 +1,10 @@
+extern func malloc(size usize) mov *void
+    effects alloc
+extern func free(p mov *void) effects
+
+func work(n usize) usize effects alloc {
+    p = malloc(64)
+    defer free(mov p)
+    if n > 10 { return 10 }
+    return n
+}

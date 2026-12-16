@@ -1,0 +1,8 @@
+func last(a u8[]) u8 {
+    if a.len > 0 {
+        n = a.len - 1
+        assert n < 10
+        return a[n]
+    }
+    return 0
+}

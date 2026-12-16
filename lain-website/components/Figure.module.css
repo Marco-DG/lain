@@ -1,0 +1,68 @@
+/* Figures in the site's colours: teal for what holds, red for what fails, purple for a niche's markers,
+   the code font for anything that is code, the serif for notes. */
+.figure {
+    margin: 1.8rem 0 2rem;
+}
+
+.svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+
+.code, .codeBad, .codeMarker {
+    font-family: var(--font-code), ui-monospace, monospace;
+    font-size: 13px;
+    font-variant-ligatures: none;
+    fill: #e4e6eb;
+}
+.codeBad { fill: var(--accent-red); }
+.codeMarker { fill: #a78bfa; }
+
+.num, .numBad {
+    font-family: var(--font-code), ui-monospace, monospace;
+    font-size: 11.5px;
+    fill: #8a8f98;
+}
+.numBad { fill: var(--accent-red); }
+
+.note {
+    font-family: var(--font-serif);
+    font-style: italic;
+    font-size: 14px;
+    fill: #8a8f98;
+}
+
+.cell { fill: rgba(13, 148, 136, 0.08); stroke: var(--accent-teal); stroke-width: 1; }
+.ghost { fill: rgba(229, 72, 77, 0.07); stroke: var(--accent-red); stroke-width: 1; stroke-dasharray: 4 3; }
+.ghostDim { fill: none; stroke: #3a3d44; stroke-width: 1; stroke-dasharray: 4 3; }
+.dot { fill: var(--accent-teal); }
+.dotBad { fill: var(--accent-red); }
+
+.values { fill: rgba(13, 148, 136, 0.18); stroke: var(--accent-teal); stroke-width: 1; }
+.spare { fill: rgba(255, 255, 255, 0.02); stroke: #3a3d44; stroke-width: 1; }
+.marker { fill: rgba(139, 92, 246, 0.08); stroke: var(--accent-purple); stroke-width: 1; }
+.zoom { stroke: #3a3d44; stroke-width: 1; stroke-dasharray: 2 3; }
+
+.step { fill: #101214; stroke: var(--accent-teal); stroke-width: 1; }
+.edge { stroke: var(--accent-teal); stroke-width: 1.3; fill: none; }
+.edgeBad { stroke: var(--accent-red); stroke-width: 1.2; stroke-dasharray: 5 3; fill: none; }
+.edgeStruck { stroke: var(--accent-red); stroke-width: 1; stroke-dasharray: 5 3; fill: none; opacity: 0.35; }
+.headOk { fill: var(--accent-teal); }
+.headBad { fill: var(--accent-red); }
+.leak { fill: none; stroke: var(--accent-red); stroke-width: 1; stroke-dasharray: 2 3; }
+.leakStruck { fill: none; stroke: var(--accent-red); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.35; }
+.label, .labelStruck { font-family: var(--font-serif); font-style: italic; font-size: 14px; fill: var(--accent-red); }
+.labelStruck { opacity: 0.55; }
+.codeTag { font-family: var(--font-code), ui-monospace, monospace; font-size: 12px; font-weight: bold; fill: var(--accent-red); }
+.cross { stroke: var(--accent-red); stroke-width: 2; }
+
+.caption {
+    margin-top: 0.7rem;
+    font-family: var(--font-serif);
+    font-style: italic;
+    font-size: 1rem;
+    line-height: 1.5;
+    color: #8a8f98;
+}

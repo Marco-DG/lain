@@ -1,0 +1,7 @@
+type Point { x i32, y i32 }
+
+func sum3() i32 {
+    a i32[3] = [1, 2, 3]
+    p = Point(4, 5)
+    return a[0] + a[2] + p.x
+}

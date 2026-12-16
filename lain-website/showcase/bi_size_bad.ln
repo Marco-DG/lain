@@ -1,0 +1,3 @@
+BUF usize = 60
+
+assert BUF % 16 == 0

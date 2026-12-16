@@ -1,0 +1,9 @@
+func inspect() i32 {
+    var x = 42
+    var result = 0
+    case &x {
+        42: x = 99
+        else: result = 0
+    }
+    return x + result
+}

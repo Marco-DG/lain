@@ -1,0 +1,5 @@
+func serve(ready bool) effects diverge {
+    while true {
+        if ready { break }
+    }
+}

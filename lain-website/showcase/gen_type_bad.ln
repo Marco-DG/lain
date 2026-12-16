@@ -1,0 +1,9 @@
+type Option(T type) {
+    Some { val T }
+    None
+}
+
+func main() i32 {
+    a = Option(u8).Some(300)
+    return 0
+}

@@ -1,0 +1,11 @@
+import std.c.{printf}
+
+func is_red(s u8[]) bool {
+    return s == "red"
+}
+
+func main() i32 effects io {
+    w = "red"
+    printf("%d\n", is_red(w[0..3]))
+    return 0
+}

@@ -1,0 +1,10 @@
+type Percent = u8 <= 100
+
+func half(p Percent) Percent {
+    return p / 2
+}
+
+func main() i32 {
+    h = half(150)
+    return 0
+}

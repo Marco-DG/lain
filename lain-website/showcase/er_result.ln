@@ -1,0 +1,18 @@
+import std.c.{printf}
+import std.result.{Result}
+
+type FileResult = Result(i32, i32)
+
+func handle(r FileResult) i32 {
+    return case r {
+        Ok(v): v
+        Err(code): code
+    }
+}
+
+func main() i32 effects io {
+    a = handle(FileResult.Ok(7))
+    b = handle(FileResult.Err(-2))
+    printf("%d %d\n", a, b)
+    return 0
+}

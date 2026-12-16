@@ -1,0 +1,5 @@
+func middle(lo usize, hi usize >= lo,
+            a u8[> hi]) u8 {
+    mid = lo + (hi - lo) / 2
+    return a[mid]
+}

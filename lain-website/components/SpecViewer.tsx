@@ -96,32 +96,38 @@ export default function SpecViewer({ data }: SpecViewerProps) {
     return (
         <>
             {/* COLUMN 2: TEXT CONTENT */}
-            <section className={styles.container} ref={containerRef}>
-                <div className={styles.chapter} key={chapter.id} ref={contentRef}>
-                    <h2 className={styles.title}>{chapter.title}</h2>
-                    <div className={styles.content} dangerouslySetInnerHTML={{ __html: chapter.content }} />
+            <section className={styles.container}>
+                <div className={styles.scroll} ref={containerRef}>
+                    <div className={styles.chapter} key={chapter.id} ref={contentRef}>
+                        <h2 className={styles.title}>{chapter.title}</h2>
+                        <div className={styles.content} dangerouslySetInnerHTML={{ __html: chapter.content }} />
+                    </div>
                 </div>
 
+                {/* The same bar as the overview's (components/Pager): three fixed columns, the
+                    chapters on each side by name, the counter in the middle. */}
                 <div className={styles.navigation}>
-                    <button
-                        className={styles.navButton}
-                        onClick={prev}
-                        disabled={currentIndex === 0}
-                    >
-                        ← PREV
-                    </button>
+                    <div className={styles.navSide}>
+                        {currentIndex > 0 && (
+                            <button className={styles.navButton} onClick={prev}>
+                                <span className={styles.navArrow}>←</span>
+                                <span className={styles.navTitle}>{data[currentIndex - 1].title}</span>
+                            </button>
+                        )}
+                    </div>
                     <div className={styles.pageInfo}>
-                        <span className={styles.pageCurrent}>{String(currentIndex + 1).padStart(2, '0')}</span>
+                        <span className={styles.pageCurrent}>{String(currentIndex + 1).padStart(3, '0')}</span>
                         <span className={styles.pageDivider}>/</span>
                         <span className={styles.pageTotal}>{data.length}</span>
                     </div>
-                    <button
-                        className={styles.navButton}
-                        onClick={next}
-                        disabled={currentIndex === data.length - 1}
-                    >
-                        NEXT →
-                    </button>
+                    <div className={`${styles.navSide} ${styles.navRight}`}>
+                        {currentIndex < data.length - 1 && (
+                            <button className={styles.navButton} onClick={next}>
+                                <span className={styles.navTitle}>{data[currentIndex + 1].title}</span>
+                                <span className={styles.navArrow}>→</span>
+                            </button>
+                        )}
+                    </div>
                 </div>
             </section>
 

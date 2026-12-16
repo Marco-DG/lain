@@ -45,8 +45,15 @@ from current `src/` — the gates now refuse to run against a stale binary for e
 A sample that has not been compiled is a claim nobody has tested, and every false claim found on
 this site was in that category.
 
-Samples hand-tokenised into JSX (`app/page.tsx`, and the unused components below) are **not**
-reachable by any gate. Verify those by hand and keep them short.
+The overview (the home and `/overview/<family>/<card>`) has no hand-written sample left. Its
+programs are files in `showcase/`, listed card by card in `showcase/catalog.json`, and everything
+the pages print about them (the verdict, the emitted C, a dump, a certificate, a program's output)
+is written by `scripts/website/gen_showcase.py` into `app/language.generated.json`, from a
+compiler built out of `git archive HEAD`. Add a program there, not in JSX, and rerun the
+generator; `scripts/gates/showcase_gate.sh` fails while the committed JSON differs from a fresh run.
+
+Samples hand-tokenised into JSX (the unused components below) are **not** reachable by any gate.
+Verify those by hand and keep them short.
 
 ## Unused components
 
@@ -57,8 +64,10 @@ but nothing checks them — treat them as drafts.
 
 ## Deployment
 
-**Undetermined.** There is no CI configuration anywhere in the repository, no `vercel.json`, no
-`netlify.toml`, no Dockerfile and no deploy script. `next.config.mjs` is empty, so there is no
-`output: 'export'` and the site needs a Node host rather than static file hosting. How (or
-whether) this is currently published is not recorded anywhere, and should be before anything is
-shipped.
+This is the project's official site, published at https://lain-blush.vercel.app (the GitHub
+repository's homepage). Vercel's GitHub integration builds every push to `main` and deploys it to
+production. The project's settings live in the Vercel dashboard; the repository has no
+`vercel.json`. The build reads `../README.md` and `../LANGUAGE.md`, so the Vercel project must
+include files outside `lain-website/`. Vercel does not build the compiler, so
+`app/language.generated.json` is committed: regenerate it with `scripts/website/gen_showcase.py`
+before pushing a change to `showcase/` or to the compiler's diagnostics.

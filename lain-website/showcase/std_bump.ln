@@ -1,0 +1,11 @@
+import std.c.{printf}
+import std.bump
+
+func main() i32 effects io {
+    var backing u8[64]
+    var b = bump.bump_init(var backing)
+    off = bump.bump_alloc(var b, 16)
+    left = bump.bump_remaining(b)
+    printf("%d %lu\n", off, left)
+    return 0
+}

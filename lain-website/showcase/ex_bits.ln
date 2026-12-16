@@ -1,0 +1,20 @@
+import std.c.{printf}
+
+func bits(a u8, b u8) u8 {
+    var v = a & b
+    v = v | (a ^ b)
+    return v & ~a
+}
+
+func shifts(a u8, n u8) u8 {
+    if a < 16 and n < 4 {
+        return (a << n) >> n
+    }
+    return a
+}
+
+func main() i32 effects io {
+    printf("%d\n", bits(12, 10))
+    printf("%d\n", shifts(12, 2))
+    return 0
+}

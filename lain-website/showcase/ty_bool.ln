@@ -1,0 +1,8 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    ready bool = true
+    done = false
+    if ready and !done { printf("go\n") }
+    return 0
+}

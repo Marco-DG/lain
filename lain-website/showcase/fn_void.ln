@@ -1,0 +1,12 @@
+import std.c.{printf}
+
+func check(valid bool) effects io {
+    if !valid { return }
+    printf("valid\n")
+}
+
+func main() i32 effects io {
+    check(true)
+    check(false)
+    return 0
+}

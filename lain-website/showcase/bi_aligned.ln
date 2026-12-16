@@ -1,0 +1,6 @@
+func first(p *u8) u8 {
+    unsafe {
+        q = @assume_aligned(p, 16)
+        return *q
+    }
+}

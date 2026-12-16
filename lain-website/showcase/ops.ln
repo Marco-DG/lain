@@ -1,0 +1,12 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    a u8 = 250
+    b u8 = 10
+    w = a +% b
+    s = a +| b
+    c = a +? b else 0
+    printf("%d %d %d\n", w, s, c)
+    if a > 200 and b > 0 { printf("both\n") }
+    return 0
+}

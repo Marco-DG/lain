@@ -1,0 +1,9 @@
+import std.c.{libc_printf}
+
+// A line comment runs to the end of the line.
+func main() i32 effects io {
+    /* A block comment may span lines,
+       /* and nest */ */
+    libc_printf("%d\n", 6 * /* inline */ 7)
+    return 0
+}

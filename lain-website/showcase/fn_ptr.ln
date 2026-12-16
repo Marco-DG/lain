@@ -1,0 +1,14 @@
+import std.c.{printf}
+
+func twice(f *func(i32) i32, x i32) i32 {
+    return f(f(x))
+}
+
+func inc(x i32) i32 {
+    return x +% 1
+}
+
+func main() i32 effects io {
+    printf("%d\n", twice(inc, 5))
+    return 0
+}

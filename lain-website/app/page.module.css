@@ -1,5 +1,16 @@
 /* --- CENTER PANEL --- */
+/* The column holds the scrolling text and, under it, the pager, which never moves. */
+.column {
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .mainContent {
+  flex: 1;
+  min-height: 0;
   padding: 4rem 5rem;
   overflow-y: auto;
   background: url('data:image/svg+xml;utf8,<svg width="40" height="40" xmlns="http://www.w3.org/2000/svg"><path d="M 0 0 L 0 40 L 40 40 L 40 0 Z" fill="none" stroke="rgba(13,148,136,0.03)" stroke-width="1"/></svg>');
@@ -247,6 +258,11 @@
 
 /* Responsive */
 @media (max-width: 1024px) {
+  .column {
+    height: auto;
+    display: block;
+  }
+
   .mainContent {
     padding: 3rem 2rem;
     overflow: visible;

@@ -1,0 +1,18 @@
+import std.c.{printf}
+
+type Vec { len i32 }
+
+func is_even(n i32) bool {
+    return n % 2 == 0
+}
+
+func push(var v Vec, item i32) {
+    v.len = item
+}
+
+func main() i32 effects io {
+    var v = Vec(0)
+    v.push(42)
+    if v.len.is_even() { printf("%d\n", v.len) }
+    return 0
+}

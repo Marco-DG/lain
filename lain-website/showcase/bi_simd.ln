@@ -1,0 +1,17 @@
+import std.c.{printf}
+
+func spaces(buf u8[32]) i32 {
+    var total i32 = 0
+    for i in 0..2 {
+        v = @load(u8x16, buf, i * 16)
+        m u32 = @movemask(v == 32)
+        total = total + (@popcount(m) as i32)
+    }
+    return total
+}
+
+func main() i32 effects io {
+    b u8[32] = [32 for i in 0..32]
+    printf("%d\n", spaces(b))
+    return 0
+}

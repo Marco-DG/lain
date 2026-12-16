@@ -1,0 +1,114 @@
+/* One highlighter for every listing on the overview: Lain, the emitted C, the grammar, the
+   compiler's output, in the blog posts' code font (JetBrains Mono, app/layout.tsx). */
+.listing {
+    margin: 0;
+    font-family: var(--font-code), ui-monospace, monospace;
+    font-size: 0.92rem;
+    line-height: 1.7;
+    /* No ligatures: `<=` must not turn into a single sign on a page about one `<` turned into `<=`. */
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "calt" 0;
+    color: #dcdcdc;
+}
+
+.row {
+    display: grid;
+    grid-template-columns: 2.6rem 1fr;
+    border-left: 2px solid transparent;
+}
+
+/* What this program changes from the one it is compared with. */
+.rowChanged {
+    background: rgba(197, 166, 138, 0.08);
+    border-left-color: var(--accent-sepia);
+}
+
+.changed {
+    background: rgba(197, 166, 138, 0.22);
+    box-shadow: 0 0 0 2px rgba(197, 166, 138, 0.22);
+    border-radius: 2px;
+}
+
+/* Code inside prose (a quoted sentence, a program's name): the listings' font and colours. */
+.inline {
+    font-family: var(--font-code), ui-monospace, monospace;
+    font-size: 0.82em;
+    font-variant-ligatures: none;
+    color: var(--text-main);
+    white-space: nowrap;
+}
+
+.rowHit {
+    background: rgba(229, 72, 77, 0.12);
+    border-left-color: var(--accent-red);
+}
+
+.ln {
+    color: var(--text-muted);
+    text-align: right;
+    padding-right: 0.9rem;
+    user-select: none;
+}
+
+.text {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* A program keeps its shape: it scrolls sideways instead of wrapping. */
+.nowrap { overflow-x: auto; }
+.nowrap .text { white-space: pre; word-break: normal; }
+.nowrap .row { width: max-content; min-width: 100%; }
+
+.kw { color: var(--accent-purple); font-weight: bold; }
+.type { color: #5eead4; }
+.str { color: #888888; font-style: italic; }
+.com { color: var(--text-muted); font-style: italic; }
+.builtin { color: #5eead4; }
+.attr { color: var(--accent-sepia); }
+.meta { color: var(--accent-purple); }
+
+/* The compiler's output. The excerpt's gutter has a fixed width and the caret is placed after an
+   invisible copy of the code above it, so it sits under its column in a proportional font too. */
+.diagCode { color: var(--accent-red); font-weight: bold; }
+.diagHead { color: var(--text-main); }
+.diagDim { color: var(--text-muted); }
+.diagCaret { color: var(--accent-red); }
+.gutter {
+    display: inline-block;
+    width: 3rem;
+    padding-right: 0.7rem;
+    text-align: right;
+    color: var(--text-muted);
+    user-select: none;
+}
+.hidden { visibility: hidden; }
+.diagNote {
+    display: block;
+    padding-left: 3rem;
+    color: #ec9497;
+}
+
+/* The grammar: each rule's name and ::= on a line, its right-hand side indented under it, an
+   alternative's | in the narrow first column. */
+.grammar {
+    display: grid;
+    grid-template-columns: 1.6rem minmax(0, 1fr);
+    column-gap: 0.4rem;
+    margin: 0;
+    font-family: var(--font-code), ui-monospace, monospace;
+    font-size: 0.92rem;
+    line-height: 1.7;
+    /* No ligatures: `<=` must not turn into a single sign on a page about one `<` turned into `<=`. */
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "calt" 0;
+    color: #dcdcdc;
+}
+
+.gHead { grid-column: 1 / -1; }
+.gName { color: #5eead4; }
+.gOp { color: var(--text-muted); }
+.gBar { color: var(--accent-purple); text-align: center; }
+.gBody { white-space: pre-wrap; }
+.nt { white-space: nowrap; }
+.gGap { grid-column: 1 / -1; height: 0.8rem; }

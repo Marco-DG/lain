@@ -1,0 +1,4 @@
+func narrow(d f64) f32 {
+    x f32 = d
+    return x
+}

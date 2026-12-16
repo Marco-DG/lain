@@ -1,0 +1,5 @@
+func total(x i32 < 100, y i32 < 100) i32 {
+    var s = x +
+        y
+    return s
+}

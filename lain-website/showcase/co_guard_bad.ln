@@ -1,0 +1,8 @@
+type Small = i32 >= 0 and <= 1000
+
+func rel(y Small, x Small) i32 {
+    if x <= y {
+        return 5 /% 0
+    }
+    return x
+}

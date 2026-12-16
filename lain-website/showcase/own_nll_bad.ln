@@ -1,0 +1,9 @@
+type P { x i32, y i32 }
+
+func main() i32 {
+    var p = P(1, 2)
+    var q = var p
+    p.y = 5
+    q.x = 3
+    return 0
+}

@@ -1,0 +1,8 @@
+type TokenKind { Identifier, Number }
+
+func is_number(k TokenKind) bool {
+    return case k {
+        Number: true
+        else: false
+    }
+}

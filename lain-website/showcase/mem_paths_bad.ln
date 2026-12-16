@@ -1,0 +1,8 @@
+type P { a u8[2], b u8 }
+
+func main() i32 {
+    var ps P[2]
+    ps[0].a[0] = 1
+    ps[0].b = 3
+    return ps[0].a[1] + ps[0].b
+}

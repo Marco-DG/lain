@@ -1,0 +1,9 @@
+type Fd { mov handle i32 }
+type Conn { mov fd Fd, port u16 }
+
+func close_fd(mov {handle} Fd) {
+}
+
+func close_conn(mov {fd, port} Conn) {
+    close_fd(mov fd)
+}

@@ -1,0 +1,8 @@
+func safe_div(a i32, b i32 != 0) i64 {
+    return a / b
+}
+
+func main() i32 {
+    bad = safe_div(10, 0)
+    return 0
+}

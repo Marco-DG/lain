@@ -1,0 +1,15 @@
+import std.c.{printf}
+
+func count(s u8[], c u8) usize {
+    var n usize = 0
+    for i in 0..s.len {
+        if s[i] == c { n = n + 1 }
+    }
+    return n
+}
+
+func main() i32 effects io {
+    s = "banana"
+    printf("%s %lu\n", s.data, count(s, 'a'))
+    return 0
+}

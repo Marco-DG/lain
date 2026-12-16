@@ -1,0 +1,15 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    x u8 = 250
+    w = x +% 10
+    s = x +| 10
+    c = x +? 10 else 0
+    n i32 = 300
+    t = n as% u8
+    k = n as| u8
+    q = n as? u8 else 7
+    printf("%d %d %d\n", w, s, c)
+    printf("%d %d %d\n", t, k, q)
+    return 0
+}

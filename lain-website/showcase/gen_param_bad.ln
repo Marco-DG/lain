@@ -1,0 +1,8 @@
+func max_val(T type, a T, b T) T {
+    if a > b { return a }
+    return b
+}
+
+func main() i32 {
+    return max_val(u8, 3, 500)
+}

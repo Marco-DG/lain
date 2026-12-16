@@ -1,0 +1,11 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    a = 2 + 3 * 4
+    b = (2 + 3) * 4
+    c = 1 << 2 + 1
+    x u8 = 6
+    even = x & 1 == 0
+    printf("%d %d %d %d\n", a, b, c, even)
+    return 0
+}

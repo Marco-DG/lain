@@ -1,0 +1,13 @@
+type Data { value i32 }
+
+func read(d Data) i32 { return d.value }
+func set(var d Data) { d.value = 1 }
+func take(mov d Data) { }
+
+func main() i32 {
+    var data = Data(3)
+    a = read(data)
+    set(data)
+    take(mov data)
+    return a
+}

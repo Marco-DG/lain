@@ -1,0 +1,16 @@
+func peek(a u8[], i usize) u8 {
+    if i < a.len { return a[i] }
+    return 0
+}
+
+func at(a u8[], i usize in 0..a.len) u8 {
+    return a[i]
+}
+
+func first(a u8[>= 1]) u8 {
+    return a[0]
+}
+
+func masked(a u8[16], i u8) u8 {
+    return a[i & 15]
+}

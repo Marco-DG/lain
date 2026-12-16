@@ -1,0 +1,5 @@
+extern func free(p *void) effects alloc
+
+func release(p *void) effects alloc {
+    free(p)
+}

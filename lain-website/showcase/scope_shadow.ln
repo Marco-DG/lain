@@ -1,0 +1,8 @@
+func f() i32 {
+    var x = 10
+    if true {
+        var x = 20
+        return x
+    }
+    return x
+}

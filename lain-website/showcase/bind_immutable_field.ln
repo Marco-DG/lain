@@ -1,0 +1,7 @@
+type Point { x i32, y i32 }
+
+func main() i32 {
+    p = Point(1, 2)
+    p.x = 3
+    return p.x
+}

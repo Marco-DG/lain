@@ -1,0 +1,16 @@
+import std.c.{printf}
+
+func say(n i32) i32 effects io {
+    printf("%d ", n)
+    return n
+}
+
+func add(a i32, b i32) i64 {
+    return a + b
+}
+
+func main() i32 effects io {
+    s = add(say(1), say(2))
+    printf("= %ld\n", s)
+    return 0
+}

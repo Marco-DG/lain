@@ -1,0 +1,11 @@
+func main(argc i32, argv **u8) i32 {
+    if argc >= 2 {
+        var c u8 = 0
+        unsafe {
+            first = *(argv + 1)
+            c = *first
+        }
+        return c
+    }
+    return 1
+}

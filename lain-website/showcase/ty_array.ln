@@ -1,0 +1,11 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    var a i32[3]
+    a[0] = 10
+    a[1] = 20
+    a[2] = 30
+    b i32[3] = [1, 2, 3]
+    printf("%d %d\n", a[2], b[0])
+    return 0
+}

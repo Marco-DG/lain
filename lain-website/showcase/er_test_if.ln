@@ -1,0 +1,4 @@
+func first(x *u8 | none, d *u8) *u8 {
+    if x { return x }
+    return d
+}

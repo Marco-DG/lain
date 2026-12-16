@@ -1,0 +1,5 @@
+type Ctx { counter i32 }
+
+func counter(var c Ctx) var i32 {
+    return c.counter
+}

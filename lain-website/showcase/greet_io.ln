@@ -1,0 +1,9 @@
+import std.c.{libc_printf}
+
+func greet() effects io {
+    libc_printf("hello\n")
+}
+func main() i32 effects io {
+    greet()
+    return 0
+}

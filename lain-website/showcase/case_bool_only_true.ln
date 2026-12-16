@@ -1,0 +1,5 @@
+func pick(b bool) i32 {
+    case b {
+        true:  return 1
+    }
+}

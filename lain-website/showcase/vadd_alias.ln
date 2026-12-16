@@ -1,0 +1,16 @@
+func add(z var i32[], x i32[z.len],
+         y i32[z.len]) {
+    var i usize = 0
+    while i < z.len {
+        z[i] = x[i] +% y[i]
+        i = i + 1
+    }
+}
+
+func main() i32 {
+    var a i32[4] = [1, 2, 3, 4]
+    var b i32[4] = [5, 6, 7, 8]
+    var c i32[4] = [0, 0, 0, 0]
+    add(var a, a, b)
+    return 0
+}

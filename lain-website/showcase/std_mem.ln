@@ -1,0 +1,7 @@
+import std.mem
+
+func main() i32 effects io, alloc {
+    buf = mem.mem_alloc(1024)
+    mem.mem_free(mov buf)
+    return 0
+}

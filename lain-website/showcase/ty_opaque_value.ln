@@ -1,0 +1,6 @@
+import std.c.{FILE}
+
+func main() i32 {
+    var f FILE
+    return 0
+}

@@ -1,0 +1,6 @@
+type Token.Kind { Identifier, Number }
+
+func main() i32 {
+    k = Token.Kind.Number
+    return 0
+}

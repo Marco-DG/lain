@@ -1,0 +1,9 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    x u8 = 42
+    y i32 = x
+    z = x + 1000
+    printf("%d %d\n", y, z)
+    return 0
+}

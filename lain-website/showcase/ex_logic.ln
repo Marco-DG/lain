@@ -1,0 +1,12 @@
+import std.c.{printf}
+
+func valid(x i32) bool {
+    return (x > 0 and x < 100) or x == -1
+}
+
+func main() i32 effects io {
+    if valid(50) and !valid(200) {
+        printf("ok\n")
+    }
+    return 0
+}

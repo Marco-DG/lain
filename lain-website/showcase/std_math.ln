@@ -1,0 +1,10 @@
+import std.c.{printf}
+import std.math
+
+func main() i32 effects io {
+    a = math.min(3, 9)
+    b = math.clamp(15, 0, 10)
+    c = math.abs(-2147483647 - 1)
+    printf("%d %d %d\n", a, b, c)
+    return 0
+}

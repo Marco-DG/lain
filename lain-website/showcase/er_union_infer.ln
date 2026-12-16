@@ -1,0 +1,13 @@
+type Pos = u16 < 1000
+
+func find(s u8[<= 1000], c u8) Pos | NotFound {
+    for i in 0..s.len {
+        if s[i] == c { return i as u16 }
+    }
+    return NotFound
+}
+
+func main() i32 {
+    var r = find("abc", 'b')
+    return 0
+}

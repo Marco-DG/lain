@@ -1,0 +1,6 @@
+extern func puts(s *u8) i32 effects io
+
+func main() i32 effects io {
+    puts("hello")
+    return 0
+}

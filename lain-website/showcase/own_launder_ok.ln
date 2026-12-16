@@ -1,0 +1,3 @@
+func pass_on(mov p *i32) mov *i32 {
+    return mov p
+}

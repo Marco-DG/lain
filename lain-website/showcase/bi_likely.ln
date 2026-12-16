@@ -1,0 +1,13 @@
+func count(a u8[]) usize {
+    var n usize = 0
+    for i in 0..a.len {
+        if @unlikely(a[i] == 0) { return n }
+        n = n + 1
+    }
+    return n
+}
+
+func first(a u8[]) u8 {
+    if @likely(a.len > 0) { return a[0] }
+    return 0
+}

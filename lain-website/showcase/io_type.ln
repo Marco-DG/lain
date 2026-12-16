@@ -1,0 +1,11 @@
+extern type FILE
+extern func fopen(name *u8, mode *u8) mov *FILE
+    effects io
+extern func fclose(f mov *FILE) i32
+    effects io
+
+func main() i32 effects io {
+    f = fopen("out.txt", "w")
+    fclose(mov f)
+    return 0
+}

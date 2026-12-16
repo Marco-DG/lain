@@ -1,0 +1,16 @@
+import std.c.{printf}
+
+func classify(x i32) i32 {
+    if x > 10 {
+        return 2
+    } else if x > 5 {
+        return 1
+    } else {
+        return 0
+    }
+}
+
+func main() i32 effects io {
+    printf("%d %d\n", classify(7), classify(20))
+    return 0
+}

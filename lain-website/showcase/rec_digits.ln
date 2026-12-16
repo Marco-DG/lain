@@ -1,0 +1,6 @@
+func digits(n u32) u32
+    decreasing n
+{
+    if n < 10 { return 1 }
+    return digits(n / 10) +% 1
+}

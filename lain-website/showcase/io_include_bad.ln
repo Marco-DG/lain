@@ -1,0 +1,5 @@
+c_include "<stdio.h>"
+
+func main() i32 {
+    return 0
+}

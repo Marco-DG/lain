@@ -1,0 +1,10 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    a = 0xFF
+    b = 0b1010
+    c = 'A'
+    d = 1_000_000
+    printf("%d %d %d %d\n", a, b, c as i32, d)
+    return 0
+}

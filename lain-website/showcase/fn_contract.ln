@@ -1,0 +1,17 @@
+type Cursor {
+    src u8[]
+    pos usize <= src.len
+}
+
+func current(cur Cursor) u8
+    requires cur.pos < cur.src.len
+{
+    return cur.src[cur.pos]
+}
+
+func advance(var cur Cursor)
+    requires cur.pos < cur.src.len
+    ensures cur.pos == old cur.pos + 1
+{
+    cur.pos = cur.pos + 1
+}

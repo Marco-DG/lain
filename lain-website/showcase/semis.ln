@@ -1,0 +1,10 @@
+import std.c.{libc_printf}
+
+func main() i32 effects io {
+    var x = 10;
+    var y = 20
+    libc_printf("%d %d\n",
+        x,
+        y)
+    return 0
+}

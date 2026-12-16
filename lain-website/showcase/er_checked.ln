@@ -1,0 +1,12 @@
+import std.c.{printf}
+
+func main() i32 effects io, raises {
+    a i32 = 2000000000
+    s = a +? a else 0
+    big i32 = 300
+    n = big as? u8 else 255
+    k i32 = 7
+    p = k *? k else panic("overflow")
+    printf("%d %d %d\n", s, n, p)
+    return 0
+}

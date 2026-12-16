@@ -1,0 +1,10 @@
+type P { x i32, y i32 }
+
+func main() i32 {
+    var p = P(1, 2)
+    var x = var p.x
+    var y = var p.y
+    x = 7
+    y = 8
+    return p.x +% p.y
+}

@@ -1,0 +1,11 @@
+func f(n u32) u32 {
+    var i u32 = 0
+    var k u32 = 0
+    while i < n
+        invariant k <= i
+    {
+        i = i + 1
+        if k < 4000000000 { k = k + 2 }
+    }
+    return k
+}

@@ -1,0 +1,5 @@
+func bump(x0 u8) u8 {
+    var x = x0
+    x += 100
+    return x
+}

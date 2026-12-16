@@ -1,0 +1,16 @@
+import std.c.{printf}
+
+type Small = u8 < 200
+
+func look(key i32) Small | NotFound | Denied {
+    if key < 0 { return Denied }
+    if key > 9 { return NotFound }
+    s Small = 7
+    return s
+}
+
+func main() i32 effects io {
+    n = @sizeof(Small | NotFound | Denied)
+    printf("%zu\n", n)
+    return 0
+}

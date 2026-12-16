@@ -1,0 +1,4 @@
+func narrowed(a i32, b i32) i32 {
+    var s i32 = a + b
+    return s
+}

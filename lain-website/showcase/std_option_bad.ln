@@ -1,0 +1,6 @@
+import std.option.{Option, unwrap_or}
+
+func main() i32 {
+    a = Option(u8).Some(5)
+    return unwrap_or(i32, a, 0)
+}

@@ -1,0 +1,21 @@
+import std.c.{printf}
+
+type Shape {
+    Circle { radius i32 }
+    Rect { w i32, h i32 }
+    Point
+}
+
+func show(s Shape) effects io {
+    case s {
+        Circle(r):  printf("circle %d\n", r)
+        Rect(w, h): printf("rect %dx%d\n", w, h)
+        Point:      printf("point\n")
+    }
+}
+
+func main() i32 effects io {
+    show(Shape.Circle(10))
+    show(Shape.Rect(5, 8))
+    return 0
+}

@@ -1,0 +1,6 @@
+func shift(a u8, n u8) u8 {
+    if n < 8 {
+        return a << n
+    }
+    return a
+}

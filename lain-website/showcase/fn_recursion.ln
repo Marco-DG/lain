@@ -1,0 +1,11 @@
+import std.c.{printf}
+
+func fib(n i32 in 0..=30) i32 {
+    if n < 2 { return n }
+    return fib(n - 1) +% fib(n - 2)
+}
+
+func main() i32 effects io {
+    printf("%d\n", fib(20))
+    return 0
+}

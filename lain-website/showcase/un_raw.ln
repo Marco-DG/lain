@@ -1,0 +1,14 @@
+import std.c.{printf}
+
+type S { v i32 }
+
+func main() i32 effects io {
+    var s = S(7)
+    p = &s
+    var a = 0
+    unsafe {
+        a = p.v
+    }
+    printf("%d\n", a)
+    return 0
+}

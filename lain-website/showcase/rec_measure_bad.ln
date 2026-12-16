@@ -1,0 +1,8 @@
+type Small = i32 >= 0 and <= 100
+
+func f(n Small, m Small) i32
+    decreasing m
+{
+    if n == 0 { return 0 }
+    return f(m, n)
+}

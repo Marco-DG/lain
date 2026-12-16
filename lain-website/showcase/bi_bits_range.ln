@@ -1,0 +1,4 @@
+func lowest(t u8[32], x u32) u8 {
+    if x == 0 { return 0 }
+    return t[@ctz(x)]
+}

@@ -1,0 +1,7 @@
+type S { v i32 }
+
+func main() i32 {
+    var s = S(7)
+    p = &s
+    return p.v
+}

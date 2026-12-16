@@ -1,0 +1,11 @@
+type Data { v i32 }
+
+func keep(mov a Data, b Data) i32 {
+    return b.v
+}
+
+func main() i32 {
+    var d = Data(1)
+    var e = Data(2)
+    return keep(mov d, e)
+}

@@ -1,0 +1,1 @@
+extern func take(s u8[]) i32

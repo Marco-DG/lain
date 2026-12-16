@@ -1,0 +1,8 @@
+import std.c.{printf}
+
+func get(a i32[n], n usize, i usize < n) i32
+    effects io
+{
+    printf("%d\n", a[i])
+    return a[i]
+}

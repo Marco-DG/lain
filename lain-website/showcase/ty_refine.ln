@@ -1,0 +1,12 @@
+import std.c.{printf}
+
+type Percent = u8 <= 100
+
+func half(p Percent) Percent {
+    return p / 2
+}
+
+func main() i32 effects io {
+    printf("%d\n", half(80))
+    return 0
+}

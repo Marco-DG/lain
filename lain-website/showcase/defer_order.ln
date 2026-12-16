@@ -1,0 +1,11 @@
+import std.c.{libc_printf}
+
+func main() i32 effects io {
+    libc_printf("1")
+    defer libc_printf("3")
+    if true {
+        defer libc_printf("2")
+    }
+    libc_printf("-")
+    return 0
+}

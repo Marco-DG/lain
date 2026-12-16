@@ -1,0 +1,3 @@
+func f(a i32, b u8, n usize,
+       p *u8, q *var u8, s u8[]) {
+}

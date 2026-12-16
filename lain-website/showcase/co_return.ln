@@ -1,0 +1,4 @@
+func abs(x i32 >= -2147483647) i32 >= 0 {
+    if x < 0 { return 0 - x }
+    return x
+}

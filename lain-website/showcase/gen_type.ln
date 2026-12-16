@@ -1,0 +1,22 @@
+import std.c.{printf}
+
+type Option(T type) {
+    Some { val T }
+    None
+}
+
+func unwrap_or(T type, o Option(T), d T) T {
+    return case o {
+        Some(v): v
+        None: d
+    }
+}
+
+func main() i32 effects io {
+    a = Option(i32).Some(42)
+    b = Option(i32).None
+    x = unwrap_or(i32, a, 7)
+    y = unwrap_or(i32, b, 7)
+    printf("%d %d\n", x, y)
+    return 0
+}

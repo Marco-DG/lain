@@ -1,0 +1,11 @@
+import std.c.{printf}
+
+func log_line(msg u8[:0]) effects io {
+    printf("%s\n", msg.data)
+}
+
+func add(a i32 in 0..=1000,
+         b i32 in 0..=1000) i32 {
+    log_line("add")
+    return a + b
+}

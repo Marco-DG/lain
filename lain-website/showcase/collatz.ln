@@ -1,0 +1,5 @@
+func collatz(n int) int {
+    if n <= 1 { return 0 }
+    if n % 2 == 0 { return collatz(n / 2) }
+    return collatz(3 *% n +% 1)
+}

@@ -1,0 +1,3 @@
+func get(a i32[n], n usize, i usize < n) i32 {
+    return a[i]
+}

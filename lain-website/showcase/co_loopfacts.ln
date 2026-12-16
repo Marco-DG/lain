@@ -1,0 +1,13 @@
+func main() i32 {
+    var x = 0
+    for i in 0..10 {
+        x = x + 1
+    }
+    assert x == 10
+    t u8[10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    var j usize = 0
+    while j < 10 {
+        j = j + 1
+    }
+    return t[j - 1]
+}

@@ -1,0 +1,6 @@
+extern func abs(n i32) i32 effects
+extern func getchar() i32
+
+func distance(a i32 in -1000..=1000) i32 {
+    return abs(a)
+}

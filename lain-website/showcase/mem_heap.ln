@@ -1,0 +1,9 @@
+extern func malloc(size usize) mov *void
+    effects alloc
+extern func free(p mov *void) effects
+
+func main() i32 effects alloc {
+    p = malloc(1024)
+    free(mov p)
+    return 0
+}

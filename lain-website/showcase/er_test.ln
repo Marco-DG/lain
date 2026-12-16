@@ -1,0 +1,16 @@
+import std.c.{printf}
+
+func parse(
+    x i32, bad bool) i32 | ParseErr(line i32) {
+    if bad { return ParseErr(42) }
+    return x
+}
+
+func main() i32 effects io {
+    r i32 | ParseErr(line i32) = parse(7, true)
+    case r {
+        ParseErr(line): printf("%d\n", line)
+        else: printf("ok\n")
+    }
+    return 0
+}

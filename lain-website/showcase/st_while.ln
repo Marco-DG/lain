@@ -1,0 +1,15 @@
+import std.c.{printf}
+
+func count_up() effects io {
+    var i = 0
+    while i < 5 {
+        printf("%d ", i)
+        i = i + 1
+    }
+    printf("\n")
+}
+
+func main() i32 effects io {
+    count_up()
+    return 0
+}

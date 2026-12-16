@@ -1,0 +1,12 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    var x i32 = 5
+    p *var i32 = &x
+    q *i32 = &x
+    unsafe {
+        *p = 6
+        printf("%d\n", *q)
+    }
+    return 0
+}

@@ -1,0 +1,10 @@
+func main() i32 {
+    var x = 7
+    p = &x
+    var v = 0
+    unsafe {
+        v = *p
+    }
+    *p = 0
+    return v
+}

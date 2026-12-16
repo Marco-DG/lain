@@ -1,0 +1,11 @@
+import std.c.{printf}
+
+type Color { Red, Green, Blue }
+type Kind u16 { Small, Large }
+
+func main() i32 effects io {
+    a = @sizeof(Color)
+    b = @sizeof(Kind)
+    printf("%zu %zu\n", a, b)
+    return 0
+}

@@ -1,0 +1,9 @@
+type Small = i32 >= 0 and <= 1000
+
+func rel(y Small) i32 {
+    var x = y + 1
+    if x <= y {
+        return 5 /% 0
+    }
+    return x
+}

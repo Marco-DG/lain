@@ -1,0 +1,9 @@
+import std.result.{Result}
+
+type FileResult = Result(i32, i32)
+
+func handle(r FileResult) i32 {
+    return case r {
+        Ok(v): v
+    }
+}

@@ -1,0 +1,10 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    x u32 = 40
+    a = @ctz(x)
+    b = @clz(x)
+    c = @popcount(x)
+    printf("%d %d %d\n", a, b, c)
+    return 0
+}

@@ -1,0 +1,4 @@
+func half(n u32) u32 | none {
+    if n % 2 != 0 { return none }
+    return n / 2
+}

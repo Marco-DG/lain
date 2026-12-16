@@ -1,0 +1,4 @@
+func main() i32 {
+    small u8 = 300
+    return 0
+}

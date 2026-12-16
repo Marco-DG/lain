@@ -1,0 +1,3 @@
+func both(x bool, n i32) bool {
+    return x and n
+}

@@ -1,0 +1,130 @@
+.column {
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: url('data:image/svg+xml;utf8,<svg width="40" height="40" xmlns="http://www.w3.org/2000/svg"><path d="M 0 0 L 0 40 L 40 40 L 40 0 Z" fill="none" stroke="rgba(13,148,136,0.03)" stroke-width="1"/></svg>');
+}
+
+.scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4rem 3.5rem 2.5rem;
+}
+
+.card {
+    max-width: 900px;
+    margin: 0 auto;
+    animation: fadeIn 0.4s ease-out;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+.label {
+    font-family: var(--font-mono);
+    color: var(--accent-teal);
+    font-size: 0.95rem;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+}
+
+.title {
+    font-family: var(--font-main);
+    font-size: 2.2rem;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--text-main);
+    border-bottom: 1px solid var(--text-muted);
+    padding-bottom: 0.9rem;
+    margin-bottom: 2.4rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+}
+
+.prose {
+    font-family: var(--font-serif);
+    font-size: 1.32rem;
+    line-height: 1.6;
+    color: var(--text-main);
+    margin: 0 0 2.4rem;
+}
+.prose p { margin: 0 0 1rem; }
+
+/* The explanation's sections: smaller than the card's title, in the same face. */
+.h {
+    font-family: var(--font-main);
+    font-size: 1.05rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-main);
+    margin: 2.6rem 0 1rem;
+}
+
+/* A program of the card shown in the text, with the compiler's answer under it; an excerpt of the
+   standard library, with its file. */
+.inline {
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--border-main);
+    padding: 0.9rem 1rem 0.7rem;
+    margin: 1.1rem 0 1.5rem;
+    font-size: 0.86rem;
+}
+
+.inline pre { font-size: 0.78rem; }
+
+.verdict, .source {
+    margin-top: 0.7rem;
+    padding-top: 0.55rem;
+    border-top: 1px solid var(--border-main);
+    font-family: var(--font-code), ui-monospace, monospace;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    font-variant-ligatures: none;
+}
+.verdictOk { color: var(--accent-teal); letter-spacing: 0.15em; text-transform: uppercase; }
+.verdictBad { color: var(--accent-red); }
+.verdictCode { font-weight: bold; margin-right: 0.5rem; }
+.source { color: var(--text-muted); }
+
+.label { margin-bottom: 0.9rem; }
+
+.grammar {
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--border-main);
+    padding: 1.2rem 1.4rem;
+    overflow-x: auto;
+}
+
+.words {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+    gap: 0.35rem 1rem;
+    font-family: var(--font-code), ui-monospace, monospace;
+    font-size: 0.92rem;
+    font-variant-ligatures: none;
+    color: var(--accent-purple);
+    font-weight: bold;
+}
+
+@media (max-width: 1400px) {
+    .scroll { padding: 3.5rem 2.5rem 2rem; }
+}
+
+@media (max-width: 1024px) {
+    .column { height: auto; display: block; }
+    .scroll { overflow: visible; padding: 2.5rem 1.5rem; }
+}
+
+@media (max-width: 640px) {
+    .title { font-size: 1.6rem; }
+    .semantics { font-size: 1.2rem; padding-left: 1.2rem; }
+}

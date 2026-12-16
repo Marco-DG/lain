@@ -1,0 +1,15 @@
+import std.c.{printf}
+
+type Shape {
+    Circle { radius i32 }
+    Rect { w i32, h i32 }
+    Point
+}
+
+func main() i32 effects io {
+    s = Shape.Circle(10)
+    unsafe {
+        printf("%d\n", s.Circle.radius)
+    }
+    return 0
+}

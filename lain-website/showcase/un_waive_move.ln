@@ -1,0 +1,12 @@
+type Res { id i32 }
+
+func consume(mov r Res) {
+}
+
+func f() {
+    var r = Res(1)
+    unsafe {
+        consume(mov r)
+        consume(mov r)
+    }
+}

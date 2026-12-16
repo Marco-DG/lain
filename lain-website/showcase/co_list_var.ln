@@ -1,0 +1,3 @@
+func is_sep(c u8, sep u8) bool {
+    return c in [' ', sep]
+}

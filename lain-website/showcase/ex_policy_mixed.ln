@@ -1,0 +1,3 @@
+func clamp_add(a u32, b i32) u32 {
+    return a +| b
+}

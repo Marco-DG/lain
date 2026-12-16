@@ -1,0 +1,8 @@
+import std.c.{printf, fopen, fputs, fclose}
+
+func main() i32 effects io, alloc {
+    f = fopen("out.txt", "w")
+    fputs("hello\n", f)
+    printf("%s\n", "written")
+    return 0
+}

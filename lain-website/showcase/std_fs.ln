@@ -1,0 +1,7 @@
+import std.fs
+
+func save(s u8[:0]) effects io, raises, alloc {
+    f = fs.open_file("log.txt", "w")
+    fs.write_file(f, s)
+    fs.close_file(mov f)
+}

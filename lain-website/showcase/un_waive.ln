@@ -1,0 +1,5 @@
+func pick(a u8[], i usize) u8 {
+    unsafe {
+        return a[i]
+    }
+}

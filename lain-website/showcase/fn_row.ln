@@ -1,0 +1,9 @@
+import std.c.{printf}
+import std.fs.{open_file, write_file, close_file}
+
+func save(s u8[:0]) effects io, raises, alloc {
+    f = open_file("log.txt", "w")
+    write_file(f, s)
+    close_file(mov f)
+    printf("saved\n")
+}

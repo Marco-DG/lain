@@ -1,0 +1,10 @@
+type Shape {
+    Circle { radius i32 }
+    Rect { w i32, h i32 }
+    Point
+}
+
+func main() i32 {
+    s = Shape.Circle(10)
+    return s.Circle.radius
+}

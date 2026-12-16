@@ -1,0 +1,3 @@
+func check(valid bool) {
+    if !valid { return 1 }
+}

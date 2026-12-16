@@ -1,0 +1,10 @@
+type Item { id i32 }
+type Ctx { counter i32 }
+
+func pass_on(mov item Item) Item {
+    return mov item
+}
+
+func counter(var c Ctx) var i32 {
+    return var c.counter
+}

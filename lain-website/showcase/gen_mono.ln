@@ -1,0 +1,8 @@
+func larger(T type, a T, b T) T {
+    if a > b { return a }
+    return b
+}
+
+func use_both(x i32, y u8) i64 {
+    return larger(i32, x, 1) + larger(u8, y, 2)
+}

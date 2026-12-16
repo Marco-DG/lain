@@ -1,0 +1,11 @@
+type Token {
+    kind u8
+    len u16
+    pos u32
+}
+
+BUF usize = 64
+
+assert @sizeof(Token) == 8
+assert @alignof(Token) == 4
+assert BUF % 16 == 0

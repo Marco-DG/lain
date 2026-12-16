@@ -1,0 +1,12 @@
+type Rect { w i32, h i32 }
+
+[private]
+func clampd(v i32) i32 >= 0 and <= 1000 {
+    if v < 0 { return 0 }
+    if v > 1000 { return 1000 }
+    return v
+}
+
+func area(r Rect) i32 {
+    return clampd(r.w) * clampd(r.h)
+}

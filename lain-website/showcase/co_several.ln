@@ -1,0 +1,4 @@
+func scale(
+    x i32 >= 0 and <= 100 and != 50) i32 {
+    return x * 1000
+}

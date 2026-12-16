@@ -1,0 +1,6 @@
+extern func abs(n i32) i32 effects
+extern func getchar() i32
+
+func next_char() i32 {
+    return getchar()
+}

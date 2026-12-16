@@ -1,0 +1,14 @@
+func find(haystack u8[], target u8) usize {
+    var i usize = 0
+    while i <= haystack.len {
+        if haystack[i] == target { return i }
+        i = i + 1
+    }
+    return haystack.len
+}
+
+func main() i32 {
+    var s = "abc"
+    if find(s[0..s.len], 122) == 3 { return 0 }
+    return 1
+}

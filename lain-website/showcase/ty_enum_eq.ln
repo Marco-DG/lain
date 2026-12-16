@@ -1,0 +1,5 @@
+type Color { Red, Green, Blue }
+
+func is_red(c Color) bool {
+    return c == Color.Red
+}

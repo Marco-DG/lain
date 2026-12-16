@@ -1,0 +1,5 @@
+type Pair { a i32, b i32 }
+
+func sum(mov {a, c} Pair) i64 {
+    return a + c
+}

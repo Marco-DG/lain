@@ -1,0 +1,11 @@
+import std.c.{printf}
+import std.option.{Option, unwrap_or}
+
+func main() i32 effects io {
+    a = Option(i32).Some(5)
+    b = Option(i32).None
+    x = unwrap_or(i32, a, 0)
+    y = unwrap_or(i32, b, 0)
+    printf("%d %d\n", x, y)
+    return 0
+}

@@ -1,0 +1,17 @@
+import std.c.{printf}
+
+func compare(a i32, b i32) i32 {
+    var n = 0
+    if a == b { n = n + 1 }
+    if a != b { n = n + 2 }
+    if a < b { n = n + 4 }
+    if a > b { n = n + 8 }
+    if a <= b { n = n + 16 }
+    if a >= b { n = n + 32 }
+    return n
+}
+
+func main() i32 effects io {
+    printf("%d\n", compare(2, 5))
+    return 0
+}

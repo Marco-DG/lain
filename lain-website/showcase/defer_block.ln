@@ -1,0 +1,6 @@
+import std.c.{libc_printf}
+
+func main() i32 effects io {
+    defer { libc_printf("bye\n") }
+    return 0
+}

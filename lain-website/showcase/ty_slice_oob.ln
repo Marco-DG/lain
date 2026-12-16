@@ -1,0 +1,5 @@
+func main() i32 {
+    arr i32[5] = [1, 2, 3, 4, 5]
+    s = arr[1..4]
+    return s[3]
+}

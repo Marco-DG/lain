@@ -1,0 +1,16 @@
+func open_it(p *u8, ok bool) *u8 | NotFound {
+    if ok { return p }
+    return NotFound
+}
+
+func check(p *u8, ok bool) *u8 | Denied {
+    if ok { return p }
+    return Denied
+}
+
+func load(p *u8, a bool,
+          b bool) *u8 | NotFound {
+    f = try open_it(p, a)
+    g = try check(f, b)
+    return g
+}

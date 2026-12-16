@@ -1,0 +1,15 @@
+import std.c.{printf}
+
+func scoped() i32 {
+    var total = 0
+    if true {
+        var step = 20
+        total = total + step
+    }
+    return total
+}
+
+func main() i32 effects io {
+    printf("%d\n", scoped())
+    return 0
+}

@@ -1,0 +1,10 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    pi f64 = 3.14159
+    radius f32 = 5.0
+    n i32 = 7
+    scaled = n as f64
+    printf("%.2f\n", pi * scaled + radius)
+    return 0
+}

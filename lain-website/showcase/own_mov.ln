@@ -1,0 +1,8 @@
+type Res { id i32 }
+
+func main() i32 {
+    var a Res
+    a.id = 1
+    var b = mov a
+    return b.id
+}

@@ -1,0 +1,20 @@
+import std.c.{libc_printf}
+
+type Color {
+    Red,
+    Green,
+    Blue
+}
+
+func describe(color Color) effects io {
+    case color {
+        Red:   libc_printf("Red\n")
+        Green: libc_printf("Green\n")
+        Blue:  libc_printf("Blue\n")
+    }
+}
+
+func main() i32 effects io {
+    describe(Color.Green)
+    return 0
+}

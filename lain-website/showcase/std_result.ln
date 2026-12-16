@@ -1,0 +1,14 @@
+import std.c.{printf}
+import std.result.{Result, is_ok, ok_or}
+
+type R = Result(i32, u8)
+
+func main() i32 effects io {
+    a = R.Ok(7)
+    b = R.Err(2)
+    x = ok_or(i32, u8, a, 0)
+    y = ok_or(i32, u8, b, 0)
+    e = is_ok(i32, u8, b)
+    printf("%d %d %d\n", e, x, y)
+    return 0
+}

@@ -1,0 +1,4 @@
+func dangle() var i32 {
+    var local = 5
+    return var local
+}

@@ -1,0 +1,9 @@
+import std.fs.{open_file, write_file, close_file}
+
+func main() i32 effects io, raises, alloc {
+    f = open_file("notes.txt", "w")
+    write_file(f, "one\n")
+    close_file(mov f)
+    write_file(f, "two\n")
+    return 0
+}

@@ -1,0 +1,23 @@
+import std.c.{printf}
+
+func sum(a u8[]) u64 {
+    var s u64 = 0
+    for i in 0..a.len {
+        s = s +% a[i]
+    }
+    return s
+}
+
+func largest(a u8[4]) u8 {
+    var m u8 = 0
+    for i in 0..=3 {
+        if a[i] > m { m = a[i] }
+    }
+    return m
+}
+
+func main() i32 effects io {
+    b u8[4] = [1, 2, 3, 4]
+    printf("%lu %u\n", sum(b), largest(b))
+    return 0
+}

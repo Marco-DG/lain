@@ -12,6 +12,8 @@
   --accent-teal: #0d9488;
   --accent-purple: #8b5cf6;
   --accent-sepia: #c5a68a;
+  /* What the compiler refuses: the refusal, its code, the line it is about, an error in a figure. */
+  --accent-red: #e5484d;
 
   --border-main: #27272a;
   --border-active: #134e4a;

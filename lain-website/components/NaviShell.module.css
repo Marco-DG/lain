@@ -71,6 +71,7 @@
 
 .container {
     display: flex;
+    flex-direction: column;
     height: 100vh;
     width: 100vw;
     background-color: #000;
@@ -82,7 +83,8 @@
     grid-template-columns: 280px 1fr 600px;
     grid-template-rows: 1fr;
     width: 100%;
-    height: 100%;
+    flex: 1;
+    min-height: 0;
     background-color: var(--bg-color);
     position: relative;
     z-index: 10;
@@ -119,6 +121,63 @@
     display: none;
 }
 
+/* A page without the overview's contents has no sidebar column. */
+.naviShell.noSidebar { grid-template-columns: 1fr 600px; }
+.naviShellDocs.noSidebar { grid-template-columns: 1fr 260px; }
+.naviShellBlog.noSidebar { grid-template-columns: 1fr; }
+
+/* --- TOP BAR: the logo and the site's sections, on every page --- */
+.topBar {
+    flex: none;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2rem;
+    background-color: var(--bg-panel);
+    border-bottom: 1px solid var(--border-active);
+    position: relative;
+    z-index: 11;
+}
+
+.topBrand {
+    font-family: var(--font-logo);
+    font-size: 2rem;
+    font-weight: bold;
+    line-height: 1;
+    letter-spacing: -0.05em;
+    color: var(--text-main);
+    text-shadow: 2px 0 var(--accent-teal);
+    text-decoration: none;
+}
+
+.topNav {
+    display: flex;
+    align-items: center;
+    gap: 2.6rem;
+}
+
+.topLink {
+    font-family: var(--font-mono);
+    font-size: 0.95rem;
+    letter-spacing: 0.12em;
+    color: var(--text-dim);
+    text-decoration: none;
+    padding: 0.35rem 0;
+    border-bottom: 1px solid transparent;
+    transition: color 0.2s, text-shadow 0.2s;
+}
+
+.topLink:hover,
+.topLinkOn {
+    color: var(--text-main);
+    text-shadow: 0 0 8px var(--accent-teal);
+}
+
+.topLinkOn { border-bottom-color: var(--accent-teal); }
+
+.topExternal { font-size: 0.8em; opacity: 0.7; }
+
 @media (max-width: 1024px) {
     .naviShell, .naviShellDocs, .naviShellBlog {
         display: flex;
@@ -143,85 +202,17 @@
     flex-direction: column;
 }
 
-.logoContainer {
-    margin-bottom: 3.5rem;
-    border-bottom: 1px solid var(--border-active);
-    padding-bottom: 1.5rem;
+/* With the overview's tree: the tree takes the column and scrolls inside it. */
+.sidebarTree {
+    justify-content: flex-start;
+    gap: 1rem;
+    padding: 1.4rem 1.8rem 2rem;
 }
 
-.logo {
-    font-family: var(--font-logo);
-    font-size: 2.2rem;
-    color: var(--text-main);
-    letter-spacing: -2px;
-    text-transform: lowercase;
-    margin-bottom: 0.25rem;
+.sidebarTree .sidebarTop {
+    flex: 1;
+    min-height: 0;
 }
-
-.logoMetadata {
-    display: flex;
-    justify-content: space-between;
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 1px;
-}
-
-.navLinks {
-    display: flex;
-    flex-direction: column;
-    gap: 2rem;
-    font-family: var(--font-mono);
-}
-
-.navGroup {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    position: relative;
-    padding-left: 1rem;
-    border-left: 2px solid transparent;
-    transition: all 0.2s ease;
-}
-
-.navGroup:hover,
-.navGroupActive {
-    border-left-color: var(--border-active);
-    background: rgba(13, 148, 136, 0.03);
-}
-
-.navLabel {
-    font-size: 0.75rem;
-    color: var(--text-muted);
-    letter-spacing: 0.15em;
-    text-transform: uppercase;
-    font-weight: 600;
-}
-
-.navLink {
-    color: var(--text-dim);
-    text-decoration: none;
-    cursor: pointer;
-    letter-spacing: 0.05em;
-    font-size: 1.1rem;
-    transition: all 0.2s;
-}
-
-.navLink:hover,
-.navLinkActive {
-    color: var(--text-main);
-    text-shadow: 0 0 8px var(--accent-teal);
-    transform: translateX(4px);
-}
-
-.externalIcon {
-    font-size: 0.8rem;
-    margin-left: 0.4rem;
-    opacity: 0.7;
-    vertical-align: super;
-}
-
 
 .sidebarBottom {
     display: flex;
@@ -242,10 +233,10 @@
     letter-spacing: 1px;
 }
 
-/* Reading mode (NaviShell reading): the CRT overlays stay over the sidebar column only, so a long
-   article is read on a plain surface; on a narrow screen, where the sidebar sits on top, they go. */
+/* Reading mode (NaviShell reading): the CRT overlays stay over the top bar only, so a long article
+   is read on a plain surface; on a narrow screen they go. */
 .overlayReading {
-    width: 280px;
+    height: 56px;
 }
 
 @media (max-width: 1024px) {
@@ -278,9 +269,9 @@
         grid-template-columns: 250px 1fr;
     }
 
-    .overlayReading {
-        width: 250px;
-    }
+    .naviShell.noSidebar { grid-template-columns: 1fr 500px; }
+    .naviShellDocs.noSidebar { grid-template-columns: 1fr 240px; }
+    .naviShellBlog.noSidebar { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 1024px) {
@@ -311,32 +302,6 @@
         overflow: visible;
     }
 
-    .logo {
-        font-size: 1.5rem;
-        margin-bottom: 0;
-    }
-
-    .logoContainer {
-        margin-bottom: 1.5rem;
-        padding-bottom: 1rem;
-    }
-
-    .navLinks {
-        gap: 1rem;
-        flex-direction: row;
-        flex-wrap: wrap;
-        justify-content: flex-start;
-    }
-
-    .navGroup {
-        padding-left: 0.5rem;
-        border-left-width: 1px;
-    }
-
-    .navLink {
-        font-size: 0.85rem;
-    }
-
     .sidebarBottom {
         display: none; /* Hide date on mobile sidebar to save space */
     }
@@ -352,18 +317,23 @@
     .scanlines {
         position: fixed;
     }
-}
 
-@media (max-width: 480px) {
-    .navLinks {
-        gap: 0.5rem;
+    /* The bar stays on top of the page as it scrolls, its sections under the logo. */
+    .topBar {
+        position: sticky;
+        top: 0;
+        height: auto;
+        padding: 0.7rem 1rem;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.5rem;
     }
-    
-    .navLink {
-        font-size: 0.75rem;
+
+    .topBrand { font-size: 1.6rem; }
+
+    .topNav {
+        gap: 0.6rem 1.2rem;
+        flex-wrap: wrap;
     }
-    
-    .logo {
-        font-size: 1.25rem;
-    }
+
+    .topLink { font-size: 0.78rem; }
 }

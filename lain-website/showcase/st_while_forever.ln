@@ -1,0 +1,5 @@
+func serve(ready bool) {
+    while true {
+        if ready { break }
+    }
+}
