@@ -1,0 +1,8 @@
+// EXPECT: [E149]
+// spec: §9 — a `continue` outside a loop, here inside an `if`, has no loop to go back to.
+func f(n i32) i32 {
+    if n > 0 { continue }
+    return n
+}
+
+func main() i32 { return f(1) }

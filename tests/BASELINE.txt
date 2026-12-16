@@ -1574,6 +1574,13 @@ rc=0
 out=16 5
 at=const 2
 ty=Slice_u8 scalar
+### tests/statements/break_continue_nested_pass.ln
+rc=0
+out=10 1
+at=nonnull 2
+at=pure 2
+ty=K scalar
+ty=Slice_u8 scalar
 ### tests/statements/control_flow_pass.ln
 rc=0
 out=

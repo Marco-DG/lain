@@ -42,6 +42,18 @@ static int         und_found = 0;
 // the rule needs.
 static int und_defer_depth = 0;   // > 0 inside a deferred statement
 static int und_defer_loops = 0;   // loops entered INSIDE the innermost deferred statement
+// ★ A `break` OR `continue` WITH NO LOOP (E149). Nothing refused one: `func f() i32 { break
+// return 0 }` compiled, and lowering, with no loop to jump to, emitted nothing for it, so the
+// program ran on past a statement written to leave. Every loop counts here, a deferred
+// statement's own included; a function's body starts at none.
+static int und_loops = 0;
+static void und_no_loop(long line, long col, const char *what) {
+    fprintf(stderr, "[E149] Error Ln %li, Col %li: %s outside a loop: there is no loop for it to %s. "
+            "It may appear only in the body of a `while` or a `for`.\n",
+            line, col, what, what[1] == 'b' ? "leave" : "go back to");
+    if (und_file) fprintf(stderr, "  --> %s:%li:%li\n", und_file, line, col);
+    und_found++;
+}
 static void und_defer_escape(long line, long col, const char *what) {
     fprintf(stderr, "[E138] Error Ln %li, Col %li: %s inside a deferred statement would leave it. A "
             "`defer` runs while its scope is being left, so it cannot start another exit.\n",
@@ -195,7 +207,9 @@ static void und_stmt(Stmt *s) {
             break;
         }
         case STMT_BREAK: case STMT_CONTINUE:
-            if (und_defer_depth && !und_defer_loops)
+            if (!und_loops)
+                und_no_loop((long)s->line, (long)s->col, s->kind == STMT_BREAK ? "`break`" : "`continue`");
+            else if (und_defer_depth && !und_defer_loops)
                 und_defer_escape((long)s->line, (long)s->col,
                                  s->kind == STMT_BREAK ? "`break`" : "`continue`");
             break;
@@ -210,14 +224,14 @@ static void und_stmt(Stmt *s) {
             // is lowered for the termination proof, so an undeclared name in it reached the code
             // generator. The comment here said "`decreasing` emits nothing".
             und_expr(s->as.while_stmt.cond);
-            und_defer_loops++; und_stmt_list(s->as.while_stmt.body); und_defer_loops--;
+            und_defer_loops++; und_loops++; und_stmt_list(s->as.while_stmt.body); und_loops--; und_defer_loops--;
             break;
         case STMT_FOR: {
             int saved = und_bind_depth;
             und_expr(s->as.for_stmt.iterable);
             und_push(s->as.for_stmt.index_name);
             und_push(s->as.for_stmt.value_name);
-            und_defer_loops++; und_stmt_list(s->as.for_stmt.body); und_defer_loops--;
+            und_defer_loops++; und_loops++; und_stmt_list(s->as.for_stmt.body); und_loops--; und_defer_loops--;
             und_bind_depth = saved;
             break;
         }
@@ -250,11 +264,12 @@ static void und_stmt_list(StmtList *l) {
 }
 
 // Walk everything the backend would emit. Returns the number of errors found: undeclared names
-// (E106) and control leaving a deferred statement (E138).
+// (E106), control leaving a deferred statement (E138), and a `break` or `continue` with no loop
+// (E149).
 // A generic TEMPLATE is skipped for the same reason the emitter skips it: only its instances
 // are code, and its body mentions type parameters that are bound per instance.
 static int sema_check_undeclared(DeclList *decls, const char *file) {
-    und_file = file; und_found = 0; und_bind_depth = 0; und_defer_depth = 0; und_defer_loops = 0;
+    und_file = file; und_found = 0; und_bind_depth = 0; und_defer_depth = 0; und_defer_loops = 0; und_loops = 0;
     for (DeclList *dl = decls; dl; dl = dl->next) {
         Decl *d = dl->decl;
         if (!d || decl_is_generic_template(d)) continue;

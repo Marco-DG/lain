@@ -2077,7 +2077,8 @@ so an assertion it cannot confirm is refused even when the conclusion happens to
 
 ### 6.4 Break & Continue
 
-`break` exits the innermost loop. `continue` skips to the next iteration.
+`break` exits the innermost loop. `continue` skips to the next iteration. Either one outside the
+body of a `while` or a `for` is `[E149]`: there is no loop for it to leave or go back to.
 
 ```lain
 // VERIFY: exit 0

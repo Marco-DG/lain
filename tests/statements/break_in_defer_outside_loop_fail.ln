@@ -1,0 +1,9 @@
+// EXPECT: [E149]
+// spec: §9 — a `break` in a deferred statement with no loop anywhere: E149, the rule it breaks
+// first (with a loop outside the `defer` it is E138, defer_break_fail.ln).
+func f() i32 {
+    defer break
+    return 0
+}
+
+func main() i32 { return f() }

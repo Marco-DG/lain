@@ -1,0 +1,9 @@
+// EXPECT: [E149]
+// spec: §9 — a `break` outside a loop has no loop to leave. It was accepted, and lowering
+// emitted nothing for it: the function returned 0 past a statement written to leave.
+func f() i32 {
+    break
+    return 0
+}
+
+func main() i32 { return f() }

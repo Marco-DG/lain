@@ -387,6 +387,40 @@ condition's negation.  An invariant on a \lain{for} over an array or a slice is
 ill-formed in this version~(\diagcode{E141}).  Like every contract, an invariant
 is erased: it computes nothing at run time.
 
+\section{Break and continue statements}
+\label{sec:stmt.break}
+\index{break statement}\index{continue statement}
+
+\pnum
+\lain{break} ends the innermost \lain{while} or \lain{for} loop around it: control goes to the
+statement after that loop.  \lain{continue} ends the current iteration of that loop: control
+goes to its test, through the step of a \lain{for} (\S\,\ref{sec:stmt.for}), and the loop's
+invariants are owed there (\S\,\ref{sec:stmt.invariant}).
+
+\begin{constraint}
+  A \lain{break} or \lain{continue} shall appear only in the body of a \lain{while} or a
+  \lain{for}, at any depth of blocks, \lain{if}s and \lain{case}s inside it; anywhere else it is
+  \illformed{}~(\diagcode{E149}).  One inside a deferred statement shall be aimed at a loop
+  inside that statement~(\diagcode{E138}, \S\,\ref{sec:stmt.defer}).
+\end{constraint}
+
+\begin{laincode}
+func first_even(a u32[]) u32 {
+    var found u32 = 0
+    for x in a {
+        if x % 2 == 1 { continue }
+        found = x
+        break
+    }
+    return found
+}
+
+func reset() i32 {
+    break                    // ERROR [E149]: no loop to leave
+    return 0
+}
+\end{laincode}
+
 \section{Return statement}
 \label{sec:stmt.return}
 \index{return statement}

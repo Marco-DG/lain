@@ -466,5 +466,6 @@ the \S\,\ref{annex:B-diagnostics} reconciliation pass.
 \diagcode{E145} & an \lain{extern} declares an \lain{ensures}: nothing proves it, and a fact nobody proves is an axiom (\S\,\ref{sec:fn.contracts}) \\[2pt]
 \diagcode{E146} & a loop invariant is not provably true where the loop is entered (\S\,\ref{sec:stmt.invariant}) \\[2pt]
 \diagcode{E147} & a loop invariant is not provably kept by the loop: it may be false at the end of the body, after a \lain{continue}, or after a \lain{for}'s step (\S\,\ref{sec:stmt.invariant}) \\[2pt]
+\diagcode{E149} & a \lain{break} or \lain{continue} outside the body of a \lain{while} or a \lain{for}: there is no loop for it to leave or go back to (\S\,\ref{sec:stmt.break}) \\[2pt]
 \diagcode{E148} & a contract is not well-defined where it is owed: an index in it is not provably within its array or slice under the guards to its left (\S\,\ref{sec:fn.contracts}) \\[2pt]
 \end{longtable}

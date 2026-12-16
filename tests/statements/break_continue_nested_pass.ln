@@ -1,0 +1,35 @@
+// spec: §9 — `break` and `continue` at any depth of `if`s, blocks and `case`s inside a loop,
+// and `break` inside a loop inside a deferred statement.
+import std.c.{libc_printf}
+
+type K { A, B }
+
+func walk(a u8[6]) u32 {
+    var s u32 = 0
+    for x in a {
+        if x % 2 == 1 {
+            if x > 7 { break }
+            continue
+        }
+        var k = K.A
+        if x > 2 { k = K.B }
+        case k {
+            K.A: continue
+            K.B: s = s + x as u32
+        }
+    }
+    return s
+}
+
+func main() i32 effects io {
+    var t u8[6] = [1, 2, 4, 3, 6, 9]
+    var n = 0
+    var j = 0
+    defer while j < 3 {
+        j = j + 1
+        if j == 2 { break }
+    }
+    n = n + 1
+    libc_printf("%u %d\n", walk(t), n)
+    return 0
+}
