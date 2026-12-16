@@ -420,6 +420,9 @@ typedef struct IrInstr {
     // Part of a loop's WRITTEN `decreasing` measure (lower.h): a claim for the proof, never code
     // that runs, so an enclosing `unsafe` block's waive pass leaves it checked and exact.
     bool       measure;
+    // The line of the `unsafe` block whose waive pass marked this instruction (lower.h, ir_waive),
+    // 0 when none did; an inner block's line stays. Only --trust-report reads it.
+    int32_t    waived;
     // GHOST: lowered from a contract (spec 12). Read by the analyses like any instruction; never
     // emitted (ir/ghost.h removes it before the C backend), and run by the interpreter only under
     // --check-contracts. ir_ghost_verify keeps real code from depending on it.

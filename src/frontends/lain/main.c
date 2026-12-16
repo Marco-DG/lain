@@ -29,6 +29,7 @@
 #include "analysis/judge_authority.h"   // --judge=authority: the judge decides (PE.10)
 #include "static_eval.h"  // DECIDE-W step 2: module constants computed at compile time
 #include "analysis/containment.h"   // --check-invariants: the analysis's states against a real run
+#include "trust_report.h"   // --trust-report (contracts 5.5)
 #include "assert_hint.h"   // an `assert` in a loop that would be proved as an `invariant` (contracts 2.5)
 
 void expr_print_ast(Expr *expr, int depth);
@@ -333,6 +334,8 @@ int main(int argc, char **argv) {
         if (found) fprintf(stderr, "lain --check-contracts: the program is refused (above); it runs anyway, "
                                    "every operation and every contract checked as it goes\n");
         if (!found && ir_require_verdicts(mod)) { sema_destroy(); return 70; }
+        if (!found && args.trust_report)
+            ir_trust_report(mod, args.filename, args.judge_authority ? (long long)jau_nproved : -1, stdout);
         if (args.interpret) {             // run it instead of emitting it; the status is the program's
             ii_check_contracts = args.check_contracts;
             if (args.check_invariants) { vra_mod = mod; ii_on_block = ct_on_block; }

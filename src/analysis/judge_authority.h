@@ -33,6 +33,7 @@ typedef struct {
     char reason[200];                // an outside's, a budget's
 } JauRec;
 static JauRec *jau_r; static int64_t jau_n, jau_cap;
+static int64_t jau_nproved;          // obligations proved (--trust-report counts them)
 // PE.12: a loop the judge refused, and the input it never ends for (the note's line), run first
 // (a recursion's: header -1, one a function; a loop's: at NULL)
 typedef struct { IrFunc *fn; int32_t header; IrInstr *at; char note[200]; char pre[200]; } JauWit;
@@ -65,6 +66,7 @@ static void jau_sink(void *ctx, const JRecord *r) {
         return;
     }
     if (!r->id || !r->id->kind || !r->fn) return;
+    if (r->k == JREC_PROVED) jau_nproved++;
     bool rec = !strncmp(r->id->kind, "rec.", 4);
     if (r->k == JREC_PROVED && !rec) return;
     if (jau_n == jau_cap) {

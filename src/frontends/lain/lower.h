@@ -928,7 +928,9 @@ static IrType *ir_lower_type_impl(LowerCtx *c, Type *t) {
 // undefined": signed overflow, an index, a division, a shift, a float conversion, a write to
 // immutable storage, and (until they are explicit casts) the narrowing of a store, an argument or
 // a field. Each reader then reads the mode, never a meaning of its own for the flag.
+static isize ir_waive_line = 0;     // the `unsafe` block being waived (IrInstr.waived)
 static void ir_waive(IrInstr *i) {
+    if (!i->waived) i->waived = (int32_t)ir_waive_line;
     IrType *rt = i->result ? i->result->type : NULL;
     if (i->wrap == IR_WRAP_CHECK && rt && rt->kind == IRT_INT) {
         if ((i->op == IR_ADD || i->op == IR_SUB || i->op == IR_MUL) && !rt->is_signed && i->n_operands == 2 &&
@@ -5243,9 +5245,11 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             bool b0_set = b0 && ir_is_set_term(b0);
             int32_t nb0 = c->f->next_block_id;
             ir_lower_stmts(c, s->as.unsafe_stmt.body);
+            isize wl0 = ir_waive_line; ir_waive_line = s->line > 0 ? s->line : 1;
             for (IrInstr *i = (t0 ? t0->next : (b0 ? b0->instrs : NULL)); i; i = i->next) if (!i->measure) ir_waive(i);
             for (IrBlock *b = c->f->blocks; b; b = b->next)
                 if (b->id >= nb0) for (IrInstr *i = b->instrs; i; i = i->next) if (!i->measure) ir_waive(i);
+            ir_waive_line = wl0;
             // ...and every TERMINATOR the body set: a `return` inside the block narrows its value
             // into the return type there, and that narrowing is waived like the others. A
             // terminator still unset belongs to code after the block.

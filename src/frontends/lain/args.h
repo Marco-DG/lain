@@ -26,6 +26,7 @@ typedef struct
                                     // plan, Phase 7; in development)
     bool        check_contracts;    // --check-contracts: run the program (refused or not) on the IR's
                                     // semantics and evaluate every contract as it runs (spec 12)
+    bool        trust_report;       // --trust-report: what an accepted program rests on unproved (trust_report.h)
     bool        try_invariants;     // --try-invariants: try each refused assert in a loop as its loop's
                                     // invariant, one more compile each (assert_hint.h)
     const char *try_invariant;      // --try-invariants=L:C:N: that compile, for the assert at L:C
@@ -77,6 +78,8 @@ static const LainFlag lain_flags[] = {
                                              " and check every requires, ensures and invariant as it runs" },
     { "--check-erasure",         NULL,       "check that the C emitted is byte-identical to the C of the same"
                                              " program with its contracts removed" },
+    { "--trust-report",          NULL,       "print what an accepted program rests on without proof: the externs it calls,"
+                                             " its `assume`s and its `unsafe` blocks, and how many obligations were proved" },
     { "--try-invariants",        NULL,       "for each refused assert inside a loop, compile again with its condition"
                                              " as the loop's invariant and say what that proves (one compile each)" },
     { "--check-invariants",      NULL,       "with --interpret: also check that the range analysis's state at"
@@ -213,6 +216,8 @@ static Args args_parse(int argc, char** argv)
             args.wide = true;
         } else if (strcmp(argv[i], "--check-erasure") == 0) {
             args.check_erasure = true;
+        } else if (strcmp(argv[i], "--trust-report") == 0) {
+            args.trust_report = true;
         } else if (strcmp(argv[i], "--try-invariants") == 0) {
             args.try_invariants = true;
         } else if (strncmp(argv[i], "--try-invariants=", 17) == 0) {
