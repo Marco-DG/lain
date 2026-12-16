@@ -364,6 +364,7 @@ mov *int   // Owned pointer (linear)
 |:-------|:-----|:-------------|
 | `*T` | Read-only: a write through it is `[E009]` | `T*` |
 | `*var T` | Writable | `T*` |
+| `*volatile T`, `*volatile var T` | Every access through it is kept (§11.3) | `volatile T*` |
 | `mov *T` | Owned (linear) | `T*` |
 
 Reading or writing through a raw pointer is only allowed inside `unsafe` blocks (see §11). Taking an address, `&x`, is not: making a pointer is safe (§11.4).
@@ -3654,6 +3655,63 @@ func main() i32 {
 
 Note that `*p.v` is **not** `(*p).v`: unary `*` binds more loosely than `.`, so it means `*(p.v)` — a
 dereference of the field — and is refused unless `v` is itself a pointer.
+
+**Volatile access.** A C compiler may merge, move or drop a read or write through a raw pointer,
+since to it that is plain memory. A device register is not: a status register changes between two
+reads, and two writes to a control register are two commands. Through a `*volatile T` (read-only)
+or `*volatile var T` (writable), every read and every write, of a field or an element too, is one
+access, kept and in program order:
+
+```lain
+type Regs { status u32, ctrl u32 }
+
+func wait_ready(status *volatile u32) effects io, diverge {
+    unsafe {
+        while (*status & 1) == 0 {      // reads the register on every trip
+        }
+    }
+}
+
+func kick(r *volatile var Regs) effects io {
+    unsafe {
+        r.ctrl = 1                      // two writes, both made
+        r.ctrl = 0
+    }
+}
+
+func main() i32 {
+    return 0
+}
+```
+
+A volatile access is `io`: a device sees it, so a function that makes one says so. To every proof,
+each read is a value nothing predicts (two reads of one register are two values) and each write is
+one no later read can count on; this is why `wait_ready` declares `diverge`, since no proof can
+see the device set the bit. The rules, each `[E012]`:
+
+- Each access reads or writes one scalar: an integer, a bool, a float, a pointer or an enum without
+  payloads. A whole struct through the pointer is several accesses in an order C does not fix, so
+  read or write its fields one at a time.
+- A `*volatile` pointer does not become a plain one implicitly (a plain one may become volatile,
+  and `unsafe` may cast the qualifier away). `&r.ctrl` is a `*volatile var u32`.
+- No `var` reference to a volatile place: whoever holds the reference would read and write it as
+  plain memory. Pass the pointer.
+- No `@load` or `@store` vector access through a volatile pointer.
+
+```lain
+type Regs { status u32, ctrl u32 }
+
+func copy_out(r *volatile Regs) u32 effects io {
+    unsafe {
+        var x = *r          // ERROR [E012]: a whole struct, read through the pointer
+        return x.status
+    }
+}
+```
+
+The interpreter (`--interpret`) has no device, so it stops at a volatile access as NOT MODELLED.
+Volatile is not for sharing data with an interrupt handler or another thread: that needs atomic
+access or a critical section, and Lain has no concurrency model yet.
 
 ### 11.4 The Address-Of Operator (`&`)
 

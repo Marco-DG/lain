@@ -1,0 +1,32 @@
+// Volatile places in every position a scalar takes: a compound assignment (`+=` and `|=`, each a
+// read and a write), an argument, a negative store, a plain enum field (a small integer) read and
+// matched, and a read in a return. Run on ordinary memory: 1 + 3 = 4, | 16 = 20, twice is 40, the
+// enum is On so 41, and 41 + 20 = 61.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Mode { Off, On, Fault }
+type Dev { ctrl u32, mode Mode, lim i32 }
+func twice(x u32) u32 { return x +% x }
+func f(r *volatile var Dev) u32 effects io {
+    var k u32 = 0
+    unsafe {
+        r.ctrl += 3
+        r.ctrl |= 16
+        k = twice(r.ctrl)
+        r.lim = -2
+    }
+    var m = Mode.Off
+    unsafe { m = r.mode }
+    case m {
+        On: k = k +% 1
+        Off: k = k +% 0
+        Fault: k = k +% 0
+    }
+    unsafe { return k +% r.ctrl }
+}
+func main() i32 effects io {
+    var d = Dev(1, Mode.On, 0)
+    var v u32 = 0
+    unsafe { v = f(&d) }
+    libc_printf("%u %u %d\n", v, d.ctrl, d.lim)
+    return 0
+}

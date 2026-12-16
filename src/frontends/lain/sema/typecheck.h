@@ -1427,6 +1427,40 @@ static void reject_fixed_string_length_mismatch(Type *from, Type *to,
 // `T*`. So `*p = 1` through a `*u8` compiled and wrote, and a `*u8` passed to a `*var u8`
 // parameter was accepted — every read-only pointer could be laundered into a writable one with
 // no `unsafe` in sight. The distinction is checked here, in the language, as it should have been.
+// ★ A VOLATILE PLACE is one reached through a `*volatile T`: `*p`, `p.f`, `(*p).f`, `p.regs[i]`,
+// at any depth. Each read and each write of it is one access the C compiler keeps, in program
+// order: lowering makes it a call to a compiler-provided intrinsic with the row `effects io`
+// (lower.h, ir_volatile_access), so every analysis already treats it as what it is, a value
+// nothing can predict and a write nothing can see. An array's `.len` is a constant, not a read.
+static bool sema_ptr_volatile(Type *t) {
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    return t && t->kind == TYPE_POINTER && t->pointee_volatile;
+}
+static bool sema_place_volatile(Expr *e) {
+    if (!e) return false;
+    switch (e->kind) {
+        case EXPR_DEREF: return sema_ptr_volatile(e->as.deref_expr.expr ? e->as.deref_expr.expr->type : NULL);
+        case EXPR_MEMBER: {
+            Expr *b = e->as.member_expr.target;
+            Type *bt = b ? b->type : NULL; while (bt && bt->kind == TYPE_COMPTIME) bt = bt->element_type;
+            if (bt && bt->kind == TYPE_ARRAY) return false;
+            return b && (sema_ptr_volatile(b->type) || sema_place_volatile(b));
+        }
+        case EXPR_INDEX: {
+            Expr *b = e->as.index_expr.target;
+            return b && (sema_ptr_volatile(b->type) || sema_place_volatile(b));
+        }
+        default: return false;
+    }
+}
+static void sema_volatile_refuse(Expr *e, const char *what) {
+    fprintf(stderr, "[E012] Error Ln %li, Col %li: %s a volatile place: through a `*volatile` pointer "
+            "each access is one read or one write of an integer, a bool, a float, a pointer or an "
+            "enum without payloads. Read "
+            "or write the fields one at a time, through the pointer.\n", (long)e->line, (long)e->col, what);
+    diagnostic_show_line(e->line, e->col);
+    exit(1);
+}
 static bool sema_is_readonly_ptr(Type *t) {
     while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
     return t && t->kind == TYPE_POINTER && !t->pointee_mutable;
@@ -1625,6 +1659,17 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
             sema_retype_wrap_tree(src_expr, ta);
             from = src_expr->type;
             r = range_unknown();
+        }
+    }
+    if (sema_ptr_volatile(from)) {
+        Type *tt = to; while (tt && tt->kind == TYPE_COMPTIME) tt = tt->element_type;
+        if (tt && tt->kind == TYPE_POINTER && !tt->pointee_volatile) {
+            fprintf(stderr, "[E012] Error Ln %li, Col %li: a `*volatile` pointer cannot become a plain "
+                    "pointer in %s '%s': every access through it would stop being kept. Keep the "
+                    "pointer `*volatile`, or cast it inside `unsafe`.\n",
+                    (long)line, (long)col, ctx ? ctx : "this conversion", label ? label : "");
+            diagnostic_show_line(line, col);
+            exit(1);
         }
     }
     if (sema_is_readonly_ptr(from)) {
@@ -4213,6 +4258,8 @@ void sema_infer_expr(Expr *e) {
     sema_infer_expr(e->as.mut_expr.expr);
     e->type = type_mut(sema_arena, e->as.mut_expr.expr->type);
     if (sema_walk_phase) sema_check_place_writable(e->as.mut_expr.expr, e->line, e->col, "lend as `var`");
+    // A `var` reference is written and read as plain memory by whoever holds it.
+    if (sema_walk_phase && sema_place_volatile(e->as.mut_expr.expr)) sema_volatile_refuse(e, "a `var` reference to");
     if (sema_walk_phase) sema_check_packed_field_addr(e->as.mut_expr.expr, e->line, e->col, "a `var` reference");
     if (sema_walk_phase && !sema_in_unsafe_block) sema_check_mut_invariant_field(e);
     break;
@@ -4326,6 +4373,8 @@ void sema_infer_expr(Expr *e) {
         // place, a read-only `*T`. `&x` was always `*T`, which no check read until `*T` stopped
         // converting to `*var T` silently.
         if (sema_place_writable(e->as.addr_expr.expr)) e->type->pointee_mutable = true;
+        // The address of a volatile place keeps it volatile: `&regs.ctrl` is a `*volatile var u32`.
+        if (sema_place_volatile(e->as.addr_expr.expr)) e->type->pointee_volatile = true;
         // ★ NOT `mode = MODE_MUTABLE`. That was how a writable `&arr[k]` was spelled before
         // `pointee_mutable` (4b08e44), and it outlived it: on a POINTER the mode means "a mutable
         // BORROW" to lowering (ir_lower_borrow_binding_type), so once 1694f66 made `&a[0]` of a
@@ -4603,6 +4652,13 @@ void sema_infer_expr(Expr *e) {
             // buffer the spec allows inside `unsafe` — read as a `u8` and was refused (506f825).
             Type *bt = e->as.builtin_expr.arg->type;
             while (bt && bt->kind == TYPE_COMPTIME) bt = bt->element_type;
+            if (bt && bt->kind == TYPE_POINTER && bt->pointee_volatile) {
+                fprintf(stderr, "[E012] Error Ln %li, Col %li: @%s through a `*volatile` pointer: a vector "
+                        "load or store is not one access a device sees. Read or write one element at a "
+                        "time.\n", (long)e->line, (long)e->col, bk == BUILTIN_LOAD ? "load" : "store");
+                diagnostic_show_line(e->line, e->col);
+                exit(1);
+            }
             if (bk == BUILTIN_STORE && bt && bt->kind == TYPE_POINTER && !bt->pointee_mutable) {
                 fprintf(stderr, "[E009] Error Ln %li, Col %li: @store: cannot write through a read-only "
                         "pointer `*T`. Declare it `*var T` to write through it.\n", (long)e->line, (long)e->col);

@@ -660,6 +660,7 @@ The reference/pointer type family and its C mapping (parameter position):
 \lain{T[n]}   & sized slice        & \texttt{size\_t, T*}                & 2 words \\
 \lain{T[:0]}  & slice followed by a 0 & \texttt{size\_t, T*}, as \lain{T[]} & 2 words \\
 \lain{*T}     & raw pointer        & \texttt{T*}                         & 1 word \\
+\lain{*volatile T} & raw pointer, every access kept (\S\,\ref{sec:unsafe.volatile}) & \texttt{T*} & 1 word \\
 \lain{*void}  & opaque C pointer   & \texttt{void*}                      & 1 word \\
 \bottomrule
 \end{tabular}

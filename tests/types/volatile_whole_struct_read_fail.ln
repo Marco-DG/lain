@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// Through a `*volatile` pointer each access is one read or one write of a scalar. A whole struct is
+// several, in an order C does not fix: read the fields one at a time.
+type Regs { status u32, ctrl u32 }
+func f(r *volatile Regs) u32 effects io {
+    unsafe {
+        var x = *r
+        return x.status
+    }
+}
+func main() i32 {
+    return 0
+}

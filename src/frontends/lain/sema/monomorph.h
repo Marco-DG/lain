@@ -361,7 +361,8 @@ static void mono_mangle_type(Type *t, char *buf, size_t cap) {
         }
         case TYPE_POINTER: {    // `*var T` is not `*T`: its pointee may be written
             char inner[128]; mono_mangle_type(t->element_type, inner, sizeof inner);
-            mono_cat(buf, cap, &o, t->pointee_mutable ? "mutptr_%s" : "ptr_%s", inner); break;
+            mono_cat(buf, cap, &o, t->pointee_volatile ? (t->pointee_mutable ? "volmutptr_%s" : "volptr_%s")
+                                   : t->pointee_mutable ? "mutptr_%s" : "ptr_%s", inner); break;
         }
         case TYPE_ARRAY: {      // the length is part of the type: u8[4] and u8[8] are two instances
             char inner[128]; mono_mangle_type(t->element_type, inner, sizeof inner);
@@ -445,7 +446,8 @@ static bool mono_arg_same(Type *a, Type *b, int depth) {
             return !x && !y;
         }
         case TYPE_POINTER:
-            return a->pointee_mutable == b->pointee_mutable && mono_arg_same(a->element_type, b->element_type, depth + 1);
+            return a->pointee_mutable == b->pointee_mutable && a->pointee_volatile == b->pointee_volatile &&
+                   mono_arg_same(a->element_type, b->element_type, depth + 1);
         case TYPE_ARRAY:
             if (a->size_expr || b->size_expr) {   // a sized slice is the same only at one literal bound
                 if (!a->size_expr || !b->size_expr || a->size_relop != b->size_relop ||
@@ -597,7 +599,8 @@ static uint32_t mono_hash_type(uint32_t h, Type *t, int depth) {      // what mo
             for (TypeList *a = t->type_args; a; a = a->next) h = mono_hash_type(h, a->type, depth + 1);
             return h;
         }
-        case TYPE_POINTER: return mono_hash_type(mono_hash_i64(h, t->pointee_mutable), t->element_type, depth + 1);
+        case TYPE_POINTER: return mono_hash_type(mono_hash_i64(h, t->pointee_mutable + 2 * t->pointee_volatile),
+                                                 t->element_type, depth + 1);
         case TYPE_ARRAY: case TYPE_SLICE: case TYPE_VECTOR:
             h = mono_hash_i64(mono_hash_i64(h, (int64_t)t->array_len), t->has_sentinel);
             if (t->size_expr && t->size_expr->kind == EXPR_LITERAL)

@@ -3463,6 +3463,18 @@ ty=Slice_i32 scalar
 rc=4
 out=
 ty=Slice_u8 scalar
+### tests/types/volatile_access_pass.ln
+rc=0
+out=2 10 7 9 1
+ty=Dev struct
+ty=Slice_u8 scalar
+### tests/types/volatile_place_shapes_pass.ln
+rc=0
+out=61 20 -2
+at=const 2
+ty=Dev struct
+ty=Mode scalar
+ty=Slice_u8 scalar
 ### tests/types/vra_l1_autosize_pass.ln
 rc=0
 out=

@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// A `*volatile` pointer does not become a plain one: every access through the plain pointer would
+// stop being kept. A plain pointer may become volatile; `unsafe` may cast the qualifier away.
+func plain(p *var u32) {
+}
+func f(r *volatile var u32) {
+    plain(r)
+}
+func main() i32 {
+    return 0
+}

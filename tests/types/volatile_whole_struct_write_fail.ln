@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// A whole struct written through a `*volatile` pointer would be several stores in an order C does
+// not fix: write the fields one at a time.
+type Regs { status u32, ctrl u32 }
+func f(r *volatile var Regs) effects io {
+    unsafe { *r = Regs(0, 0) }
+}
+func main() i32 {
+    return 0
+}

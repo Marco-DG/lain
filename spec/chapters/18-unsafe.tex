@@ -105,6 +105,47 @@ writing through it is the danger.  It yields a \lain{*var T} when the program ma
 \lain{x} (a \lain{var} binding or parameter, an element or field of one, or what a
 \lain{*var} pointer points to), and a \lain{*T} otherwise.
 
+\section{Volatile access}
+\label{sec:unsafe.volatile}
+\index{volatile}
+
+\pnum
+A pointer type \lain{*volatile T} or \lain{*volatile var T} is a raw pointer through which every
+access is \emph{volatile}.  \lain{volatile} qualifies the pointer only where a type follows it;
+it is not a reserved word.  A \emph{volatile place} is one reached through such a pointer:
+\lain{*p}, \lain{p.f}, \lain{(*p).f}, and a field or an element of a volatile place, at any
+depth.  The \lain{.len} of an array is a constant and no place.
+
+\pnum
+Each read and each write of a volatile place is one access of the machine, made exactly once and
+in program order with the program's other volatile accesses and its \lain{io} calls: none is
+merged with another, moved, or removed.  Each is an \lain{io} effect
+(\S\,\ref{sec:fn.distinction}), and a function that makes one declares it~(\diagcode{E011}).  The
+value a read yields is not determined by any earlier read or write, so no proof relies on it: two
+reads of one place are two values, and a loop that waits on a place is not provably
+terminating~(\diagcode{E011}).
+
+\pnum
+The following are \illformed{}~(\diagcode{E012}):
+\begin{itemize}
+  \item reading or writing a volatile place whose type is not an integer, \lain{bool}, floating
+        point or pointer type, or an enumeration whose variants have no payload: a struct, any
+        other sum or a slice is several accesses whose order C does not fix, so its fields are
+        read or written one at a time.  An array place may be indexed;
+  \item converting a \lain{*volatile T} implicitly to a pointer type that is not volatile.  A
+        pointer that is not volatile converts to a volatile one, and an explicit cast inside
+        \lain{unsafe} may remove the qualifier;
+  \item a \lain{var} reference to a volatile place;
+  \item \lain{@load} or \lain{@store} through a \lain{*volatile} pointer.
+\end{itemize}
+The address of a volatile place, \lain{\&p.f}, is a \lain{*volatile} pointer.
+
+\begin{note}
+  The interpreter has no device behind a pointer: it stops at a volatile access as \textsc{not
+  modelled}.  A volatile access orders nothing between threads or with an interrupt handler; data
+  shared with one needs atomic access or a critical section, which this edition does not define.
+\end{note}
+
 \section{What unsafe does NOT disable}
 \label{sec:unsafe.not-disabled}
 \index{unsafe!what it does not disable}

@@ -115,6 +115,11 @@ typedef struct IrType {
     // second. Defaults to false, i.e. "a checked reference", which is what every IR builder
     // that does not say otherwise is producing.
     bool  is_raw;
+    // A raw pointer to VOLATILE memory (`*volatile T`). No analysis reads it: every access
+    // through such a pointer is lowered as a call to an intrinsic (IrFunc.volatile_access), and
+    // lower.h's ir_volatile_backstop refuses, as an internal error, a plain IR_LOAD or IR_STORE
+    // whose address steps (fields, elements) lead back to one.
+    bool  is_volatile;
     // ── A BORROW IS A PROPERTY OF THE TYPE, NOT A FLAG BESIDE IT ────────────────────────
     // True when a value of this type is a REFERENCE INTO something the caller owns, for the
     // duration of a scope some checker has discharged — as opposed to a value that was copied
@@ -544,6 +549,10 @@ typedef struct IrFunc {
     // caught it: the same blind spot as D-62, one subsystem over.
     bool       is_cold, is_hot, is_noreturn, is_allocator;
     bool       is_extern;   // declaration only (no body) — a trusted boundary
+    // 1: lain_rt_vload_<T>(p), 2: lain_rt_vstore_<T>(p, v). An extern with the row `effects io`,
+    // which every analysis already reads as a value it cannot predict and a write it cannot see;
+    // the emitter defines it as one volatile access (emit_c.h). Made by lower.h.
+    unsigned char volatile_access;
     bool       is_variadic; // `...` — a C-style variadic boundary (printf and friends). The
                             // IR must carry it or the emitter cannot declare the function at
                             // all, and every call to one becomes an implicit-declaration

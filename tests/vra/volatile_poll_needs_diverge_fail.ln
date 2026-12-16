@@ -1,0 +1,12 @@
+// EXPECT: [E011]
+// A loop that waits on a register ends when a device says so, which no proof can see: each read
+// is a fresh value. It declares `effects diverge`, or bounds its retries.
+func wait_ready(s *volatile u32) effects io {
+    unsafe {
+        while (*s & 1) == 0 {
+        }
+    }
+}
+func main() i32 {
+    return 0
+}

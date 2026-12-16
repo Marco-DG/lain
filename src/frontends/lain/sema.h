@@ -3532,6 +3532,9 @@ static bool sema_call_via_fnptr(Expr *callee, EffectSet *row) {
 
 static void eff_visit_expr(Expr *e) {
     if (!e) return;
+    // A read or a write of a volatile place (an assignment's target is visited too) is io: a
+    // device sees it. Taking its address (`&r.ctrl`) is not visited, and is no access.
+    if (sema_place_volatile(e)) g_eff_acc |= EFFECT_IO;
     switch (e->kind) {
         case EXPR_CALL: {
             Expr *callee = e->as.call_expr.callee;

@@ -1,0 +1,10 @@
+// EXPECT: [E011]
+// A volatile access is io: a device sees it. A `func` is pure and total by default, so one that
+// writes a register declares `effects io`.
+type Regs { status u32, ctrl u32 }
+func kick(r *volatile var Regs) {
+    unsafe { r.ctrl = 1 }
+}
+func main() i32 {
+    return 0
+}

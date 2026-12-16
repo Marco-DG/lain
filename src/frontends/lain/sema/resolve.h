@@ -248,7 +248,7 @@ static bool sema_sig_type_same(Type *a, Type *b) {
     if (!types_equal_exact(a, b)) return false;
     Type *x = resolve_type_alias(a), *y = resolve_type_alias(b);
     if (x && y && x->kind == TYPE_POINTER && y->kind == TYPE_POINTER &&
-        x->pointee_mutable != y->pointee_mutable) return false;
+        (x->pointee_mutable != y->pointee_mutable || x->pointee_volatile != y->pointee_volatile)) return false;
     return true;
 }
 static bool sema_extern_signatures_agree(Decl *a, Decl *b) {

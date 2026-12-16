@@ -193,7 +193,8 @@ marker-field     ::= identifier type
 core-type        ::=
     named-type { array-suffix }
   | "Vec" "(" integer-literal "," core-type ")"     % a SIMD vector of N lanes
-  | "*" [ "var" ] core-type                         % raw pointer; *var T is writable
+  | "*" [ "volatile" ] [ "var" ] core-type          % raw pointer; *var T is writable,
+                                                    % *volatile T keeps every access
   | "*" "func" "(" [ core-type { "," core-type } ] ")" [ core-type ]
     [ effects-clause ]                              % function pointer
   | "mov" core-type                                 % owned

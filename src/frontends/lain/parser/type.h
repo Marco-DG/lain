@@ -130,6 +130,18 @@ static Type *parse_type_core(Arena *arena, Parser *parser) {
     // `*var T` is mutable-pointee (emits `T*`), so `*p = …` is allowed in `unsafe`.
     // Consume `var` HERE so the pointee parsed below is plain T, not a mutable-borrow
     // wrapper (which used to mis-lower `*var i32` to a `const int32_t**` double ptr).
+    // `*volatile T`, `*volatile var T`: every access through the pointer is kept (a device
+    // register). `volatile` is a word here, not a reserved one: it qualifies only when a type
+    // follows it, so a type named `volatile` still parses as `*volatile`.
+    bool ptr_volatile = false;
+    if (parser_is_word(parser, "volatile")) {
+        Token nx = lexer_peek(parser->lexer);
+        if (nx.kind == TOKEN_IDENTIFIER || nx.kind == TOKEN_KEYWORD_VAR || nx.kind == TOKEN_ASTERISK ||
+            nx.kind == TOKEN_KEYWORD_FUNC) {
+            parser_advance();
+            ptr_volatile = true;
+        }
+    }
     bool ptr_mutable = false;
     if (parser_match(TOKEN_KEYWORD_VAR)) {
         parser_advance();
@@ -143,6 +155,10 @@ static Type *parse_type_core(Arena *arena, Parser *parser) {
       parser_error("`*proc(...)` was removed: a function-pointer type carries an effect ROW. "
                    "Write `*func(...) RET effects io` — or the full `effects io, diverge, raises, "
                    "alloc` for what `*proc` used to mean");
+    }
+    if (parser_match(TOKEN_KEYWORD_FUNC) && ptr_volatile) {
+      parser_error("a function pointer cannot be `volatile`: a call is not a memory access. "
+                   "Write `*func(...)`");
     }
     if (parser_match(TOKEN_KEYWORD_FUNC)) {
       parser_advance(); // consume func
@@ -187,6 +203,7 @@ static Type *parse_type_core(Arena *arena, Parser *parser) {
     {
         Type *pt = type_pointer(arena, inner);
         if (ptr_mutable) pt->pointee_mutable = true;   // `*var T` → writable pointee (non-const)
+        if (ptr_volatile) pt->pointee_volatile = true; // `*volatile T` → every access kept
         return pt;
     }
   }

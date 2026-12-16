@@ -16,6 +16,7 @@
 #define LAIN_IR_LOWER_H
 
 #include "ir/build.h"
+#include "ir/layout.h"   // ir_layout_of: a plain enum is a small integer to a volatile access
 
 // ── local environment (the name→storage map — the AST/IR boundary) ───────────
 typedef struct IrLocal {
@@ -915,7 +916,7 @@ static IrType *ir_lower_type_impl(LowerCtx *c, Type *t) {
             IrType *r=ir_type_new(c->a,IRT_SLICE); r->elem=el; return r;   // dynamic → slice
         }
         case TYPE_SLICE: { IrType *r=ir_type_new(c->a,IRT_SLICE); r->elem=ir_lower_type(c,t->element_type); r->sentinel=t->has_sentinel; return r; }
-        case TYPE_POINTER:{ IrType *r=ir_type_new(c->a,IRT_PTR); r->elem=ir_lower_type(c,t->element_type); r->ptr_mut=t->pointee_mutable; r->is_raw=true; return r; }   // `*T` is unsafe: no exclusivity to promise
+        case TYPE_POINTER:{ IrType *r=ir_type_new(c->a,IRT_PTR); r->elem=ir_lower_type(c,t->element_type); r->ptr_mut=t->pointee_mutable; r->is_raw=true; r->is_volatile=t->pointee_volatile; return r; }   // `*T` is unsafe: no exclusivity to promise
         default: return ir_type_new(c->a, IRT_UNIT);
     }
 }
@@ -2613,8 +2614,107 @@ static TokenKind ir_checked_as_sat(TokenKind op) {
          : op == TOKEN_MINUS_QUESTION ? TOKEN_MINUS_PIPE : TOKEN_ASTERISK_PIPE;
 }
 
+// ★ A VOLATILE ACCESS IS A CALL. A read or a write of a volatile place (sema_place_volatile) is
+// lowered as a call to a compiler-provided extern, `lain_rt_vload_<T>(p)` or
+// `lain_rt_vstore_<T>(p, v)`, whose row is `effects io`. No analysis had to learn what volatile
+// means, which is the point: an extern's result is a value nothing predicts, the memory it is
+// handed may be written, its row puts `io` in the caller's, the interpreter stops at it (NOT
+// MODELLED), and no lowering step merges, moves or drops a call. The emitter defines each as a
+// static inline function doing exactly one volatile access (emit_c.h).
+#define IR_VOL_MAX 64
+static IrFunc *ir_vol_fn[IR_VOL_MAX];
+static int ir_vol_n = 0;
+static void ir_vol_tag(IrType *t, char *b, int n, int *o) {
+    if (*o >= n - 24) return;
+    if (!t) { *o += snprintf(b + *o, (size_t)(n - *o), "v"); return; }
+    switch (t->kind) {
+        case IRT_INT:   *o += snprintf(b + *o, (size_t)(n - *o), "%c%d", t->is_signed ? 'i' : 'u', t->bits); break;
+        case IRT_BOOL:  *o += snprintf(b + *o, (size_t)(n - *o), "b"); break;
+        case IRT_FLOAT: *o += snprintf(b + *o, (size_t)(n - *o), "f%d", t->float_bits); break;
+        case IRT_PTR:   *o += snprintf(b + *o, (size_t)(n - *o), "p%s", t->ptr_mut ? "m" : ""); ir_vol_tag(t->elem, b, n, o); break;
+        case IRT_STRUCT: case IRT_SUM:
+            if (t->sname) { *o += snprintf(b + *o, (size_t)(n - *o), "s%d%.*s", (int)t->sname->length,
+                                           (int)t->sname->length, t->sname->name); break; }
+            /* fall through */
+        default:        *o += snprintf(b + *o, (size_t)(n - *o), "k%d", (int)t->kind); break;
+    }
+}
+static bool ir_vol_scalar(IrType *t) {
+    if (t && t->kind == IRT_SUM) { IrLayout L = ir_layout_of(t); return L.packed && L.all_empty; }   // a plain enum
+    return t && (t->kind == IRT_INT || t->kind == IRT_BOOL || t->kind == IRT_FLOAT || t->kind == IRT_PTR);
+}
+static IrValue *ir_volatile_access(LowerCtx *c, Expr *at, IrValue *addr, IrType *ty, IrValue *val) {
+    char nm[200]; int o = snprintf(nm, sizeof nm, "lain_rt_%s_", val ? "vstore" : "vload");
+    ir_vol_tag(ty, nm, (int)sizeof nm, &o);
+    IrFunc *g = NULL;
+    for (int i = 0; i < ir_vol_n; i++)
+        if (ir_vol_fn[i]->name->length == o && memcmp(ir_vol_fn[i]->name->name, nm, (size_t)o) == 0) { g = ir_vol_fn[i]; break; }
+    if (!g) {
+        if (ir_vol_n >= IR_VOL_MAX) sema_volatile_refuse(at, "more than 64 types of volatile access in one program, at");
+        g = ir_func_new(c->a, ir_intern(c->a, nm, o), val ? ir_type_new(c->a, IRT_UNIT) : ty, IR_FUNC_PURE);
+        IrType *pt = ir_type_new(c->a, IRT_PTR); pt->elem = ty; pt->is_raw = true; pt->ptr_mut = val != NULL;
+        ir_add_param(g, pt, NULL);
+        if (val) ir_add_param(g, ty, NULL);
+        g->is_extern = true; g->declared_row = IR_EFFECT_IO; g->has_declared_row = true;
+        g->volatile_access = val ? 2 : 1;
+        ir_vol_fn[ir_vol_n++] = g;
+    }
+    IrInstr *ins = ir_instr(c->f, IR_CALL, val ? NULL : ty, val ? 2 : 1);
+    ins->aux.callee = g->name;
+    ins->operands[0] = addr;
+    if (val) ins->operands[1] = val;
+    ir_emit(c->cur, ins);
+    return ins->result;
+}
+// Does `e` read a volatile place anywhere inside? Such an expression is never a CSE candidate: two
+// reads of one register are two values.
+static bool ir_expr_reads_volatile(Expr *e) {
+    if (!e) return false;
+    if (sema_place_volatile(e)) return true;
+    switch (e->kind) {
+        case EXPR_BINARY: return ir_expr_reads_volatile(e->as.binary_expr.left) || ir_expr_reads_volatile(e->as.binary_expr.right);
+        case EXPR_UNARY:  return ir_expr_reads_volatile(e->as.unary_expr.right);
+        case EXPR_MEMBER: return ir_expr_reads_volatile(e->as.member_expr.target);
+        case EXPR_INDEX:  return ir_expr_reads_volatile(e->as.index_expr.target) || ir_expr_reads_volatile(e->as.index_expr.index);
+        case EXPR_CAST:   return ir_expr_reads_volatile(e->as.cast_expr.expr);
+        case EXPR_DEREF:  return ir_expr_reads_volatile(e->as.deref_expr.expr);
+        default: return false;
+    }
+}
+// The backstop: a plain IR_LOAD or IR_STORE whose address steps lead back to a `*volatile`
+// pointer is a lowering site that missed sema_place_volatile, and the access would not be kept.
+// An internal error (exit 70), never a silent plain access. A cast stops the walk: `unsafe` may
+// cast the qualifier away.
+static void ir_volatile_backstop(IrFunc *f) {
+    if (!f || f->is_extern) return;
+    int nvar = f->next_value_id > 0 ? f->next_value_id : 1;
+    IrInstr **def = calloc((size_t)nvar, sizeof(IrInstr *));
+    if (!def) return;
+    for (IrBlock *b = f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next)
+            if (i->result && i->result->id >= 0 && i->result->id < nvar) def[i->result->id] = i;
+    for (IrBlock *b = f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next) {
+            if ((i->op != IR_LOAD && i->op != IR_STORE) || i->n_operands < 1) continue;
+            IrValue *v = i->operands[0];
+            for (int g = 0; v && g < 10000; g++) {
+                if (v->type && v->type->kind == IRT_PTR && v->type->is_volatile) {
+                    fprintf(stderr, "internal error: a plain %s through a `*volatile` pointer at Ln %li, "
+                            "Col %li: a lowering site missed the volatile access\n",
+                            i->op == IR_LOAD ? "load" : "store", (long)i->line, (long)i->col);
+                    exit(70);
+                }
+                IrInstr *d = (v->id >= 0 && v->id < nvar) ? def[v->id] : NULL;
+                if (!d || !(d->op == IR_FIELD_PTR || d->op == IR_ELEM_PTR || d->op == IR_SLICE_DATA ||
+                            d->op == IR_MAKE_SLICE || d->op == IR_SUBSLICE)) break;
+                v = d->n_operands >= 1 ? d->operands[0] : NULL;
+            }
+        }
+    free(def);
+}
+
 static IrValue *ir_lower_expr(LowerCtx *c, Expr *e) {
-    if (c && c->cse_n > 0 && e && !c->cse_recording) {
+    if (c && c->cse_n > 0 && e && !c->cse_recording && !ir_expr_reads_volatile(e)) {
         for (int i = 0; i < c->cse_n; i++)
             if (ir_expr_same(c->cse_expr[i], e)) return c->cse_val[i];
     }
@@ -2626,7 +2726,7 @@ static IrValue *ir_lower_expr(LowerCtx *c, Expr *e) {
     ir_cur_line = sv_line; ir_cur_col = sv_col;
     // Never a WIDE value (Phase 7): the guard's `n - 1` in `while i < n - 1 decreasing n - 1 - i` is
     // exact, a comparison operand, and the measure's is a usize, owed; one spelling, two values.
-    if (c && c->cse_recording && e && v && c->cse_n < 32 && !ir_type_is_wide(v->type)) {
+    if (c && c->cse_recording && e && v && c->cse_n < 32 && !ir_type_is_wide(v->type) && !ir_expr_reads_volatile(e)) {
         switch (e->kind) {                      // only the shapes ir_expr_same can match
             case EXPR_BINARY: case EXPR_MEMBER: case EXPR_IDENTIFIER:
                 c->cse_expr[c->cse_n] = e; c->cse_val[c->cse_n] = v; c->cse_n++;
@@ -2641,6 +2741,13 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
     if (e && e->line) { ir_cur_line = e->line; ir_cur_col = e->col; }
     if (!e) return ir_const_int(c->f, c->cur, 0, ir_type_int(c->a,32,true));
     IrType *ty = ir_lower_type(c, e->type);
+    // A read of a volatile place: one call, the place's address its argument (ir_volatile_access).
+    // An array stays an address (its elements are read one at a time); any other aggregate would
+    // be read as plain memory, so it is refused.
+    if ((e->kind == EXPR_DEREF || e->kind == EXPR_MEMBER || e->kind == EXPR_INDEX) && sema_place_volatile(e)) {
+        if (ir_vol_scalar(ty)) return ir_volatile_access(c, e, ir_lower_addr(c, e), ty, NULL);
+        if (!ty || ty->kind != IRT_ARRAY) sema_volatile_refuse(e, "a whole value read from");
+    }
     switch (e->kind) {
         // ── ERROR HANDLING: `try e` and `e else arm` ──────────────────────────────────────
         // Both ask the same question of a `T | m1 | m2` value — is it the payload or a marker?
@@ -4599,6 +4706,17 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             break;
         }
         case STMT_ASSIGN: {   // (an `unsafe` store carries the same waiver — see below)
+            // A write to a volatile place: one call (ir_volatile_access), never a plain store.
+            if (sema_place_volatile(s->as.assign_stmt.target)) {
+                Expr *tg = s->as.assign_stmt.target;
+                IrType *tty = ir_lower_type(c, tg->type);
+                if (!ir_vol_scalar(tty)) sema_volatile_refuse(tg, "a whole value written to");
+                IrValue *addr = ir_lower_addr(c, tg);
+                IrValue *rv = ir_lower_expr(c, s->as.assign_stmt.expr);
+                rv = ir_coerce_repr(c, rv, tty, s->as.assign_stmt.expr);
+                ir_volatile_access(c, tg, addr, tty, rv);
+                break;
+            }
             // WHOLE-ARRAY ASSIGNMENT has VALUE semantics — `c = a` copies, and C forbids array
             // `=`, so a single store would emit either broken C or a pointer aliasing the
             // source. Same element-wise copy as the copy-initialiser, for the same reason:
@@ -5625,6 +5743,7 @@ static IrFunc *ir_lower_module(DeclList *program, Arena *a) {
     // driver may lower a module more than once.
     ir_static_asserts = NULL;
     ir_data_objects = NULL; ir_data_n = 0;             // module constant tables, made on first use
+    ir_vol_n = 0;                                      // the volatile intrinsics, made on first use
     { IrStaticAssert **sa_tail = &ir_static_asserts;
       LowerCtx sc = {0}; sc.a = a; sc.globals = program;
       for (DeclList *d = program; d; d = d->next) {
@@ -5713,6 +5832,11 @@ static IrFunc *ir_lower_module(DeclList *program, Arena *a) {
               } }
         }
         if (f) { if (!head) head=tail=f; else { tail->next=f; tail=f; } }
+    }
+    for (IrFunc *f = head; f; f = f->next) ir_volatile_backstop(f);
+    for (int i = 0; i < ir_vol_n; i++) {               // the intrinsics the bodies call
+        ir_vol_fn[i]->next = NULL;
+        if (!head) head = tail = ir_vol_fn[i]; else { tail->next = ir_vol_fn[i]; tail = ir_vol_fn[i]; }
     }
     ir_land_waived(head);
     return head;

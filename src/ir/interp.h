@@ -642,6 +642,8 @@ static void ii_free(IVal *a, IrInstr *at) {
 __attribute__((noinline))
 static void ii_extern(IrFunc *f, IVal *args, int nargs, IrValue **avals, IVal *ret, IrInstr *at) {
     const IrName *n = f->name;
+    if (f->volatile_access)                              // lower.h, ir_volatile_access
+        II_UNSUP(at, "a volatile %s: no device stands behind the pointer", f->volatile_access == 1 ? "read" : "write");
     if (ii_name_is(n, "libc_printf") || ii_name_is(n, "printf")) { ii_printf(args, nargs, avals, at, ret); return; }
     if (ii_name_is(n, "libc_puts") || ii_name_is(n, "puts")) {
         char s[4096]; ii_cstring(&args[0], s, sizeof s, at); fputs(s, stdout); fputc('\n', stdout);

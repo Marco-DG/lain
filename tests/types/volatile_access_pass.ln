@@ -1,0 +1,36 @@
+// A `*volatile` pointer: every read and every write through it, its fields and elements included,
+// is one access the C compiler keeps, in program order (spec 07, pointers). Volatile access to
+// ordinary memory is legal, so this program runs: a field written twice, a field read and
+// written back, an array element per trip, a bool, and `&` of a field and of a local, which keeps
+// the qualifier. Each access is io: `pulse` and `set` declare it.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Dev { status u32, data u32[4], on bool }
+
+func pulse(r *volatile var Dev) effects io {
+    unsafe {
+        r.status = 1
+        r.status = r.status +% 1
+    }
+    var i usize = 0
+    while i < 4 decreasing 4 - i {
+        unsafe { r.data[i] = (i as u32) * 10 }
+        i = i + 1
+    }
+    unsafe { r.on = true }
+}
+
+func set(p *volatile var u32, v u32) effects io {
+    unsafe { *p = v }
+}
+
+func main() i32 effects io {
+    var d = Dev(0, [0, 0, 0, 0], false)
+    var x u32 = 0
+    unsafe {
+        pulse(&d)
+        set(&d.data[3], 7)
+        set(&x, 9)
+    }
+    libc_printf("%u %u %u %u %d\n", d.status, d.data[1], d.data[3], x, d.on)
+    return 0
+}

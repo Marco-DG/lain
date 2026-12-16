@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// A `var` reference to a volatile place would be read and written as plain memory by whoever holds
+// it (here `bump`, whose `x = x +% 1` is one ordinary load and store).
+type Regs { status u32, ctrl u32 }
+func bump(x var u32) {
+    x = x +% 1
+}
+func f(r *volatile var Regs) effects io {
+    unsafe { bump(var r.ctrl) }
+}
+func main() i32 {
+    return 0
+}

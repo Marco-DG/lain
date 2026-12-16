@@ -121,6 +121,10 @@ typedef struct Type {
        NOT change mode (stays MODE_SHARED: a raw pointer is by-value, single-deref),
        so it does not perturb borrow/deref/param lowering the way MODE_MUTABLE would. */
     bool        pointee_mutable;
+    /* TYPE_POINTER only: `*volatile T` / `*volatile var T` sets this. Every read and write
+       through the pointer (its fields and elements included) is one access the C compiler
+       keeps: lowering makes each a call to an `effects io` intrinsic (lower.h). */
+    bool        pointee_volatile;
 
     /* TYPE_FUNC (non-capturing function pointer, `*func(P..)R [effects ...]`):
        func_params = ordered parameter types; element_type = return type (NULL = void).

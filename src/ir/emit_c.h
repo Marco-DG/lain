@@ -1255,6 +1255,21 @@ static void ir_emit_decl_attrs(const IrFunc *f, FILE *o) {
 }
 
 static void ir_emit_proto_c(IrFunc *f, IrFunc *mod, FILE *o) {
+    // A volatile intrinsic (lower.h, ir_volatile_access) is DEFINED where the prototypes go: one
+    // volatile access, through a typedef so that `volatile` qualifies the pointee even when the
+    // pointee is itself a pointer.
+    if (f->volatile_access) {
+        IrType *pt = (f->params && f->params->value) ? f->params->value->type : NULL;
+        IrType *t  = pt ? pt->elem : NULL;
+        fputs("static inline ", o);
+        ir_ctype(f->ret_type, o); fputc(' ', o); ir_emit_fname(f->name, o); fputc('(', o);
+        ir_ctype(pt, o); fputs(" p", o);
+        if (f->volatile_access == 2) { fputs(", ", o); ir_ctype(t, o); fputs(" v", o); }
+        fputs(") { typedef ", o); ir_ctype(t, o); fputs(" lain_vt; ", o);
+        fputs(f->volatile_access == 1 ? "return *(const volatile lain_vt *)p; }\n"
+                                      : "*(volatile lain_vt *)p = v; }\n", o);
+        return;
+    }
     ir_emit_decl_attrs(f, o);
     if (f->name->length==4 && strncmp(f->name->name,"main",4)==0) return;
     IrCAnnot an = ir_c_annot(f, mod);

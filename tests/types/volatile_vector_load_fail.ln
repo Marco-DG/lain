@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// A vector load through a `*volatile` pointer is not one access a device sees.
+func f(r *volatile u8) u8 effects io {
+    unsafe {
+        v = @load(Vec(16, u8), r, 0)
+        return 0
+    }
+}
+func main() i32 {
+    return 0
+}
