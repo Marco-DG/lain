@@ -1,0 +1,135 @@
+% 21-verification.tex — Clause 21: Verification
+\chapter{Verification}
+\label{sec:21-verify}
+\index{verification}\index{obligation}
+
+\pnum
+This clause states the one checking rule that the clauses on types (\S\,\ref{sec:types.struct}),
+statements (\S\,\ref{sec:stmt.invariant}), functions (\S\,\ref{sec:fn.contracts},
+\S\,\ref{sec:fn.termination}) and value ranges (\S\,\ref{sec:13-vra}) apply construct by
+construct: what each fact a program states owes, where it is owed, and where it may be used.
+
+\section{Obligations and facts}
+\label{sec:verify.rule}
+
+\pnum
+An \emph{obligation} is a proposition about the program's state that shall hold at a program
+point.  A \emph{fact} is a proposition the implementation may use at a program point.  A program
+is accepted only if every one of its obligations follows from the facts at its point; an
+obligation that does not is reported with its diagnostic, never assumed
+(\emph{prove-or-reject}, \S\,\ref{sec:vra.overview}).
+
+\pnum
+Each construct below owes a proposition at the points in its second column and gives it as a
+fact at the points in its third.  A proposition is a fact only where something owes it:
+wherever it is used, every path to that point has passed a point where it was owed.
+
+\begin{center}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}p{0.19\linewidth}p{0.29\linewidth}p{0.29\linewidth}p{0.13\linewidth}@{}}
+\toprule
+\textbf{Construct} & \textbf{Owed} & \textbf{A fact} & \textbf{If not} \\
+\midrule
+parameter refinement & at each call, of the argument & in the body, of the parameter &
+  \diagcode{E012} \\
+result refinement & at each \lain{return} & after each call, of its value & \diagcode{E086} \\
+\lain{requires P} & at each call, with the arguments in place of the parameters & at the
+  function's entry & \diagcode{E012} \\
+\lain{ensures P} & at each \lain{return} and at the end of the body & after each call, with the
+  arguments in place of the parameters and \lain{old e} the value just before the call &
+  \diagcode{E144} \\
+\lain{invariant P} & where the loop is entered, and at the end of each path back to its test &
+  at the test: in the body with the condition, after the loop with its negation &
+  \diagcode{E146}, \diagcode{E147} \\
+\lain{assert P} & where it is written & after it & \diagcode{E012} \\
+field invariant & where the struct is built, and after each write to a field it relates & at
+  each read of the field & \diagcode{E121} \\
+\lain{decreasing m} & on each iteration, or call within the recursion: \lain{m} well-defined,
+  non-negative, and smaller & --- & \diagcode{E082} \\
+a contract's reads & each index within its array, where the contract is owed
+  (\S\,\ref{sec:fn.contracts}) & --- & \diagcode{E148} \\
+an operation & an index or endpoint in bounds, a divisor not zero, a result or conversion that
+  fits its type & its value, afterwards & \diagcode{E085}, \diagcode{E015}, \diagcode{E086} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\pnum
+Besides those listed in \S\,\ref{sec:vra.fragment}, the following are available facts in the
+sense of that clause, so an obligation that follows from them in linear integer arithmetic is
+guaranteed:
+\begin{enumerate}
+  \item at a function's entry, its \lain{requires};
+  \item after a call, the callee's \lain{ensures}, with the arguments in place of the parameters
+        and \lain{old e} the value \lain{e} had just before the call;
+  \item at a loop's test, its invariants.
+\end{enumerate}
+A quantified contract (\lain{forall}) is not such a fact in this version (see the note in
+\S\,\ref{sec:fn.contracts}).
+
+\pnum
+Arithmetic in a contract is exact: it denotes the mathematical value and owes no overflow
+(\S\,\ref{sec:fn.contracts}).  A contract's divisions, its indexing and the preconditions of what
+it reads remain obligations.
+
+\pnum
+Inside an \lain{unsafe} block every obligation of the table above is owed, except those of an
+operation that \lain{unsafe} waives (\S\,\ref{sec:unsafe.not-disabled}): a contract, an
+invariant, an \lain{assert} and a measure are premises other code relies on, not proofs about
+one operation.
+
+\section{Failing closed}
+\label{sec:verify.closed}
+
+\begin{constraint}
+  An implementation that cannot read a contract, state it as a fact, or check it or its
+  well-definedness, shall refuse the program with that contract's diagnostic.  It shall not
+  accept a program by ignoring a contract, nor by using as a fact a proposition that nothing
+  owes.
+\end{constraint}
+
+\begin{note}
+  So a contract an implementation does not understand costs a refusal, never soundness.  The
+  quantifiers of this version are the case in point (\S\,\ref{sec:fn.contracts}).
+\end{note}
+
+\section{What a caller relies on}
+\label{sec:verify.boundary}
+
+\pnum
+At a call to a function defined in another module (\S\,\ref{sec:mod.overview}), the facts the
+call gives are those its declaration states: the refinements of its parameters and its result,
+its \lain{requires} and its \lain{ensures}, and its effect row.  An implementation shall not
+use any other fact derived from that function's body, except its \emph{write footprint}: which
+of the memory the call can reach it may write.  Within one module an implementation may use
+more, as \S\,\ref{sec:vra.interprocedural} allows for ranges; that is beyond the guarantee.
+
+\begin{note}
+  The boundary is the module so that changing a function's body cannot change whether code in
+  another module is accepted, with one exception: the footprint.  It lets a caller keep what it
+  knows about \lain{cur.src} across \lain{next(var cur)} when \lain{next} writes only
+  \lain{cur.pos}, so a change that makes a function write a field it did not write before can
+  make a caller in another module refused.
+\end{note}
+
+\section{Ghost code}
+\label{sec:verify.ghost}
+
+\pnum
+Contracts, loop invariants and calls to lemmas (\S\,\ref{sec:fn.contracts}) are \emph{ghost
+code}: they compute nothing at run time, and a program's emitted code is the same as that of the
+program without them.  A \lain{decreasing} measure is likewise a value for the proof only: the
+program's behavior does not depend on it.
+
+\begin{note}
+  The reference implementation checks erasure with \texttt{--check-erasure}, which compares the
+  program's C with that of the program without its contracts, and evaluates every contract on a
+  run with \texttt{--check-contracts}, which names the first that fails.
+\end{note}
+
+\pnum
+The words \lain{requires}, \lain{ensures}, \lain{invariant}, \lain{forall} and \lain{old} are
+not reserved: each has its meaning only in its position, and is an ordinary identifier
+elsewhere.  A fact about one read-only parameter belongs on its type, not in a
+\lain{requires}~(\diagcode{E143}): one fact has one home.
