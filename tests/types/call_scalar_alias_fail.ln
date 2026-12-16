@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// An alias of a number type is not a function: `S(i)` on `type S = u32` crashed the compiler
+// (a segmentation fault). An alias of a struct constructs, as the struct's name does.
+type S = u32
+func g(i u16) S {
+    return S(i)
+}
+func main() i32 {
+    return 0
+}

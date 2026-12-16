@@ -1427,6 +1427,28 @@ static void reject_fixed_string_length_mismatch(Type *from, Type *to,
 // `T*`. So `*p = 1` through a `*u8` compiled and wrote, and a `*u8` passed to a `*var u8`
 // parameter was accepted — every read-only pointer could be laundered into a writable one with
 // no `unsafe` in sight. The distinction is checked here, in the language, as it should have been.
+// ★ A TYPE IS NOT A FUNCTION (the call case of sema_infer_expr). `u32(i)` parsed, its callee a type
+// expression no check judged (E127 reads an identifier), and lowering called the ARGUMENT: `v0()`,
+// C that gcc refuses. `K(i)` on an enum did the same, and `S(i)` on `type S = u32` crashed the
+// compiler.
+static void sema_type_call_refuse(Expr *e, Expr *cx, Decl *cd) {
+    char nm[128] = "this type";
+    if (cd && cd->kind == DECL_TYPE_ALIAS) snprintf(nm, sizeof nm, "this type alias");   // its name is module-qualified here
+    else if (cx->kind == EXPR_IDENTIFIER && cx->as.identifier_expr.id && cx->as.identifier_expr.id->length < 120)
+        snprintf(nm, sizeof nm, "`%.*s`", (int)cx->as.identifier_expr.id->length, cx->as.identifier_expr.id->name);
+    else if (cd && cd->kind == DECL_ENUM && cd->as.enum_decl.type_name && cd->as.enum_decl.type_name->length < 120)
+        snprintf(nm, sizeof nm, "`%.*s`", (int)cd->as.enum_decl.type_name->length, cd->as.enum_decl.type_name->name);
+    else if (cx->kind == EXPR_TYPE && cx->as.type_expr.type_value && cx->as.type_expr.type_value->base_type &&
+             cx->as.type_expr.type_value->base_type->length < 120)
+        snprintf(nm, sizeof nm, "`%.*s`", (int)cx->as.type_expr.type_value->base_type->length,
+                 cx->as.type_expr.type_value->base_type->name);
+    fprintf(stderr, "[E012] Error Ln %li, Col %li: %s is a type, not a function, so it cannot be called. "
+            "Convert a number with `as` (`x as u32`, or `as?`, `as%%` or `as|` where it may not fit); "
+            "name an enum's value by its variant (`K.A`); a struct is built by calling its name.\n",
+            (long)e->line, (long)e->col, nm);
+    diagnostic_show_line(e->line, e->col);
+    exit(1);
+}
 // ★ A VOLATILE PLACE is one reached through a `*volatile T`: `*p`, `p.f`, `(*p).f`, `p.regs[i]`,
 // at any depth. Each read and each write of it is one access the C compiler keeps, in program
 // order: lowering makes it a call to a compiler-provided intrinsic with the row `effects io`
@@ -2814,10 +2836,46 @@ void sema_infer_expr(Expr *e) {
 // ...
 
   case EXPR_CALL: {
+    // ★ A TYPE IS NOT A FUNCTION. `u32(i)` parsed, its callee a type expression no check judged
+    // (E127 reads an identifier), and lowering called the ARGUMENT: `v0()`, C that gcc refuses.
+    // `K(i)` on an enum did the same, and `S(i)` on `type S = u32` crashed the compiler. A struct,
+    // or an alias of one, constructs, as does a union's marker; a generic enum applied to types
+    // (`Option(i32).Some(42)`) is a type, read by the member that follows.
+    { Expr *cx = e->as.call_expr.callee;
+      Decl *cd = cx ? cx->decl : NULL;
+      if (cx && cx->kind == EXPR_IDENTIFIER && cd && (cd->kind == DECL_TYPE_ALIAS || cd->kind == DECL_EXTERN_TYPE))
+          sema_type_call_refuse(e, cx, cd); }
     // ensure callee resolved & infer args
     sema_member_is_callee = true;   // a member callee may be a UFCS function (EXPR_MEMBER)
     sema_infer_expr(e->as.call_expr.callee); // Changed from resolve to infer to handle Shape.Circle
     sema_member_is_callee = false;
+    // After inference a type callee is a type expression. It constructs (a struct, an alias of one,
+    // a variant's payload, a union's marker like `ParseErr(42)`, a generic applied to types),
+    // except a built-in number or bool, `u32(i)`, and a plain enum named whole, `K(i)`: a
+    // variant's payload carries its enum's declaration too, so what tells `K(i)` apart is that
+    // its type IS the enum.
+    { Expr *cx = e->as.call_expr.callee;
+      Decl *cd = cx ? cx->decl : NULL;
+      Type *tv = (cx && cx->kind == EXPR_TYPE) ? cx->as.type_expr.type_value : NULL;
+      if (sema_walk_phase && cx && cx->kind == EXPR_TYPE &&
+          (is_castable_scalar(tv) ||
+           (cd && cd->kind == DECL_ENUM && !cd->as.enum_decl.type_params && tv && tv->base_type &&
+            cd->as.enum_decl.type_name && id_bytes_equal(tv->base_type, cd->as.enum_decl.type_name))))
+          sema_type_call_refuse(e, cx, cd); }
+    // ...nor is a value that is not a function pointer: `x(2)` on an `i32` parameter emitted a call
+    // through the integer. A variable, a parameter or any computed callee must be a `*func(...)`.
+    { Expr *cx = e->as.call_expr.callee;
+      Type *ct = cx ? cx->type : NULL; while (ct && ct->kind == TYPE_COMPTIME) ct = ct->element_type;
+      bool value = cx && ((cx->kind == EXPR_IDENTIFIER && cx->decl && cx->decl->kind == DECL_VARIABLE) ||
+                          (cx->kind != EXPR_IDENTIFIER && cx->kind != EXPR_MEMBER && cx->kind != EXPR_TYPE));
+      if (sema_walk_phase && value && ct && ct->kind != TYPE_FUNC) {
+          char tb[256]; type_describe(ct, tb, sizeof tb);
+          fprintf(stderr, "[E012] Error Ln %li, Col %li: this is a value of type '%s', not a function, so it "
+                  "cannot be called. Only a function, or a value of a function-pointer type `*func(...)`, "
+                  "is called.\n", (long)e->line, (long)e->col, tb);
+          diagnostic_show_line(e->line, e->col);
+          exit(1);
+      } }
 
     // Call THROUGH a function pointer: the callee is a VALUE of TYPE_FUNC (a
     // variable/param/field), not a direct function reference. Check args

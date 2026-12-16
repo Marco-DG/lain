@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// A value that is not a function pointer cannot be called: `x(2)` on an `i32` parameter was
+// accepted and emitted a call through the integer, C that gcc refuses. A `*func(...)` value is
+// called (tests/types has those); an integer is not one.
+func g(x i32) i32 {
+    return x(2)
+}
+func main() i32 {
+    return 0
+}

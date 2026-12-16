@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// An enum is not a function: `K(i)` emitted a call through the argument, C that gcc refuses. A
+// value of K is named by its variant, `K.A`. (A generic enum applied to types, `Option(i32)`, is
+// a type, and its variant follows: `Option(i32).Some(42)`.)
+type K u8 { A, B }
+func g(i u8) K {
+    return K(i)
+}
+func main() i32 {
+    return 0
+}

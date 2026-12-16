@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// A type is not a function. `u32(i)` was accepted: its callee is a type expression, which the
+// undeclared-function check (E127) does not read, and lowering called the ARGUMENT, `v0()`, in C
+// that gcc refuses. A number converts with `as`.
+func g(i usize) u32 {
+    return u32(i)
+}
+func main() i32 {
+    return 0
+}
