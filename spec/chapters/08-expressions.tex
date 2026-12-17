@@ -161,9 +161,10 @@ with \lain{y}, and \lain{w * h <= cap} compares the true product.
 \end{constraint}
 
 \begin{constraint}
-  \lain{==} and \lain{!=} shall not be applied to a struct, an array, an enum
-  (\S\,\ref{sec:types.enum}), an ADT or a union, nor to a slice except against a string literal,
-  which compares bytes and lengths~(\diagcode{E012}).
+  \lain{==} and \lain{!=} shall be applied only to the types that have them
+  (\S\,\ref{sec:types.compat}): not to an enum with fields (\S\,\ref{sec:types.enum}) or a
+  union, nor to a slice except against a string literal, which compares bytes and
+  lengths~(\diagcode{E012}).  A struct compares field by field and an array element by element.
 \end{constraint}
 
 \section{Logical operators}

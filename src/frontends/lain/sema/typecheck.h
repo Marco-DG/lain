@@ -2029,6 +2029,100 @@ static Type *lookup_struct_field_type(Id *struct_name, Id *field) {
 
 /* Unwrap wrapper types to get the underlying type (struct/array/slice) */
 static Type *resolve_type_alias(Type *t);
+static Type *sema_unwrap_type(Type *t);
+// ★ `==` ON A STRUCT, AN ARRAY, A PLAIN ENUM (eq1). They were E012 ("Implement an 'equals'
+// method"), so comparing two points was a helper per type. Two values compare equal when every
+// field (every element) does: integers, bools and plain enums by value, floats as floats (a NaN
+// field is unequal to itself, -0.0 equals 0.0), raw pointers by address, structs field by field.
+// An array compares element by element when its elements are integers or bools (equal exactly
+// when their bytes are, so one comparison of the bytes does it). A plain enum compares by tag. Not defined: a
+// slice (its elements or its view? `s == "lit"` is the one slice comparison), an enum with
+// fields and a union (matched with `case`), a vector (its `==` is a lane mask), an array of floats,
+// pointers, enums or structs. The answer names the field that has none.
+static Decl *sema_eq_decl(Type *t) {
+    if (!t || t->kind != TYPE_SIMPLE || !t->base_type) return NULL;
+    char b[256]; int l = t->base_type->length < 255 ? (int)t->base_type->length : 255;
+    memcpy(b, t->base_type->name, (size_t)l); b[l] = 0;
+    Symbol *s = sema_lookup(b);
+    return s ? s->decl : NULL;
+}
+static bool sema_eq_plain_enum(Decl *d) {
+    if (!d || d->kind != DECL_ENUM || d->as.enum_decl.is_union || d->as.enum_decl.type_params) return false;
+    for (Variant *v = d->as.enum_decl.variants; v; v = v->next) if (v->fields) return false;
+    return true;
+}
+static const char *sema_eq_why_not(Type *t, char *path, size_t pn, int depth) {
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    Type *u = t ? sema_unwrap_type(t) : NULL;
+    if (u) t = u;
+    if (!t || depth > 32) return "its type is not known here";
+    if (is_integer_type(t) || is_bool_type(t) || is_float_type(t) || t->kind == TYPE_POINTER) return NULL;
+    if (t->kind == TYPE_SLICE || (t->kind == TYPE_ARRAY && t->array_len < 0))
+        return "a slice, which has no `==`: compare it with a string literal, or element by element";
+    if (t->kind == TYPE_ARRAY) {
+        Type *el = t->element_type; while (el && el->kind == TYPE_COMPTIME) el = el->element_type;
+        Type *ue = el ? sema_unwrap_type(el) : NULL; if (ue) el = ue;
+        if (el && (is_integer_type(el) || is_bool_type(el))) return NULL;
+        return "an array whose elements are not integers or bools: compare the elements";
+    }
+    if (t->kind == TYPE_VECTOR) return "a vector, whose `==` is a mask of lanes, not one answer";
+    Decl *d = sema_eq_decl(t);
+    if (sema_eq_plain_enum(d)) return NULL;
+    if (d && d->kind == DECL_ENUM)
+        return d->as.enum_decl.is_union ? "a union: test it (`if x`) or match it with `case`"
+                                        : "an enum with fields: match it with `case`";
+    if (d && d->kind == DECL_STRUCT && !d->as.struct_decl.type_params) {
+        for (DeclList *f = d->as.struct_decl.fields; f; f = f->next) {
+            if (!f->decl || f->decl->kind != DECL_VARIABLE) continue;
+            const char *w = sema_eq_why_not(f->decl->as.variable_decl.type, path, pn, depth + 1);
+            if (w) {
+                Id *fn = f->decl->as.variable_decl.name;
+                char tmp[256]; snprintf(tmp, sizeof tmp, "%.*s%s%s", fn ? (int)fn->length : 1, fn ? fn->name : "?",
+                                        path[0] ? "." : "", path);
+                snprintf(path, pn, "%s", tmp);
+                return w;
+            }
+        }
+        return NULL;
+    }
+    return "a type with no `==`";
+}
+// Is `L op R` an `==`/`!=` on two values of one struct, array or plain enum type that has one?
+// Refuses (E012) when the type is such an aggregate and has none, naming why.
+static bool sema_agg_eq(Expr *e) {
+    TokenKind op = e->as.binary_expr.op;
+    if (op != TOKEN_EQUAL_EQUAL && op != TOKEN_BANG_EQUAL) return false;
+    Expr *L = e->as.binary_expr.left, *R = e->as.binary_expr.right;
+    if (!L || !R || L->kind == EXPR_STRING || R->kind == EXPR_STRING) return false;
+    Type *lt = L->type, *rt = R->type;
+    while (lt && lt->kind == TYPE_COMPTIME) lt = lt->element_type;
+    while (rt && rt->kind == TYPE_COMPTIME) rt = rt->element_type;
+    Type *ul = lt ? sema_unwrap_type(lt) : NULL;
+    Decl *d = sema_eq_decl(ul ? ul : lt);
+    bool agg = (ul && ul->kind == TYPE_ARRAY && ul->array_len >= 0) ||
+               (d && d->kind == DECL_STRUCT) || (d && d->kind == DECL_ENUM && !d->as.enum_decl.is_union);
+    if (!agg) return false;
+    char tb[128]; type_describe(lt, tb, sizeof tb);
+    char path[256]; path[0] = 0;
+    const char *why = sema_eq_why_not(lt, path, sizeof path, 0);
+    if (why) {
+        if (path[0])
+            fprintf(stderr, "[E012] Error Ln %li, Col %li: '%s' has no `%s`: its field '%s' is %s.\n",
+                    (long)e->line, (long)e->col, tb, op == TOKEN_EQUAL_EQUAL ? "==" : "!=", path, why);
+        else
+            fprintf(stderr, "[E012] Error Ln %li, Col %li: '%s' has no `%s`: it is %s.\n",
+                    (long)e->line, (long)e->col, tb, op == TOKEN_EQUAL_EQUAL ? "==" : "!=", why);
+        diagnostic_show_line(e->line, e->col); exit(1);
+    }
+    char rb[128]; type_describe(rt, rb, sizeof rb);
+    if (!rt || strcmp(tb, rb) != 0) {
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: `%s` compares two values of one type; these are '%s' "
+                "and '%s'.\n", (long)e->line, (long)e->col, op == TOKEN_EQUAL_EQUAL ? "==" : "!=", tb, rb);
+        diagnostic_show_line(e->line, e->col); exit(1);
+    }
+    return true;
+}
+
 static Type *sema_unwrap_type(Type *t) {
     while (t) {
         // With the new OwnershipMode system, we only unwrap pointer/comptime
@@ -3660,7 +3754,10 @@ void sema_infer_expr(Expr *e) {
 
 
 
-    // Struct equality check: == and != on struct/enum types is a compile error (§8.8)
+    // `==` / `!=` on a struct, an array or a plain enum (eq1): defined where every field is
+    // comparable, refused with the field that is not; the result is a bool.
+    if (sema_agg_eq(e)) { e->type = get_builtin_bool_type(); break; }
+    // A union is not compared (below), and is told how to ask what it holds.
     {
         TokenKind op = e->as.binary_expr.op;
         if (op == TOKEN_EQUAL_EQUAL || op == TOKEN_BANG_EQUAL) {

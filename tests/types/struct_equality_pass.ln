@@ -1,0 +1,45 @@
+// spec: §7 — `==` and `!=` on a struct (field by field, nested, a float field as IEEE compares,
+// an array field element by element, a pointer field by address), on an array of integers, and
+// on a plain enum. A value that is not a place (a call's result) is compared once. All were E012.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Kind { Ident, Number, Punct }
+
+type Pos {
+    line u32
+    col u16
+}
+
+type Tok {
+    kind Kind
+    at Pos
+    w f64
+    tag u8[3]
+    src *u8
+}
+
+func mk(k Kind, l u32, w f64, t u8, p *u8) Tok {
+    return Tok(k, Pos(l, 7), w, [1, 2, t], p)
+}
+
+func main() i32 effects io {
+    var g u8 = 0
+    var h u8 = 0
+    a = mk(Kind.Number, 3, 1.5, 9, &g)
+    b = mk(Kind.Number, 3, 1.5, 9, &g)
+    c = mk(Kind.Number, 3, 1.5, 8, &g)
+    d = mk(Kind.Ident, 3, 1.5, 9, &g)
+    var zero f64 = 0.0
+    nan = zero / zero
+    e = mk(Kind.Number, 3, nan, 9, &g)
+    f = mk(Kind.Number, 3, 1.5, 9, &h)
+    libc_printf("%d %d %d %d %d\n", (a == b) as i32, (a != b) as i32, (a == c) as i32, (a == d) as i32,
+                (e == e) as i32)
+    libc_printf("%d %d %d\n", (mk(Kind.Punct, 1, 0.0, 0, &g) == mk(Kind.Punct, 1, -0.0, 0, &g)) as i32,
+                (a.at == Pos(3, 7)) as i32, (a == f) as i32)
+    x u32[4] = [1, 2, 3, 4]
+    y u32[4] = [1, 2, 3, 4]
+    z u32[4] = [1, 2, 3, 5]
+    libc_printf("%d %d %d\n", (x == y) as i32, (x == z) as i32, (a.kind == Kind.Number) as i32)
+    return 0
+}

@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: 'Rec' has no `==`: its field 'name' is a slice
+// spec: §7 — a struct with a slice field has no `==`: which would it compare, the bytes or the
+// view? The message names the field.
+type Rec {
+    id u32
+    name u8[]
+}
+
+func same(a Rec, b Rec) bool {
+    return a == b
+}
+
+func main() i32 { return 0 }

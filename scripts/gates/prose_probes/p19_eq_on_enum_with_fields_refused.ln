@@ -1,0 +1,10 @@
+// CLAIM: spec 08 constraint — `==` and `!=` shall not be applied to an enum with fields; use `case`.
+// EXPECT: [E012]
+type K {
+    A { x i32 }
+    B { y i32 }
+}
+func f(a K, b K) bool {
+    return a == b
+}
+func main() i32 { return 0 }

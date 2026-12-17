@@ -1,0 +1,10 @@
+// CLAIM: spec 08 constraint — A struct compares field by field and an array element by element.
+// EXPECT: COMPILES
+type P {
+    x i32
+    k u8[4]
+}
+func f(a P, b P) bool {
+    return a == b and a.k != b.k
+}
+func main() i32 { return 0 }

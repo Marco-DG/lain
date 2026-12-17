@@ -479,6 +479,10 @@ type Point {
 }
 ```
 
+Two values of one struct type compare with `==` and `!=`, field by field (a float field as IEEE
+754 compares it, an array field element by element); a struct with a slice, a union or an enum
+with fields among its fields has no `==` (`[E012]`, naming the field). A plain enum compares too.
+
 A struct is built positionally, by field name (`Point(y: 20, x: 10)`, any order, every field
 named once), or declared and filled field by field. Reading a field uses the same dotted name, and assigning a struct **copies** it, so writing through the copy leaves the
 original alone (for non-linear structs):
@@ -501,6 +505,7 @@ func main() i32 {
     p2.x = 30
     if p.x != 10 { return 1 } // p is untouched
 
+    if p2 == p { return 2 }   // structs compare field by field
     var q Point               // declared, then filled field by field
     q.x = 10
     q.y = 20

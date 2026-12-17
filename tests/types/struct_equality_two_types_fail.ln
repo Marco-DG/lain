@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// spec: §7 — `==` compares two values of one type.
+type A {
+    x u32
+}
+type B {
+    x u32
+}
+
+func main() i32 {
+    if A(1) == B(1) { return 1 }
+    return 0
+}

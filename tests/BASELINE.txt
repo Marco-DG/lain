@@ -3536,6 +3536,17 @@ at=nonnull 2
 at=pure 2
 ty=Lexer struct
 ty=Slice_u8 scalar
+### tests/types/struct_equality_pass.ln
+rc=0
+out=1 0 0 0 0
+out=1 1 0
+out=1 0 1
+at=pure 2
+ty=Kind scalar
+ty=Pos struct
+ty=Slice_u32 scalar
+ty=Slice_u8 scalar
+ty=Tok struct
 ### tests/types/struct_ordered_pass.ln
 rc=0
 out=

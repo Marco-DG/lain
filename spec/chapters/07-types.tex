@@ -1036,9 +1036,14 @@ named the same way, \lain{Shape.Rect(h: 2, w: 3)}.
   field is \illformed{}.
 \end{constraint}
 
+\pnum
+\lain{==} and \lain{!=} compare two values of one struct type field by field: they are equal
+when every field is (\S\,\ref{sec:types.compat}).
+
 \begin{constraint}
-  Using \lain{==} or \lain{!=} on a struct type is \illformed{}.
-  Field-by-field comparison must be performed explicitly.
+  \lain{==} or \lain{!=} on a struct type with a field that has none (a slice, an enum with
+  fields, a union, a vector, or an array whose elements are not integers or bools, at any
+  depth) is \illformed{}~(\diagcode{E012}).
 \end{constraint}
 
 \subsection{Field invariants}
@@ -1527,8 +1532,13 @@ if:
 \pnum
 The operators \lain{==} and \lain{!=} are defined for:
 \begin{itemize}
-  \item primitive numeric types;
+  \item primitive numeric types (a float as IEEE 754 compares it: a NaN is unequal to itself);
   \item \lain{bool};
-  \item pointer types.
+  \item pointer types, by address;
+  \item an enum whose variants have no fields;
+  \item an array whose elements are integers or \lain{bool}s, element by element;
+  \item a struct whose every field has them, field by field.
 \end{itemize}
-They are not defined for struct types, array types, or enum types.
+They are not defined for a slice (except against a string literal, \S\,\ref{sec:expr.compare}),
+an enum with fields, a union, or a vector, whose \lain{==} is a mask of lanes
+(\S\,\ref{sec:types.vector}).  Both operands have the same type.

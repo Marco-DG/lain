@@ -2397,6 +2397,46 @@ static IrType *ir_struct_of(IrType *t) {
     return t;
 }
 
+static IrValue *ir_lower_addr(LowerCtx *c, Expr *e);
+// `a == b` on a struct or an array (eq1, sema_agg_eq decided it is defined). Each operand is
+// evaluated once, to an address (a place is addressed, any other value stored in a temporary),
+// then compared field by field: a struct's fields recursively, an array's elements as one
+// comparison of their bytes (IR_SEQ_EQ; sema allowed only elements whose bytes are their value),
+// a scalar with ICMP. The answers are joined with AND (no branch: every read is in bounds).
+static IrValue *ir_eq_place(LowerCtx *c, Expr *x, IrType *t) {
+    bool addressable = x->kind==EXPR_IDENTIFIER || x->kind==EXPR_MEMBER || x->kind==EXPR_INDEX || x->kind==EXPR_DEREF;
+    if (t->kind == IRT_ARRAY) return ir_lower_expr(c, x);      // an array value is its base
+    if (addressable) return ir_lower_addr(c, x);
+    IrValue *v = ir_lower_expr(c, x);
+    IrValue *slot = ir_alloca(c->f, c->cur, t);
+    ir_store(c->f, c->cur, slot, v);
+    return slot;
+}
+static IrValue *ir_eq_at(LowerCtx *c, IrValue *pa, IrValue *pb, IrType *t, int depth) {
+    IrType *bt = ir_type_bool(c->a);
+    if (t->kind == IRT_STRUCT && depth < 32) {
+        IrValue *acc = NULL;
+        for (int k = 0; k < t->n_fields; k++) {
+            IrType *ft = t->fields[k];
+            IrValue *fa = ir_field_ptr(c->f, c->cur, pa, k, ft), *fb = ir_field_ptr(c->f, c->cur, pb, k, ft);
+            IrValue *eq = ir_eq_at(c, fa, fb, ft, depth + 1);
+            acc = acc ? ir_binop(c->f, c->cur, IR_AND, acc, eq, bt) : eq;
+        }
+        return acc ? acc : ir_const_int(c->f, c->cur, 1, bt);   // no fields: equal
+    }
+    if (t->kind == IRT_ARRAY) {
+        IrType *u64 = ir_type_int(c->a, 64, false);
+        IrValue *z = ir_const_int(c->f, c->cur, 0, u64), *n = ir_const_int(c->f, c->cur, t->array_len, u64);
+        IrValue *sa = ir_make_slice(c->f, c->cur, ir_elem_ptr(c->f, c->cur, pa, z, t->elem), n, t->elem);
+        IrValue *sb = ir_make_slice(c->f, c->cur, ir_elem_ptr(c->f, c->cur, pb, z, t->elem), n, t->elem);
+        return ir_seq_eq(c->f, c->cur, sa, sb, bt);
+    }
+    IrValue *va = ir_load(c->f, c->cur, pa, t), *vb = ir_load(c->f, c->cur, pb, t);
+    if (t->kind == IRT_SUM)                           // a plain enum: its tag is its value
+        return ir_icmp(c->f, c->cur, IR_CMP_EQ, ir_sum_tag(c->f, c->cur, va), ir_sum_tag(c->f, c->cur, vb));
+    return ir_icmp(c->f, c->cur, IR_CMP_EQ, va, vb);
+}
+
 static IrValue *ir_lower_addr(LowerCtx *c, Expr *e) {
     if (e->kind == EXPR_IDENTIFIER) {
         IrLocal *l = ir_env_find(c, e->as.identifier_expr.id);
@@ -3481,6 +3521,23 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             // lane type, a pointer broadcast into every lane. Built lane by lane instead.
             IrType *lvt = L->type ? ir_lower_type(c, L->type) : NULL;
             IrType *rvt = R->type ? ir_lower_type(c, R->type) : NULL;
+            if ((e->as.binary_expr.op == TOKEN_EQUAL_EQUAL || e->as.binary_expr.op == TOKEN_BANG_EQUAL) &&
+                lvt && (lvt->kind == IRT_STRUCT || lvt->kind == IRT_ARRAY) &&
+                L->kind != EXPR_STRING && R->kind != EXPR_STRING) {             // eq1
+                IrValue *pa = ir_eq_place(c, L, lvt), *pb = ir_eq_place(c, R, lvt);
+                IrValue *eq = ir_eq_at(c, pa, pb, lvt, 0);
+                if (e->as.binary_expr.op == TOKEN_BANG_EQUAL)
+                    eq = ir_icmp(c->f, c->cur, IR_CMP_EQ, eq, ir_const_int(c->f, c->cur, 0, ir_type_bool(c->a)));
+                return eq;
+            }
+            // A plain enum (sema_agg_eq refused every other sum) compares by tag: a sum value is
+            // not an integer to the interpreter, and the tag is what the program wrote.
+            if ((e->as.binary_expr.op == TOKEN_EQUAL_EQUAL || e->as.binary_expr.op == TOKEN_BANG_EQUAL) &&
+                lvt && lvt->kind == IRT_SUM && rvt && rvt->kind == IRT_SUM) {
+                IrValue *tx = ir_sum_tag(c->f, c->cur, ir_lower_expr(c, L));
+                IrValue *ty2 = ir_sum_tag(c->f, c->cur, ir_lower_expr(c, R));
+                return ir_icmp(c->f, c->cur, e->as.binary_expr.op == TOKEN_EQUAL_EQUAL ? IR_CMP_EQ : IR_CMP_NE, tx, ty2);
+            }
             IrValue *x = (L->kind==EXPR_ARRAY_LITERAL && rvt && rvt->kind==IRT_VECTOR)
                        ? ir_lower_vec_literal(c, L, rvt) : NULL;
             if (!x) x = ir_lower_expr(c, L);

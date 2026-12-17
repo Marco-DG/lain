@@ -757,9 +757,10 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
         // Two slices are equal iff same length and same bytes. `memcmp` is the C spelling of
         // the primitive; the length test comes first so a zero-length compare never reads.
         case IR_SEQ_EQ:
-            fprintf(o, "  v%d = (v%d.len == v%d.len && __builtin_memcmp(v%d.data, v%d.data, v%d.len) == 0);\n",
+            fprintf(o, "  v%d = (v%d.len == v%d.len && __builtin_memcmp(v%d.data, v%d.data, "
+                       "(size_t)v%d.len * sizeof *v%d.data) == 0);\n",
                     i->result->id, i->operands[0]->id, i->operands[1]->id,
-                    i->operands[0]->id, i->operands[1]->id, i->operands[0]->id);
+                    i->operands[0]->id, i->operands[1]->id, i->operands[0]->id, i->operands[0]->id);
             break;
         case IR_STRUCT_NEW: {
             { IrStructLayout PL = ir_struct_layout(i->result->type);

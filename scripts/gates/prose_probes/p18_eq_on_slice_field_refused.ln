@@ -1,0 +1,10 @@
+// CLAIM: spec 08 constraint — `==` and `!=` shall be applied only to the types that have them: not to a slice except against a string literal.
+// EXPECT: [E012]
+type Rec {
+    id u32
+    name u8[]
+}
+func f(a Rec, b Rec) bool {
+    return a == b
+}
+func main() i32 { return 0 }
