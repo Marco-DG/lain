@@ -1197,12 +1197,18 @@ void sema_resolve_stmt(Stmt *s) {
     Expr *cond = s->as.if_stmt.cond;
     sema_resolve_expr(cond);
     sema_infer_expr(cond);
-    // 2) Recurse into the "then" branch (block-scoped)
+    // 2) Recurse into the "then" branch (block-scoped). It narrows as the walk does, because a
+    //    binding's type is inferred here: `p = x` inside `if x` is x's value (nr1).
+    NarrowEntry *rs_old_narrows = sema_narrows;
+    sema_push_narrows(cond, false);
+    Expr *rs_nv = sema_is_narrowed(cond) ? cond : NULL;
     sema_push_scope();
     for (StmtList *b = s->as.if_stmt.then_body; b; b = b->next) {
+      sema_narrow_end_at(b->stmt, rs_nv);
       sema_resolve_stmt(b->stmt);
     }
     sema_pop_scope();
+    sema_narrows = rs_old_narrows;
     // 3) If there's an "else" branch, recurse into it as well (block-scoped)
     sema_push_scope();
     for (StmtList *b = s->as.if_stmt.else_branch; b; b = b->next) {

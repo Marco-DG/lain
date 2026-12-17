@@ -1,0 +1,14 @@
+// EXPECT: [E063]
+// spec: §7 — the `else:` arm of a case narrows as `if` does, up to a write: after `r = none`
+// the arm's `return r` as a `*u8` may be a marker.
+func pick(b *u8 | none, d *u8) *u8 {
+    var r *u8 | none = b
+    case r {
+        none: return d
+        else:
+            r = none
+            return r
+    }
+}
+
+func main() i32 { return 0 }

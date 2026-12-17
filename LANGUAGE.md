@@ -3958,7 +3958,8 @@ func first(x *u8 | none) *u8 {
 ```
 
 Two tests rule the markers out. `if x` is true exactly when `x` holds a value, and inside that
-branch `x` *is* the value:
+branch `x` *is* the value, up to a statement that may write `x` (an assignment to it, or a
+`var x` or `&x`): from there on it is the union again.
 
 ```lain
 // VERIFY: exit 0

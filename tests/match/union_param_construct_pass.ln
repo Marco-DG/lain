@@ -1,0 +1,18 @@
+// spec: §7 — a value converts to a union "passed to a parameter of it": a direct call too. It
+// was E012 ("cannot implicitly convert '*u8' to '*u8 | none'") for a direct call; only a call
+// through a function pointer constructed the union.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func pick(a *u8, b *u8 | none) *u8 {
+    if b { return b }
+    return a
+}
+
+func main() i32 effects io {
+    var x u8 = 5
+    var y u8 = 9
+    p = pick(&x, &y)
+    q = pick(&x, none)
+    unsafe { libc_printf("%d %d\n", *p as i32, *q as i32) }
+    return 0
+}

@@ -1321,6 +1321,10 @@ excluded every marker.  Two tests do so:
         \lain{else:} arm, which matches the value.  Inside the \lain{else:} arm, \lain{u} has
         the value type.
 \end{itemize}
+Either test applies to a local variable or a parameter \lain{u}, and it holds up to the first
+statement of the branch or arm that may write \lain{u}: one that assigns it, or takes
+\lain{var u} or \lain{\&u}, at any depth inside it.  From that statement on, \lain{u} has the
+union type again.
 The operators of \S\,\ref{sec:expr.handle} (\lain{else} and \lain{try}) are the third way to
 reach the value: each says what happens on a marker, and yields the value.
 

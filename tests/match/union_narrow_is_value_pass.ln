@@ -1,0 +1,37 @@
+// spec: §7 — inside `if x`, x has the value type: a dereference, a binding with an inferred
+// type, and a field read through it see the pointer, not the union. `*x` was E012 ("its operand
+// is '*u8 | none'") and `p = x` kept the union.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type P {
+    a i32
+    b i32
+}
+
+func some(p *u8) *u8 | none { return p }
+func some_p(p *P) *P | none { return p }
+
+func first(x *u8 | none) u8 {
+    if x { unsafe { return *x } }
+    return 0
+}
+
+func second(x *u8 | none) u8 {
+    if x {
+        p = x
+        unsafe { return *p }
+    }
+    return 0
+}
+
+func field(x *P | none) i32 {
+    if x { unsafe { return x.b } }
+    return -1
+}
+
+func main() i32 effects io {
+    var y u8 = 7
+    var s = P(1, 5)
+    libc_printf("%d %d %d %d\n", first(some(&y)) as i32, second(some(&y)) as i32, field(some_p(&s)), first(none) as i32)
+    return 0
+}

@@ -1,0 +1,35 @@
+// spec: §7 — a write ends a narrowing, and a read after it is the variable. `if r { r = none;
+// return r }` returned the union PRESENT (the payload taken at the branch's entry, re-wrapped);
+// it is none. A loop that writes r is wholly past the narrowing, so no later trip reads a stale
+// payload; and before the write r is its value (`*r` reads it).
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func some(p *u8) *u8 | none { return p }
+
+func cleared(b *u8 | none) *u8 | none {
+    var r *u8 | none = b
+    if r {
+        r = none
+        return r
+    }
+    return b
+}
+
+func first_then_clear(b *u8 | none) u8 {
+    var r *u8 | none = b
+    if r {
+        var v u8 = 0
+        unsafe { v = *r }
+        r = none
+        if r { return 99 }
+        return v
+    }
+    return 0
+}
+
+func main() i32 effects io {
+    var y u8 = 9
+    if cleared(some(&y)) { libc_printf("present\n") } else { libc_printf("none\n") }
+    libc_printf("%d\n", first_then_clear(some(&y)) as i32)
+    return 0
+}

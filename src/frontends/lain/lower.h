@@ -1052,6 +1052,7 @@ static IrValue *ir_coerce_repr(LowerCtx *c, IrValue *v, IrType *want, Expr *src)
 
 static void ir_lower_flush_defers(LowerCtx *c);   // fwd (try/else propagate through it)
 static void     ir_lower_stmts(LowerCtx *c, StmtList *body);
+static void     ir_lower_narrowed(LowerCtx *c, StmtList *body, Id *id, IrLocal *orig);
 
 // map an AST comparison token to an IrCmp given signedness. false ⇒ not a comparison.
 static bool ir_tok_cmp(TokenKind op, bool sgn, IrCmp *out) {
@@ -3104,7 +3105,8 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 // The `else` arm narrows as the statement's does (I.129): when exactly one variant
                 // is left and it carries a payload, the scrutinee here is that payload.
                 IrLocal *esaved = c->locals;
-                if (sumty && val && val->kind==EXPR_IDENTIFIER && sumty->n_fields <= 64) {
+                if (sumty && val && nr_narrowable(val) && sumty->n_fields <= 64 &&
+                    !nr_expr_writes(elsec->body, val->as.identifier_expr.id)) {   // nr1
                     int rem = -1, nrem = 0;
                     for (int q=0; q<sumty->n_fields; q++)
                         if (!((matched >> q) & 1u)) { rem = q; nrem++; }
@@ -4849,8 +4851,10 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             // duration of the then-branch is what the front end's flow-narrowing means, said
             // in the IR: the env is a prepend-only list, so restoring the head unbinds it.
             IrLocal *saved = c->locals;
+            Id *nid = NULL; IrLocal *norig = NULL;      // the narrowed name and its own binding (nr1)
             { Expr *cx = s->as.if_stmt.cond;
-              if (cx && cx->kind==EXPR_IDENTIFIER) {
+              if (cx && nr_narrowable(cx)) {
+                  nid = cx->as.identifier_expr.id; norig = ir_env_find(c, nid);
                   // ★ THE VALUE, NOT ITS CELL (I.163). This read the local's SLOT, a pointer to
                   // the sum, so for a local nothing was rebound: invisible on a niche union, whose
                   // payload has the union's own C type, and wrong on a tagged one: `r i32 | Err(code
@@ -4871,8 +4875,10 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                            memcmp(cv->type->field_names[0]->name, "__payload", 9) == 0)
                       ir_env_add(c, cx->as.identifier_expr.id, NULL,
                                  ir_sum_optional_payload(c, cv, 0));
+                  else nid = NULL;
               } }
-            ir_lower_stmts(c, s->as.if_stmt.then_body);
+            if (nid && c->locals != saved) ir_lower_narrowed(c, s->as.if_stmt.then_body, nid, norig);
+            else ir_lower_stmts(c, s->as.if_stmt.then_body);
             c->locals = saved;
             if (!ir_is_set_term(c->cur)) ir_set_br(c->cur, jb);
             if (s->as.if_stmt.else_branch) {
@@ -5193,7 +5199,8 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 // the other side: exclusion is narrowing too. Only when exactly ONE variant is
                 // left and it carries a payload; anything else is still the sum.
                 IrLocal *esaved = c->locals;
-                if (sumty && val && val->kind==EXPR_IDENTIFIER && sumty->n_fields <= 64) {
+                IrLocal *eorig = (val && nr_narrowable(val)) ? ir_env_find(c, val->as.identifier_expr.id) : NULL;
+                if (sumty && val && nr_narrowable(val) && sumty->n_fields <= 64) {
                     int rem = -1, nrem = 0;
                     for (int q=0; q<sumty->n_fields; q++)
                         if (!((matched >> q) & 1u)) { rem = q; nrem++; }
@@ -5201,7 +5208,8 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                         ir_env_add(c, val->as.identifier_expr.id, NULL,
                                    ir_sum_optional_payload(c, v, rem));
                 }
-                ir_lower_stmts(c, elsec->body);
+                if (c->locals != esaved) ir_lower_narrowed(c, elsec->body, val->as.identifier_expr.id, eorig);
+                else ir_lower_stmts(c, elsec->body);
                 c->locals = esaved;
             }
             if (!ir_is_set_term(c->cur)) ir_set_br(c->cur, join);
@@ -5299,6 +5307,23 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
 static void ir_lower_stmts(LowerCtx *c, StmtList *body) {
     int mark = c->ndefers;
     for (StmtList *b = body; b && !ir_is_set_term(c->cur); b = b->next) ir_lower_stmt(c, b->stmt);
+    if (c->ndefers > mark && !ir_is_set_term(c->cur)) ir_lower_replay_defers(c, mark);
+    if (c->ndefers > mark) c->ndefers = mark;
+}
+// A narrowed body (nr1): `id` is bound to its payload from the entry, and from the first statement
+// that may write it (nr_stmt_writes, the front end's predicate) to its own binding `orig` again, so
+// a read after the write reads the variable, not the payload taken at the entry.
+static void ir_lower_narrowed(LowerCtx *c, StmtList *body, Id *id, IrLocal *orig) {
+    int mark = c->ndefers;
+    bool ended = !id || !orig;
+    for (StmtList *b = body; b && !ir_is_set_term(c->cur); b = b->next) {
+        if (!ended && nr_stmt_writes(b->stmt, id)) {
+            IrLocal *l = arena_push_aligned(c->a, IrLocal);
+            *l = *orig; l->next = c->locals; c->locals = l;
+            ended = true;
+        }
+        ir_lower_stmt(c, b->stmt);
+    }
     if (c->ndefers > mark && !ir_is_set_term(c->cur)) ir_lower_replay_defers(c, mark);
     if (c->ndefers > mark) c->ndefers = mark;
 }

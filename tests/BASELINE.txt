@@ -1121,10 +1121,33 @@ out=a=some
 at=pure 2
 ty=Slice_u8 scalar
 ty=__U_ptr_u8_none scalar
+### tests/match/union_narrow_is_value_pass.ln
+rc=0
+out=7 7 5 0
+at=const 6
+at=pure 4
+ty=P struct
+ty=Slice_u8 scalar
+ty=__U_ptr_P_none scalar
+ty=__U_ptr_u8_none scalar
+### tests/match/union_narrow_write_pass.ln
+rc=0
+out=none
+out=9
+at=const 4
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
 ### tests/match/union_optionality_unify_pass.ln
 rc=0
 out=take(a)=1 take(b)=0 (want 1 0)
 at=const 2
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+### tests/match/union_param_construct_pass.ln
+rc=0
+out=9 5
 at=pure 2
 ty=Slice_u8 scalar
 ty=__U_ptr_u8_none scalar

@@ -2608,6 +2608,15 @@ void sema_infer_expr(Expr *e) {
             exit(1);
         }
     }
+    // ★ A NARROWED UNION IS ITS VALUE (spec 7: "inside its true branch, u has the value type").
+    // Only a conversion read the payload before (check_conversion), so `*x`, `x.f` and `p = x` saw
+    // the union inside `if x`. Lowering binds x to the payload there already (STMT_IF, I.163); the
+    // type now says the same. A write in the branch ends it (nr1, sema_narrow_end_at).
+    if (sema_is_narrowed(e)) {
+        Type *ut = e->type; while (ut && ut->kind == TYPE_COMPTIME) ut = ut->element_type;
+        Type *pt = union_payload_type(ut);
+        if (pt) e->type = pt;
+    }
     // Keystone rung 1: a use of a variable/param whose declared constraints have a
     // CONSTANT bound (`x i32 < 9`, `>= 0 and <= 100`) carries that interval on its
     // type, so a boundary proves `x <: Digit` by subsumption. Relational bounds
@@ -3194,7 +3203,10 @@ void sema_infer_expr(Expr *e) {
                 Expr *parg = NULL;
                 int a_idx = 0;
                 for (ExprList *a = e->as.call_expr.args; a; a = a->next) {
-                    if (a_idx == param_idx) { parg = a->expr; break; }
+                    // ★ A VALUE PASSED TO A UNION PARAMETER CONVERTS (spec 7: "passed to a parameter
+                    // of it"). Only a call through a pointer constructed the union; a direct call
+                    // refused `pick(&x, &y)` for `b *u8 | none` with E012 (nr1).
+                    if (a_idx == param_idx) { if (ptype) sema_union_coerce(&a->expr, ptype); parg = a->expr; break; }
                     a_idx++;
                 }
                 if (parg && ptype) {
@@ -4260,9 +4272,12 @@ void sema_infer_expr(Expr *e) {
     for (ExprMatchCase *c = e->as.match_expr.cases; c; c = c->next) {
         sema_push_scope();
         NarrowEntry *old_narrows = sema_narrows;
-        if (else_narrows && c->patterns == NULL) {
+        Expr *mv = e->as.match_expr.value;
+        if (else_narrows && c->patterns == NULL &&
+            (mv->kind != EXPR_IDENTIFIER ||
+             (nr_narrowable(mv) && !nr_expr_writes(c->body, mv->as.identifier_expr.id)))) {   // nr1
             NarrowEntry *ne = arena_push_aligned(sema_arena, NarrowEntry);
-            ne->var = e->as.match_expr.value; ne->next = sema_narrows; sema_narrows = ne;
+            ne->var = mv; ne->kill = false; ne->next = sema_narrows; sema_narrows = ne;
         }
         for (ExprList *p = c->patterns; p; p = p->next) {
             sema_infer_expr(p->expr);

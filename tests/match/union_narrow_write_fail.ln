@@ -1,0 +1,16 @@
+// EXPECT: [E063]
+// spec: §7 — a write ends a narrowing. Inside `if r`, `r = some(z)` makes r a union again, so
+// `return r` as a `*u8` may be a marker. This compiled and returned the payload taken where the
+// branch was entered: 9, not the 4 that r held.
+func some(p *u8) *u8 | none { return p }
+
+func other(b *u8 | none, z *u8) *u8 {
+    var r *u8 | none = b
+    if r {
+        r = some(z)
+        return r
+    }
+    return z
+}
+
+func main() i32 { return 0 }

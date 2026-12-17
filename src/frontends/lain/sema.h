@@ -75,7 +75,15 @@ static void sema_push_in_guards(Expr *cond);
 // the branch, so ?T narrows to T there (deref/pass/return-safe). Mirrors the
 // in-guard mechanism — a scoped stack of variables proven present. Declared here
 // (before the sub-header includes) so check_conversion in typecheck.h can query it.
-typedef struct NarrowEntry { Expr *var; struct NarrowEntry *next; } NarrowEntry;
+// `kill`: the narrowing of `var` has ENDED here (a statement of the narrowed body writes it, nr1).
+// The first entry naming a variable decides: a narrowing pushed later (a new `if r`) is in front.
+typedef struct NarrowEntry { Expr *var; bool kill; struct NarrowEntry *next; } NarrowEntry;
+// nr1's write predicate and narrowing end, defined below by nn_is_union_var: resolve.h and
+// typecheck.h, included before it, read them.
+static bool nr_expr_writes(Expr *e, Id *v);
+static bool nr_stmt_writes(Stmt *s, Id *v);
+static bool nr_narrowable(Expr *e);
+static void sema_narrow_end_at(Stmt *s, Expr *var);
 static NarrowEntry *sema_narrows = NULL;
 static void sema_push_narrows(Expr *cond, bool negated);
 static bool sema_is_narrowed(Expr *e);
@@ -1639,6 +1647,115 @@ static Expr *synth_measure_from_cond(Expr *cond, isize line, isize col) {
 │ In-guard table: function definitions (type + global declared before includes)│
 ╚─────────────────────────────────────────────────────────────────────────────*/
 
+// ★ A NARROWING ENDS AT A WRITE (nr1). `if r { r = some(z); return r }` returned the OLD payload
+// and `if r { r = none; return r }` the union as PRESENT: lowering binds r to the payload taken
+// where the branch is entered, and the front end kept r narrowed for the whole branch, so neither
+// saw the write. Now the narrowing holds from the branch's entry up to the first statement of the
+// narrowed body (at its top level) that may write r: an assignment to it, a `var r` (a reference
+// that may assign it), or `&r` (an address anything may write through), at any depth inside that
+// statement. From that statement on r has its union type again, in the front end (a kill entry)
+// and in lowering (r's own binding again), by this one predicate. A loop that writes r is wholly
+// past the end, so a later trip never reads a stale payload. An expression kind this walk does not
+// know is taken to write: it fails closed, toward the union type.
+static bool nr_same_id(Expr *e, Id *v) {
+    return e && e->kind == EXPR_IDENTIFIER && e->as.identifier_expr.id && v &&
+           e->as.identifier_expr.id->length == v->length &&
+           strncmp(e->as.identifier_expr.id->name, v->name, (size_t)v->length) == 0;
+}
+static bool nr_rooted(Expr *e, Id *v) {        // a place made from v: v, v.f, v[i], *v
+    while (e) {
+        if (e->kind == EXPR_IDENTIFIER) return nr_same_id(e, v);
+        if (e->kind == EXPR_MEMBER) e = e->as.member_expr.target;
+        else if (e->kind == EXPR_INDEX) e = e->as.index_expr.target;
+        else if (e->kind == EXPR_DEREF) e = e->as.deref_expr.expr;
+        else return false;
+    }
+    return false;
+}
+static bool nr_stmts_write(StmtList *b, Id *v);
+static bool nr_expr_writes(Expr *e, Id *v) {
+    if (!e) return false;
+    switch (e->kind) {
+        case EXPR_IDENTIFIER: case EXPR_LITERAL: case EXPR_STRING: case EXPR_CHAR:
+        case EXPR_FLOAT_LITERAL: case EXPR_TYPE: case EXPR_ANON_ENUM:
+            return false;
+        case EXPR_MUT:  return nr_rooted(e->as.mut_expr.expr, v) || nr_expr_writes(e->as.mut_expr.expr, v);
+        case EXPR_ADDR: return nr_rooted(e->as.addr_expr.expr, v) || nr_expr_writes(e->as.addr_expr.expr, v);
+        case EXPR_BINARY: return nr_expr_writes(e->as.binary_expr.left, v) || nr_expr_writes(e->as.binary_expr.right, v);
+        case EXPR_UNARY:
+            if (e->as.unary_expr.op == TOKEN_AMPERSAND && nr_rooted(e->as.unary_expr.right, v)) return true;
+            return nr_expr_writes(e->as.unary_expr.right, v);
+        case EXPR_MEMBER: return nr_expr_writes(e->as.member_expr.target, v);
+        case EXPR_CALL:
+            if (nr_expr_writes(e->as.call_expr.callee, v)) return true;
+            for (ExprList *a = e->as.call_expr.args; a; a = a->next) if (nr_expr_writes(a->expr, v)) return true;
+            return false;
+        case EXPR_INDEX: return nr_expr_writes(e->as.index_expr.target, v) || nr_expr_writes(e->as.index_expr.index, v);
+        case EXPR_RANGE: return nr_expr_writes(e->as.range_expr.start, v) || nr_expr_writes(e->as.range_expr.end, v);
+        case EXPR_MOVE:  return nr_expr_writes(e->as.move_expr.expr, v);
+        case EXPR_CAST:  return nr_expr_writes(e->as.cast_expr.expr, v);
+        case EXPR_DEREF: return nr_expr_writes(e->as.deref_expr.expr, v);
+        case EXPR_TRY:   return nr_expr_writes(e->as.try_expr.operand, v);
+        case EXPR_ELSE:  return nr_expr_writes(e->as.else_expr.operand, v) || nr_expr_writes(e->as.else_expr.arm, v);
+        case EXPR_BUILTIN:
+            return nr_expr_writes(e->as.builtin_expr.arg, v) || nr_expr_writes(e->as.builtin_expr.arg2, v) ||
+                   nr_expr_writes(e->as.builtin_expr.arg3, v);
+        case EXPR_ARRAY_LITERAL:
+            for (ExprList *l = e->as.array_literal_expr.elements; l; l = l->next) if (nr_expr_writes(l->expr, v)) return true;
+            return false;
+        case EXPR_ARRAY_COMPREHENSION:
+            return nr_expr_writes(e->as.array_comprehension_expr.range, v) || nr_expr_writes(e->as.array_comprehension_expr.body, v);
+        case EXPR_FORALL: return false;            // a contract's quantifier: no code
+        case EXPR_ANON_STRUCT:
+            for (DeclList *f = e->as.anon_struct_expr.fields; f; f = f->next)
+                if (f->decl && f->decl->kind == DECL_VARIABLE && nr_expr_writes(f->decl->as.variable_decl.init, v)) return true;
+            return false;
+        case EXPR_MATCH:
+            if (nr_expr_writes(e->as.match_expr.value, v)) return true;
+            for (ExprMatchCase *c = e->as.match_expr.cases; c; c = c->next) if (nr_expr_writes(c->body, v)) return true;
+            return false;
+        default: return true;
+    }
+}
+static bool nr_stmt_writes(Stmt *s, Id *v) {
+    if (!s) return false;
+    switch (s->kind) {
+        case STMT_VAR:    return nr_expr_writes(s->as.var_stmt.expr, v);
+        case STMT_ASSIGN: return nr_rooted(s->as.assign_stmt.target, v) || nr_expr_writes(s->as.assign_stmt.target, v) ||
+                                 nr_expr_writes(s->as.assign_stmt.expr, v);
+        case STMT_EXPR:   return nr_expr_writes(s->as.expr_stmt.expr, v);
+        case STMT_RETURN: return nr_expr_writes(s->as.return_stmt.value, v);
+        case STMT_ASSERT: return nr_expr_writes(s->as.assert_stmt.cond, v);
+        case STMT_DEFER:  return nr_stmt_writes(s->as.defer_stmt.stmt, v);
+        case STMT_BREAK: case STMT_CONTINUE: case STMT_USE: return false;
+        case STMT_UNSAFE: return nr_stmts_write(s->as.unsafe_stmt.body, v);
+        case STMT_IF:     return nr_expr_writes(s->as.if_stmt.cond, v) || nr_stmts_write(s->as.if_stmt.then_body, v) ||
+                                 nr_stmts_write(s->as.if_stmt.else_branch, v);
+        case STMT_COMPTIME_IF:
+            return nr_stmts_write(s->as.comptime_if_stmt.then_body, v) || nr_stmts_write(s->as.comptime_if_stmt.else_branch, v);
+        case STMT_WHILE:  return nr_expr_writes(s->as.while_stmt.cond, v) || nr_stmts_write(s->as.while_stmt.body, v);
+        case STMT_FOR:    return nr_expr_writes(s->as.for_stmt.iterable, v) || nr_stmts_write(s->as.for_stmt.body, v);
+        case STMT_MATCH:
+            if (nr_expr_writes(s->as.match_stmt.value, v)) return true;
+            for (StmtMatchCase *c = s->as.match_stmt.cases; c; c = c->next) if (nr_stmts_write(c->body, v)) return true;
+            return false;
+        default: return true;
+    }
+}
+static bool nr_stmts_write(StmtList *b, Id *v) {
+    for (; b; b = b->next) if (nr_stmt_writes(b->stmt, v)) return true;
+    return false;
+}
+// A variable a test may narrow: a local or a parameter. A global is not: lowering cannot give it
+// its own binding back after a write, and a mutable one changes under any call in the branch.
+static bool nr_narrowable(Expr *e) { return e && e->kind == EXPR_IDENTIFIER && !e->is_global; }
+// End the narrowing of `var` before `s` when `s` may write it.
+static void sema_narrow_end_at(Stmt *s, Expr *var) {
+    if (!var || var->kind != EXPR_IDENTIFIER || !nr_stmt_writes(s, var->as.identifier_expr.id)) return;
+    NarrowEntry *k = arena_push_aligned(sema_arena, NarrowEntry);
+    k->var = var; k->kill = true; k->next = sema_narrows; sema_narrows = k;
+}
+
 // Is e an identifier whose type is a union (`T | m1 | ...`)? `if r` narrows it to its value in the
 // then-branch. ★ ANY UNION (I.129). This was the one-marker shape only, on the reasoning that
 // `if (r)` excluded one sentinel; since I.128 a union's truth is `tag == payload` for every shape,
@@ -1646,7 +1763,7 @@ static Expr *synth_measure_from_cond(Expr *cond, isize line, isize col) {
 // payload there (STMT_IF, I.163). `if r { return r }` on `Small | NotFound | Denied` was E063,
 // whose remedy was `if r { ... }`.
 static bool nn_is_union_var(Expr *e) {
-    if (!e || e->kind != EXPR_IDENTIFIER || !e->type) return false;
+    if (!nr_narrowable(e) || !e->type) return false;
     Type *t = e->type;
     while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
     Decl *U = find_union_enum(t);
@@ -1663,7 +1780,7 @@ static void sema_push_narrows(Expr *cond, bool negated) {
     if (cond->kind == EXPR_IDENTIFIER) {
         if (!negated && nn_is_union_var(cond)) {
             NarrowEntry *e = arena_push_aligned(sema_arena, NarrowEntry);
-            e->var = cond; e->next = sema_narrows; sema_narrows = e;
+            e->var = cond; e->kill = false; e->next = sema_narrows; sema_narrows = e;
         }
         return;
     }
@@ -1680,7 +1797,7 @@ static void sema_push_narrows(Expr *cond, bool negated) {
 static bool sema_is_narrowed(Expr *e) {
     if (!e || e->kind != EXPR_IDENTIFIER) return false;
     for (NarrowEntry *n = sema_narrows; n; n = n->next)
-        if (expr_struct_equal(e, n->var)) return true;
+        if (expr_struct_equal(e, n->var)) return !n->kill;   // the first entry naming it decides
     return false;
 }
 
@@ -2629,10 +2746,13 @@ static void walk_stmt(Stmt *s) {
             sema_apply_constraint(s->as.if_stmt.cond, sema_ranges);
             sema_push_in_guards(s->as.if_stmt.cond);
             sema_push_narrows(s->as.if_stmt.cond, false);   // ?T narrows to T in THEN
+            Expr *nv = sema_is_narrowed(s->as.if_stmt.cond) ? s->as.if_stmt.cond : NULL;
 
             sema_push_scope();
-            for (StmtList *b = s->as.if_stmt.then_body; b; b = b->next)
+            for (StmtList *b = s->as.if_stmt.then_body; b; b = b->next) {
+                sema_narrow_end_at(b->stmt, nv);         // a write ends it (nr1)
                 walk_stmt(b->stmt);
+            }
             sema_pop_scope();
 
             // Detect early-return-only then-branch: if THEN ends with a
@@ -3367,16 +3487,21 @@ static void walk_stmt(Stmt *s) {
             for (StmtMatchCase *c = s->as.match_stmt.cases; c; c = c->next) {
                 sema_push_scope();
                 NarrowEntry *old_narrows = sema_narrows;
-                if (else_narrows && c->patterns == NULL) {   // the `else` arm
+                Expr *nv = NULL;
+                if (else_narrows && c->patterns == NULL &&     // the `else` arm
+                    (s->as.match_stmt.value->kind != EXPR_IDENTIFIER || nr_narrowable(s->as.match_stmt.value))) {
                     NarrowEntry *ne = arena_push_aligned(sema_arena, NarrowEntry);
-                    ne->var = s->as.match_stmt.value;
+                    ne->var = s->as.match_stmt.value; ne->kill = false;
                     ne->next = sema_narrows; sema_narrows = ne;
+                    nv = s->as.match_stmt.value;
                 }
                 for (ExprList *p = c->patterns; p; p = p->next) {
                     sema_infer_expr(p->expr);
                 }
-                for (StmtList *b = c->body; b; b = b->next)
+                for (StmtList *b = c->body; b; b = b->next) {
+                    sema_narrow_end_at(b->stmt, nv);     // a write ends it (nr1)
                     walk_stmt(b->stmt);
+                }
                 sema_narrows = old_narrows;
                 sema_pop_scope();
             }
