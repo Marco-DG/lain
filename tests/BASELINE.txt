@@ -11,6 +11,14 @@ at=nonnull 2
 at=pure 2
 at=returns_nonnull 2
 ty=Data struct
+### tests/codegen/branch_hint_pass.ln
+rc=0
+out=24 0 1 0 1
+at=access 2
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
 ### tests/codegen/case_expression_payload_pass.ln
 rc=0
 out=

@@ -556,7 +556,6 @@ typedef enum {
     BUILTIN_ARCH,
     BUILTIN_LIKELY,          // @likely(cond)        → __builtin_expect(!!(cond), 1)
     BUILTIN_UNLIKELY,        // @unlikely(cond)      → __builtin_expect(!!(cond), 0)
-    BUILTIN_ASSUME_ALIGNED,  // @assume_aligned(p,N) → __builtin_assume_aligned(p, N)
     // SIMD / bit-scan intrinsics (proof_licensed_performance.md §4). All single-arg.
     BUILTIN_CTZ,             // @ctz(x)      → __builtin_ctz      (count trailing zeros → u32)
     BUILTIN_CLZ,             // @clz(x)      → __builtin_clz      (count leading zeros  → u32)
@@ -739,8 +738,7 @@ typedef struct {
 
 typedef struct {
     BuiltinKind builtin_kind;
-    struct Expr *arg;   // argument for @likely/@unlikely/@assume_aligned; NULL for @os/@arch
-    isize       align;  // alignment value for BUILTIN_ASSUME_ALIGNED
+    struct Expr *arg;   // argument for @likely/@unlikely; NULL for @os/@arch
     // @load(T, ptr, off):   vec_type = T,  arg = ptr, arg2 = off
     // @splat(T, x):          vec_type = T,  arg = x
     // @store(ptr, off, v):   arg = ptr, arg2 = off, arg3 = v
@@ -1610,11 +1608,6 @@ Expr *expr_builtin_arg(Arena *arena, BuiltinKind kind, Expr *arg) {
     return e;
 }
 
-Expr *expr_builtin_assume_aligned(Arena *arena, Expr *ptr, isize align) {
-    Expr *e = expr_builtin_arg(arena, BUILTIN_ASSUME_ALIGNED, ptr);
-    e->as.builtin_expr.align = align;
-    return e;
-}
 
 // ★ ONE READER OF A REFINEMENT. The literal clauses of an alias or a field (`u8 < 200`,
 // `i32 >= 0 and <= 3`, `!= 7`) applied to an integer interval [*lo, *hi], and the excluded value

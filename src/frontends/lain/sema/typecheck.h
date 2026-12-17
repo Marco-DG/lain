@@ -4656,10 +4656,6 @@ void sema_infer_expr(Expr *e) {
         sema_infer_expr(e->as.builtin_expr.arg);
         // Propagate inner type; @likely/@unlikely are transparent wrappers
         e->type = e->as.builtin_expr.arg->type;
-    } else if (bk == BUILTIN_ASSUME_ALIGNED && e->as.builtin_expr.arg) {
-        sema_infer_expr(e->as.builtin_expr.arg);
-        // Return type is same pointer type as the argument
-        e->type = e->as.builtin_expr.arg->type;
     } else if ((bk == BUILTIN_CTZ || bk == BUILTIN_CLZ || bk == BUILTIN_POPCOUNT ||
                 bk == BUILTIN_MOVEMASK) && e->as.builtin_expr.arg) {
         sema_infer_expr(e->as.builtin_expr.arg);

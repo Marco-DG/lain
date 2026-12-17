@@ -466,6 +466,10 @@ typedef struct IrTerm {
     // it: a RET's value that narrows into the return type is cast there, modular (I.69, A2); the
     // narrowing at the return itself is owed, as everywhere.
     bool            unchecked;
+    // BR_COND: +1 when the edge to `a` is the expected one, -1 when the edge to `b` is, 0 with no
+    // hint (`@likely`/`@unlikely`, lower.h ir_hint_br). A layout hint for the back end: no analysis
+    // reads it, and ir_set_br_cond clears it, so a branch rebuilt with other targets has none.
+    int8_t          hint;
 } IrTerm;
 
 // ─────────────────────────────────────────────────────────────────────────────

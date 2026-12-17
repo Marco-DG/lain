@@ -78,6 +78,19 @@ variable.
   (\diagcode{E005}).
 \end{constraint}
 
+\pnum
+\textbf{Branch hints}: \lain{@likely(c)} and \lain{@unlikely(c)} have the value of \lain{c}.  As
+the condition of an \lain{if} or a \lain{while}, or an operand of its \lain{and}, \lain{or} or
+\lain{!}, each says which way the test is expected to go, and the implementation may arrange the
+code for that case.  A hint changes neither the program's meaning nor what is proven about it.
+
+\begin{laincode}
+func at_or_zero(a u8[], i usize) u8 {
+    if @unlikely(i >= a.len) { return 0 }
+    return a[i]
+}
+\end{laincode}
+
 \section{Arithmetic operators}
 \label{sec:expr.arith}
 \index{arithmetic operator}

@@ -687,18 +687,15 @@ Expr *parse_primary_expr(Arena* arena, Parser* parser)
             parser_advance(); // consume ')'
             return expr_builtin_arg(arena, bk, arg);
         } else if (len == 14 && strncmp(name, "assume_aligned", 14) == 0) {
-            // @assume_aligned(ptr, N) → __builtin_assume_aligned(ptr, N)
-            parser_expect(TOKEN_L_PAREN, "Expected '(' after '@assume_aligned'");
-            parser_advance(); // consume '('
-            Expr *ptr_arg = parse_expr(arena, parser);
-            parser_expect(TOKEN_COMMA, "Expected ',' after pointer argument in '@assume_aligned'");
-            parser_advance(); // consume ','
-            parser_expect(TOKEN_NUMBER, "Expected alignment integer literal in '@assume_aligned'");
-            isize align_val = (isize)parse_numeric_literal(parser->token.start, parser->token.length);
-            parser_advance(); // consume N
-            parser_expect(TOKEN_R_PAREN, "Expected ')' after '@assume_aligned' arguments");
-            parser_advance(); // consume ')'
-            return expr_builtin_assume_aligned(arena, ptr_arg, align_val);
+            // ★ REMOVED (bh1). It parsed and was typed, and lowering refused every use at code
+            // generation ("simd-builtin"). An alignment the compiler cannot check is an assumption
+            // every later step would trust, and nothing needs one: @load and @store copy bytes,
+            // at any alignment.
+            fprintf(stderr, "[E106] Error Ln %li, Col %li: `@assume_aligned` is not a builtin of Lain: an "
+                    "alignment the compiler cannot check would be an assumption, and `@load` and `@store` "
+                    "read and write at any alignment.\n", at_line, at_col);
+            parser_show_line((long)(at_line), (long)(at_col));
+            exit(1);
         } else if (len == 4 && strncmp(name, "load", 4) == 0) {
             // @load(T, ptr, off) → read sizeof(T) bytes at ptr+off into a vector T.
             parser_expect(TOKEN_L_PAREN, "Expected '(' after '@load'");

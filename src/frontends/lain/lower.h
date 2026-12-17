@@ -88,6 +88,10 @@ typedef struct {
     Expr    **ens_old_e;
     IrValue **ens_old_v;
     int       ens_n_old;
+    // While the operand of `@likely(c)` / `@unlikely(c)` is lowered as a branch condition: the
+    // target the hint says is NOT expected (the false target of `@likely`, the true target of
+    // `@unlikely`); NULL otherwise. See ir_hint_br.
+    IrBlock  *hint_avoid;
 } LowerCtx;
 
 // ── A FUNCTION'S IDENTITY IS MODULE-QUALIFIED, AND THE IR HAS TO CARRY IT (D-54) ─────────
@@ -4046,7 +4050,8 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                                                        : ir_type_int(c->a,32,false));
             }
             // `@likely(x)` / `@unlikely(x)` are branch HINTS with the value of their
-            // argument — semantically the identity, so lowering them away is faithful.
+            // argument — semantically the identity, so lowering them away is faithful. As a
+            // branch's condition they mark the branch instead (ir_lower_cond_br, bh1).
             if (bk==BUILTIN_LIKELY || bk==BUILTIN_UNLIKELY)
                 return ir_lower_expr(c, e->as.builtin_expr.arg);
             if (bk==BUILTIN_SIZEOF || bk==BUILTIN_ALIGNOF) {
@@ -4238,7 +4243,25 @@ static void ir_list_member_br(LowerCtx *c, Expr *R, IrValue *x, IrBlock *tb, IrB
     }
 }
 
+// ★ A BRANCH HINT REACHES THE C (bh1). `@likely(c)` and `@unlikely(c)` were lowered as the identity,
+// so no __builtin_expect was ever emitted. A hint names the edge that is not expected; each branch
+// the condition is lowered to whose one edge is that one leans the other way. For `@likely(a and b)`
+// both of its branches lean away from the false target; for `@likely(a or b)` only b's does, which
+// is all the hint says (a may well be false). A branch that leaves for neither is left alone.
+static void ir_hint_br(LowerCtx *c, IrBlock *b) {
+    if (!c->hint_avoid || !b || b->term.kind != IR_TERM_BR_COND) return;
+    if (b->term.b == c->hint_avoid && b->term.a != c->hint_avoid) b->term.hint = 1;
+    else if (b->term.a == c->hint_avoid && b->term.b != c->hint_avoid) b->term.hint = -1;
+}
 static void ir_lower_cond_br(LowerCtx *c, Expr *cond, IrBlock *tb, IrBlock *fb) {
+    if (cond && cond->kind==EXPR_BUILTIN && cond->as.builtin_expr.arg &&
+        (cond->as.builtin_expr.builtin_kind==BUILTIN_LIKELY || cond->as.builtin_expr.builtin_kind==BUILTIN_UNLIKELY)) {
+        IrBlock *saved = c->hint_avoid;
+        c->hint_avoid = cond->as.builtin_expr.builtin_kind==BUILTIN_LIKELY ? fb : tb;
+        ir_lower_cond_br(c, cond->as.builtin_expr.arg, tb, fb);
+        c->hint_avoid = saved;
+        return;
+    }
     // ★ `!A` BRANCHES AS A WITH THE TARGETS SWAPPED. As a value, `!A` is `A == 0`, and `A and B` as a
     // value is a bool cell, so `if !((lo <= y) and (y <= hi)) { return 0 }` kept neither of y's
     // facts on the edge that goes on: the value of `y <= hi` was stored with no relation to y.
@@ -4281,6 +4304,7 @@ static void ir_lower_cond_br(LowerCtx *c, Expr *cond, IrBlock *tb, IrBlock *fb) 
                 ir_cur_line = sv_line; ir_cur_col = sv_col;
                 b0->term.line = sv_line; b0->term.col = sv_col;            // the sign test's branch
                 c->cur->term.line = sv_line; c->cur->term.col = sv_col;    // and the compare's
+                ir_hint_br(c, b0); ir_hint_br(c, c->cur);
                 return;
             }
         }
@@ -4296,6 +4320,7 @@ static void ir_lower_cond_br(LowerCtx *c, Expr *cond, IrBlock *tb, IrBlock *fb) 
         return;
     }
     ir_set_br_cond(c->cur, ir_lower_truth(c, cond), tb, fb);
+    ir_hint_br(c, c->cur);
 }
 
 // Can control skip the rest of THIS loop's body, or rebind its counter? A `break` or

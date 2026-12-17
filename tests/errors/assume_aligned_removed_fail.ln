@@ -1,0 +1,13 @@
+// EXPECT: [E106]
+// EXPECT-TEXT: `@assume_aligned` is not a builtin of Lain
+// spec: §8 — `@assume_aligned` was in the grammar, parsed and typed, and every use was refused at
+// code generation ("simd-builtin"). It is not part of the language: an alignment the compiler
+// cannot check would be an assumption, and @load and @store copy at any alignment.
+func first(p *u8) u8 {
+    unsafe {
+        q = @assume_aligned(p, 16)
+        return *q
+    }
+}
+
+func main() i32 { return 0 }

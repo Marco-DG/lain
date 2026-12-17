@@ -1301,7 +1301,10 @@ static void ir_emit_func_body_c(IrFunc *f, IrFunc *mod, FILE *o, Arena *a) {
                 else fputs("  /* unterminated block */\n", o);
                 break;
             case IR_TERM_BR_COND:
-                if (b->term.cond && b->term.a && b->term.b)
+                if (b->term.cond && b->term.a && b->term.b && b->term.hint)   // @likely / @unlikely
+                    fprintf(o, "  if (__builtin_expect(!!(v%d), %d)) goto L%d; else goto L%d;\n",
+                            b->term.cond->id, b->term.hint > 0, b->term.a->id, b->term.b->id);
+                else if (b->term.cond && b->term.a && b->term.b)
                     fprintf(o, "  if (v%d) goto L%d; else goto L%d;\n",
                             b->term.cond->id, b->term.a->id, b->term.b->id);
                 else fputs("  /* malformed conditional */\n", o);

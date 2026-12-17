@@ -1,0 +1,27 @@
+// spec: §8 — `@likely(c)` and `@unlikely(c)` have the value of c, and as a branch's condition the
+// hint reaches the C as __builtin_expect (the .grep). They were lowered as the identity and the
+// hint was lost. `@likely(a and b)` leans both of its tests away from the false target.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func at_or_zero(a u8[], i usize) u8 {
+    if @unlikely(i >= a.len) { return 0 }
+    return a[i]
+}
+
+func both(x i32, y i32) i32 {
+    if @likely(x > 0 and y > 0) { return 1 }
+    return 0
+}
+
+func main() i32 effects io {
+    t u8[3] = [7, 8, 9]
+    var n i32 = 0
+    var k usize = 0
+    while @likely(k < 3) {
+        n = n + (at_or_zero(t, k) as i32)
+        k = k + 1
+    }
+    v = @likely(n > 20)
+    libc_printf("%d %d %d %d %d\n", n, at_or_zero(t, 5) as i32, both(1, 2), both(1, -2), v as i32)
+    return 0
+}

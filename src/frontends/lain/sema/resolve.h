@@ -2160,7 +2160,6 @@ void sema_resolve_expr(Expr *e) {
         }
         case BUILTIN_LIKELY:
         case BUILTIN_UNLIKELY:
-        case BUILTIN_ASSUME_ALIGNED:
         case BUILTIN_CTZ:
         case BUILTIN_CLZ:
         case BUILTIN_POPCOUNT:

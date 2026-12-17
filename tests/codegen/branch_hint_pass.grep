@@ -1,0 +1,3 @@
+// INTERFACE assertion (bh1): what the C compiler is TOLD about a branch the program hints.
+), 1)) goto L
+), 0)) goto L
