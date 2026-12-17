@@ -1,0 +1,11 @@
+// EXPECT: [E100]
+// spec: §7 — every argument of a construction names its field, or none does.
+type P {
+    x i32
+    y i32
+}
+
+func main() i32 {
+    p = P(x: 1, 2)
+    return p.x
+}

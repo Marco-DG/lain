@@ -290,7 +290,9 @@ selector              ::= "." identifier
 index                 ::= expression
                         | expression ".." [ expression ]
                         | ".." expression
-argument-list         ::= expression { "," expression }
+argument-list         ::= argument { "," argument }
+argument              ::= [ identifier ":" ] expression
+                          % a field name: only in a construction, and on every argument or none
 
 % A call, the construction of a struct (Point(1, 2)), of a variant (Shape.Circle(3))
 % or of a marker with fields (Bad(3)), and an explicit generic argument

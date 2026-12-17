@@ -196,6 +196,12 @@ typedef struct IdList {
 typedef struct ExprList {
     Expr*       expr;
     ExprList*   next;
+    // A construction's argument may name its field (`Point(y: 20, x: 10)`, nc1). `order` is where
+    // the argument was WRITTEN: the parser sets -(index + 1) on a named argument (not yet placed);
+    // sema (sema_named_args) moves the argument to its field's position and sets order = index;
+    // lowering evaluates the arguments in that order. Unnamed: name NULL, order unused.
+    Id*         name;
+    int         order;
 } ExprList;
 
 typedef struct StmtList {
@@ -1046,6 +1052,7 @@ ExprList *expr_list(Arena *arena, Expr *expr) {
     ExprList *l = arena_push_aligned(arena, ExprList);
     l->expr = expr;
     l->next = NULL;
+    l->name = NULL; l->order = 0;     // the arena does not zero
     return l;
 }
 

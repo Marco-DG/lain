@@ -1011,9 +1011,19 @@ type Bad {
 \end{example}
 
 \pnum
-\textbf{Struct construction}: all fields shall be provided in declaration
-order.  The type of each argument shall be compatible with the declared
-field type (\S\,\ref{sec:types.compat}).
+\textbf{Struct construction}: all fields shall be provided, either in declaration order, or each
+named, \lain{Point(y: 20, x: 10)}, in any order.  The type of each argument shall be compatible
+with the declared field type (\S\,\ref{sec:types.compat}).  The arguments are evaluated in the
+order they are written.  A variant's fields (\S\,\ref{sec:types.adt}) and a union marker's are
+named the same way, \lain{Shape.Rect(h: 2, w: 3)}.
+
+\begin{constraint}
+  In a construction, either every argument names a field or none does~(\diagcode{E100}); each
+  name shall be a field of the type or variant~(\diagcode{E128}), named once~(\diagcode{E013});
+  every field shall be named~(\diagcode{E012}).  A field name is not an argument of a function
+  call~(\diagcode{E100}), and a pattern (\S\,\ref{sec:15-match}) binds a variant's fields by
+  position, not by name~(\diagcode{E100}).
+\end{constraint}
 
 \begin{constraint}
   A struct constructor expression with a number of arguments different from

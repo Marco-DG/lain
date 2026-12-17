@@ -2063,6 +2063,84 @@ static DeclEnum *find_adt_decl(Id *adt_name) {
 }
 
 /* lookup a variant in an ADT */
+static Variant *lookup_adt_variant(DeclEnum *adt, Id *variant_name);
+// ★ NAMED CONSTRUCTION (nc1). `Point(y: 20, x: 10)`: every argument names a field, or none does;
+// each field is named exactly once. The arguments are moved to their fields' positions here, so
+// every later reader of a construction (the checks, lowering) reads them positionally as before;
+// each keeps where it was written (ExprList.order), and lowering evaluates them in that order.
+// Idempotent: a placed argument is not moved twice. Only a construction takes names: a call of a
+// function or through a pointer is refused. A union's marker (`ParseErr(line: 9)`) is placed when
+// sema_union_coerce rebuilds it as `U.Marker(args)`; lowering refuses anything left unplaced.
+static void sema_named_args(Expr *e) {
+    ExprList *first = NULL; int n = 0;
+    for (ExprList *a = e->as.call_expr.args; a; a = a->next, n++) if (a->name && !first) first = a;
+    if (!first) return;
+    Expr *cx = e->as.call_expr.callee;
+    Decl *cd = cx ? cx->decl : NULL;
+    DeclList *fields = NULL; Id *tname = NULL; const char *kind = NULL;
+    if (cx && cd && cd->kind == DECL_STRUCT && (cx->kind == EXPR_TYPE || cx->kind == EXPR_IDENTIFIER)) {
+        fields = cd->as.struct_decl.fields; tname = cd->as.struct_decl.name; kind = "struct";
+    } else if (cx && cx->kind == EXPR_MEMBER) {
+        Expr *t = cx->as.member_expr.target;
+        DeclEnum *adt = (t && t->decl && t->decl->kind == DECL_ENUM) ? &t->decl->as.enum_decl
+                      : (t && t->kind == EXPR_IDENTIFIER) ? find_adt_decl(t->as.identifier_expr.id) : NULL;
+        Variant *v = adt ? lookup_adt_variant(adt, cx->as.member_expr.member) : NULL;
+        if (v) { fields = v->fields; tname = v->name; kind = "variant"; }
+    } else if (cx && cx->kind == EXPR_IDENTIFIER && cx->as.identifier_expr.variant) {
+        Variant *v = cx->as.identifier_expr.variant;        // a union's marker, before its rebuild
+        fields = v->fields; tname = v->name; kind = "marker";
+    } else if (cx && cx->kind == EXPR_TYPE && cd && cd->kind == DECL_ENUM) {
+        return;     // a marker typed as its enum: placed when sema_union_coerce rebuilds the call
+    }
+    long fl = first->expr ? (long)first->expr->line : (long)e->line;
+    long fc = first->expr ? (long)first->expr->col : (long)e->col;
+    if (!kind) {
+        fprintf(stderr, "[E100] Error Ln %li, Col %li: a call's arguments are positional: `%.*s:` names a "
+                "field, and only a struct or a variant is built by field name.\n",
+                fl, fc, (int)first->name->length, first->name->name);
+        diagnostic_show_line(fl, fc); exit(1);
+    }
+    int nf = 0; for (DeclList *f = fields; f; f = f->next) nf++;
+    ExprList **at = arena_push_many_aligned(sema_arena, ExprList *, nf > 0 ? nf : 1);
+    for (int k = 0; k < nf; k++) at[k] = NULL;
+    int w = 0;
+    for (ExprList *a = e->as.call_expr.args; a; a = a->next, w++) {
+        long al = a->expr ? (long)a->expr->line : (long)e->line, ac = a->expr ? (long)a->expr->col : (long)e->col;
+        if (!a->name) {
+            fprintf(stderr, "[E100] Error Ln %li, Col %li: every argument of a construction names its field, or "
+                    "none does: this one names none, and `%.*s:` does.\n",
+                    al, ac, (int)first->name->length, first->name->name);
+            diagnostic_show_line(al, ac); exit(1);
+        }
+        int k = 0; DeclList *f = fields;
+        for (; f; f = f->next, k++)
+            if (f->decl && f->decl->kind == DECL_VARIABLE && f->decl->as.variable_decl.name &&
+                id_bytes_equal(f->decl->as.variable_decl.name, a->name)) break;
+        if (!f) {
+            fprintf(stderr, "[E128] Error Ln %li, Col %li: %s '%.*s' has no field '%.*s'\n", al, ac, kind,
+                    (int)tname->length, tname->name, (int)a->name->length, a->name->name);
+            diagnostic_show_line(al, ac); exit(1);
+        }
+        if (at[k]) {
+            fprintf(stderr, "[E013] Error Ln %li, Col %li: the field '%.*s' is named twice in this "
+                    "construction.\n", al, ac, (int)a->name->length, a->name->name);
+            diagnostic_show_line(al, ac); exit(1);
+        }
+        at[k] = a;
+        if (a->order < 0) a->order = w;
+    }
+    int k = 0; DeclList *f = fields;
+    for (; f; f = f->next, k++) if (!at[k]) {
+        Id *fn = (f->decl && f->decl->kind == DECL_VARIABLE) ? f->decl->as.variable_decl.name : NULL;
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: this construction of %s '%.*s' does not name the "
+                "field '%.*s': every field is given a value.\n", (long)e->line, (long)e->col, kind,
+                (int)tname->length, tname->name, fn ? (int)fn->length : 1, fn ? fn->name : "?");
+        diagnostic_show_line(e->line, e->col); exit(1);
+    }
+    for (k = 0; k < nf; k++) at[k]->next = (k + 1 < nf) ? at[k + 1] : NULL;
+    e->as.call_expr.args = nf > 0 ? at[0] : NULL;
+}
+
 static Variant *lookup_adt_variant(DeclEnum *adt, Id *variant_name) {
     for (Variant *v = adt->variants; v; v = v->next) {
         if (v->name->length == variant_name->length &&
@@ -2887,6 +2965,7 @@ void sema_infer_expr(Expr *e) {
     sema_member_is_callee = true;   // a member callee may be a UFCS function (EXPR_MEMBER)
     sema_infer_expr(e->as.call_expr.callee); // Changed from resolve to infer to handle Shape.Circle
     sema_member_is_callee = false;
+    sema_named_args(e);             // `Point(y: 20, x: 10)`: each argument to its field (nc1)
     // After inference a type callee is a type expression. It constructs (a struct, an alias of one,
     // a variant's payload, a union's marker like `ParseErr(42)`, a generic applied to types),
     // except a built-in number or bool, `u32(i)`, and a plain enum named whole, `K(i)`: a

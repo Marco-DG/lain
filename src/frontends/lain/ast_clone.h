@@ -41,6 +41,7 @@ ExprList *clone_expr_list(Arena *arena, ExprList *list) {
         ExprList *node = arena_push_aligned(arena, ExprList);
         node->expr = clone_expr(arena, curr->expr);
         node->next = NULL;
+        node->name = curr->name; node->order = curr->order;   // a named argument stays named
         *tail = node;
         tail = &node->next;
     }

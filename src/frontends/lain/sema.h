@@ -80,6 +80,7 @@ static void sema_push_in_guards(Expr *cond);
 typedef struct NarrowEntry { Expr *var; bool kill; struct NarrowEntry *next; } NarrowEntry;
 // nr1's write predicate and narrowing end, defined below by nn_is_union_var: resolve.h and
 // typecheck.h, included before it, read them.
+static void sema_named_args(Expr *e);     // nc1, typecheck.h
 static bool nr_expr_writes(Expr *e, Id *v);
 static bool nr_stmt_writes(Stmt *s, Id *v);
 static bool nr_narrowable(Expr *e);

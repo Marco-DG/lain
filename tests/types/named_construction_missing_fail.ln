@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: does not name the field 'y'
+// spec: §7 — every field is given a value.
+type P {
+    x i32
+    y i32
+    z i32
+}
+
+func main() i32 {
+    p = P(z: 3, x: 1)
+    return p.x
+}

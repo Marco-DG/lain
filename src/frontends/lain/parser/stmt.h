@@ -753,6 +753,7 @@ Stmt *parse_match_stmt(Arena *arena, Parser *parser) {
                     pattern = left;
                 }
                 
+                pattern_refuse_names(parser, pattern);
                 *pat_tail = expr_list(arena, pattern);
                 pat_tail = &(*pat_tail)->next;
                 pending_count++;

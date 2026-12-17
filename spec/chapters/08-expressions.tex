@@ -784,7 +784,8 @@ common type.  See \S\,\ref{sec:15-match} for full exhaustiveness rules.
 
 \pnum
 A constructor expression builds a value of a struct or ADT type by
-supplying all field values.  See \S\,\ref{sec:types.struct} and
+supplying all field values, in declaration order or each named (\lain{Point(y: 20, x: 10)});
+the arguments are evaluated in the order written.  See \S\,\ref{sec:types.struct} and
 \S\,\ref{sec:types.adt} for constructor rules.
 
 \section{Compound assignment}

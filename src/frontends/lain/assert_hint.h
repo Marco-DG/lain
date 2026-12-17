@@ -116,7 +116,7 @@ static bool ah_inject(DeclList *program, const char *modname, const char *spec, 
     Expr *cond = clone_expr(arena, a->as.assert_stmt.cond);
     if (!cond) return false;
     ExprList *node = arena_push_aligned(arena, ExprList);
-    node->expr = cond; node->next = NULL;
+    node->expr = cond; node->next = NULL; node->name = NULL; node->order = 0;
     ExprList **tail = lp->kind == STMT_WHILE ? &lp->as.while_stmt.invariants : &lp->as.for_stmt.invariants;
     while (*tail) tail = &(*tail)->next;
     *tail = node;

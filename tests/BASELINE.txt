@@ -944,6 +944,11 @@ at=nonnull 2
 at=pure 2
 ty=Option_i32 struct
 ty=Pair_u8 struct
+### tests/generics/named_construction_inferred_pass.ln
+rc=0
+out=300 1 7 0
+ty=Slice_u8 scalar
+ty=Two_i32_bool struct
 ### tests/ir/adt_sum1.ln
 rc=0
 out=
@@ -3422,6 +3427,18 @@ at=const 2
 ### tests/types/local_array_pass.ln
 rc=58
 out=
+### tests/types/named_construction_pass.ln
+rc=0
+out=2 1 
+out=1 2 7
+out=10 12
+out=err 9:3
+out=ok 5
+at=const 4
+ty=Shape struct
+ty=Slice_u8 scalar
+ty=Span struct
+ty=__U_i32_ParseErr_line_i32_col_i32 struct
 ### tests/types/null_zero_ptr_pass.ln
 rc=0
 out=

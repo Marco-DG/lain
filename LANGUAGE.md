@@ -479,8 +479,8 @@ type Point {
 }
 ```
 
-A struct is built positionally, or declared and filled field by field. Reading a field uses the
-same dotted name, and assigning a struct **copies** it, so writing through the copy leaves the
+A struct is built positionally, by field name (`Point(y: 20, x: 10)`, any order, every field
+named once), or declared and filled field by field. Reading a field uses the same dotted name, and assigning a struct **copies** it, so writing through the copy leaves the
 original alone (for non-linear structs):
 
 ```lain
@@ -491,6 +491,8 @@ type Point {
 
 func main() i32 {
     var p = Point(10, 20)     // positional construction
+    var r = Point(y: 20, x: 10) // by field name: the same value
+    if r.x != p.x { return 1 }
 
     var x = p.x               // field access
     var y = p.y

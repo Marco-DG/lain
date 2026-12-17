@@ -1,0 +1,16 @@
+// spec: §7, §14 — a generic struct built by field name infers each type parameter from the value
+// named for its field: `Two(y: true, x: 300)` is a Two(i32, bool). The values were paired with the
+// fields by position, so x's type came from `true` and the construction was refused (E012).
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Two(A type, B type) {
+    x A
+    y B
+}
+
+func main() i32 effects io {
+    p = Two(y: true, x: 300)
+    q = Two(i32, bool, y: false, x: 7)
+    libc_printf("%d %d %d %d\n", p.x, p.y as i32, q.x, q.y as i32)
+    return 0
+}

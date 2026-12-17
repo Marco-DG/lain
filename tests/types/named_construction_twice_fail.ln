@@ -1,0 +1,11 @@
+// EXPECT: [E013]
+// spec: §7 — each field is named once.
+type P {
+    x i32
+    y i32
+}
+
+func main() i32 {
+    p = P(x: 1, x: 2)
+    return p.x
+}

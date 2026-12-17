@@ -4,6 +4,25 @@
 #include "../parser.h"
 
 // expression entry
+// A pattern binds a variant's fields by position (`Rect(w, h)`); a field name in one (`Rect(h: y)`)
+// would be read by position and bind the wrong field, so it is refused (nc1).
+static void pattern_refuse_names(Parser *parser, Expr *p) {
+    if (!p) return;
+    if (p->kind == EXPR_RANGE) { pattern_refuse_names(parser, p->as.range_expr.start); pattern_refuse_names(parser, p->as.range_expr.end); return; }
+    if (p->kind != EXPR_CALL) return;
+    for (ExprList *a = p->as.call_expr.args; a; a = a->next) {
+        if (a->name) {
+            fprintf(stderr, "[E100] Error Ln %li, Col %li: a pattern binds a variant's fields by position: "
+                    "`%.*s:` names a field, which only a construction does. Write the bindings in the "
+                    "fields' order.\n", (long)(a->expr ? a->expr->line : p->line),
+                    (long)(a->expr ? a->expr->col : p->col), (int)a->name->length, a->name->name);
+            parser_show_line((long)(a->expr ? a->expr->line : p->line), (long)(a->expr ? a->expr->col : p->col));
+            exit(1);
+        }
+        pattern_refuse_names(parser, a->expr);
+    }
+}
+
 Expr *parse_expr(Arena *arena, Parser *parser);
 
 // sub‑levels
@@ -261,10 +280,26 @@ static Expr *parse_postfix_chain(Arena *arena, Parser *parser, Expr *expr, isize
             ExprList* args = NULL;
             ExprList** args_tail = &args;
             if (!parser_match(TOKEN_R_PAREN)) {
+                int written = 0;
                 do {
+                    // `name: value` names a field (nc1): an identifier directly followed by `:`.
+                    // No expression starts that way, so the reading is unambiguous.
+                    Id *aname = NULL;
+                    if (parser_match(TOKEN_IDENTIFIER)) {
+                        Lexer fork = *parser->lexer;
+                        Token nx = lexer_next(&fork);
+                        while (nx.kind == TOKEN_LINE_COMMENT || nx.kind == TOKEN_MULTILINE_COMMENT) nx = lexer_next(&fork);
+                        if (nx.kind == TOKEN_COLON) {
+                            aname = id(arena, parser->token.length, parser->token.start);
+                            parser_advance();   // the name
+                            parser_advance();   // ':'
+                        }
+                    }
                     Expr *arg = parse_expr(arena, parser);
                     *args_tail = expr_list(arena, arg);
+                    if (aname) { (*args_tail)->name = aname; (*args_tail)->order = -(written + 1); }
                     args_tail = &(*args_tail)->next;
+                    written++;
                     if (parser_match(TOKEN_COMMA)) parser_advance();
                     else break;
                 } while (true);
@@ -359,6 +394,7 @@ Expr *parse_primary_expr(Arena* arena, Parser* parser)
                     } else {
                         pattern = left;
                     }
+                    pattern_refuse_names(parser, pattern);
                     *pat_tail = expr_list(arena, pattern);
                     pat_tail = &(*pat_tail)->next;
                     pending_count++;

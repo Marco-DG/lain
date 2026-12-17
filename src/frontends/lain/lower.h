@@ -3784,6 +3784,29 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                              || (cx && cx->type && cx->type->kind==TYPE_FUNC));
             if (indirect) callee = NULL;
             int n=0; for (ExprList *a=e->as.call_expr.args; a; a=a->next) n++;
+            // Named arguments (nc1): sema placed each at its field, keeping where it was written.
+            // They are evaluated in the written order; one left unplaced is a front-end slip.
+            ExprList **nc_at = NULL; int *nc_k = NULL;
+            for (ExprList *a=e->as.call_expr.args; a; a=a->next) if (a->name) {
+                if (!nc_at) {
+                    nc_at = arena_push_many_aligned(c->a, ExprList*, n); nc_k = arena_push_many_aligned(c->a, int, n);
+                    for (int w=0; w<n; w++) nc_at[w] = NULL;
+                }
+                if (a->order < 0 || a->order >= n) {
+                    fprintf(stderr, "internal error: the named argument '%.*s' was not placed at its field\n",
+                            (int)a->name->length, a->name->name);
+                    exit(70);
+                }
+            }
+            if (nc_at) {
+                int k=0; for (ExprList *a=e->as.call_expr.args; a; a=a->next, k++) {
+                    if (!a->name || nc_at[a->order]) {
+                        fprintf(stderr, "internal error: a construction mixes placed and unplaced arguments\n");
+                        exit(70);
+                    }
+                    nc_at[a->order] = a; nc_k[a->order] = k;
+                }
+            }
             // `Point(1, 2)` is struct construction, not a call: build a struct value
             // from the positional field args (in declaration order).
             if (callee && callee->kind == DECL_STRUCT && ty && ty->kind==IRT_STRUCT) {
@@ -3794,9 +3817,15 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 // s.data = buf, s.len = 7, k = 0 — every later field shifted by one word, in
                 // an accepted program. The call path decays an array; this path passed the
                 // pointer through.
+                if (nc_at) {
+                    for (int w=0; w<n; w++) { int k = nc_k[w]; ExprList *a = nc_at[w];
+                        fs[k] = ir_coerce_repr(c, ir_lower_expr(c, a->expr),
+                                               k < ty->n_fields ? ty->fields[k] : NULL, a->expr); }
+                } else {
                 int k=0; for (ExprList *a=e->as.call_expr.args; a; a=a->next,k++)
                     fs[k] = ir_coerce_repr(c, ir_lower_expr(c, a->expr),
                                            k < ty->n_fields ? ty->fields[k] : NULL, a->expr);
+                }
                 // ...and so is a slice field's length bound.
                 for (int fi=0; fi<n && fi<ty->n_fields; fi++) ir_field_len_bound_fact(c, ty, fi, fs[fi], true);
                 // A RELATIONAL field invariant is established here too, from the operands.
@@ -3822,8 +3851,9 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                     // the variant's payload types: an IRT_STRUCT for a multi-field payload,
                     // the field type itself for a single one (see IRT_SUM's layout in ir.h)
                     IrType *pay = (k < ty->n_fields) ? ty->fields[k] : NULL;
+                    for (int w=0; w<n; w++) if (nc_at) fs[nc_k[w]] = ir_lower_expr(c, nc_at[w]->expr);  // as written
                     int j=0; for (ExprList *a=e->as.call_expr.args; a; a=a->next,j++) {
-                        fs[j] = ir_lower_expr(c, a->expr);
+                        if (!nc_at) fs[j] = ir_lower_expr(c, a->expr);
                         IrType *want = NULL;
                         if (pay && pay->kind==IRT_STRUCT && j < pay->n_fields) want = pay->fields[j];
                         else if (pay && n==1) want = pay;

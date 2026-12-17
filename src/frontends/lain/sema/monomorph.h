@@ -1191,12 +1191,22 @@ static bool mono_construct_generic_struct(Expr *call, Decl *tmpl) {
         }
         field_args = a;
     } else if (nargs == nf) {
-        // Inferred: unify each field's type pattern against its argument.
+        // Inferred: unify each field's type pattern against its argument. A NAMED argument is
+        // its field's (nc1): `Two(y: true, x: 300)` binds x's type from 300, not from `true`.
         ExprList *a = call->as.call_expr.args;
+        bool named = false;
+        for (ExprList *q = a; q; q = q->next) if (q->name) named = true;
         for (DeclList *f = fields; f && a; f = f->next, a = a->next) {
             sema_infer_expr(a->expr);
-            if (f->decl && f->decl->kind == DECL_VARIABLE)
-                mono_unify(f->decl->as.variable_decl.type, a->expr->type, &ctx, tp_names, ntp);
+            DeclList *ff = f;
+            if (named) {
+                ff = NULL;
+                if (a->name) for (DeclList *g = fields; g; g = g->next)
+                    if (g->decl && g->decl->kind == DECL_VARIABLE && g->decl->as.variable_decl.name &&
+                        id_bytes_equal(g->decl->as.variable_decl.name, a->name)) { ff = g; break; }
+            }
+            if (ff && ff->decl && ff->decl->kind == DECL_VARIABLE)
+                mono_unify(ff->decl->as.variable_decl.type, a->expr->type, &ctx, tp_names, ntp);
         }
         for (int i = 0; i < ntp; i++) {
             bool bound = false;

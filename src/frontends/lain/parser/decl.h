@@ -164,6 +164,7 @@ static Attr *parse_attributes(Arena *arena, Parser *parser, bool *out_is_private
                 ExprList *node = arena_push_aligned(arena, ExprList);
                 node->expr = e;
                 node->next = NULL;
+                node->name = NULL; node->order = 0;
                 *atail = node;
                 atail = &node->next;
                 if (parser_match(TOKEN_COMMA)) parser_advance();

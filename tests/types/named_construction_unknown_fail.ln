@@ -1,0 +1,11 @@
+// EXPECT: [E128]
+// spec: §7 — a name in a construction is a field of the type.
+type P {
+    x i32
+    y i32
+}
+
+func main() i32 {
+    p = P(x: 1, z: 2)
+    return p.x
+}

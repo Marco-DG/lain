@@ -1,0 +1,16 @@
+// EXPECT: [E100]
+// spec: §7, §15 — a pattern binds a variant's fields by position. `Rect(h: y)` would have bound
+// the first field, w, to y.
+type Shape {
+    Circle { r i32 }
+    Rect { w i32, h i32 }
+}
+
+func height(s Shape) i32 {
+    case s {
+        Rect(h: y, w: x): return y
+        else: return 0
+    }
+}
+
+func main() i32 { return height(Shape.Rect(1, 2)) }

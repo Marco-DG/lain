@@ -1,0 +1,49 @@
+// spec: §7 — a struct, a variant and a union's marker are built by field name, in any order, and
+// the arguments are evaluated as written (the trace: 2 then 1). Construction was positional only.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Span {
+    lo u32
+    hi u32
+    tag u8
+}
+
+type Shape {
+    Circle { r i32 }
+    Rect { w i32, h i32 }
+}
+
+func trace(v u32) u32 effects io {
+    libc_printf("%u ", v)
+    return v
+}
+
+func area(s Shape) i64 {
+    case s {
+        Circle(r): return (r as i64) * 3
+        Rect(w, h): return (w as i64) * (h as i64)
+    }
+}
+
+func parse(bad bool) i32 | ParseErr(line i32, col i32) {
+    if bad { return ParseErr(col: 3, line: 9) }
+    return 5
+}
+
+func show(r i32 | ParseErr(line i32, col i32)) effects io {
+    case r {
+        ParseErr(line, col): libc_printf("err %d:%d\n", line, col)
+        else: libc_printf("ok %d\n", r)
+    }
+}
+
+func main() i32 effects io {
+    a = Span(hi: trace(2), tag: 7, lo: trace(1))
+    libc_printf("\n%u %u %u\n", a.lo, a.hi, a.tag as u32)
+    b = Span(1, 2, 7)
+    if a.lo != b.lo or a.hi != b.hi or a.tag != b.tag { return 1 }
+    libc_printf("%lld %lld\n", area(Shape.Rect(h: 2, w: 5)), area(Shape.Circle(r: 4)))
+    show(parse(true))
+    show(parse(false))
+    return 0
+}

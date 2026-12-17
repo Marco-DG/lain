@@ -1,0 +1,7 @@
+// EXPECT: [E100]
+// spec: §7 — a field name is not an argument of a function call.
+func sub(a i32 in 0..=100, b i32 in 0..=100) i32 { return a - b }
+
+func main() i32 {
+    return sub(b: 1, a: 3)
+}
