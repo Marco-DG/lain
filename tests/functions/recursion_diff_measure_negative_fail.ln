@@ -1,0 +1,10 @@
+// EXPECT: [E082]
+// spec: §10 — a written difference measure must be non-negative where the recursion calls:
+// nothing here keeps `hi >= lo`, so `hi - lo` can be below 0 (a usize subtraction that wraps is
+// no measure). The judge owes the bound and refuses it.
+func walk(lo usize, hi usize) usize decreasing hi - lo {
+    if lo == hi { return lo }
+    return walk(lo + 1, hi)
+}
+
+func main() i32 { return 0 }

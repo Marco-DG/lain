@@ -2422,6 +2422,15 @@ static Expr *infer_recursion_measure(Decl *fn) {
     return NULL;
 }
 
+// Is `id` a parameter of fn?
+static bool sema_measure_param(Decl *fn, Id *id) {
+    for (DeclList *p = fn->as.function_decl.params; p; p = p->next)
+        if (p->decl && p->decl->kind == DECL_VARIABLE && p->decl->as.variable_decl.name &&
+            p->decl->as.variable_decl.name->length == id->length &&
+            memcmp(p->decl->as.variable_decl.name->name, id->name, (size_t)id->length) == 0) return true;
+    return false;
+}
+
 // `func f(...) decreasing m` permits recursion iff every self-call strictly
 // decreases the well-founded measure m. For a single-parameter measure, prove at
 // the call site (a) the matching argument < m (strict descent) and (b) m >= 0
@@ -2433,10 +2442,18 @@ static void check_recursion_measure(Decl *fn, Expr *call) {
     Expr *m = fn->as.function_decl.decreasing_measure;
     if (!m) return;
     if (m->kind != EXPR_IDENTIFIER) {
-        // A difference measure `hi - lo` (two params) is verified by the term-
-        // linearization machinery (binary-search recursion). Returns false only
-        // when the measure is not a two-identifier difference — then E091 stands.
-        if (verify_recursion_expr_measure(fn, call)) return;
+        // ★ A DIFFERENCE `hi - lo` IS THE JUDGE'S TOO. It was decided here, by linearizing the
+        // call's new difference after substituting `var` locals, with this pass's own ranges for
+        // the bound: `mid = lo + (hi - lo) / 2` (an immutable binding, not a `var`) was never
+        // substituted, and `lo != hi` with `hi >= lo` gives `hi - lo >= 1` only relationally, so
+        // a correct measure was refused (E082) where the same function with no measure, ranked
+        // by the engine, compiled. The written measure is lowered as IrFunc.measure_val (I.206)
+        // and the judge owes its descent, bound and definedness at every recursive call, the
+        // way it owes `decreasing n`'s (rec.fall, rec.bound, rec.def). Only the shape stays here.
+        Expr *ml = m->kind == EXPR_BINARY ? m->as.binary_expr.left : NULL, *mr = m->kind == EXPR_BINARY ? m->as.binary_expr.right : NULL;
+        if (ml && mr && m->as.binary_expr.op == TOKEN_MINUS && ml->kind == EXPR_IDENTIFIER && mr->kind == EXPR_IDENTIFIER &&
+            sema_measure_param(fn, ml->as.identifier_expr.id) && sema_measure_param(fn, mr->as.identifier_expr.id))
+            return;
         fprintf(stderr, "[E091] Error Ln %li, Col %li: a `decreasing` measure on a recursive "
                 "`func` must be a single parameter (e.g. `decreasing n`) or a difference of two "
                 "parameters (e.g. `decreasing hi - lo`).\n",

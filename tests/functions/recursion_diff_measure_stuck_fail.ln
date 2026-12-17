@@ -1,0 +1,17 @@
+// EXPECT: [E082]
+// spec: §10 — a written difference measure the call does not shrink: `search(a, x, lo, hi)` on
+// the `a[mid] > x` side passes the same bounds. The judge owes the descent and refuses it.
+func search(a u8[], x u8, lo usize,
+            hi usize >= lo) usize
+    decreasing hi - lo
+{
+    if lo == hi or hi > a.len { return a.len }
+    mid = lo + (hi - lo) / 2
+    if a[mid] == x { return mid }
+    if a[mid] < x {
+        return search(a, x, mid + 1, hi)
+    }
+    return search(a, x, lo, hi)
+}
+
+func main() i32 { return 0 }

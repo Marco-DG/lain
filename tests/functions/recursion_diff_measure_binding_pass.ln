@@ -1,0 +1,24 @@
+// spec: §10 — a written difference measure is decided by the judge at every recursive call.
+// `mid` is an immutable binding and `hi - lo >= 1` follows from `lo != hi` with `hi >= lo`: the
+// front end's own check refused this correct measure (E082) while the same function with no
+// measure compiled.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func search(a u8[], x u8, lo usize,
+            hi usize >= lo) usize
+    decreasing hi - lo
+{
+    if lo == hi or hi > a.len { return a.len }
+    mid = lo + (hi - lo) / 2
+    if a[mid] == x { return mid }
+    if a[mid] < x {
+        return search(a, x, mid + 1, hi)
+    }
+    return search(a, x, lo, mid)
+}
+
+func main() i32 effects io {
+    t u8[6] = [1, 3, 5, 7, 9, 11]
+    libc_printf("%d %d %d\n", search(t, 7, 0, 6) as% i32, search(t, 1, 0, 6) as% i32, search(t, 4, 0, 6) as% i32)
+    return 0
+}
