@@ -3253,7 +3253,7 @@ Lain ships with a minimal standard library:
 | `std.math` | Pure math utilities |
 | `std.option` | Generic `Option(T)` type |
 | `std.result` | Generic `Result(T, E)` type |
-| `std.string` | String utilities (placeholder) |
+| `std.string` | Comparison and search over byte strings (`u8[]`) |
 
 **`std/c.ln`** — Core C bindings:
 ```lain
@@ -3343,6 +3343,18 @@ func main() i32 { return 0 }
 | `clamp` | `func clamp(x int, lo int, hi int) int` | Clamps x to [lo, hi] |
 
 All functions in `std/math` are pure (`func`), with no side effects or external dependencies.
+
+**`std/string.ln`** — Byte strings. A string literal is a `u8[:0]`, which passes as a `u8[]`:
+
+| Function | Signature | Description |
+|:---------|:----------|:------------|
+| `eq` | `func eq(a u8[], b u8[]) bool` | The same bytes |
+| `starts_with` | `func starts_with(s u8[], p u8[]) bool` | `s` begins with `p` |
+| `ends_with` | `func ends_with(s u8[], p u8[]) bool` | `s` ends with `p` |
+| `index_of` | `func index_of(s u8[], c u8) usize <= s.len` | The first position of `c`, or `s.len` when there is none |
+| `compare` | `func compare(a u8[], b u8[]) i32 >= -1 and <= 1` | Byte order, unsigned; a proper prefix first |
+
+They are written in Lain: every index is proven in bounds and every loop to end.
 
 **`std/option.ln`** — Generic Option type:
 ```lain

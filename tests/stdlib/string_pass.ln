@@ -1,0 +1,18 @@
+// spec: §16 — std.string compares and searches byte strings; a string literal is passed as it is.
+// The module declared nothing before.
+import std.c.{libc_printf}
+import std.string.{eq, starts_with, ends_with, index_of, compare}
+
+func main() i32 effects io {
+    x u8[5] = [104, 101, 108, 108, 111]          // "hello"
+    libc_printf("%d %d %d %d\n", eq(x, "hello") as i32, eq(x, "help") as i32, eq("", "") as i32,
+                eq(x, "hell") as i32)
+    libc_printf("%d %d %d %d\n", starts_with(x, "hel") as i32, starts_with("he", x) as i32,
+                ends_with(x, "llo") as i32, ends_with(x, "") as i32)
+    k = index_of(x, 108)
+    libc_printf("%d %d\n", k as i32, index_of(x, 122) as i32)
+    if k < x.len { libc_printf("%c\n", x[k] as i32) }
+    libc_printf("%d %d %d %d\n", compare("ab", "abc"), compare(x, "hello"), compare("b", "abc"),
+                compare("", ""))
+    return 0
+}

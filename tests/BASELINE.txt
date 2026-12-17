@@ -1771,6 +1771,17 @@ at=const 8
 rc=0
 out=
 at=const 4
+### tests/stdlib/string_pass.ln
+rc=0
+out=1 0 1 0
+out=1 0 1 1
+out=2 5
+out=l
+out=-1 0 1 0
+at=access 18
+at=nonnull 10
+at=pure 10
+ty=Slice_u8 scalar
 ### tests/trust/accum_counter_every_trip_pass.ln
 rc=0
 out=
