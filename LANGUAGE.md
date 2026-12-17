@@ -3229,13 +3229,15 @@ named `c` is allowed, and inside its scope `c.pos` reads the local's field.
 
 ### 9.2 Flat Namespace & C Name Mangling
 
-After module inlining, all declarations share a flat global namespace. In the generated C code, symbols receive a prefix based on their module path:
+After module inlining, all declarations share a flat global namespace. In the generated C code, a function receives a prefix based on its module path, and a type keeps its own name:
 
 | Lain Declaration | Generated C Name |
 |:-----------------|:-----------------|
 | `func add(...)` in `main.ln` | `main_add(...)` |
 | `func print(...)` in `std/io.ln` | `std_io_print(...)` |
-| `type File` in `std/fs.ln` | `std_fs_File` |
+| `type File` in `std/fs.ln` | `File` (`typedef struct File File;`) |
+
+The namespace being flat is what makes the unprefixed type names safe: a second `File`, in any module of the program, is `[E013]`.
 
 Circular imports are implicitly prevented; each module is loaded at most once.
 
