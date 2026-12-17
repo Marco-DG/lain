@@ -1,0 +1,11 @@
+// EXPECT: [E063]
+// EXPECT-TEXT: Error Ln 7, Col 5: initialization of variable 'q': 'h' may be a marker; test it (`if h { … }`) or match it (`case h { … }`) before using it as '*u8'.
+// spec: §7 — a union is not a value of its value type until a test rules its markers out. The
+// message names the variable being initialized and the union to test; it named neither, and
+// suggested a test on an `r` the program did not have.
+func f(h *u8 | none) u8 {
+    q *u8 = h
+    unsafe { return *q }
+}
+
+func main() i32 { return 0 }

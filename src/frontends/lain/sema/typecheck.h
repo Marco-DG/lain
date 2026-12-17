@@ -1768,10 +1768,24 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
                 check_conversion(fpay, to, r, src_expr, line, col, ctx, label);
                 return;
             }
+            // Name the use (its context and, where there is one, the variable, parameter or function
+            // it is for) and the union, and suggest the test on THAT name (dg1). It said "initialization
+            // of variable value may be a marker; test it (`if r { … }`)" for `q *u8 = h`.
             char tb[128]; type_describe(to, tb, sizeof tb);
-            fprintf(stderr, "[E063] Error Ln %li, Col %li: %s value may be a marker; test it "
-                    "(`if r { … }`) or match it (`case r { … }`) before using it as '%s'.\n",
-                    (long)line, (long)col, ctx ? ctx : "this", tb);
+            char where[256];
+            if (label && *label) snprintf(where, sizeof where, "%s '%s'", ctx ? ctx : "this use", label);
+            else snprintf(where, sizeof where, "%s", ctx ? ctx : "this use");
+            Id *un = (src_expr && src_expr->kind == EXPR_IDENTIFIER) ? src_expr->as.identifier_expr.id : NULL;
+            if (un) {
+                int n = (int)un->length;
+                fprintf(stderr, "[E063] Error Ln %li, Col %li: %s: '%.*s' may be a marker; test it "
+                        "(`if %.*s { … }`) or match it (`case %.*s { … }`) before using it as '%s'.\n",
+                        (long)line, (long)col, where, n, un->name, n, un->name, n, un->name, tb);
+            } else {
+                fprintf(stderr, "[E063] Error Ln %li, Col %li: %s: the value may be a marker; bind it to a "
+                        "name, then test it (`if r { … }`) or match it (`case r { … }`) before using it "
+                        "as '%s'.\n", (long)line, (long)col, where, tb);
+            }
             diagnostic_show_line(line, col); exit(1);
         }
     }

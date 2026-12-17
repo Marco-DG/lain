@@ -1,5 +1,5 @@
 // EXPECT: [E063]
-// EXPECT-TEXT: Error Ln 19, Col 15: return from function value may be a marker; test it (`if r { … }`) or match it (`case r { … }`) before using it as 'i32'.
+// EXPECT-TEXT: Error Ln 19, Col 15: return from function 'get': 'r' may be a marker; test it (`if r { … }`) or match it (`case r { … }`) before using it as 'i32'.
 // I.163: the `else` of a `case` on a union narrows to the value only when every marker is matched,
 // a payload marker (`ParseErr(line i32)`) as much as a bare one. The payload is variant 0, and every
 // variant with fields was skipped as if it were the payload, so the `else` below narrowed past an
