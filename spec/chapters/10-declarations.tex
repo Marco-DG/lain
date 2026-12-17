@@ -152,10 +152,11 @@ list of type parameters (\S\,\ref{sec:14-generics}), a parameter list, and a
 return type annotation.
 
 \pnum
-The \lain{effects} clause, the \lain{decreasing} clause and the opening brace of
-the body may each begin a line of their own: line ends before them are skipped.
-A line end before any other token ends the signature where it stands, so a
-return type is written on the line of the parameter list's closing parenthesis.
+The return type of a function with a body, the \lain{effects} clause, the \lain{decreasing}
+clause and the opening brace of the body may each begin a line of their own: line ends before
+them are skipped.  A line end before any other token ends the signature where it stands.  An
+\lain{extern} declaration has no body, so its return type is written on the line of the
+parameter list's closing parenthesis.
 
 \subsection{Parameters}
 \label{sec:decl.func.params}
@@ -197,8 +198,8 @@ from a value argument or explicitly (\S\,\ref{sec:14-generics}).
 \index{return type}
 
 \pnum
-The return type is written after the parameter list.  It may carry a value
-range constraint:
+The return type is written after the parameter list, on its line or, in a function with a
+body, at the start of the next.  It may carry a value range constraint:
 
 \begin{laincode}
 func abs(x int >= -2147483647) int >= 0 {
@@ -206,6 +207,12 @@ func abs(x int >= -2147483647) int >= 0 {
     return x
 }
 \end{laincode}
+
+\pnum
+The constraint may also be a range, as a parameter's may (\S\,\ref{sec:types.constrained}):
+\lain{i32 in 0..=100} states \lain{>= 0} and \lain{<= 100}, and \lain{usize in 0..a.len} states
+\lain{>= 0} and \lain{< a.len}.  After \lain{in}, a name with no range after it is not a range:
+it names the parameter the returned reference borrows.
 
 \pnum
 The constraint's right-hand side is an integer literal, a parameter, a parameter's

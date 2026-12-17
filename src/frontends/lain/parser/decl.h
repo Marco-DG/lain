@@ -1062,6 +1062,35 @@ static bool sig_clause_follows(Parser *parser, bool body) {
     }
     return false;
 }
+// A FUNCTION'S return type on a line of its own (ln1): `func f(a i32)` then `    i32 {`. A function
+// with a body must go on to its body, so after its `)` a line whose first token can start a type
+// belongs to the signature. An `extern` is not read this way: its signature may end at the line,
+// and the next line's first word may be the next declaration's.
+static bool sig_type_follows(Parser *parser) {
+    if (!parser_match(TOKEN_EOL) || (parser->token.start && *parser->token.start == ';')) return false;
+    Lexer fork = *parser->lexer;
+    for (int guard = 0; guard < 1 << 20; guard++) {
+        Token t = lexer_next(&fork);
+        if (t.kind == TOKEN_NEWLINE || t.kind == TOKEN_LINE_COMMENT || t.kind == TOKEN_MULTILINE_COMMENT) continue;
+        if (t.kind == TOKEN_IDENTIFIER)               // a clause word is the clauses' (sig_clause_follows)
+            return !((t.length == 8 && strncmp(t.start, "requires", 8) == 0) ||
+                     (t.length == 7 && strncmp(t.start, "ensures", 7) == 0));
+        return t.kind == TOKEN_KEYWORD_MOV || t.kind == TOKEN_KEYWORD_VAR || t.kind == TOKEN_ASTERISK ||
+               t.kind == TOKEN_QUESTION;
+    }
+    return false;
+}
+// After a return type, `in` is a RANGE refinement (`i32 in 0..=1000`, as a parameter's is) when
+// what follows is a number, a `-`, or a name followed by `..`, `..=` or `.` (`in lo..hi`,
+// `in 0..a.len`); a bare name is the borrow clause `R in param` (F1). Called at the `in`.
+static bool ret_in_is_range(Parser *parser) {
+    Lexer fork = *parser->lexer;
+    Token t = lexer_next(&fork);
+    if (t.kind == TOKEN_NUMBER || t.kind == TOKEN_MINUS) return true;
+    if (t.kind != TOKEN_IDENTIFIER) return false;
+    Token t2 = lexer_next(&fork);
+    return t2.kind == TOKEN_DOT_DOT || t2.kind == TOKEN_DOT_DOT_EQUAL || t2.kind == TOKEN_DOT;
+}
 // `requires P` and `ensures P` clauses (spec 12, contracts), in any order and any number, each
 // usually on a line of its own. `old e` is legal inside `ensures` only.
 static void parse_contract_clauses(Arena *arena, Parser *parser, ExprList **req, ExprList **ens, bool body) {
@@ -1419,7 +1448,8 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
     parser_expect(TOKEN_R_PAREN, "Expected ')' after parameters");
     parser_advance();
 
-    // --- return type ---
+    // --- return type (it may start a line of its own: sig_type_follows) ---
+    if (sig_type_follows(parser)) parser_skip_eol();
     Type *ret_type = NULL;
     if (parser_match(TOKEN_IDENTIFIER) || parser_match(TOKEN_KEYWORD_MOV) || parser_match(TOKEN_KEYWORD_VAR) || parser_match(TOKEN_ASTERISK) || parser_match(TOKEN_QUESTION)) {
         ret_type = parse_type(arena, parser);
@@ -1429,7 +1459,12 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
     // keyword the language already has for the same KIND of idea (`pos usize in text` says an
     // index is valid in a container; `var i32 in a` says a reference borrows a parameter).
     Id *ret_borrow_of = NULL;
-    if (ret_type && parser_match(TOKEN_KEYWORD_IN)) {
+    ExprList *return_constraints = NULL;
+    ExprList **rc_tail = &return_constraints;
+    if (ret_type && parser_match(TOKEN_KEYWORD_IN) && ret_in_is_range(parser)) {
+        // `i32 in 0..=1000`: the two clauses `result >= 0` and `result <= 1000` (ln1)
+        parse_in_refinement(arena, parser, expr_identifier(arena, id(arena, 6, "result")), &rc_tail);
+    } else if (ret_type && parser_match(TOKEN_KEYWORD_IN)) {
         parser_advance();
         parser_expect(TOKEN_IDENTIFIER, "Expected a parameter name after `in`");
         ret_borrow_of = id(arena, parser->token.length, parser->token.start);
@@ -1437,9 +1472,7 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
     }
 
     // --- return type constraints (equation-style): int >= 0, int >= lo and <= hi ---
-    ExprList *return_constraints = NULL;
     if (ret_type && is_comparison_op(parser->token.kind)) {
-        ExprList **rc_tail = &return_constraints;
         
         // Create 'result' identifier for LHS of constraint
         Id *result_id = id(arena, 6, "result");
@@ -1668,13 +1701,17 @@ Decl *parse_import_decl(Arena* arena, Parser* parser) {
             // Selective import: `import foo.bar.{ a, b }` — a, b come in unqualified.
             has_selective = true;
             parser_advance();  // consume '{'
+            // the list may span lines (ln1): a line end inside `{ }` is skipped, as one inside
+            // `( )` is by the token reader
+            parser_skip_eol();
             while (!parser_match(TOKEN_R_BRACE)) {
                 parser_expect(TOKEN_IDENTIFIER, "Expected a name in the import list");
                 Id *nm = id(arena, parser->token.length, parser->token.start);
                 parser_advance();
                 *sel_tail = id_list(arena, nm);
                 sel_tail = &(*sel_tail)->next;
-                if (parser_match(TOKEN_COMMA)) parser_advance();
+                parser_skip_eol();
+                if (parser_match(TOKEN_COMMA)) { parser_advance(); parser_skip_eol(); }
                 else break;
             }
             parser_expect(TOKEN_R_BRACE, "Expected '}' to close the import list");

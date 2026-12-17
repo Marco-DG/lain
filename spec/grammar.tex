@@ -168,6 +168,7 @@ top-level-declaration ::=
 import-declaration    ::= "import" qualified-identifier
                           [ "." "{" identifier { "," identifier } "}" ]
                           [ "as" identifier ]
+                          % a line end inside the braces is ignored
 constant-declaration  ::= identifier [ type ] "=" expression     % compile-time constant
 module-assertion      ::= "assert" expression             % checked at compile time
 
@@ -236,7 +237,8 @@ bound-term       ::= [ "-" ] integer-literal | identifier [ "." identifier ]
 % them, a name being an integer module constant or another parameter. A struct field's
 % bound is one bound-term, a name being an integer module constant or another field; a
 % variant field's bound is a number. A return type's comparison-list has no negative
-% number and no range, a name being an integer module constant or a parameter. An
+% number, a name being an integer module constant or a parameter; its range is a
+% parameter's. An
 % alias's bound is a number or an integer module constant.
 \end{grammar}
 
@@ -426,7 +428,10 @@ parameter            ::= [ "var" | "mov" ] identifier type [ refinement ]
                          % the second form destructures the argument into its fields
 
 return-type          ::= type [ "in" identifier ] [ comparison-list ]
-                         % in p: the returned reference borrows parameter p
+                       | type range-refinement [ "and" comparison-list ]
+                         % in p, a name with no range after it: the returned reference
+                         % borrows parameter p. In a function with a body, the return
+                         % type may start the line after the ")".
 
 effects-clause       ::= "effects" [ effect-name { "," effect-name } ]
 effect-name          ::= "io" | "diverge" | "raises" | "alloc"           % identifiers

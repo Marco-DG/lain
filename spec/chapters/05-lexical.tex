@@ -102,6 +102,11 @@ argument), line feeds are significant again.  Brackets nested more than 128
 deep are ill-formed~(\diagcode{E100}).
 
 \pnum
+Two more places ignore a line feed: inside the braces of an import list, so the list may span
+lines (\S\,\ref{sec:mod.import}), and after the parameter list of a function with a body,
+where the next line begins with its return type (\S\,\ref{sec:decl.func.return}).
+
+\pnum
 A semicolon (\tok{;}) may be used as a statement separator, equivalent to a
 line feed.  Its purpose is to place more than one statement or declaration on a
 single line; a newline is the normal terminator, and no semicolon is needed at

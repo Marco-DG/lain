@@ -1,8 +1,0 @@
-// EXPECT: [E100]
-// Only `effects`, `decreasing` and the body's `{` may begin a line of their own (spec 10). A return
-// type on the next line is not part of the signature, which ended at the line end.
-func one()
-    i32 {
-    return 1
-}
-func main() i32 { return 0 }

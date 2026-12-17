@@ -1493,7 +1493,8 @@ func main() i32 {
 
 A parameter list and a call's arguments may span lines: a line end inside `(` or `[` does not end
 a statement (§1.5), so a signature with long refinements can give each parameter its own line. The
-`effects` and `decreasing` clauses, and the `{` of the body, may each begin a line of their own:
+return type (of a function with a body), the `effects` and `decreasing` clauses, and the `{` of the
+body, may each begin a line of their own:
 
 ```lain
 // VERIFY: exit 0

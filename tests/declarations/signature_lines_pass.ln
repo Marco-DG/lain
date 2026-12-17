@@ -1,0 +1,25 @@
+// spec: §10 — a function's return type may start a line of its own, as its effect row and
+// contract clauses may; an import list may span lines; and a return refinement may be a range
+// with `in`, as a parameter's may. Each was E100.
+import std.c.{
+    libc_printf
+}
+
+func scale(a i32 in 0..=10,
+           b i32 in 0..=10)
+    i32 in 0..=100
+{
+    return a * b
+}
+
+func pick(a u8[], i usize in 0..a.len)
+    u8
+{
+    return a[i]
+}
+
+func main() i32 effects io {
+    t u8[3] = [4, 5, 6]
+    libc_printf("%d %d\n", scale(7, 9), pick(t, 2) as i32)
+    return 0
+}

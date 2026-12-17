@@ -201,6 +201,14 @@ rc=0
 out=0
 at=const 2
 ty=Slice_u8 scalar
+### tests/declarations/signature_lines_pass.ln
+rc=0
+out=63 6
+at=access 2
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
 ### tests/declarations/single_line_comma_decl_pass.ln
 rc=10
 out=
@@ -718,6 +726,11 @@ at=access 2
 at=const 2
 at=nonnull 2
 ty=Slice_u32 scalar
+ty=Slice_u8 scalar
+### tests/functions/signature_return_type_next_line_pass.ln
+rc=0
+out=1
+at=const 2
 ty=Slice_u8 scalar
 ### tests/functions/skip_comment_termination_pass.ln
 rc=0

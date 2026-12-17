@@ -1,0 +1,13 @@
+// spec: §10 — the return type of a function with a body may begin the line after the parameter
+// list (it was E100, "Expected '{' after signature"). An extern's stays on the `)` line.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func one()
+    i32 {
+    return 1
+}
+
+func main() i32 effects io {
+    libc_printf("%d\n", one())
+    return 0
+}

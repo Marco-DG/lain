@@ -1,0 +1,8 @@
+// EXPECT: [E086]
+// spec: §10 — `R in lo..hi` after a return type is a refinement the function owes at each
+// return, as `R >= lo and < hi` is: 7 * 15 can be 105, past 100.
+func scale(a i32 in 0..=7, b i32 in 0..=15) i32 in 0..=100 {
+    return a * b
+}
+
+func main() i32 { return scale(1, 1) }
