@@ -1,0 +1,19 @@
+// spec: §12 — a `var` parameter is written through, whatever its type: `x = none` in `clear`
+// clears the caller's `h`. For a union type it was E009 ("Cannot assign to immutable variable"):
+// lowering the union to its enum dropped the parameter's `var`.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func some(p *u8) *u8 | none { return p }
+
+func clear(var x *u8 | none) {
+    x = none
+}
+
+func main() i32 effects io {
+    var y u8 = 9
+    var h *u8 | none = some(&y)
+    if h { libc_printf("present\n") } else { libc_printf("none\n") }
+    clear(var h)
+    if h { libc_printf("present\n") } else { libc_printf("none\n") }
+    return 0
+}

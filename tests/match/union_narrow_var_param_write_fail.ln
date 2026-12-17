@@ -1,0 +1,12 @@
+// EXPECT: [E063]
+// spec: §7 — a narrowing ends at a write, and a write to a `var` parameter is one: after
+// `r = none`, `return r` as a `*u8` may be a marker.
+func g(var r *u8 | none, z *u8) *u8 {
+    if r {
+        r = none
+        return r
+    }
+    return z
+}
+
+func main() i32 { return 0 }

@@ -1040,7 +1040,16 @@ static Type *mono_resolve_type_apps(Type *t) {
     if (!t) return t;
     if (t->kind == TYPE_UNION) {                 // `T | markers` → niche'd anonymous enum
         t->element_type = mono_resolve_type_apps(t->element_type);
-        return union_lower(t);
+        Type *e = union_lower(t);
+        // ★ THE MODE IS THE BINDING'S, NOT THE UNION'S (vu1). `var x *u8 | none` is type_mut of
+        // the union, and the enum it lowers to is shared: the parameter came out immutable, and
+        // `x = none` was E009. The mode is kept on a copy, as type_mut makes one.
+        if (e && e != t && t->mode != MODE_SHARED && e->mode != t->mode) {
+            Type *m = arena_push_aligned(sema_arena, Type);
+            *m = *e; m->mode = t->mode;
+            return m;
+        }
+        return e;
     }
     if (t->kind == TYPE_SIMPLE && t->type_args && t->base_type) {
         for (TypeList *ta = t->type_args; ta; ta = ta->next) ta->type = mono_resolve_type_apps(ta->type);
