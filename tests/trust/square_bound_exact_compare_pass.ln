@@ -1,0 +1,14 @@
+// square_bound_pass.ln compares the square with 1000; this one with 2^64 - 1. A comparison's operands
+// are exact (spec 07, types.rank), so `p * p` here is the true square, never wrapped: at p = 2^32 it
+// is 2^64 and the guard is false. Before exact comparisons this was refused, since the product of
+// two usize values past 2^32 left the type. The loop's other bound ends it.
+func count_squares() usize {
+    var p usize = 2
+    var n usize = 0
+    while p < 5000000000 and p * p <= 18446744073709551615 {
+        n = n + 1
+        p = p + 1
+    }
+    return n
+}
+func main() i32 { return 0 }

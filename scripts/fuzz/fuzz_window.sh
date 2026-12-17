@@ -2,7 +2,7 @@
 # fuzz_window.sh — start-and-length windows and the textbook substring search, each guard, bound and
 # index off by a small constant at random, judged against ground truth for every input on a small
 # domain (scripts/fuzz/fuzz_window.py has the model). An accepted program that reads out of bounds
-# or underflows a subtraction from some input is UNSOUND. This is the generator for I.144's rule,
+# from some input is UNSOUND (a test's own subtraction is exact, spec 08, and is no fault). This is the generator for I.144's rule,
 # a sum bounded through an exact difference that dominates it.
 #
 # TEETH (RANDOM_SEED=1, 300 programs, 74 of them safe on the domain): HEAD before I.144 accepted 0,

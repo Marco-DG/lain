@@ -1,5 +1,4 @@
-// LAINFLAGS: --wide
-// Phase 7 (in development): only a comparison's operands are exact. `(lo + hi) / 2` divides its
+// Phase 7: only a comparison's operands are exact. `(lo + hi) / 2` divides its
 // sum, so the sum keeps the 64-bit rule and owes that it fits, which `hi < a.len` proves: the
 // midpoint is accepted as it was before exact comparisons. And `off + n <= a.len` is exact, so the
 // guard alone proves `off + n - 1`, with no separate proof that the sum does not wrap.

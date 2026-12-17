@@ -333,7 +333,11 @@ sums the operand widths --- e.g. \lain{u8 + u8} yields \lain{u9}, \lain{u8 - u8}
 yields \lain{i10}, \lain{i32 + i32} yields \lain{i33}, and \lain{i32 * i32} yields
 \lain{i64}.  When the required width would exceed 64 bits (the \lain{i128}
 ceiling), the result type is the higher-rank operand and the operation is subject
-to the overflow diagnostic below.  A \emph{signed} \lain{/} widens by one bit ---
+to the overflow diagnostic below.  An operand of a comparison (\S\,\ref{sec:expr.compare}) is
+the exception: its \lain{+}, \lain{-} and \lain{*} are exact up to 128 bits and owe nothing, so
+\lain{off + n > a.len} on two \lain{usize} compares the true sum.  An operand that would need
+more than 128 bits, any operand on a target whose C compiler has no 128-bit integer
+(\texttt{cortex-m4}), and a parameter's refinement follow the rule above.  A \emph{signed} \lain{/} widens by one bit ---
 \lain{i32 / i32} yields \lain{i33} --- because exactly one quotient does not fit its
 operands' type, \(\mathrm{TYPE\_MIN} / {-1}\); an unsigned \lain{/} and every
 \lain{\%} keep the higher-rank operand type (a remainder is smaller in magnitude than its

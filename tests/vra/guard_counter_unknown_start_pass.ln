@@ -1,0 +1,20 @@
+// LAINFLAGS: --engine=ir-full
+// A comparison's operands are exact (spec 07, types.rank): a counter that enters at usize max meets
+// the guard `i + 1 < n` as max + 1 < n, which is false, so the loop does not run. Before exact
+// comparisons an entry value the compiler could not see was refused here, since the guard's own
+// `i + 1` could overflow before the loop had run once. Inside, `i < n - 1` bounds a[i].
+func sw(a i32[n], n usize, start usize) i32 effects diverge {
+    var s i32 = 0
+    var i usize = start
+    while i + 1 < n {
+        s = s +% a[i]
+        i = i + 1
+    }
+    return s
+}
+func main() i32 effects diverge {
+    a i32[4] = [1, 2, 3, 4]
+    if sw(a, 4, 0) != 6 { return 1 }
+    if sw(a, 4, 18446744073709551615) != 0 { return 2 }
+    return 0
+}

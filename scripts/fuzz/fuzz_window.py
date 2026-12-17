@@ -14,7 +14,8 @@ somewhere:
 
 A Python model runs the program for every input in a small domain (every length and offset up to
 6, every byte string over {0, 1} for the search) and records the first input that indexes out of
-bounds or underflows a subtraction. The compiler accepting a program that does either from some
+bounds. A comparison's operands are exact (spec 08), so `h.len - pos` in a test is the true
+difference, below 0 included, and is no fault: Python's integers say the same. The compiler accepting a program that does either from some
 input is UNSOUND. Refusing one that does neither on the domain is counted as the cost; the domain
 is small, so a refusal there may still be right (an overflow needs huge values).
 
@@ -95,9 +96,7 @@ def bad_window(p):
         for pos in range(DOM + 1):
             for n in range(DOM + 1):
                 if p["g1"] is not None and pos > hl + p["g1"]: continue
-                if p["g2"] is not None:
-                    if pos > hl: return (hl, pos, n, "h.len - pos underflows")
-                    if n > hl - pos + p["g2"]: continue
+                if p["g2"] is not None and n > hl - pos + p["g2"]: continue
                 i, top = 0, n + p["k3"]
                 while (i <= top) if p["le"] else (i < top):
                     k = pos + i + p["k4"]
@@ -111,7 +110,6 @@ def bad_search(p):
             for hay in itertools.product((0, 1), repeat=hl):
                 for nd in itertools.product((0, 1), repeat=ml):
                     if p["g0"] is not None and ml > hl + p["g0"]: continue
-                    if ml > hl: return (hay, nd, "hay.len - needle.len underflows")
                     i, found = 0, False
                     while (i < hl - ml + p["k1"]) if p["lt"] else (i <= hl - ml + p["k1"]):
                         j = 0
@@ -157,7 +155,7 @@ def main():
     print("fuzz_window: seed=%d gens=%d (window %d, search %d) accepted=%d refused=%d other=%d"
           % (seed, N, kinds["window"], kinds["search"], acc, refused, other))
     print("  ground truth: %d safe on the domain; %d of those refused (the cost, or an overflow beyond it)" % (good, lost))
-    print("  bugs:  UNSOUND(accepted, out of bounds or underflow on some input)=%d" % unsound)
+    print("  bugs:  UNSOUND(accepted, out of bounds on some input)=%d" % unsound)
     sys.exit(1 if (unsound or other) else 0)
 
 if __name__ == "__main__":

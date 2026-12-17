@@ -1,5 +1,5 @@
 // LAINFLAGS: --engine=ir-full
-// guard_counter_nonstrict_fail.ln with n the length of a slice. `i + 1 <= n` lets i reach n, so
+// guard_counter_nonstrict_pass.ln with n the length of a slice. `i + 1 <= n` lets i reach n, so
 // `i + 1` reaches n + 1, but a slice of i32 has at most the largest isize divided by 4 elements
 // (§types.slice), so n + 1 cannot leave usize.
 func sw(a i32[n], n usize) i32 effects diverge {

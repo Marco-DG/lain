@@ -1,0 +1,17 @@
+// LAINFLAGS: --engine=ir-full
+// A comparison's operands are exact (spec 07, types.rank), so the guard's `i + 1` never wraps: at
+// n = usize max, `i + 1 <= n` still bounds i by n - 1, and the body's `i = i + 1` follows from it.
+// Before exact comparisons this loop was refused: the NON-strict guard lets i reach n, and the
+// guard's own `i + 1` then left the type. guard_counter_nonstrict_slice_pass.ln is the same loop
+// over a slice's length.
+func count(n usize) usize effects diverge {
+    var i usize = 0
+    while i + 1 <= n {
+        i = i + 1
+    }
+    return i
+}
+func main() i32 effects diverge {
+    if count(5) != 5 { return 1 }
+    return 0
+}

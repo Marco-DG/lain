@@ -367,6 +367,93 @@ static void ir_emit_hints(int *hint, int *nh, FILE *o) {
     fputs(")) __builtin_unreachable();\n", o);
     *nh = 0;
 }
+// ★ AN EXACT COMPARISON IN 64 BITS (contracts plan, Phase 7). A comparison's operand is exact:
+// `i + 32 <= data.len` compares the true sum, so the IR computes it in 128 bits, and clang kept
+// that: bench/simd_whitespace's loop test became add, setb, cmp, sbb, five more instructions in an
+// eleven-instruction loop and 10% slower (gcc already found the narrow form). For operands that
+// are unsigned, or non-negative constants, of at most 64 bits, the same comparison is exact in 64:
+//   x + n REL y   is   n <= y and x REL y - n     (n > y: the sum is past y)
+//   x - n REL y   is   x >= n and x - n REL y     (x < n: the difference is below every y)
+// with the other case's answer fixed by REL. Both subtractions are then in range, and y is often
+// loop-invariant, so the C compiler hoists the guard. Only the C changes: the analyses and the
+// interpreter read the 128-bit form, and the sum, still emitted, is dead.
+static IrBlock *ir_emit_blk;   // the block being emitted: a wide value is defined in it (ir/wide.h)
+static const IrInstr *ir_wc_def(const IrValue *v, const IrInstr *before) {
+    if (!ir_emit_blk || !v) return NULL;
+    for (const IrInstr *d = ir_emit_blk->instrs; d && d != before; d = d->next)
+        if (d->result == v) return d;
+    return NULL;
+}
+// A cast that keeps every value of its source: its type holds the source's type. The emitter
+// writes a cast as a C conversion, which keeps the value exactly then.
+static bool ir_wc_keeps(const IrInstr *d) {
+    if (!d || d->op != IR_CAST || d->n_operands < 1 || !d->operands[0] || !d->result) return false;
+    if (d->aux.cast_kind != IR_CAST_ZEXT && d->aux.cast_kind != IR_CAST_SEXT) return false;
+    const IrType *s = d->operands[0]->type, *t = d->result->type;
+    if (!s || !t || s->kind != IRT_INT || t->kind != IRT_INT) return false;
+    if (t->is_signed) return s->is_signed ? t->bits >= s->bits : t->bits > s->bits;
+    return !s->is_signed && t->bits >= s->bits;
+}
+// v as a value of at most 64 bits that is never negative, looking through kept casts; else NULL.
+static const IrValue *ir_wc_narrow(const IrValue *v, const IrInstr *before, int depth) {
+    if (!v || !v->type || v->type->kind != IRT_INT || depth > 4) return NULL;
+    const IrInstr *d = ir_wc_def(v, before);
+    if (v->type->bits <= 64) {
+        if (!v->type->is_signed) return v;
+        return (d && d->op == IR_CONST && d->aux.imm >= 0) ? v : NULL;
+    }
+    return ir_wc_keeps(d) ? ir_wc_narrow(d->operands[0], d, depth + 1) : NULL;
+}
+// The `+` or `-` that wide value v is, through kept casts; else NULL. A `-` must have a signed
+// type: an unsigned one would wrap below 0 in the 128-bit C, and the rewrite must say the same.
+static const IrInstr *ir_wc_arith(const IrValue *v, const IrInstr *before) {
+    for (int depth = 0; v && v->type && v->type->kind == IRT_INT && v->type->bits > 64 && depth < 4; depth++) {
+        const IrInstr *d = ir_wc_def(v, before);
+        if (!d) return NULL;
+        if ((d->op == IR_ADD || (d->op == IR_SUB && v->type->is_signed)) && d->n_operands >= 2 &&
+            d->result == v) return d;
+        if (!ir_wc_keeps(d)) return NULL;
+        v = d->operands[0]; before = d;
+    }
+    return NULL;
+}
+static IrCmp ir_wc_flip(IrCmp c) {
+    switch (c) {
+        case IR_CMP_SLT: return IR_CMP_SGT; case IR_CMP_SLE: return IR_CMP_SGE;
+        case IR_CMP_SGT: return IR_CMP_SLT; case IR_CMP_SGE: return IR_CMP_SLE;
+        case IR_CMP_ULT: return IR_CMP_UGT; case IR_CMP_ULE: return IR_CMP_UGE;
+        case IR_CMP_UGT: return IR_CMP_ULT; case IR_CMP_UGE: return IR_CMP_ULE;
+        default: return c;
+    }
+}
+// True when it emitted `i` (a comparison of a wide `x + n` or `x - n` with y).
+static bool ir_emit_wide_cmp(const IrInstr *i, FILE *o) {
+    if (i->n_operands < 2 || !i->result || !i->result->type || i->result->type->kind != IRT_BOOL) return false;
+    for (int side = 0; side < 2; side++) {
+        const IrValue *w = i->operands[side], *y0 = i->operands[1 - side];
+        const IrInstr *d = ir_wc_arith(w, i);
+        if (!d) continue;
+        const IrValue *x = ir_wc_narrow(d->operands[0], d, 0), *n = ir_wc_narrow(d->operands[1], d, 0);
+        const IrValue *y = ir_wc_narrow(y0, i, 0);
+        if (!x || !n || !y) continue;
+        IrCmp c = side == 0 ? i->aux.cmp : ir_wc_flip(i->aux.cmp);   // now `w c y`
+        // the answer where the narrow form is out of range: a sum past y, a difference below 0
+        bool past_true = d->op == IR_ADD
+            ? (c == IR_CMP_NE || c == IR_CMP_SGT || c == IR_CMP_SGE || c == IR_CMP_UGT || c == IR_CMP_UGE)
+            : (c == IR_CMP_NE || c == IR_CMP_SLT || c == IR_CMP_SLE || c == IR_CMP_ULT || c == IR_CMP_ULE);
+        int X = x->id, N = n->id, Y = y->id;
+        fprintf(o, "  v%d = ", i->result->id);
+        if (d->op == IR_ADD)
+            fprintf(o, "((uint64_t)v%d %s (uint64_t)v%d) %s ((uint64_t)v%d %s (uint64_t)v%d - (uint64_t)v%d);\n",
+                    N, past_true ? ">" : "<=", Y, past_true ? "||" : "&&", X, ir_cmp_c(c), Y, N);
+        else
+            fprintf(o, "((uint64_t)v%d %s (uint64_t)v%d) %s ((uint64_t)v%d - (uint64_t)v%d %s (uint64_t)v%d);\n",
+                    X, past_true ? "<" : ">=", N, past_true ? "||" : "&&", X, N, ir_cmp_c(c), Y);
+        return true;
+    }
+    return false;
+}
+
 static void ir_emit_instr_c(IrInstr *i, FILE *o) {
     switch (i->op) {
         case IR_CONST:
@@ -715,6 +802,7 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
             break;
         }
         case IR_ICMP: {
+            if (ir_emit_wide_cmp(i, o)) break;
             // Comparing a vector to a SCALAR broadcasts it, but gcc requires the scalar to be
             // at the LANE type: `v == 3` with an i32 literal against a u8 vector is rejected
             // as a truncating conversion. Cast it.
@@ -1184,6 +1272,7 @@ static void ir_emit_func_body_c(IrFunc *f, IrFunc *mod, FILE *o, Arena *a) {
     // blocks
     for (IrBlock *b=f->blocks; b; b=b->next) {
         fprintf(o, " L%d: ;\n", b->id);
+        ir_emit_blk = b;
         int hint[32], nh = 0;
         for (IrInstr *i=b->instrs; i; i=i->next) {
             if (i->op == IR_ASSUME) {

@@ -1,5 +1,4 @@
-// LAINFLAGS: --wide
-// Phase 7 (in development): an operand of a comparison is exact, up to 128 bits, so a guard means
+// Phase 7: an operand of a comparison is exact, up to 128 bits, so a guard means
 // what it says. `off + n > a.len` is never wrapped: at off = usize max it is true and the function
 // returns 0. `w * h <= cap` on u64 is false at w = h = 2^32 (a wrapping product would be 0, and
 // true). `x - 1 < y` on u64 at x = 0 compares -1 with 0. The interpreter and the C agree on each.

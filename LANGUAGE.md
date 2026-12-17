@@ -4357,6 +4357,31 @@ value, a struct (passed or pointed to) by its fields that are not 0 (`m zeroed` 
 slice by its elements. `[E085]` and `[E015]` get the same line (`this index is out of bounds for
 ...`, `this divides by 0 for ...`). Without one, the error means only that no proof was found.
 
+A comparison computes its operands exactly, up to 128 bits. `off + n <= a.len` on two `usize`
+compares the true sum, `w * h <= cap` on two `u64` the true product, and `x - 1 < y` at `x = 0`
+compares -1, where C's wrapping arithmetic would say true for a sum or a product that wrapped. So
+a guard is never itself the overflow:
+
+```lain
+// VERIFY: exit 0
+func last(a u8[], off usize, n usize >= 1) u8 {
+    if off + n > a.len { return 0 }     // exact: at off = usize max it is true
+    return a[off + n - 1]
+}
+
+func main() i32 {
+    b u8[4] = [10, 20, 30, 40]
+    if last(b, 18446744073709551615, 1) != 0 { return 1 }
+    if last(b, 1, 2) != 30 { return 2 }
+    return 0
+}
+```
+
+Outside a comparison the rule above stands: `(lo + hi) / 2` owes that the sum fits a `usize`, and
+`a[off + n - 1]` that its index does (here the guard proves both). Past 128 bits (`a * b * c` on
+three `u64`), and on a target without a 128-bit C integer (cortex-m4), a comparison's operands
+follow it too.
+
 ### 17.2 A policy operator computes in one type
 
 An operator carrying a policy cannot widen, because wrapping and saturation are only defined

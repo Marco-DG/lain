@@ -328,9 +328,7 @@ static Type *wider_integer_type(Type *a, Type *b) {
     return integer_rank(a) >= integer_rank(b) ? a : b;
 }
 
-// --wide (contracts plan, Phase 7, in development): the operands of a comparison are exact up to
-// 128 bits (sema_exact_operand). Off by default; set by main.c from the flag.
-static bool sema_wide = false;
+// Contracts plan, Phase 7: the operands of a comparison are exact up to 128 bits (sema_exact_operand).
 // True only while sema_exact_type asks path_f_result_type for an exact width: the ceiling is 128
 // then, and 64 everywhere else.
 static bool sema_exact_now = false;
@@ -1844,7 +1842,7 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
     }
 }
 
-// Phase 7 (--wide, in development): an operand of a comparison is exact. `off + n > a.len` compares
+// Phase 7: an operand of a comparison is exact. `off + n > a.len` compares
 // the true sum, `w * h <= cap` the true product, `x - 1 < y` at x = 0 compares -1: the operand's
 // `+ - *` tree is typed with the 128-bit ceiling, so its values past 64 bits are WIDE and live only
 // in this comparison. Everywhere else (a store, an argument, an index, a quotient) the 64-bit rule
@@ -1901,7 +1899,7 @@ static bool sema_target_has_int128(void) {
     return target.pointer_size == 8 && !(target.triple && strstr(target.triple, "msvc"));
 }
 static void sema_exact_operand(Expr *x) {
-    if (!sema_wide || sema_exact_off || !sema_target_has_int128()) return;
+    if (sema_exact_off || !sema_target_has_int128()) return;
     if (sema_exact_type(x, false)) (void)sema_exact_type(x, true);
 }
 

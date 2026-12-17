@@ -1,0 +1,76 @@
+// spec: §8 — a comparison's operands are exact: `x + n <= y` compares the true sum. For
+// operands that are unsigned or non-negative constants of at most 64 bits the C back end writes
+// it in 64 bits (`n <= y and x <= y - n`), not in 128. Every predicate, `+` and `-`, either side,
+// over the values where the two forms could part (0, 1, 2^63, 2^64 - 1 and their neighbours),
+// hashed: the expected hash is the one exact integer arithmetic gives.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func mix(h u64, c bool) u64 {
+    if c { return h *% 3 +% 1 }
+    return h *% 3
+}
+
+func check(v u64[12]) u64 {
+    var h u64 = 0
+    for x in v {
+        for n in v {
+            for y in v {
+                h = mix(h, x + n < y)
+                h = mix(h, y < x + n)
+                h = mix(h, x + 32 < y)
+                h = mix(h, y < x + 32)
+                h = mix(h, x + n <= y)
+                h = mix(h, y <= x + n)
+                h = mix(h, x + 32 <= y)
+                h = mix(h, y <= x + 32)
+                h = mix(h, x + n > y)
+                h = mix(h, y > x + n)
+                h = mix(h, x + 32 > y)
+                h = mix(h, y > x + 32)
+                h = mix(h, x + n >= y)
+                h = mix(h, y >= x + n)
+                h = mix(h, x + 32 >= y)
+                h = mix(h, y >= x + 32)
+                h = mix(h, x + n == y)
+                h = mix(h, y == x + n)
+                h = mix(h, x + 32 == y)
+                h = mix(h, y == x + 32)
+                h = mix(h, x + n != y)
+                h = mix(h, y != x + n)
+                h = mix(h, x + 32 != y)
+                h = mix(h, y != x + 32)
+                h = mix(h, x - n < y)
+                h = mix(h, y < x - n)
+                h = mix(h, x - 32 < y)
+                h = mix(h, y < x - 32)
+                h = mix(h, x - n <= y)
+                h = mix(h, y <= x - n)
+                h = mix(h, x - 32 <= y)
+                h = mix(h, y <= x - 32)
+                h = mix(h, x - n > y)
+                h = mix(h, y > x - n)
+                h = mix(h, x - 32 > y)
+                h = mix(h, y > x - 32)
+                h = mix(h, x - n >= y)
+                h = mix(h, y >= x - n)
+                h = mix(h, x - 32 >= y)
+                h = mix(h, y >= x - 32)
+                h = mix(h, x - n == y)
+                h = mix(h, y == x - n)
+                h = mix(h, x - 32 == y)
+                h = mix(h, y == x - 32)
+                h = mix(h, x - n != y)
+                h = mix(h, y != x - n)
+                h = mix(h, x - 32 != y)
+                h = mix(h, y != x - 32)
+            }
+        }
+    }
+    return h
+}
+
+func main() i32 effects io {
+    v u64[12] = [0, 1, 2, 31, 32, 33, 9223372036854775807, 9223372036854775808, 18446744073709551583, 18446744073709551584, 18446744073709551614, 18446744073709551615]
+    libc_printf("%llu\n", check(v))
+    return 0
+}

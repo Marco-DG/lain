@@ -216,7 +216,6 @@ int main(int argc, char **argv) {
 
 
     // sema = resolve identifiers → you’d call:
-    sema_wide = args.wide;
     // --try-invariants=L:C:N (assert_hint.h): this run tries an assert as its loop's invariant,
     // written into the AST before sema so that it is checked as one the programmer wrote
     long try_n = 0;

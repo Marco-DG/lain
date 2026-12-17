@@ -247,7 +247,7 @@ for fk in $MUST_REFUSE; do
         mustrefuse=$((mustrefuse+1)); echo "  MUST-REFUSE, EVERY $k VC IMPLIED (the judge proves what breaks the rule): $f"
     fi
 done
-cran=0; ccrash=0; cchecks=0; cstated=0; cout=0; : > "$T/uncovered.txt"
+cran=0; ccrash=0; cchecks=0; cstated=0; cout=0; cbytype=0; : > "$T/uncovered.txt"
 while read -r f; do
     o=c_$(echo "$f" | tr '/' '_')
     if [ "$(cat "$T/$o.crc")" -ge 2 ]; then
@@ -258,6 +258,7 @@ while read -r f; do
     c=$(echo "$s" | sed -nE 's/.*checks ([0-9]+).*/\1/p'); cchecks=$((cchecks + ${c:-0}))
     c=$(echo "$s" | sed -nE 's/.*stated ([0-9]+).*/\1/p'); cstated=$((cstated + ${c:-0}))
     c=$(echo "$s" | sed -nE 's/.*outside ([0-9]+).*/\1/p'); cout=$((cout + ${c:-0}))
+    c=$(echo "$s" | sed -nE 's/.*bytype ([0-9]+).*/\1/p'); cbytype=$((cbytype + ${c:-0}))
     awk -F'\t' -v f="$f" '$1 == "UNCOVERED" { print f "\t" $2 "\t" $3 "\t" $5 }' "$T/$o.cov" >> "$T/uncovered.txt"
 done < "$T/cover.txt"
 grep -v '^#' scripts/gates/judge_cover_allow.txt | cut -f1-4 | LC_ALL=C sort -u > "$T/allow.txt"
@@ -294,7 +295,7 @@ echo "return claims checked at run time at $retgoals returns (floor $RETURN_FLOO
 echo "rankings: rank.* VCs reached on their edges $rankedges, their hypotheses checked $rankchk (floor $RANK_FLOOR); finder rankings the generator refuses $refrk, in refused programs $rrefrk"
 echo "the judge's own programs (tests/trust/judge_*_pass.ln) with a VC not implied, with or without the finder: $mustfail"
 echo "fail tests the judge must refuse (a landing, an assert, a subslice, a division, a vector shift): $(echo $MUST_REFUSE | wc -w), with every VC of their kind implied: $mustrefuse"
-echo "coverage: $(wc -l < "$T/cover.txt") programs, $cran lowered, $cchecks VRA checks: $cstated with an obligation, $cout outside, $(wc -l < "$T/unc.txt") uncovered ($(wc -l < "$T/allow.txt") allowed), $cnew not allowed, $cstale stale, $ccrash runs failed"
+echo "coverage: $(wc -l < "$T/cover.txt") programs, $cran lowered, $cchecks VRA checks: $cstated with an obligation, $cout outside, $cbytype a wide + - * its operands' types bound (owed by neither), $(wc -l < "$T/unc.txt") uncovered ($(wc -l < "$T/allow.txt") allowed), $cnew not allowed, $cstale stale, $ccrash runs failed"
 echo "programs the prover refuses: $rdecl; ran $rran (floor $REFUSED_FLOOR), skipped $((rnosum + rnothing)) ($rnosum cannot run, $rnothing reach no obligation), crashed $rcrash; hypotheses checked $rchecked, false $rfalse, generator refusals $rrefused"
 if [ "$nosum" -gt 0 ] || [ "$refused" -gt 0 ] || [ "$falsec" -gt 0 ] || [ "$judged" -ne "$declared" ] || [ "$solverr" -gt 0 ] || [ "$krefused" -gt 0 ] || [ "$canary" -gt 0 ] || [ "$hullbad" -gt 0 ] || [ "$mustfail" -gt 0 ] || [ "$mustrefuse" -gt 0 ] || [ "$rfalse" -gt 0 ] || [ "$rrefused" -gt 0 ] || [ "$refrk" -gt 0 ] || [ "$rrefrk" -gt 0 ] || [ "$cnew" -gt 0 ] || [ "$cstale" -gt 0 ] || [ "$ccrash" -gt 0 ]; then
     echo "judge_gate: FAIL"; exit 1

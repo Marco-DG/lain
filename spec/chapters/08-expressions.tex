@@ -136,6 +136,12 @@ func main() i32 {
 The comparison operators \lain{==}, \lain{!=}, \lain{<}, \lain{>},
 \lain{<=}, \lain{>=} compare two values and yield \lain{bool}.
 
+\pnum
+An integer comparison compares the exact values of its operands: a plain \lain{+}, \lain{-} or
+\lain{*} inside an operand does not wrap and owes nothing, up to 128 bits
+(\S\,\ref{sec:types.rank}).  \lain{x - 1 < y} on \lain{u64} at \lain{x = 0} compares \(-1\)
+with \lain{y}, and \lain{w * h <= cap} compares the true product.
+
 \begin{constraint}
   Operands of a comparison operator shall have compatible types
   (\S\,\ref{sec:types.compat}).

@@ -153,13 +153,47 @@ static const char *cls_of_check(const VraCheck *c) {
         default: return NULL;
     }
 }
-static long long cv_checks, cv_cov, cv_cov_out, cv_unc;
+static long long cv_checks, cv_cov, cv_cov_out, cv_unc, cv_bytype;
+// ★ A WIDE OPERATION ITS OPERANDS' TYPES BOUND (Phase 7). `x + n` in an exact comparison is a u128
+// sum of two u64: it cannot leave its type, so the judge owes nothing for it (gen.h, jg_wide_owe:
+// corners inside the type) while VRA files the overflow check it always proves. Neither owes
+// anything there, and such a check is counted apart rather than as uncovered. The range of an
+// operand is its type's, or, for a wide value, its own definition's corners, as jg_wide_range
+// takes them (through casts that keep the value, constants, and `+ - *`, unary `-`).
+static bool cv_wrange(Vra *V, const IrValue *v, JWRange *r, int depth);
+static bool cv_corners_of(Vra *V, const IrInstr *d, JWRange *r, int depth) {
+    JWRange a, b;
+    if (d->op == IR_CAST) return d->n_operands >= 1 && cv_wrange(V, d->operands[0], r, depth + 1);
+    if (d->op != IR_ADD && d->op != IR_SUB && d->op != IR_MUL && d->op != IR_NEG) return false;
+    int need = d->op == IR_NEG ? 1 : 2;
+    if (d->n_operands < need || !cv_wrange(V, d->operands[0], &a, depth + 1)) return false;
+    if (need == 2 && !cv_wrange(V, d->operands[1], &b, depth + 1)) return false;
+    return jw_corners(d->op, &a, &b, r);
+}
+static bool cv_wrange(Vra *V, const IrValue *v, JWRange *r, int depth) {
+    if (!v || !v->type || v->type->kind != IRT_INT) return false;
+    const IrInstr *d = (v->id >= 0 && v->id < V->nvar) ? V->def[v->id] : NULL;
+    if (d && d->op == IR_CONST && (v->type->is_signed || d->aux.imm >= 0)) { r->lo = r->hi = jw_of(d->aux.imm); return true; }
+    if (jg_is_wide(v->type) && d && depth < 8) {
+        JWRange t;
+        if (d->op == IR_CAST && d->aux.cast_kind != IR_CAST_ZEXT && d->aux.cast_kind != IR_CAST_SEXT) return jw_type(v->type, r);
+        if (cv_corners_of(V, d, r, depth) && jw_type(v->type, &t) && jw_inside(r, &t)) return true;
+    }
+    return jw_type(v->type, r);
+}
+static bool cv_wide_by_types(Vra *V, const IrInstr *i) {
+    JWRange t, r;
+    if (!i || !i->result || !jg_is_wide(i->result->type) || !jw_type(i->result->type, &t)) return false;
+    if (i->op == IR_CAST && i->aux.cast_kind != IR_CAST_ZEXT && i->aux.cast_kind != IR_CAST_SEXT) return false;
+    return cv_corners_of(V, i, &r, 0) && jw_inside(&r, &t);
+}
 static void cover_func(IrFunc *f, Vra *V, JObl *o, int32_t n) {
     for (int i = 0; i < V->nchecks; i++) {
         VraCheck *c = &V->checks[i];
         const char *cc = cls_of_check(c);
         if (!cc) continue;
         cv_checks++;
+        if (c->kind == VRA_OVERFLOW && cv_wide_by_types(V, c->at)) { cv_bytype++; continue; }
         int found = 0;                                      // 1 stated, 2 outside
         for (int32_t j = 0; j < n && found != 1; j++) {
             IrInstr *at = o[j].at;
@@ -379,6 +413,9 @@ hk_read_cell:
     if (c->k != IV_INT) { hk_why = HKW_NOTINT; return false; }
     const IrType *t = o->vtype[x];
     if (t && t->kind == IRT_ZINT) { *out = c->z; return true; }   // a contract's exact integer
+    // a WIDE value (Phase 7) is exact in the interpreter's `z` (interp.h, iv_int): its low 64 bits
+    // read 2^64 as 0, and a true hypothesis about `off + n` at off = usize max as false
+    if (t && t->kind == IRT_INT && t->bits > 64) { *out = c->z; return true; }
     bool uns = t && ((t->kind == IRT_INT && !t->is_signed) || t->kind == IRT_BOOL);
     *out = uns ? (__int128)c->i : (__int128)(int64_t)c->i;
     return true;
@@ -1068,7 +1105,7 @@ int main(int argc, char **argv) {
                unknown_by[HKW_MISSED], unknown_by[HKW_NOTINT], unknown_by[HKW_GHOST], unknown_by[HKW_OTHER]);
         if (falsec) rc = 3;
     } else if (claims) printf("# claims proposed %lld, kept %lld, dropped %lld\n", F.proposed, F.kept, F.dropped);
-    if (cover) printf("COVER\tchecks %lld\tstated %lld\toutside %lld\tuncovered %lld\n", cv_checks, cv_cov, cv_cov_out, cv_unc);
+    if (cover) printf("COVER\tchecks %lld\tstated %lld\toutside %lld\tuncovered %lld\tbytype %lld\n", cv_checks, cv_cov, cv_cov_out, cv_unc, cv_bytype);
     free(cl); free(buf); free(hbuf); free(work);
     return rc;
 }

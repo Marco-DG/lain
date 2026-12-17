@@ -440,6 +440,13 @@ ty=Slice_u8 scalar
 rc=0
 out=24
 ty=Slice_u8 scalar
+### tests/expressions/exact_compare_64bit_pass.ln
+rc=0
+out=17412687025666528256
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
 ### tests/expressions/exact_compare_guard_pass.ln
 rc=0
 out=30 0 0
@@ -2865,6 +2872,10 @@ out=
 at=const 6
 ty=Slice_i32 scalar
 ty=W struct
+### tests/trust/square_bound_exact_compare_pass.ln
+rc=0
+out=
+at=const 2
 ### tests/trust/square_bound_pass.ln
 rc=0
 out=
@@ -3788,6 +3799,9 @@ ty=Slice_u8 scalar
 rc=0
 out=
 at=const 2
+### tests/vra/guard_counter_nonstrict_pass.ln
+rc=0
+out=
 ### tests/vra/guard_counter_nonstrict_slice_pass.ln
 rc=0
 out=
@@ -3801,7 +3815,16 @@ at=access 2
 at=nonnull 2
 at=pure 2
 ty=Slice_i32 scalar
+### tests/vra/guard_counter_step_two_pass.ln
+rc=0
+out=
 ### tests/vra/guard_counter_step_two_slice_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/vra/guard_counter_unknown_start_pass.ln
 rc=0
 out=
 at=access 2
@@ -4287,6 +4310,21 @@ out=
 at=access 4
 at=nonnull 4
 at=pure 4
+ty=Slice_u8 scalar
+### tests/vra/slice_length_guard_exact_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/vra/sliding_window_exact_guard_pass.ln
+rc=0
+out=15 0
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
 ty=Slice_u8 scalar
 ### tests/vra/sliding_window_pass.ln
 rc=0

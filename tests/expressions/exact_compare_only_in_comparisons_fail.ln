@@ -1,6 +1,5 @@
 // EXPECT: [E086]
-// LAINFLAGS: --wide
-// Phase 7 (in development): only a comparison's operands are exact. `a - b + c` stored in a u64 keeps
+// Phase 7: only a comparison's operands are exact. `a - b + c` stored in a u64 keeps
 // the 64-bit rule: `a - b` owes that it does not go below 0, and nothing bounds it here (at a = 0,
 // b = 1 it is -1), so it is refused where it is computed, as without exact comparisons.
 func f(a u64, b u64, c u64) u64 {

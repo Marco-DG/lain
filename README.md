@@ -1125,40 +1125,18 @@ ordinary work rather than a redesign.
 - **Generics are monomorphised with no trait bounds.** Mistakes show up when a generic is
   instantiated rather than where it is defined.
 
-- **A sum in a bounds test can overflow before it bounds anything.** The judge relates three
-  quantities, so a window checked as `pos + n <= h.len`, or an allocator's `pos + size <= cap`,
-  proves the accesses it guards, but only once the sum itself cannot overflow. With `pos` and `n`
-  unbounded it can, and the test is refused first. (`--judge=vra` cannot relate three quantities
-  at all: its octagon holds `x ± y <= c` with a constant on the right.)
+- **`--judge=vra` relates two quantities, not three.** Its octagon holds `x ± y <= c` with a
+  constant on the right, so a window checked as `pos + n <= h.len`, or an allocator's
+  `pos + size <= cap`, proves the accesses it guards under the default judge only; under
+  `--judge=vra` the function below is refused (`[E086]` on `pos + n - 1`). The test itself never
+  overflows: a comparison's operands are exact, up to 128 bits on a target whose C compiler has
+  a 128-bit integer, so it compares the true sum.
 
   ```lain
   func window_first(h u8[], pos usize, n usize) u8 {
       if n == 0 { return 0 }
-      if pos + n > h.len { return 0 }      // ERROR [E086]: the sum can overflow
-      return h[pos]
-  }
-  ```
-
-  Bound `pos` and `n` with a refinement (`pos usize < 4096`) and the sum is proven, and so is the
-  window. Two other spellings work without one. Bound the length by a difference once the start
-  is known to be in range: after `pos <= h.len`, the check `n <= h.len - pos` is a subtraction
-  that cannot underflow, and `h[pos + i]` with `i < n` is then proven, the add `pos + i`
-  included, because that subtraction is exact and bounds the sum.
-  An allocator checks `size <= cap - pos` the same way. Or describe the window by its two ends:
-  walk an index `k` from `pos` up to `end`, or take `h[pos..end]` once `end <= h.len` and
-  `pos <= end` are known, and every fact relates two variables again.
-
-  ```lain
-  func window_sum(h u8[], pos usize, n usize) u32 {
-      if pos > h.len { return 0 }
-      if n > h.len - pos { return 0 }      // the length, bounded by a difference
-      var s u32 = 0
-      var i usize = 0
-      while i < n {
-          s = s +% h[pos + i]              // proven in bounds, and pos + i cannot overflow
-          i = i + 1
-      }
-      return s
+      if pos + n > h.len { return 0 }      // the true sum is compared
+      return h[pos + n - 1]
   }
   ```
 

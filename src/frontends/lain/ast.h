@@ -795,7 +795,7 @@ typedef struct Expr {
     bool  idx2d_ovf_ok; // `i*w` row-base of a recognized 2D index `a[i*w+j]` over
                         // `a[h*w]` (i<h,j<w): i*w < h*w = len(a), so it cannot
                         // overflow — the `*` overflow check skips it.
-    bool  exact;      // Phase 7 (--wide): a `+ - *` in a comparison's operand whose exact value
+    bool  exact;      // Phase 7: a `+ - *` in a comparison's operand whose exact value
                       // is past 64 bits; every typing of this node keeps it exact (sema_exact_type)
 } Expr;
 
