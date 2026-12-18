@@ -435,6 +435,20 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
             if (o0->id>=0 && o0->id<L->nvar && L->movesl[o0->id]) { sl = o0->id; m = ~0ull; }
             else sl = lin_place_of(L, o0, &m);
             L->load_clean[ins->result->id] = !(sl>=0 && sl<L->nvar && (st[sl] & m));
+            // ★ READING A RESOURCE THAT WAS MOVED IS A USE AFTER MOVE, HOWEVER IT IS USED (li1).
+            // `close_f(mov f)` then `fputs("x", f.h)`: the load of the moved leaf f.h was
+            // reported only where its value escaped into a new owner (lin_escape), and a borrow
+            // is not one, so a closed FILE* reached C from safe code. A load of a LINEAR value
+            // from a place a consume has reached is reported here, unless the load is the one a
+            // `mov` consumes (that consume reports the double move, E002). Two shapes are reported
+            // already and are left to their rule: a load of the slot itself (the operand rule
+            // below), and a field of a slot moved WHOLE (the projection rule). What was missing is
+            // the field of a slot whose leaves a by-value `mov f` consumed.
+            if (report && !L->load_clean[ins->result->id] && lin_value_is_linear(ins->result) &&
+                !(o0->id >= 0 && o0->id < L->nvar && L->movesl[o0->id]) &&
+                !((st[sl] >> LIN_WHOLE_BIT) & 1u) &&
+                !lin_load_then_consume(L, ins->result))
+                lin_add(L, sl, ins->line, ins->col, 1);
         }
         if (ins->op==IR_STORE) {                         // store re-initializes the target slot
             if (o0) {

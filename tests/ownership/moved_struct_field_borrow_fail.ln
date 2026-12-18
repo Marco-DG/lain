@@ -1,0 +1,21 @@
+// EXPECT: [E001]
+// spec: §11 — a resource read after it was moved is a use after move, also when the read only
+// borrows it. `close_f(mov f)` closes the file, and `fputs("x", f.h)` handed the closed FILE*
+// to C: it compiled (a use after free in safe code). Copying the whole struct (`g = f`) was E001.
+import std.c.{FILE, fopen, fclose, fputs}
+
+type F {
+    mov h *FILE
+}
+
+func close_f(mov {h} F) effects io {
+    fclose(mov h)
+}
+
+func main() i32 effects io, alloc {
+    m = fopen("/dev/null", "w")
+    var f = F(m)
+    close_f(mov f)
+    fputs("x", f.h)
+    return 0
+}
