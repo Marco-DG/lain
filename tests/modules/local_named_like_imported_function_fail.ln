@@ -1,0 +1,10 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: Error Ln 8, Col 5: 'eq' is already a function, from module 'std.string'
+// spec: §6, §16 — an imported name is visible in the whole module, and a local may not shadow it;
+// the message names the module the function came from.
+import std.string.{eq}
+
+func main() i32 {
+    eq = 1
+    return eq
+}

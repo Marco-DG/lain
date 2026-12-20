@@ -1,0 +1,12 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: Error Ln 10, Col 5: 'count' is already a function (Ln 5)
+// spec: §6 — no name is shadowed, a function's included. The message said "shadowing of
+// variable 'count'" for a function, and did not say where the other `count` was.
+func count() i32 {
+    return 3
+}
+
+func main() i32 {
+    count = 4
+    return count
+}

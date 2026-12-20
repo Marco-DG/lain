@@ -1,5 +1,5 @@
 // EXPECT: [E013]
-// EXPECT-TEXT: Redeclaration or shadowing of variable 'x' is forbidden
+// EXPECT-TEXT: 'x' is already a local of this function
 // spec: §9 — a loop variable may not shadow a local in scope, like any declaration (§6). It was
 // never checked, so the loop's `x` silently hid the outer one: this compiled and returned 3.
 func main() i32 {

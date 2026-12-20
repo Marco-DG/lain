@@ -921,7 +921,7 @@ func f() i32 {
 ```
 
 ```
-[E013] Error Ln 4, Col 9: Redeclaration or shadowing of variable 'x' is forbidden
+[E013] Error Ln 4, Col 9: 'x' is already a local of this function, and a name is declared once in its scope and never shadowed: rename this one
    |
  4 |         var x = 20       // ERROR [E013]
    |         ^

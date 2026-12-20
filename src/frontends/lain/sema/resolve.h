@@ -134,16 +134,37 @@ static int sema_resolving_pattern = 0;
 // > 0 while a contract, a loop invariant or an `assert` is resolved: where a `forall` may stand.
 static int sema_forall_ok = 0;
 
+// E013 names what the name already denotes, and where it was declared when that is known (e13):
+// "Redeclaration or shadowing of variable 'count'" said "variable" for a function, and a reader
+// had to find the other `count` alone. A local's own line is not recorded, so a local is named
+// as one without a line.
+static void sema_report_shadow(const char *raw, const Symbol *o, isize line, isize col) {
+    const char *what = "a local of this function";
+    const Decl *d = (o && o->is_global) ? o->decl : NULL;
+    if (o && o->is_global) {
+        what = "a module-level name";
+        if (d && (d->kind == DECL_FUNCTION || d->kind == DECL_EXTERN_FUNCTION)) what = "a function";
+        else if (d && d->kind == DECL_VARIABLE) what = o->is_mutable ? "a module variable" : "a module constant";
+        else if (d && (d->kind == DECL_STRUCT || d->kind == DECL_ENUM || d->kind == DECL_EXTERN_TYPE ||
+                       d->kind == DECL_TYPE_ALIAS)) what = "a type";
+    }
+    const char *here = current_function_decl ? current_function_decl->defining_module : NULL;
+    bool imported = d && d->defining_module && (!here || strcmp(d->defining_module, here) != 0);
+    char where[320] = "";
+    if (imported) snprintf(where, sizeof where, ", from module '%s'", d->defining_module);
+    else if (d && d->line > 0) snprintf(where, sizeof where, " (Ln %li)", (long)d->line);
+    fprintf(stderr, "[E013] Error Ln %li, Col %li: '%s' is already %s%s, and a name is declared once "
+                    "in its scope and never shadowed: rename this one\n",
+            (long)line, (long)col, raw, what, where);
+    diagnostic_show_line(line, col);
+    exit(1);
+}
+
 // A loop variable is a local: it may not repeat or shadow a local already visible (spec 6, E013).
 // Module-level names are not checked here, as before; that rule is the declarations' own.
 static void sema_loop_var_fresh(const char *raw, Stmt *s) {
     Symbol *o = sema_lookup(raw);
-    if (o && !o->is_global) {
-        fprintf(stderr, "[E013] Error Ln %li, Col %li: Redeclaration or shadowing of variable '%s' is forbidden\n",
-                s->line, s->col, raw);
-        diagnostic_show_line(s->line, s->col);
-        exit(1);
-    }
+    if (o && !o->is_global) sema_report_shadow(raw, o, s->line, s->col);
 }
 
 /*
@@ -1173,11 +1194,8 @@ void sema_resolve_stmt(Stmt *s) {
     memcpy(raw, id->name, L);
     raw[L] = '\0';
 
-    if (sema_lookup(raw)) {
-        fprintf(stderr, "[E013] Error Ln %li, Col %li: Redeclaration or shadowing of variable '%s' is forbidden\n", s->line, s->col, raw);
-        diagnostic_show_line(s->line, s->col);
-        exit(1);
-    }
+    { Symbol *o = sema_lookup(raw);
+      if (o) sema_report_shadow(raw, o, s->line, s->col); }
 
     if (is_reserved_type_name(raw)) {
         fprintf(stderr, "[E013] Error Ln %li, Col %li: '%s' is a builtin type name and "
@@ -1411,6 +1429,11 @@ void sema_resolve_stmt(Stmt *s) {
         diagnostic_show_line(s->line, s->col);
         exit(1);
       } else if (!sym->is_mutable) {
+        if (sym->is_global && sym->decl &&
+            (sym->decl->kind == DECL_FUNCTION || sym->decl->kind == DECL_EXTERN_FUNCTION ||
+             sym->decl->kind == DECL_STRUCT || sym->decl->kind == DECL_ENUM ||
+             sym->decl->kind == DECL_EXTERN_TYPE || sym->decl->kind == DECL_TYPE_ALIAS))
+            sema_report_shadow(raw, sym, s->line, s->col);
         // Exception: var T parameter (mutable borrow) — assignment is write-through,
         // not rebind. The caller's value is modified via the pointer.
         bool is_var_param = sym->decl &&

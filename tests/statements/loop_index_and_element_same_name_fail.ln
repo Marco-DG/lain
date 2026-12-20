@@ -1,5 +1,5 @@
 // EXPECT: [E013]
-// EXPECT-TEXT: Redeclaration or shadowing of variable 'i' is forbidden
+// EXPECT-TEXT: 'i' is already a local of this function
 // spec: §9 — the index and the element of `for i, x in a` are two names; one name for both was
 // accepted: this compiled and returned 3, the sum of the indices, and the elements were lost.
 func main() i32 {
