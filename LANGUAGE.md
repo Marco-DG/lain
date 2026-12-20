@@ -3721,6 +3721,28 @@ func main() i32 {
 }
 ```
 
+**A raw pointer may alias a `var` parameter.** A raw pointer can name storage that is also lent to a
+call as a `var` argument, and a store through it inside the call is defined. The callee sees the
+stored value when it next reads the parameter, so `kept` returns 6, not the 3 it stored itself, and
+the C it is compiled to does not mark the parameter `restrict`:
+
+```lain
+// VERIFY: exit 0
+func kept(var n u32, q *var u32) u32 {
+    n = 3
+    six u32 = 6
+    unsafe { *q = six }
+    return n
+}
+
+func main() i32 {
+    var y u32 = 0
+    var py = &y
+    if kept(var y, py) != 6 { return 1 }
+    return 0
+}
+```
+
 **A field through a pointer.** Which form to write depends on how you hold the struct.
 
 Held by **borrow** — a parameter `s S`, or `var s S` to modify it — `s.v` is the form. It is safe and
