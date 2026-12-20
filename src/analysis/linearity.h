@@ -442,8 +442,9 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
             // from a place a consume has reached is reported here, unless the load is the one a
             // `mov` consumes (that consume reports the double move, E002). Two shapes are reported
             // already and are left to their rule: a load of the slot itself (the operand rule
-            // below), and a field of a slot moved WHOLE (the projection rule). What was missing is
-            // the field of a slot whose leaves a by-value `mov f` consumed.
+            // below), and a field of a slot moved WHOLE (the projection rule), which since mw1
+            // includes `close_f(mov f)` itself. What is left here is a field moved on its own:
+            // `fclose(mov f.h)`, then `fputs("x", f.h)`.
             if (report && !L->load_clean[ins->result->id] && lin_value_is_linear(ins->result) &&
                 !(o0->id >= 0 && o0->id < L->nvar && L->movesl[o0->id]) &&
                 !((st[sl] >> LIN_WHOLE_BIT) & 1u) &&
@@ -488,6 +489,11 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
                           lin_add(L, sl, ins->line, ins->col, 21);
                   }
                   if (sl>=0) st[sl] &= ~m;     // every leaf under the written place is live again
+                  // ★ A STORE OF THE WHOLE PLACE MAKES THE WHOLE PLACE LIVE (mw1). The leaf mask
+                  // left the whole bit an escape had set: after `var g = f`, `f = F(…)` and then
+                  // `f.id` was E001, and since a whole bit reads as discharged, the new resource
+                  // in f could go out of scope unreleased with no E003 (a leak, accepted).
+                  if (sl>=0 && o0->id == sl) st[sl] &= ~(1ull<<LIN_WHOLE_BIT);
                   if (sl>=0 && L->hold && L->movesl[sl]) L->hold[sl] |= m; }
             }
             continue;
@@ -504,6 +510,13 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
                 // while `mov a[0].h1; mov a[0].h2` is not.
                 if (report && (st[sl] & m)) lin_add(L, sl, ins->line, ins->col, 2);
                 st[sl] |= m;
+                // ★ A `mov` OF THE WHOLE PLACE TAKES ALL OF IT, NOT ONLY ITS RESOURCES (mw1).
+                // The leaf mask names the fields that hold a resource, so `close_f(mov f)` marked
+                // f.h gone and left f.id readable and writable: `return f.id` after it compiled,
+                // while the same read of a struct with no resource (whose mask IS the whole bit)
+                // was E001, as the move table says (Consumed, read: ill-formed). The whole bit
+                // is what the projection rule asks.
+                if (o0 && o0->id == sl) st[sl] |= (1ull<<LIN_WHOLE_BIT);
                 if (L->hold) L->hold[sl] &= ~m;
             }
             continue;

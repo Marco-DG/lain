@@ -1383,6 +1383,11 @@ out=
 at=access 6
 at=nonnull 2
 ty=Slice_i32 scalar
+### tests/ownership/copied_out_then_reassigned_pass.ln
+rc=0
+out=8
+ty=F struct
+ty=Slice_u8 scalar
 ### tests/ownership/defer_consume_pass.ln
 rc=0
 out=

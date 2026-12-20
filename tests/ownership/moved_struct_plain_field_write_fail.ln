@@ -1,0 +1,22 @@
+// EXPECT: [E001]
+// EXPECT-TEXT: Error Ln 20, Col 5: use of a value that was already moved
+// spec: §11 — a field of a moved struct cannot be written either: only an assignment of the
+// whole value makes it live again. `f.id = 3` after `var g = mov f` compiled.
+import std.c.{FILE, fopen, fclose}
+
+type F {
+    mov h *FILE
+    id i32
+}
+
+func close_f(mov {h} F) effects io {
+    fclose(mov h)
+}
+
+func main() i32 effects io, alloc {
+    var f = F(fopen("/dev/null", "w"), 7)
+    var g = mov f
+    close_f(mov g)
+    f.id = 3
+    return 0
+}

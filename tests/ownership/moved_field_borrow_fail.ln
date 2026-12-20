@@ -1,0 +1,19 @@
+// EXPECT: [E001]
+// EXPECT-TEXT: Error Ln 15, Col 16: use of a value that was already moved
+// spec: §11 — a field moved on its own is gone too: `fclose(mov f.h)` closed the FILE, and
+// `fputs("x", f.h)` handed it to C again. A `mov` of the whole struct is caught where its field
+// is named; this is the field's own rule (moved_struct_field_borrow_fail has the whole move).
+import std.c.{FILE, fopen, fclose, fputs}
+
+type F {
+    mov h *FILE
+}
+
+func main() i32 effects io, alloc {
+    var f = F(fopen("/dev/null", "w"))
+    fclose(mov f.h)
+    fputs("x", f.h)
+    f.h = fopen("/dev/null", "w")
+    fclose(mov f.h)
+    return 0
+}
