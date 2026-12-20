@@ -464,10 +464,16 @@ statements execute in LIFO order.  The deferred construct is a single statement,
 block: a block is not a statement here, so \lain{defer \{ ... \}} is \illformed{}.
 
 \pnum
+A \lain{return} evaluates its expression first, then runs the deferred statements, then
+returns the value.  A deferred statement therefore cannot change what is returned, and the
+expression can read what a deferred statement releases.
+
+\pnum
 \textbf{Interaction with linear types}: if a linear variable is consumed
 inside a \lain{defer} body, the variable is marked as defer-consumed.  It
 is treated as unconsumed for the purposes of the main body (it may be used
-before the scope exit) and as consumed at scope exit.
+before the scope exit, the expression of a \lain{return} included) and as consumed at scope
+exit.
 
 \pnum
 A deferred statement is a scope of its own: a \lain{defer} inside it runs

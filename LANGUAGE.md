@@ -2461,6 +2461,23 @@ last runs first.
 3. If control flow exits multiple scopes, the deferred statements of all exited scopes run, innermost scope first.
 4. Control may not leave a deferred statement: a `return`, or a `break`/`continue` aimed at a loop outside it, is `[E138]`.
 5. A `panic` runs no `defer`: it aborts the program at once, unlike Go's.
+6. A `return` evaluates its value first, then runs the deferred statements, then returns. A
+   defer cannot change the value returned, and the value can read what a defer releases:
+   after `defer close_file(mov f)`, a `return` whose value reads `f` reads the open file.
+
+```lain
+// VERIFY: exit 0
+func count() i32 {
+    var acc = 5
+    defer acc = acc + 1
+    return acc              // 5: the value is taken, then the defer runs
+}
+
+func main() i32 {
+    if count() != 5 { return 1 }
+    return 0
+}
+```
 
 Rule 1 is observable, so it is checked rather than asserted. Each iteration of the loop is a scope,
 and the `defer` registered *last* runs *first* — which is why the one that reads `b_done` sees it

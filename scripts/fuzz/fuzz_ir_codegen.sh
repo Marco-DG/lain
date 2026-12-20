@@ -173,9 +173,9 @@ EOF
     esac
 }
 
-gen_defer() {             # `defer` ORDER — reverse registration, and it runs BEFORE the
-    # return expression is evaluated (so a defer can change what is returned; that is Lain's
-    # rule, not Go's). Lowering defer at all is new, and both halves are easy to get wrong.
+gen_defer() {             # `defer` ORDER — reverse registration, and it runs AFTER the
+    # return expression is evaluated (so a defer cannot change what is returned, as in Go).
+    # Lowering defer at all is new, and both halves are easy to get wrong.
     local a=$(r 30 1) b=$(r 9 2) k=$(r 3)
     case $k in
       0) cat <<EOF

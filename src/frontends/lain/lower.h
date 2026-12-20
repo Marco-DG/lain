@@ -4932,20 +4932,29 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             c->defers[c->ndefers++] = s->as.defer_stmt.stmt;
             break;
         case STMT_RETURN: {
-            // ORDER MATTERS, and it is not Go's. Lain runs the deferred statements BEFORE
-            // evaluating the return expression, so a defer CAN change what is returned:
-            //     var acc = 0; defer acc = acc+1; defer acc = acc*10; acc = 5; return acc
-            // yields 51, not 5. (Go copies the return value first and would give 5.) Verified
-            // against the old backend, which emits the defers then `return acc;` — computing
-            // the value first made the new pipeline return 5, a silent miscompile.
-            ir_lower_flush_defers(c);
-            // A deferred `panic` or [noreturn] call ends the path here: the return never happens,
-            // and setting it would overwrite the block's `unreachable` with a reachable `ret`.
-            if (ir_is_set_term(c->cur)) break;
+            // ★ THE VALUE FIRST, THEN THE DEFERS (df1), as `else return` and `try` below do,
+            // and as Go, Zig and Swift do. The deferred statements ran first, so the cleanup
+            // idiom read what its own defer had released:
+            //     var f = F(fopen(p, "w"))
+            //     defer close_f(mov f)
+            //     return fputs("x", f.h)      // the C closed the FILE, then wrote to it
+            // A defer that writes a variable the return reads no longer changes the result:
+            // `var acc = 5; defer acc = acc + 1; return acc` returns 5.
             IrValue *rv = s->as.return_stmt.value ? ir_lower_expr(c, s->as.return_stmt.value) : NULL;
             // `return buf` from a function returning `u8[]`: the declared return type's
             // representation (see ir_coerce_repr) — a bare base pointer was returned as a slice.
             if (rv) rv = ir_coerce_repr(c, rv, c->f->ret_type, s->as.return_stmt.value);
+            // The value's own lowering may have left the function (a `try` inside it).
+            if (ir_is_set_term(c->cur)) break;
+            // The `ret` is placed where the value was written, not at the last deferred
+            // statement: the position a report about the returned value names.
+            isize rv_line = ir_cur_line, rv_col = ir_cur_col;
+            ir_lower_flush_defers(c);
+            ir_cur_line = rv_line; ir_cur_col = rv_col;
+            // A deferred `panic` or [noreturn] call ends the path here: the return never happens,
+            // and setting it would overwrite the block's `unreachable` with a reachable `ret`.
+            if (ir_is_set_term(c->cur)) break;
+            // The `ensures` hold of the state the caller sees: after the defers.
             if (rv) ir_lower_return_ensures_assert(c, rv);   // callee proves its own ensures
             ir_ct_return(c);                                 // …and its `ensures` clauses (spec 12)
             ir_set_ret(c->cur, rv);

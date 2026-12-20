@@ -1660,6 +1660,12 @@ ty=Slice_u8 scalar
 ### tests/statements/control_flow_pass.ln
 rc=0
 out=
+### tests/statements/defer_after_return_value_pass.ln
+rc=0
+out=5 1
+at=const 2
+ty=F struct
+ty=Slice_u8 scalar
 ### tests/statements/defer_basic_pass.ln
 rc=0
 out=12-3

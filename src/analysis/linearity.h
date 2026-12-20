@@ -602,7 +602,11 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
         if (report && b->term.cond->type && lin_has_release_obligation(b->term.cond->type, 0) &&
             !(L->f->ret_type && lin_has_release_obligation(L->f->ret_type, 0)))
             lin_add(L, b->term.cond->id, b->term.line ? b->term.line : b->term.cond->line, b->term.line ? b->term.col : b->term.cond->col, 40);
-        lin_escape(L, b->term.cond, st, true, report, b->term.cond->line, b->term.cond->col);
+        // A loaded value has no position of its own; the `ret` has the return's (df1: returning
+        // what a `defer` releases, `defer close_f(mov f); return f`, was an E002 with no line).
+        lin_escape(L, b->term.cond, st, true, report,
+                   b->term.cond->line ? b->term.cond->line : b->term.line,
+                   b->term.cond->line ? b->term.cond->col : b->term.col);
     }
 }
 

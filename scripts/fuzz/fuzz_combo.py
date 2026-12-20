@@ -237,8 +237,8 @@ else:
                  "    var acc = total(arr)")
             exp = (a+b) + (b+c) + (c+a)
     elif op == "defer":
-        # `defer` CROSSED with an aggregate. Lain runs deferred statements BEFORE the return
-        # expression is evaluated, so a defer that touches the value changes what comes back.
+        # `defer` CROSSED with an aggregate. The deferred statement runs as `build` returns, so a
+        # defer that writes the `var` parameter changes what the caller reads back.
         emit(*reader_fn("rd", "s"))
         if shape in ADTS:
             emit(f"func build(var s {TY}) {{", f"    defer s = {val_expr}", "    s = " +
