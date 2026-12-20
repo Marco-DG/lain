@@ -8,12 +8,15 @@
 \label{sec:vra.overview}
 
 \pnum
-Value Range Analysis (VRA) is the static analysis that establishes, at every
-program point, sound facts about the integer values --- and the relationships
-between values --- that may arise at run time.  It is the mechanism by which a
-conforming implementation discharges the language's compile-time proof
+\emph{Value range analysis} (VRA) names, in this specification, the reasoning by
+which a conforming implementation establishes, at every program point, sound facts
+about the integer values --- and the relationships between values --- that may
+arise at run time, and discharges with them the language's compile-time proof
 obligations, and thereby its safety guarantees and check-free code generation.
-It is used to:
+One analysis may carry it out, or, as in the reference implementation, an
+untrusted search that proposes facts and a trusted checker that decides each
+obligation by a certificate (\S\,\ref{sec:vra.reference},
+\S\,\ref{sec:rationale.vra}).  It is used to:
 \begin{itemize}
   \item prove array and slice accesses in bounds (\S\,\ref{sec:types.array});
   \item prove the absence of division/modulo by zero (\S\,\ref{sec:expr.arith});
@@ -29,9 +32,9 @@ It is used to:
 \textbf{This clause specifies the \emph{contract} of the VRA --- what a
 conforming implementation shall guarantee --- not the abstract domain or
 algorithm used to achieve it.}  The domain and algorithm are an implementation
-concern; the reference design (a relational abstract interpreter over the
-octagon domain, run as a fixpoint over a control-flow graph, whose facts a
-checker uses to decide each obligation in linear integer arithmetic) is
+concern; the reference design (a checker that decides each obligation in linear
+integer arithmetic from a certificate, with facts proposed by an untrusted search
+and by a relational abstract interpreter over the octagon domain) is
 described, informatively, in \S\,\ref{sec:vra.reference}.  Any analysis satisfying the contract below
 conforms, whether it reasons with intervals, difference bounds, octagons, or a
 stronger relational domain.
