@@ -1,0 +1,16 @@
+import std.c.{printf}
+
+func sign_of(c u8) i32 {
+    var s i32
+    if c == '-' {
+        s = -1
+    } else if c == '+' {
+        s = 1
+    }
+    return s
+}
+
+func main() i32 effects io {
+    printf("%d\n", sign_of('7'))
+    return 0
+}

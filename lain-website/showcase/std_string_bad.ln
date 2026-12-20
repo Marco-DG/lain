@@ -1,0 +1,6 @@
+import std.string.{index_of}
+
+func after_dot(name u8[]) u8 {
+    d = index_of(name, '.')
+    return name[d]
+}

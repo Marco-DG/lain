@@ -1,0 +1,8 @@
+type Point {
+    x i32
+    y i32
+}
+
+func origin_row(y i32) Point {
+    return Point(0, y: y)
+}

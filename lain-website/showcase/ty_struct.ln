@@ -9,9 +9,11 @@ func main() i32 effects io {
     var p = Point(10, 20)
     var p2 = p
     p2.x = 30
+    r = Point(y: 4, x: 3)
     var q Point
     q.x = 1
     q.y = 2
-    printf("%d %d %d\n", p.x, p2.x, q.y)
+    printf("%d %d\n", p.x, p2.x)
+    printf("%d %d\n", r.x, q.y)
     return 0
 }

@@ -1,5 +1,14 @@
+import std.c.{printf}
+
 type Color { Red, Green, Blue }
 
 func is_red(c Color) bool {
     return c == Color.Red
+}
+
+func main() i32 effects io {
+    a = is_red(Color.Red)
+    b = is_red(Color.Blue)
+    printf("%d %d\n", a, b)
+    return 0
 }

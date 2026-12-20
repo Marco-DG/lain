@@ -4,9 +4,8 @@ extern func getenv(name *u8) *u8 | none
 func home_first() u8 effects io {
     h *u8 | none = getenv("HOME")
     if h {
-        q *u8 = h
         unsafe {
-            return *q
+            return *h
         }
     }
     return 0

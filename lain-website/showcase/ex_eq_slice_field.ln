@@ -1,0 +1,5 @@
+type Name { text u8[], id i32 }
+
+func same(a Name, b Name) bool {
+    return a == b
+}

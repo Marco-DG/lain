@@ -1,15 +1,19 @@
 import std.c.{printf}
-
-func count(s u8[], c u8) usize {
-    var n usize = 0
-    for i in 0..s.len {
-        if s[i] == c { n = n + 1 }
-    }
-    return n
-}
+import std.string.{eq, starts_with, ends_with,
+                   index_of, compare}
 
 func main() i32 effects io {
-    s = "banana"
-    printf("%s %lu\n", s.data, count(s, 'a'))
+    name = "main.ln"
+    d = index_of(name, '.')
+    if d < name.len {
+        printf("'%c' at %lu\n", name[d], d)
+    }
+    a = starts_with(name, "main")
+    b = ends_with(name, ".c")
+    c = eq(name, "main")
+    printf("%d %d %d\n", a, b, c)
+    x = compare("ab", "abc")
+    y = compare("b", "abc")
+    printf("%d %d\n", x, y)
     return 0
 }

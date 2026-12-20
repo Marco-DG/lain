@@ -1,0 +1,10 @@
+import std.c.{printf}
+
+func mean(total u32, count u32) u32 {
+    return total / count
+}
+
+func main() i32 effects io {
+    printf("%u\n", mean(10, 4))
+    return 0
+}

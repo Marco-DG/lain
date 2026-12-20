@@ -1,0 +1,7 @@
+func mean(total u32, count u32 >= 1) u32 {
+    return total / count
+}
+
+func per_item(total u32, items u32) u32 {
+    return mean(total, items)
+}

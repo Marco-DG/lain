@@ -1,9 +1,0 @@
-func pick(c bool) i32 {
-    var y i32
-    if c {
-        y = 1
-    } else {
-        y = 2
-    }
-    return y
-}

@@ -1,5 +1,5 @@
 {
- "compiler": "92d7129b",
+ "compiler": "f0729592",
  "keywords": [
   "and",
   "as",
@@ -754,9 +754,69 @@
        ],
        "specimens": [
         {
-         "label": "`people u32 >= 1`",
-         "file": "share_checked.ln",
-         "source": "func share(total u32, people u32 >= 1) u32 {\n    return total / people\n}",
+         "label": "A count of 0",
+         "file": "dv_mean.ln",
+         "source": "import std.c.{printf}\n\nfunc mean(total u32, count u32) u32 {\n    return total / count\n}\n\nfunc main() i32 effects io {\n    printf(\"%u\\n\", mean(10, 4))\n    return 0\n}",
+         "expect": "E015",
+         "verdict": {
+          "rc": 1,
+          "text": "[E015] Error Ln 4, Col 12: divisor is not provably non-zero\n  --> dv_mean.ln:4:12\n   |\n 4 |     return total / count\n   |            ^\n       this divides by 0 for mean(0, 0)",
+          "code": "E015",
+          "line": 4
+         },
+         "modes": []
+        },
+        {
+         "label": "`if count == 0`",
+         "file": "dv_mean_guard.ln",
+         "source": "import std.c.{printf}\n\nfunc mean(total u32, count u32) u32 {\n    if count == 0 {\n        return 0\n    }\n    return total / count\n}\n\nfunc main() i32 effects io {\n    printf(\"%u %u\\n\", mean(10, 4), mean(10, 0))\n    return 0\n}",
+         "expect": "pass",
+         "verdict": {
+          "rc": 0,
+          "text": "",
+          "code": null,
+          "line": null
+         },
+         "modes": [
+          {
+           "id": "run",
+           "label": "RUN",
+           "text": "2 0",
+           "note": "exit 0"
+          }
+         ],
+         "changes": [
+          {
+           "line": 4,
+           "spans": null
+          },
+          {
+           "line": 5,
+           "spans": null
+          },
+          {
+           "line": 6,
+           "spans": null
+          },
+          {
+           "line": 11,
+           "spans": [
+            [
+             10,
+             14
+            ],
+            [
+             32,
+             47
+            ]
+           ]
+          }
+         ]
+        },
+        {
+         "label": "`count u32 >= 1`",
+         "file": "dv_mean_ref.ln",
+         "source": "func mean(total u32, count u32 >= 1) u32 {\n    return total / count\n}\n\nfunc per_day(hours u32) u32 {\n    return mean(hours, 7)\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
@@ -768,38 +828,130 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((const))\nuint32_t share_checked_share(uint32_t v0, uint32_t v1) {\n L0: ;\n  v2 = 1;\n  v3 = ((uint64_t)v1 >= (uint64_t)v2);\n  if (!(v3)) __builtin_unreachable();\n  v4 = (v0 / v1);\n  return v4;\n}",
+           "text": "__attribute__((const))\nuint32_t dv_mean_ref_mean(uint32_t v0, uint32_t v1) {\n L0: ;\n  v2 = 1;\n  v3 = ((uint64_t)v1 >= (uint64_t)v2);\n  if (!(v3)) __builtin_unreachable();\n  v4 = (v0 / v1);\n  return v4;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
-         ],
+         ]
+        },
+        {
+         "label": "A caller that proves nothing",
+         "file": "dv_mean_ref_call.ln",
+         "source": "func mean(total u32, count u32 >= 1) u32 {\n    return total / count\n}\n\nfunc per_item(total u32, items u32) u32 {\n    return mean(total, items)\n}",
+         "expect": "E012",
+         "verdict": {
+          "rc": 1,
+          "text": "[E012] Error Ln 6, Col 12: a required precondition is not established here\n  --> dv_mean_ref_call.ln:6:12\n   |\n 6 |     return mean(total, items)\n   |            ^",
+          "code": "E012",
+          "line": 6
+         },
+         "modes": [],
          "changes": [
           {
-           "line": 1,
+           "line": 5,
            "spans": [
             [
-             33,
-             37
+             5,
+             19
+            ],
+            [
+             20,
+             30
+            ]
+           ]
+          },
+          {
+           "line": 6,
+           "spans": [
+            [
+             16,
+             21
+            ],
+            [
+             23,
+             28
             ]
            ]
           }
          ]
         },
         {
-         "label": "`people u32`",
-         "file": "share_unchecked.ln",
-         "source": "func share(total u32, people u32) u32 {\n    return total / people\n}",
-         "expect": "E015",
+         "label": "The smallest `i32` by -1",
+         "file": "dv_signed.ln",
+         "source": "func ratio(a i32, b i32 != 0) i32 {\n    return a / b\n}",
+         "expect": "E086",
          "verdict": {
           "rc": 1,
-          "text": "[E015] Error Ln 2, Col 12: divisor is not provably non-zero\n  --> share_unchecked.ln:2:12\n   |\n 2 |     return total / people\n   |            ^\n       this divides by 0 for share(0, 0)",
-          "code": "E015",
+          "text": "[E086] Error Ln 2, Col 12: the quotient TYPE_MIN / -1 does not fit here (a divisor that is not 0 may still be -1); prove the dividend is not TYPE_MIN or the divisor is not -1 (e.g. `b > 0`), or say what you mean: `/%` wraps (MIN), `/|` saturates (MAX)\n  --> dv_signed.ln:2:12\n   |\n 2 |     return a / b\n   |            ^\n       this overflows for ratio(-2147483648, -1)",
+          "code": "E086",
           "line": 2
          },
          "modes": []
+        },
+        {
+         "label": "`b i32 > 0`",
+         "file": "dv_signed_ok.ln",
+         "source": "func ratio(a i32, b i32 > 0) i32 {\n    return a / b\n}",
+         "expect": "pass",
+         "verdict": {
+          "rc": 0,
+          "text": "",
+          "code": null,
+          "line": null
+         },
+         "modes": [],
+         "changes": [
+          {
+           "line": 1,
+           "spans": [
+            [
+             24,
+             25
+            ]
+           ]
+          }
+         ]
         }
        ],
        "prose": [
-        "The divisor of an integer division must be provably nonzero. Here the parameter `people` is declared `u32 >= 1`, which guarantees it. Without the refinement, `total / people` is rejected with E015."
+        {
+         "h": "Division by zero"
+        },
+        "`mean` divides a total by a count. Nothing stops a caller from passing a count of 0, so the division is rejected with E015, and the message gives the call `mean(0, 0)` that divides by zero.",
+        {
+         "program": "dv_mean.ln",
+         "from": 3
+        },
+        "The same function in C compiles. On x86-64 a call with a count of 0 stops the program with SIGFPE, whether or not the C was optimised, and the C standard leaves the result undefined.",
+        {
+         "h": "Where the fact comes from"
+        },
+        "A test is one source. After `if count == 0`, the path that reaches the division is one where `count` is not zero.",
+        {
+         "program": "dv_mean_guard.ln",
+         "from": 3
+        },
+        "A refinement on the parameter is another, and it moves the obligation to the callers. With `count u32 >= 1`, the call `mean(hours, 7)` is accepted, and `mean(total, items)` is rejected with E012, since nothing says that `items` is at least 1.",
+        {
+         "program": "dv_mean_ref.ln",
+         "from": 1
+        },
+        {
+         "h": "Signed division"
+        },
+        "For a signed type a nonzero divisor is not enough. The smallest `i32` divided by -1 is 2147483648, one more than the largest `i32`, and `ratio` is rejected with E086 for `ratio(-2147483648, -1)`. In C that call stops the program with SIGFPE as well.",
+        {
+         "program": "dv_signed.ln",
+         "from": 1
+        },
+        "A positive divisor rules the case out, as `b i32 > 0` does below, and so does a dividend above the smallest value. `/%` and `/|` ask for a wrapped or a saturated quotient instead.",
+        {
+         "program": "dv_signed_ok.ln",
+         "from": 1
+        },
+        {
+         "h": "Run-time cost"
+        },
+        "Nothing is left to check while the program runs. The C for `mean` tells gcc that `count` is at least 1, through `__builtin_unreachable` on the other branch, and then divides. Compiled with -O2, the function is a single div instruction, with no test of `count`."
        ]
       },
       {
@@ -814,9 +966,22 @@
        ],
        "specimens": [
         {
-         "label": "Both branches write `y`",
-         "file": "pick_init.ln",
-         "source": "func pick(c bool) i32 {\n    var y i32\n    if c {\n        y = 1\n    } else {\n        y = 2\n    }\n    return y\n}",
+         "label": "A number without a sign",
+         "file": "di_sign.ln",
+         "source": "import std.c.{printf}\n\nfunc sign_of(c u8) i32 {\n    var s i32\n    if c == '-' {\n        s = -1\n    } else if c == '+' {\n        s = 1\n    }\n    return s\n}\n\nfunc main() i32 effects io {\n    printf(\"%d\\n\", sign_of('7'))\n    return 0\n}",
+         "expect": "E005",
+         "verdict": {
+          "rc": 1,
+          "text": "[E005] Error Ln 10, Col 12: read of an uninitialised value\n  --> di_sign.ln:10:12\n    |\n 10 |     return s\n    |            ^",
+          "code": "E005",
+          "line": 10
+         },
+         "modes": []
+        },
+        {
+         "label": "Both branches write `s`",
+         "file": "di_sign_ok.ln",
+         "source": "import std.c.{printf}\n\nfunc sign_of(c u8) i32 {\n    var s i32\n    if c == '-' {\n        s = -1\n    } else {\n        s = 1\n    }\n    return s\n}\n\nfunc main() i32 effects io {\n    printf(\"%d\\n\", sign_of('7'))\n    return 0\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
@@ -824,34 +989,112 @@
           "code": null,
           "line": null
          },
-         "modes": [],
+         "modes": [
+          {
+           "id": "run",
+           "label": "RUN",
+           "text": "1",
+           "note": "exit 0"
+          }
+         ],
          "changes": [
           {
-           "line": 5,
-           "spans": null
-          },
-          {
-           "line": 6,
-           "spans": null
+           "line": 7,
+           "spans": []
           }
          ]
         },
         {
-         "label": "Only one branch writes `y`",
-         "file": "pick_uninit.ln",
-         "source": "func pick(c bool) i32 {\n    var y i32\n    if c {\n        y = 1\n    }\n    return y\n}",
+         "label": "The whole array",
+         "file": "di_fill.ln",
+         "source": "import std.c.{printf}\n\nfunc main() i32 effects io {\n    var sq usize[4]\n    for k in 0..4 {\n        sq[k] = k * k\n    }\n    printf(\"%lu\\n\", sq[3])\n    return 0\n}",
+         "expect": "pass",
+         "verdict": {
+          "rc": 0,
+          "text": "",
+          "code": null,
+          "line": null
+         },
+         "modes": [
+          {
+           "id": "run",
+           "label": "RUN",
+           "text": "9",
+           "note": "exit 0"
+          },
+          {
+           "id": "c",
+           "label": "C",
+           "text": "int main(void) {\n  uint64_t slot0[4];\n L0: ;\n  v0 = slot0;\n  v1 = &slot1;\n  v2 = 0;\n  *v1 = v2;\n  goto L1;\n L1: ;\n  v3 = *v1;\n  v4 = 4;\n  v5 = (v3 < v4);\n  if (v5) goto L2; else goto L3;\n L2: ;\n  v6 = *v1;\n  v7 = &v0[v6];\n  v8 = *v1;\n  v9 = *v1;\n  v10 = ((int64_t)v8 * (int64_t)v9);\n  *v7 = v10;\n  v11 = *v1;\n  v12 = 1;\n  v13 = (v11 + v12);\n  *v1 = v13;\n  goto L1;\n L3: ;\n  v15 = (uint8_t*)\"%lu\\n\";\n  v16 = 4;\n  v17 = (Slice_u8){ v15, v16 };\n  v18 = v17.data;\n  v19 = 3;\n  v20 = &v0[v19];\n  v21 = *v20;\n  v14 = printf(v18, v21);\n  v22 = 0;\n  return v22;\n}",
+           "note": "emitted C, local declarations left out, the first line wrapped"
+          }
+         ]
+        },
+        {
+         "label": "Three of four elements",
+         "file": "di_fill_short.ln",
+         "source": "import std.c.{printf}\n\nfunc main() i32 effects io {\n    var sq usize[4]\n    for k in 0..3 {\n        sq[k] = k * k\n    }\n    printf(\"%lu\\n\", sq[0])\n    return 0\n}",
          "expect": "E005",
          "verdict": {
           "rc": 1,
-          "text": "[E005] Error Ln 6, Col 12: read of an uninitialised value\n  --> pick_uninit.ln:6:12\n   |\n 6 |     return y\n   |            ^",
+          "text": "[E005] Error Ln 8, Col 21: read of an uninitialised value\n  --> di_fill_short.ln:8:21\n   |\n 8 |     printf(\"%lu\\n\", sq[0])\n   |                     ^",
           "code": "E005",
-          "line": 6
+          "line": 8
          },
-         "modes": []
+         "modes": [],
+         "changes": [
+          {
+           "line": 5,
+           "spans": [
+            [
+             16,
+             17
+            ]
+           ]
+          },
+          {
+           "line": 8,
+           "spans": [
+            [
+             23,
+             24
+            ]
+           ]
+          }
+         ]
         }
        ],
        "prose": [
-        "A variable may be declared without an initial value, but it must be assigned on every path before it is read; Lain never zero-initialises a variable. If only one branch of the `if` assigns `y`, the read in `return y` is rejected with E005."
+        {
+         "h": "A value nobody wrote"
+        },
+        "`sign_of` reads the sign character of a number. It handles `-` and `+`, but a number written without a sign, such as `7`, reaches `return s` with `s` never written. The compiler follows each path to the read and rejects it with E005.",
+        {
+         "program": "di_sign.ln",
+         "from": 3
+        },
+        "The same function in C compiles, and `s` holds whatever its register or stack slot held before. GCC reports it only when warnings are enabled and the code is optimised, and even then the program builds.",
+        {
+         "h": "Every path"
+        },
+        "A read must follow a write on every path that reaches it. Writing `s` in both the `if` branch and the `else` branch is enough, and so is writing it once before the `if`. A single path that skips the write is enough for E005, whether or not the program ever takes it.",
+        {
+         "program": "di_sign_ok.ln",
+         "from": 3
+        },
+        {
+         "h": "Arrays"
+        },
+        "An element written at an index computed at run time could be any element, so on its own it initialises none of them. A `for` loop over the whole length of the array that stores `sq[k]` on every trip initialises all of it, and `sq[3]` may then be read.",
+        {
+         "program": "di_fill.ln",
+         "from": 3
+        },
+        "With `0..3` the loop writes three of the four elements. A loop that fills only part of an array counts as initialising none of it, so even `sq[0]`, which the loop wrote, is rejected with E005.",
+        {
+         "h": "Run-time cost"
+        },
+        "Nothing is set to zero. A variable has no default value, so the C declares the array as `uint64_t slot0[4]` with no initialiser, and the loop is the only code that writes it."
        ]
       },
       {
@@ -1454,7 +1697,7 @@
        "grammar": [],
        "specimens": [
         {
-         "label": "The certificate as written",
+         "label": "`find`",
          "file": "find.ln",
          "source": "func find(haystack u8[], target u8) usize {\n    var i usize = 0\n    while i < haystack.len {\n        if haystack[i] == target { return i }\n        i = i + 1\n    }\n    return haystack.len\n}",
          "expect": "pass",
@@ -1466,36 +1709,42 @@
          },
          "modes": [
           {
-           "id": "proof",
+           "id": "vc",
+           "label": "QUESTION",
+           "text": "vc find_find 9cb500be bb2.2 bounds.hi 0\n  var %s2@head.bb1\n  var len(%v0)\n  var %v1\n  var %s2@bb0.2\n  var %v3\n  var %v5\n  hyp h1 type %s2 u64 : -1*%s2@head.bb1 <= 0\n  hyp h2 type %s2 u64 : 1*%s2@head.bb1 <= 18446744073709551615\n  hyp h3 claim bb1 #0 : -1*%s2@head.bb1 + 1*%v1 <= 255\n  hyp h4 claim bb1 #1 : -1*%s2@head.bb1 + -1*%v1 <= 0\n  hyp h5 claim bb1 #2 : -1*%s2@head.bb1 <= 0\n  hyp h6 claim bb1 #3 : 1*%s2@head.bb1 <= 9223372036854775807\n  hyp h7 claim bb1 #4 : -1*%s2@head.bb1 <= 1\n  hyp h8 claim bb1 #5 : -1*%s2@head.bb1 + 1*%s2@bb0.2 <= 0\n  hyp h9 counter %s2@head.bb1 : -1*%s2@head.bb1 + 1*%v3 <= 0\n  hyp h10 objsize %v0 : -1*len(%v0) <= 0\n  hyp h11 objsize %v0 : 1*len(%v0) <= 9223372036854775807\n  hyp h12 type %v1 u8 : -1*%v1 <= 0\n  hyp h13 type %v1 u8 : 1*%v1 <= 255\n  hyp h14 type %s2 u64 : -1*%s2@bb0.2 <= 0\n  hyp h15 type %s2 u64 : 1*%s2@bb0.2 <= 18446744073709551615\n  hyp h16 store %s2@bb0.2 : 1*%s2@bb0.2 + -1*%v3 = 0\n  hyp h17 def %v3 const : 1*%v3 = 0\n  hyp h18 guard bb1->bb2 : 1*%s2@head.bb1 + -1*%v5 <= -1\n  hyp h19 type %v5 u64 : -1*%v5 <= 0\n  hyp h20 type %v5 u64 : 1*%v5 <= 18446744073709551615\n  hyp h21 def %v5 slice_len : -1*len(%v0) + 1*%v5 = 0\n  goal 1*%s2@head.bb1 + -1*len(%v0) <= -1\nend",
+           "note": "judge_vc_driver find.ln: one of the 19 questions it states"
+          },
+          {
+           "id": "jcert",
            "label": "CERTIFICATE",
-           "text": "certificate find_find\n  const %3 = 0\n  const %14 = 1\n  header bb1\n    %1:target in [0, 255]\n    %2:i in [0, +inf]\n    %1:target - %2:i <= 255\n    -%1:target - %2:i <= 0\n  measure loop bb1 rises %4 %5\n  ret in [0, 9223372036854775807]\nend",
-           "note": "--emit-certificate, then --check-certificate: accepted, exit 0"
+           "text": "cert find_find 9cb500be bb2.2 bounds.hi 0 v1\n  f1 = lin 1*h18 + 1*h21 + 1*g\n  close f1\nend\n\nimplied find_find 9cb500be bb2.2 bounds.hi 0",
+           "note": "solve_vc wrote the certificate; judge_check ran it through the kernel"
           }
          ]
         },
         {
-         "label": "One line of it changed",
+         "label": "h18 replaced by h16",
          "file": "find.ln",
-         "source": "certificate find_find\n  const %3 = 0\n  const %14 = 1\n  header bb1\n    %1:target in [0, 255]\n    %2:i in [0, +inf]\n    %1:target - %2:i <= 255\n    -%1:target - %2:i <= 0\n  measure loop bb1 rises %4 %5\n  ret in [0, 100]\nend",
+         "source": "cert find_find 9cb500be bb2.2 bounds.hi 0 v1\n  f1 = lin 1*h16 + 1*h21 + 1*g\n  close f1\nend",
          "lang": "cert",
          "expect": "refused",
          "info": [
-          "the certificate --emit-certificate wrote for find.ln",
+          "the certificate the solver wrote for bounds.hi 0 in find.ln",
           "one line changed, marked"
          ],
          "verdict": {
-          "rc": 70,
-          "text": "internal error: the certificate for 'find' (`find_find` in the certificate) does not check: it states returns in [0, 100], and a return is in [0, 9223372036854775807]",
+          "rc": 1,
+          "text": "REFUSED find_find 9cb500be bb2.2 bounds.hi 0: a close of a fact that still has a variable (1)",
           "code": null,
-          "line": 10,
+          "line": 2,
           "info": [
-           "lain --check-certificate exited with 70, and wrote no C",
-           "the compiler wrote this certificate, so one that does not check is reported as the compiler's own failure: an internal error"
+           "judge_check ran the changed certificate through the kernel",
+           "inside the compiler, a certificate the kernel refuses stops the compilation as an internal error, and no C is written"
           ]
          },
          "changes": [
           {
-           "line": 10,
+           "line": 2,
            "spans": [
             [
              13,
@@ -1508,7 +1757,23 @@
         }
        ],
        "prose": [
-        "Every proof the compiler relies on is written to a certificate, which a separate checker verifies before any C is generated. The checker does not search for proofs; it replays each step in exact integer arithmetic. A certificate that does not check stops the compilation. In the second example one line of the certificate has been altered, and the compiler refuses it."
+        {
+         "h": "A question for each operation"
+        },
+        "`find` reads `haystack[i]`, so the compiler must show that `i` is below `haystack.len`. It states this as a question in linear integer arithmetic, a list of facts and a goal. Each fact is labelled with where it comes from, such as a type, the loop's test (`guard`), the definition of a value (`def`) or a claim about the loop.",
+        "In the question for this index, `%s2@head.bb1` is `i` at the loop's test, `%v5` is the value read from `haystack.len`, and `len(%v0)` is the length of `haystack`. The goal `1*%s2@head.bb1 + -1*len(%v0) <= -1` says that `i` is less than that length. `find` poses 19 questions of this kind, for the index, the narrowings, the loop's invariants and its termination.",
+        {
+         "h": "The certificate"
+        },
+        "A solver that the compiler does not trust answers the question with a certificate, `f1 = lin 1*h18 + 1*h21 + 1*g`, followed by `close f1`. It adds three lines. The loop's test h18 says that `i` is less than `%v5`, the definition h21 says that `%v5` is the length of `haystack`, and `g` is the goal negated, `i` at least that length. Every variable cancels in the sum, which comes to 0 ≤ −1. No values satisfy it, so the goal follows from the facts.",
+        {
+         "h": "The kernel"
+        },
+        "The kernel searches nothing. It adds the lines a certificate names, in exact integers, and accepts the certificate only if every variable cancels and what remains is false; this one is `implied`. In the second example h18 is replaced by h16, a fact about the first value of `i`, and the kernel refuses the certificate. Inside the compiler such a refusal stops the compilation before any C is written.",
+        {
+         "h": "What is certified"
+        },
+        "Bounds, overflow, division, refinements, contracts, loop invariants and termination are decided this way, with one certificate for each question. Initialisation, ownership, borrowing and effect rows are decided by the compiler's analyses without certificates, and the manual lists those analyses among the parts that are trusted. The solver, and the search that proposes the claims about loops, are not trusted, because a wrong answer from either is a certificate the kernel refuses."
        ]
       },
       {
@@ -2288,7 +2553,7 @@
          "expect": "E013",
          "verdict": {
           "rc": 1,
-          "text": "[E013] Error Ln 4, Col 9: Redeclaration or shadowing of variable 'x' is forbidden\n  --> scope_shadow.ln:4:9\n   |\n 4 |         var x = 20\n   |         ^",
+          "text": "[E013] Error Ln 4, Col 9: 'x' is already a local of this function, and a name is declared once in its scope and never shadowed: rename this one\n  --> scope_shadow.ln:4:9\n   |\n 4 |         var x = 20\n   |         ^",
           "code": "E013",
           "line": 4
          },
@@ -2692,13 +2957,14 @@
         }
        ],
        "prose": [
-        "A struct is declared with `type` and a list of fields. A value is built by passing every field in order, as in `Point(10, 20)`, or declared and then filled field by field. Assignment copies a struct, so changing `p2.x` leaves `p` unchanged. A constructor must be given every field, and `Point(10)` is rejected with E012."
+        "A struct is declared with `type` and a list of fields. A value is built by passing every field in order, as in `Point(10, 20)`, by naming every field in any order, as in `Point(y: 4, x: 3)`, or by declaring it and then filling it field by field. Assignment copies a struct, so changing `p2.x` leaves `p` unchanged.",
+        "A constructor must be given every field, and `Point(10)` is rejected with E012. The fields are either all named or all given in order, and `Point(0, y: y)` is rejected with E100."
        ],
        "specimens": [
         {
-         "label": "`Point(10, 20)`",
+         "label": "`Point(10, 20)`, `Point(y: 4, x: 3)`",
          "file": "ty_struct.ln",
-         "source": "import std.c.{printf}\n\ntype Point {\n    x i32\n    y i32\n}\n\nfunc main() i32 effects io {\n    var p = Point(10, 20)\n    var p2 = p\n    p2.x = 30\n    var q Point\n    q.x = 1\n    q.y = 2\n    printf(\"%d %d %d\\n\", p.x, p2.x, q.y)\n    return 0\n}",
+         "source": "import std.c.{printf}\n\ntype Point {\n    x i32\n    y i32\n}\n\nfunc main() i32 effects io {\n    var p = Point(10, 20)\n    var p2 = p\n    p2.x = 30\n    r = Point(y: 4, x: 3)\n    var q Point\n    q.x = 1\n    q.y = 2\n    printf(\"%d %d\\n\", p.x, p2.x)\n    printf(\"%d %d\\n\", r.x, q.y)\n    return 0\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
@@ -2710,7 +2976,7 @@
           {
            "id": "run",
            "label": "RUN",
-           "text": "10 30 2",
+           "text": "10 30\n3 2",
            "note": "exit 0"
           }
          ]
@@ -2724,6 +2990,19 @@
           "rc": 1,
           "text": "[E012] Error Ln 7, Col 9: Partial initialization of struct 'Point'. Expected 2 arguments, got 1.\n  --> ty_struct_args.ln:7:9\n   |\n 7 |     p = Point(10)\n   |         ^",
           "code": "E012",
+          "line": 7
+         },
+         "modes": []
+        },
+        {
+         "label": "`Point(0, y: y)`",
+         "file": "ty_struct_mixed.ln",
+         "source": "type Point {\n    x i32\n    y i32\n}\n\nfunc origin_row(y i32) Point {\n    return Point(0, y: y)\n}",
+         "expect": "E100",
+         "verdict": {
+          "rc": 1,
+          "text": "[E100] Error Ln 7, Col 18: every argument of a construction names its field, or none does: this one names none, and `y:` does.\n  --> ty_struct_mixed.ln:7:18\n   |\n 7 |     return Point(0, y: y)\n   |                  ^",
+          "code": "E100",
           "line": 7
          },
          "modes": []
@@ -2801,7 +3080,7 @@
         }
        ],
        "prose": [
-        "An enum is a type with a fixed list of values. It is stored in the smallest unsigned integer that holds them, one byte for `Color`, unless a width is given after the name, as in `type Kind u16`. Enum values are not compared with `==`; `c == Color.Red` is rejected with E012, and a `case` is used instead."
+        "An enum is a type with a fixed list of values. It is stored in the smallest unsigned integer that holds them, one byte for `Color`, unless a width is given after the name, as in `type Kind u16`. Two values of a plain enum compare with `==`, as in `c == Color.Red`."
        ],
        "specimens": [
         {
@@ -2827,15 +3106,22 @@
         {
          "label": "`c == Color.Red`",
          "file": "ty_enum_eq.ln",
-         "source": "type Color { Red, Green, Blue }\n\nfunc is_red(c Color) bool {\n    return c == Color.Red\n}",
-         "expect": "E012",
+         "source": "import std.c.{printf}\n\ntype Color { Red, Green, Blue }\n\nfunc is_red(c Color) bool {\n    return c == Color.Red\n}\n\nfunc main() i32 effects io {\n    a = is_red(Color.Red)\n    b = is_red(Color.Blue)\n    printf(\"%d %d\\n\", a, b)\n    return 0\n}",
+         "expect": "pass",
          "verdict": {
-          "rc": 1,
-          "text": "[E012] Error Ln 4, Col 12: cannot use '==' on struct/enum type 'Color'. Implement an 'equals' method and use it instead.\n  --> ty_enum_eq.ln:4:12\n   |\n 4 |     return c == Color.Red\n   |            ^",
-          "code": "E012",
-          "line": 4
+          "rc": 0,
+          "text": "",
+          "code": null,
+          "line": null
          },
-         "modes": []
+         "modes": [
+          {
+           "id": "run",
+           "label": "RUN",
+           "text": "1 0",
+           "note": "exit 0"
+          }
+         ]
         }
        ]
       },
@@ -3459,9 +3745,36 @@
        "id": "structural-equality",
        "title": "Structural equality",
        "prose": [
-        "`==` and its negation apply to integers, `bool`, pointers, and a slice of bytes compared with a string literal, as in `s == \"red\"`, which compares the lengths and the bytes. They do not apply to structs, arrays, enums, algebraic data types or unions: `p == q` on two `Point` values is rejected with E012. Such values are compared field by field, or with `case`."
+        "`==` and `!=` apply to integers, `bool`, pointers and plain enums, and to structs and arrays made of them. Two structs are equal when each field is equal, and two arrays when each element is; the C for `same` compares `x`, then `y`. A slice of bytes compares with a string literal, as in `s == \"red\"`, by its length and its bytes.",
+        "A slice has no other `==`, so a struct with a slice field has none either: `a == b` on two `Name` values is rejected with E012, and the message names the field. An enum whose values carry fields is matched with `case`, and `a == b` on two `Shape` values is rejected with E012 too."
        ],
        "specimens": [
+        {
+         "label": "Structs and arrays",
+         "file": "ex_eq_struct.ln",
+         "source": "import std.c.{printf}\n\ntype Point { x i32, y i32 }\n\nfunc same(p Point, q Point) bool {\n    return p == q\n}\n\nfunc main() i32 effects io {\n    a = Point(1, 2)\n    b = Point(1, 3)\n    s i32[3] = [1, 2, 3]\n    t i32[3] = [1, 2, 3]\n    printf(\"%d %d\\n\", same(a, a), same(a, b))\n    printf(\"%d %d\\n\", s == t, a != b)\n    return 0\n}",
+         "expect": "pass",
+         "verdict": {
+          "rc": 0,
+          "text": "",
+          "code": null,
+          "line": null
+         },
+         "modes": [
+          {
+           "id": "run",
+           "label": "RUN",
+           "text": "1 0\n1 1",
+           "note": "exit 0"
+          },
+          {
+           "id": "c",
+           "label": "C",
+           "text": "__attribute__((pure))\n__attribute__((nonnull))\n_Bool ex_eq_struct_same(Point* restrict v0,\n    Point* restrict v1) {\n L0: ;\n  v2 = &v0->x;\n  v3 = &v1->x;\n  v4 = *v2;\n  v5 = *v3;\n  v6 = (v4 == v5);\n  v7 = &v0->y;\n  v8 = &v1->y;\n  v9 = *v7;\n  v10 = *v8;\n  v11 = (v9 == v10);\n  v12 = (v6 & v11);\n  return v12;\n}",
+           "note": "emitted C, local declarations left out, the first line wrapped"
+          }
+         ]
+        },
         {
          "label": "`s == \"red\"`",
          "file": "ex_eq.ln",
@@ -3483,15 +3796,28 @@
          ]
         },
         {
-         "label": "`p == q`",
-         "file": "ex_eq_struct.ln",
-         "source": "type Point { x i32, y i32 }\n\nfunc same(p Point, q Point) bool {\n    return p == q\n}",
+         "label": "A slice field",
+         "file": "ex_eq_slice_field.ln",
+         "source": "type Name { text u8[], id i32 }\n\nfunc same(a Name, b Name) bool {\n    return a == b\n}",
          "expect": "E012",
          "verdict": {
           "rc": 1,
-          "text": "[E012] Error Ln 4, Col 12: cannot use '==' on struct/enum type 'Point'. Implement an 'equals' method and use it instead.\n  --> ex_eq_struct.ln:4:12\n   |\n 4 |     return p == q\n   |            ^",
+          "text": "[E012] Error Ln 4, Col 12: 'Name' has no `==`: its field 'text' is a slice, which has no `==`: compare it with a string literal, or element by element.\n  --> ex_eq_slice_field.ln:4:12\n   |\n 4 |     return a == b\n   |            ^",
           "code": "E012",
           "line": 4
+         },
+         "modes": []
+        },
+        {
+         "label": "An enum with fields",
+         "file": "ex_eq_adt.ln",
+         "source": "type Shape {\n    Circle { r i32 }\n    Rect { w i32, h i32 }\n}\n\nfunc same(a Shape, b Shape) bool {\n    return a == b\n}",
+         "expect": "E012",
+         "verdict": {
+          "rc": 1,
+          "text": "[E012] Error Ln 7, Col 12: 'Shape' has no `==`: it is an enum with fields: match it with `case`.\n  --> ex_eq_adt.ln:7:12\n   |\n 7 |     return a == b\n   |            ^",
+          "code": "E012",
+          "line": 7
          },
          "modes": []
         }
@@ -4734,7 +5060,7 @@
        "grammar": [
         {
          "rule": "return-type",
-         "text": "return-type          ::= type [ \"in\" identifier ] [ comparison-list ]\n                         % in p: the returned reference borrows parameter p"
+         "text": "return-type          ::= type [ \"in\" identifier ] [ comparison-list ]\n                       | type range-refinement [ \"and\" comparison-list ]\n                         % in p, a name with no range after it: the returned reference\n                         % borrows parameter p. In a function with a body, the return\n                         % type may start the line after the \")\"."
         }
        ],
        "prose": [
@@ -4987,7 +5313,7 @@
        "grammar": [
         {
          "rule": "return-type",
-         "text": "return-type          ::= type [ \"in\" identifier ] [ comparison-list ]\n                         % in p: the returned reference borrows parameter p"
+         "text": "return-type          ::= type [ \"in\" identifier ] [ comparison-list ]\n                       | type range-refinement [ \"and\" comparison-list ]\n                         % in p, a name with no range after it: the returned reference\n                         % borrows parameter p. In a function with a body, the return\n                         % type may start the line after the \")\"."
         }
        ],
        "prose": [
@@ -5338,7 +5664,7 @@
        "grammar": [
         {
          "rule": "return-type",
-         "text": "return-type          ::= type [ \"in\" identifier ] [ comparison-list ]\n                         % in p: the returned reference borrows parameter p"
+         "text": "return-type          ::= type [ \"in\" identifier ] [ comparison-list ]\n                       | type range-refinement [ \"and\" comparison-list ]\n                         % in p, a name with no range after it: the returned reference\n                         % borrows parameter p. In a function with a body, the return\n                         % type may start the line after the \")\"."
         }
        ],
        "prose": [
@@ -5911,7 +6237,7 @@
          "expect": "E063",
          "verdict": {
           "rc": 1,
-          "text": "[E063] Error Ln 2, Col 5: return from function value may be a marker; test it (`if r { … }`) or match it (`case r { … }`) before using it as '*u8'.\n  --> er_test_use.ln:2:5\n   |\n 2 |     return x\n   |     ^",
+          "text": "[E063] Error Ln 2, Col 5: return from function 'first': 'x' may be a marker; test it (`if x { … }`) or match it (`case x { … }`) before using it as '*u8'.\n  --> er_test_use.ln:2:5\n   |\n 2 |     return x\n   |     ^",
           "code": "E063",
           "line": 2
          },
@@ -6158,7 +6484,7 @@
        "grammar": [
         {
          "rule": "builtin-expression",
-         "text": "builtin-expression    ::=\n    \"@\" ( \"os\" | \"arch\" )\n  | \"@\" ( \"likely\" | \"unlikely\" ) \"(\" expression \")\"\n  | \"@\" ( \"ctz\" | \"clz\" | \"popcount\" | \"movemask\" ) \"(\" expression \")\"\n  | \"@\" ( \"sizeof\" | \"alignof\" ) \"(\" type \")\"\n  | \"@\" \"splat\" \"(\" type \",\" expression \")\"\n  | \"@\" \"load\" \"(\" type \",\" expression \",\" expression \")\"\n  | \"@\" \"store\" \"(\" expression \",\" expression \",\" expression \")\"\n  | \"@\" \"shuffle\" \"(\" expression \",\" expression \")\"\n  | \"@\" \"assume_aligned\" \"(\" expression \",\" integer-literal \")\""
+         "text": "builtin-expression    ::=\n    \"@\" ( \"os\" | \"arch\" )\n  | \"@\" ( \"likely\" | \"unlikely\" ) \"(\" expression \")\"\n  | \"@\" ( \"ctz\" | \"clz\" | \"popcount\" | \"movemask\" ) \"(\" expression \")\"\n  | \"@\" ( \"sizeof\" | \"alignof\" ) \"(\" type \")\"\n  | \"@\" \"splat\" \"(\" type \",\" expression \")\"\n  | \"@\" \"load\" \"(\" type \",\" expression \",\" expression \")\"\n  | \"@\" \"store\" \"(\" expression \",\" expression \",\" expression \")\"\n  | \"@\" \"shuffle\" \"(\" expression \",\" expression \")\""
         }
        ],
        "prose": [
@@ -6199,11 +6525,11 @@
        "grammar": [
         {
          "rule": "builtin-expression",
-         "text": "builtin-expression    ::=\n    \"@\" ( \"os\" | \"arch\" )\n  | \"@\" ( \"likely\" | \"unlikely\" ) \"(\" expression \")\"\n  | \"@\" ( \"ctz\" | \"clz\" | \"popcount\" | \"movemask\" ) \"(\" expression \")\"\n  | \"@\" ( \"sizeof\" | \"alignof\" ) \"(\" type \")\"\n  | \"@\" \"splat\" \"(\" type \",\" expression \")\"\n  | \"@\" \"load\" \"(\" type \",\" expression \",\" expression \")\"\n  | \"@\" \"store\" \"(\" expression \",\" expression \",\" expression \")\"\n  | \"@\" \"shuffle\" \"(\" expression \",\" expression \")\"\n  | \"@\" \"assume_aligned\" \"(\" expression \",\" integer-literal \")\""
+         "text": "builtin-expression    ::=\n    \"@\" ( \"os\" | \"arch\" )\n  | \"@\" ( \"likely\" | \"unlikely\" ) \"(\" expression \")\"\n  | \"@\" ( \"ctz\" | \"clz\" | \"popcount\" | \"movemask\" ) \"(\" expression \")\"\n  | \"@\" ( \"sizeof\" | \"alignof\" ) \"(\" type \")\"\n  | \"@\" \"splat\" \"(\" type \",\" expression \")\"\n  | \"@\" \"load\" \"(\" type \",\" expression \",\" expression \")\"\n  | \"@\" \"store\" \"(\" expression \",\" expression \",\" expression \")\"\n  | \"@\" \"shuffle\" \"(\" expression \",\" expression \")\""
         }
        ],
        "prose": [
-        "`@unlikely(a[i] == 0)` has the value of `a[i] == 0`, and marks the branch as rarely taken; `@likely` marks one as usually taken. They do not change what the program computes. The current C back end does not yet pass the hint on to the C compiler."
+        "`@unlikely(a[i] == 0)` has the value of `a[i] == 0`, and marks the branch as rarely taken; `@likely` marks one as usually taken. A hint changes neither what the program computes nor what is proven about it. The C back end passes it on to the C compiler as `__builtin_expect`."
        ],
        "specimens": [
         {
@@ -6217,7 +6543,14 @@
           "code": null,
           "line": null
          },
-         "modes": []
+         "modes": [
+          {
+           "id": "c",
+           "label": "C",
+           "text": "__attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint64_t bi_likely_count(size_t __len_v0,\n    uint8_t* restrict __ptr_v0) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v1 = &slot1;\n  v2 = 0;\n  *v1 = v2;\n  v3 = &slot3;\n  v4 = 0;\n  *v3 = v4;\n  goto L1;\n L1: ;\n  v5 = *v3;\n  v6 = v0.len;\n  v7 = (v5 < v6);\n  if (v7) goto L2; else goto L3;\n L2: ;\n  v8 = *v3;\n  v9 = v0.data;\n  v10 = &v9[v8];\n  v11 = *v10;\n  v12 = 0;\n  v13 = (v11 == v12);\n  if (__builtin_expect(!!(v13), 0)) goto L4; else goto L5;\n L3: ;\n  v21 = *v1;\n  return v21;\n L4: ;\n  v14 = *v1;\n  return v14;\n L5: ;\n  v15 = *v1;\n  v16 = 1;\n  v17 = (v15 + (uint64_t)v16);\n  *v1 = v17;\n  v18 = *v3;\n  v19 = 1;\n  v20 = (v18 + v19);\n  *v3 = v20;\n  goto L1;\n}\n\n__attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint8_t bi_likely_first(size_t __len_v0,\n    uint8_t* restrict __ptr_v0) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v1 = v0.len;\n  v2 = 0;\n  v3 = ((uint64_t)v1 > (uint64_t)v2);\n  if (__builtin_expect(!!(v3), 1)) goto L1; else goto L2;\n L1: ;\n  v4 = 0;\n  v5 = v0.data;\n  v6 = &v5[v4];\n  v7 = *v6;\n  return v7;\n L2: ;\n  v8 = 0;\n  return v8;\n}",
+           "note": "emitted C, local declarations left out, the first line wrapped"
+          }
+         ]
         }
        ]
       },
@@ -6227,7 +6560,7 @@
        "grammar": [
         {
          "rule": "builtin-expression",
-         "text": "builtin-expression    ::=\n    \"@\" ( \"os\" | \"arch\" )\n  | \"@\" ( \"likely\" | \"unlikely\" ) \"(\" expression \")\"\n  | \"@\" ( \"ctz\" | \"clz\" | \"popcount\" | \"movemask\" ) \"(\" expression \")\"\n  | \"@\" ( \"sizeof\" | \"alignof\" ) \"(\" type \")\"\n  | \"@\" \"splat\" \"(\" type \",\" expression \")\"\n  | \"@\" \"load\" \"(\" type \",\" expression \",\" expression \")\"\n  | \"@\" \"store\" \"(\" expression \",\" expression \",\" expression \")\"\n  | \"@\" \"shuffle\" \"(\" expression \",\" expression \")\"\n  | \"@\" \"assume_aligned\" \"(\" expression \",\" integer-literal \")\""
+         "text": "builtin-expression    ::=\n    \"@\" ( \"os\" | \"arch\" )\n  | \"@\" ( \"likely\" | \"unlikely\" ) \"(\" expression \")\"\n  | \"@\" ( \"ctz\" | \"clz\" | \"popcount\" | \"movemask\" ) \"(\" expression \")\"\n  | \"@\" ( \"sizeof\" | \"alignof\" ) \"(\" type \")\"\n  | \"@\" \"splat\" \"(\" type \",\" expression \")\"\n  | \"@\" \"load\" \"(\" type \",\" expression \",\" expression \")\"\n  | \"@\" \"store\" \"(\" expression \",\" expression \",\" expression \")\"\n  | \"@\" \"shuffle\" \"(\" expression \",\" expression \")\""
         }
        ],
        "prose": [
@@ -6299,7 +6632,7 @@
        "grammar": [
         {
          "rule": "builtin-expression",
-         "text": "builtin-expression    ::=\n    \"@\" ( \"os\" | \"arch\" )\n  | \"@\" ( \"likely\" | \"unlikely\" ) \"(\" expression \")\"\n  | \"@\" ( \"ctz\" | \"clz\" | \"popcount\" | \"movemask\" ) \"(\" expression \")\"\n  | \"@\" ( \"sizeof\" | \"alignof\" ) \"(\" type \")\"\n  | \"@\" \"splat\" \"(\" type \",\" expression \")\"\n  | \"@\" \"load\" \"(\" type \",\" expression \",\" expression \")\"\n  | \"@\" \"store\" \"(\" expression \",\" expression \",\" expression \")\"\n  | \"@\" \"shuffle\" \"(\" expression \",\" expression \")\"\n  | \"@\" \"assume_aligned\" \"(\" expression \",\" integer-literal \")\""
+         "text": "builtin-expression    ::=\n    \"@\" ( \"os\" | \"arch\" )\n  | \"@\" ( \"likely\" | \"unlikely\" ) \"(\" expression \")\"\n  | \"@\" ( \"ctz\" | \"clz\" | \"popcount\" | \"movemask\" ) \"(\" expression \")\"\n  | \"@\" ( \"sizeof\" | \"alignof\" ) \"(\" type \")\"\n  | \"@\" \"splat\" \"(\" type \",\" expression \")\"\n  | \"@\" \"load\" \"(\" type \",\" expression \",\" expression \")\"\n  | \"@\" \"store\" \"(\" expression \",\" expression \",\" expression \")\"\n  | \"@\" \"shuffle\" \"(\" expression \",\" expression \")\""
         },
         {
          "rule": "comptime-statement",
@@ -6357,7 +6690,7 @@
        "grammar": [
         {
          "rule": "builtin-expression",
-         "text": "builtin-expression    ::=\n    \"@\" ( \"os\" | \"arch\" )\n  | \"@\" ( \"likely\" | \"unlikely\" ) \"(\" expression \")\"\n  | \"@\" ( \"ctz\" | \"clz\" | \"popcount\" | \"movemask\" ) \"(\" expression \")\"\n  | \"@\" ( \"sizeof\" | \"alignof\" ) \"(\" type \")\"\n  | \"@\" \"splat\" \"(\" type \",\" expression \")\"\n  | \"@\" \"load\" \"(\" type \",\" expression \",\" expression \")\"\n  | \"@\" \"store\" \"(\" expression \",\" expression \",\" expression \")\"\n  | \"@\" \"shuffle\" \"(\" expression \",\" expression \")\"\n  | \"@\" \"assume_aligned\" \"(\" expression \",\" integer-literal \")\""
+         "text": "builtin-expression    ::=\n    \"@\" ( \"os\" | \"arch\" )\n  | \"@\" ( \"likely\" | \"unlikely\" ) \"(\" expression \")\"\n  | \"@\" ( \"ctz\" | \"clz\" | \"popcount\" | \"movemask\" ) \"(\" expression \")\"\n  | \"@\" ( \"sizeof\" | \"alignof\" ) \"(\" type \")\"\n  | \"@\" \"splat\" \"(\" type \",\" expression \")\"\n  | \"@\" \"load\" \"(\" type \",\" expression \",\" expression \")\"\n  | \"@\" \"store\" \"(\" expression \",\" expression \",\" expression \")\"\n  | \"@\" \"shuffle\" \"(\" expression \",\" expression \")\""
         }
        ],
        "prose": [
@@ -6398,34 +6731,6 @@
          "modes": []
         }
        ]
-      },
-      {
-       "id": "assume-aligned",
-       "title": "assume_aligned",
-       "grammar": [
-        {
-         "rule": "builtin-expression",
-         "text": "builtin-expression    ::=\n    \"@\" ( \"os\" | \"arch\" )\n  | \"@\" ( \"likely\" | \"unlikely\" ) \"(\" expression \")\"\n  | \"@\" ( \"ctz\" | \"clz\" | \"popcount\" | \"movemask\" ) \"(\" expression \")\"\n  | \"@\" ( \"sizeof\" | \"alignof\" ) \"(\" type \")\"\n  | \"@\" \"splat\" \"(\" type \",\" expression \")\"\n  | \"@\" \"load\" \"(\" type \",\" expression \",\" expression \")\"\n  | \"@\" \"store\" \"(\" expression \",\" expression \",\" expression \")\"\n  | \"@\" \"shuffle\" \"(\" expression \",\" expression \")\"\n  | \"@\" \"assume_aligned\" \"(\" expression \",\" integer-literal \")\""
-        }
-       ],
-       "prose": [
-        "`@assume_aligned(p, 16)` states that the pointer `p` is aligned to 16 bytes. It is part of the grammar, but the code generator does not implement it yet, and a program that uses it is rejected with E100."
-       ],
-       "specimens": [
-        {
-         "label": "`@assume_aligned(p, 16)`",
-         "file": "bi_aligned.ln",
-         "source": "func first(p *u8) u8 {\n    unsafe {\n        q = @assume_aligned(p, 16)\n        return *q\n    }\n}",
-         "expect": "E100",
-         "verdict": {
-          "rc": 1,
-          "text": "[E100] Error Ln 3, Col 13: this construct is not supported by the code generator yet (simd-builtin).\n  --> bi_aligned.ln:3:13\n       the compiler did not model it, so there is nothing faithful to emit — refusing rather than emitting a placeholder",
-          "code": "E100",
-          "line": 3
-         },
-         "modes": []
-        }
-       ]
       }
      ]
     },
@@ -6440,7 +6745,7 @@
        "grammar": [
         {
          "rule": "import-declaration",
-         "text": "import-declaration    ::= \"import\" qualified-identifier\n                          [ \".\" \"{\" identifier { \",\" identifier } \"}\" ]\n                          [ \"as\" identifier ]"
+         "text": "import-declaration    ::= \"import\" qualified-identifier\n                          [ \".\" \"{\" identifier { \",\" identifier } \"}\" ]\n                          [ \"as\" identifier ]\n                          % a line end inside the braces is ignored"
         }
        ],
        "prose": [
@@ -7122,13 +7427,13 @@
        "id": "null",
        "title": "Null",
        "prose": [
-        "A pointer type has no null value. A C function that may return a null pointer is declared to return a union with `none`, such as `*u8 | none`, and the pointer is obtained only after a test. In `home_first`, the test `if h` comes before `h` is stored as a `*u8`; without it the conversion is rejected with E063."
+        "A pointer type has no null value. A C function that may return a null pointer is declared to return a union with `none`, such as `*u8 | none`, and the pointer is used only after a test. In `home_first`, inside `if h` the variable `h` is a `*u8`, and `*h` reads through it. Without the test the operand of `*` is still a `*u8 | none`, and the program is rejected with E012."
        ],
        "specimens": [
         {
          "label": "`if h`",
          "file": "un_null.ln",
-         "source": "extern func getenv(name *u8) *u8 | none\n    effects io\n\nfunc home_first() u8 effects io {\n    h *u8 | none = getenv(\"HOME\")\n    if h {\n        q *u8 = h\n        unsafe {\n            return *q\n        }\n    }\n    return 0\n}",
+         "source": "extern func getenv(name *u8) *u8 | none\n    effects io\n\nfunc home_first() u8 effects io {\n    h *u8 | none = getenv(\"HOME\")\n    if h {\n        unsafe {\n            return *h\n        }\n    }\n    return 0\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
@@ -7141,13 +7446,13 @@
         {
          "label": "No test",
          "file": "un_null_bad.ln",
-         "source": "extern func getenv(name *u8) *u8 | none\n    effects io\n\nfunc home_first() u8 effects io {\n    h *u8 | none = getenv(\"HOME\")\n    q *u8 = h\n    unsafe {\n        return *q\n    }\n}",
-         "expect": "E063",
+         "source": "extern func getenv(name *u8) *u8 | none\n    effects io\n\nfunc home_first() u8 effects io {\n    h *u8 | none = getenv(\"HOME\")\n    unsafe {\n        return *h\n    }\n}",
+         "expect": "E012",
          "verdict": {
           "rc": 1,
-          "text": "[E063] Error Ln 6, Col 5: initialization of variable value may be a marker; test it (`if r { … }`) or match it (`case r { … }`) before using it as '*u8'.\n  --> un_null_bad.ln:6:5\n   |\n 6 |     q *u8 = h\n   |     ^",
-          "code": "E063",
-          "line": 6
+          "text": "[E012] Error Ln 7, Col 16: `*` dereferences a pointer, and its operand is '*u8 | none'.\n  --> un_null_bad.ln:7:16\n   |\n 7 |         return *h\n   |                ^",
+          "code": "E012",
+          "line": 7
          },
          "modes": [],
          "changes": [
@@ -7157,10 +7462,6 @@
           },
           {
            "line": 7,
-           "spans": []
-          },
-          {
-           "line": 8,
            "spans": []
           }
          ]
@@ -7275,7 +7576,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "uint64_t mem_nogc_work(uint64_t v0) {\n  void** v1;\n L0: ;\n  v1 = &slot1;\n  v3 = 64;\n  v2 = malloc(v3);\n  *v1 = v2;\n  v4 = 10;\n  v5 = ((uint64_t)v0 > (uint64_t)v4);\n  if (v5) goto L1; else goto L2;\n L1: ;\n  v6 = *v1;\n  free(v6);\n  v7 = 0;\n  v8 = 10;\n  return v8;\n L2: ;\n  v9 = *v1;\n  free(v9);\n  v10 = 0;\n  return v0;\n}",
+           "text": "uint64_t mem_nogc_work(uint64_t v0) {\n  void** v1;\n L0: ;\n  v1 = &slot1;\n  v3 = 64;\n  v2 = malloc(v3);\n  *v1 = v2;\n  v4 = 10;\n  v5 = ((uint64_t)v0 > (uint64_t)v4);\n  if (v5) goto L1; else goto L2;\n L1: ;\n  v6 = 10;\n  v7 = *v1;\n  free(v7);\n  v8 = 0;\n  return v6;\n L2: ;\n  v9 = *v1;\n  free(v9);\n  v10 = 0;\n  return v0;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -7883,24 +8184,28 @@
        "id": "string",
        "title": "string",
        "prose": [
-        "The string module of the standard library declares nothing yet; its comment gives the reason.",
+        "The module `std.string` compares and searches byte strings with `eq`, `starts_with`, `ends_with`, `index_of` and `compare`. It is written in Lain and calls no C function.",
         {
          "excerpt": "std/string.ln",
-         "text": "// Standard string utilities\n// TODO: requires emitter support for char* interop (u8 vs char mismatch)\n// Currently, extern declarations of strlen/strcmp conflict with C headers\n// because Lain emits *u8 as uint8_t* but C expects char*.",
+         "text": "// Byte strings: comparison and search over `u8[]`. A string literal is a `u8[:0]`, which is a\n// `u8[]` whose terminating 0 is not counted, so every function here takes one as it is.\n// Each index is proven in bounds and each loop to end; none calls C.\n\n// The first position of c in s, or s.len when s has none. The result indexes s exactly when it\n// is below s.len, which is the test a caller writes.\nfunc index_of(s u8[], c u8) usize <= s.len {\n    var i usize = 0\n    while i < s.len {\n        if s[i] == c { return i }\n        i = i + 1\n    }\n    return s.len\n}",
          "lines": [
           [
            1,
-           4
+           3
+          ],
+          [
+           39,
+           48
           ]
          ]
         },
-        "Text is handled with byte slices and the operations of the language: a string literal such as `\"banana\"` is a slice of bytes followed by a zero, its bytes are read by index, and `.data` passes it to C, as in the `printf` call below."
+        "`index_of` returns the length of `s` when the byte is absent, and its result type, `usize <= s.len`, says so. A caller that tests `d < name.len` may then index `name` with `d`. Without the test, `name[d]` is rejected with E085."
        ],
        "specimens": [
         {
-         "label": "Counting a byte",
+         "label": "`index_of`, `ends_with`, `compare`",
          "file": "std_string.ln",
-         "source": "import std.c.{printf}\n\nfunc count(s u8[], c u8) usize {\n    var n usize = 0\n    for i in 0..s.len {\n        if s[i] == c { n = n + 1 }\n    }\n    return n\n}\n\nfunc main() i32 effects io {\n    s = \"banana\"\n    printf(\"%s %lu\\n\", s.data, count(s, 'a'))\n    return 0\n}",
+         "source": "import std.c.{printf}\nimport std.string.{eq, starts_with, ends_with,\n                   index_of, compare}\n\nfunc main() i32 effects io {\n    name = \"main.ln\"\n    d = index_of(name, '.')\n    if d < name.len {\n        printf(\"'%c' at %lu\\n\", name[d], d)\n    }\n    a = starts_with(name, \"main\")\n    b = ends_with(name, \".c\")\n    c = eq(name, \"main\")\n    printf(\"%d %d %d\\n\", a, b, c)\n    x = compare(\"ab\", \"abc\")\n    y = compare(\"b\", \"abc\")\n    printf(\"%d %d\\n\", x, y)\n    return 0\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
@@ -7912,10 +8217,23 @@
           {
            "id": "run",
            "label": "RUN",
-           "text": "banana 3",
+           "text": "'.' at 4\n1 0 0\n-1 1",
            "note": "exit 0"
           }
          ]
+        },
+        {
+         "label": "No test",
+         "file": "std_string_bad.ln",
+         "source": "import std.string.{index_of}\n\nfunc after_dot(name u8[]) u8 {\n    d = index_of(name, '.')\n    return name[d]\n}",
+         "expect": "E085",
+         "verdict": {
+          "rc": 1,
+          "text": "[E085] Error Ln 5, Col 12: index is not provably within bounds\n  --> std_string_bad.ln:5:12\n   |\n 5 |     return name[d]\n   |            ^\n       this index is out of bounds for after_dot(name), with name = []",
+          "code": "E085",
+          "line": 5
+         },
+         "modes": []
         }
        ],
        "grammar": []

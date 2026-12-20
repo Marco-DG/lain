@@ -1,3 +1,0 @@
-func share(total u32, people u32) u32 {
-    return total / people
-}

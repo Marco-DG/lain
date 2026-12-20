@@ -460,27 +460,92 @@
               ],
               "specimens": [
                 {
-                  "label": "`people u32 >= 1`",
-                  "file": "share_checked.ln",
+                  "label": "A count of 0",
+                  "file": "dv_mean.ln",
+                  "expect": "E015"
+                },
+                {
+                  "label": "`if count == 0`",
+                  "file": "dv_mean_guard.ln",
+                  "expect": "pass",
+                  "base": "dv_mean.ln",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "`count u32 >= 1`",
+                  "file": "dv_mean_ref.ln",
                   "expect": "pass",
                   "modes": [
                     {
                       "kind": "c",
                       "fn": [
-                        "share"
+                        "mean"
                       ]
                     }
-                  ],
-                  "base": "share_unchecked.ln"
+                  ]
                 },
                 {
-                  "label": "`people u32`",
-                  "file": "share_unchecked.ln",
-                  "expect": "E015"
+                  "label": "A caller that proves nothing",
+                  "file": "dv_mean_ref_call.ln",
+                  "expect": "E012",
+                  "base": "dv_mean_ref.ln"
+                },
+                {
+                  "label": "The smallest `i32` by -1",
+                  "file": "dv_signed.ln",
+                  "expect": "E086"
+                },
+                {
+                  "label": "`b i32 > 0`",
+                  "file": "dv_signed_ok.ln",
+                  "expect": "pass",
+                  "base": "dv_signed.ln"
                 }
               ],
               "prose": [
-                "The divisor of an integer division must be provably nonzero. Here the parameter `people` is declared `u32 >= 1`, which guarantees it. Without the refinement, `total / people` is rejected with E015."
+                {
+                  "h": "Division by zero"
+                },
+                "`mean` divides a total by a count. Nothing stops a caller from passing a count of 0, so the division is rejected with E015, and the message gives the call `mean(0, 0)` that divides by zero.",
+                {
+                  "program": "dv_mean.ln",
+                  "from": 3
+                },
+                "The same function in C compiles. On x86-64 a call with a count of 0 stops the program with SIGFPE, whether or not the C was optimised, and the C standard leaves the result undefined.",
+                {
+                  "h": "Where the fact comes from"
+                },
+                "A test is one source. After `if count == 0`, the path that reaches the division is one where `count` is not zero.",
+                {
+                  "program": "dv_mean_guard.ln",
+                  "from": 3
+                },
+                "A refinement on the parameter is another, and it moves the obligation to the callers. With `count u32 >= 1`, the call `mean(hours, 7)` is accepted, and `mean(total, items)` is rejected with E012, since nothing says that `items` is at least 1.",
+                {
+                  "program": "dv_mean_ref.ln",
+                  "from": 1
+                },
+                {
+                  "h": "Signed division"
+                },
+                "For a signed type a nonzero divisor is not enough. The smallest `i32` divided by -1 is 2147483648, one more than the largest `i32`, and `ratio` is rejected with E086 for `ratio(-2147483648, -1)`. In C that call stops the program with SIGFPE as well.",
+                {
+                  "program": "dv_signed.ln",
+                  "from": 1
+                },
+                "A positive divisor rules the case out, as `b i32 > 0` does below, and so does a dividend above the smallest value. `/%` and `/|` ask for a wrapped or a saturated quotient instead.",
+                {
+                  "program": "dv_signed_ok.ln",
+                  "from": 1
+                },
+                {
+                  "h": "Run-time cost"
+                },
+                "Nothing is left to check while the program runs. The C for `mean` tells gcc that `count` is at least 1, through `__builtin_unreachable` on the other branch, and then divides. Compiled with -O2, the function is a single div instruction, with no test of `count`."
               ]
             },
             {
@@ -492,19 +557,75 @@
               ],
               "specimens": [
                 {
-                  "label": "Both branches write `y`",
-                  "file": "pick_init.ln",
-                  "expect": "pass",
-                  "base": "pick_uninit.ln"
+                  "label": "A number without a sign",
+                  "file": "di_sign.ln",
+                  "expect": "E005"
                 },
                 {
-                  "label": "Only one branch writes `y`",
-                  "file": "pick_uninit.ln",
-                  "expect": "E005"
+                  "label": "Both branches write `s`",
+                  "file": "di_sign_ok.ln",
+                  "expect": "pass",
+                  "base": "di_sign.ln",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "The whole array",
+                  "file": "di_fill.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    },
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "main"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "Three of four elements",
+                  "file": "di_fill_short.ln",
+                  "expect": "E005",
+                  "base": "di_fill.ln"
                 }
               ],
               "prose": [
-                "A variable may be declared without an initial value, but it must be assigned on every path before it is read; Lain never zero-initialises a variable. If only one branch of the `if` assigns `y`, the read in `return y` is rejected with E005."
+                {
+                  "h": "A value nobody wrote"
+                },
+                "`sign_of` reads the sign character of a number. It handles `-` and `+`, but a number written without a sign, such as `7`, reaches `return s` with `s` never written. The compiler follows each path to the read and rejects it with E005.",
+                {
+                  "program": "di_sign.ln",
+                  "from": 3
+                },
+                "The same function in C compiles, and `s` holds whatever its register or stack slot held before. GCC reports it only when warnings are enabled and the code is optimised, and even then the program builds.",
+                {
+                  "h": "Every path"
+                },
+                "A read must follow a write on every path that reaches it. Writing `s` in both the `if` branch and the `else` branch is enough, and so is writing it once before the `if`. A single path that skips the write is enough for E005, whether or not the program ever takes it.",
+                {
+                  "program": "di_sign_ok.ln",
+                  "from": 3
+                },
+                {
+                  "h": "Arrays"
+                },
+                "An element written at an index computed at run time could be any element, so on its own it initialises none of them. A `for` loop over the whole length of the array that stores `sq[k]` on every trip initialises all of it, and `sq[3]` may then be read.",
+                {
+                  "program": "di_fill.ln",
+                  "from": 3
+                },
+                "With `0..3` the loop writes three of the four elements. A loop that fills only part of an array counts as initialising none of it, so even `sq[0]`, which the loop wrote, is rejected with E005.",
+                {
+                  "h": "Run-time cost"
+                },
+                "Nothing is set to zero. A variable has no default value, so the C declares the array as `uint64_t slot0[4]` with no initialiser, and the loop is the only code that writes it."
               ]
             },
             {
@@ -866,27 +987,47 @@
               "grammar": [],
               "specimens": [
                 {
-                  "label": "The certificate as written",
+                  "label": "`find`",
                   "file": "find.ln",
                   "expect": "pass",
                   "modes": [
                     {
-                      "kind": "cert"
+                      "kind": "judge",
+                      "fn": "find",
+                      "vc": "bounds.hi 0"
                     }
                   ]
                 },
                 {
-                  "label": "One line of it changed",
+                  "label": "h18 replaced by h16",
                   "file": "find.ln",
                   "expect": "refused",
-                  "tamper": {
-                    "from": "ret in [0, 9223372036854775807]",
-                    "to": "ret in [0, 100]"
+                  "judge_tamper": {
+                    "fn": "find",
+                    "vc": "bounds.hi 0",
+                    "from": "1*h18",
+                    "to": "1*h16"
                   }
                 }
               ],
               "prose": [
-                "Every proof the compiler relies on is written to a certificate, which a separate checker verifies before any C is generated. The checker does not search for proofs; it replays each step in exact integer arithmetic. A certificate that does not check stops the compilation. In the second example one line of the certificate has been altered, and the compiler refuses it."
+                {
+                  "h": "A question for each operation"
+                },
+                "`find` reads `haystack[i]`, so the compiler must show that `i` is below `haystack.len`. It states this as a question in linear integer arithmetic, a list of facts and a goal. Each fact is labelled with where it comes from, such as a type, the loop's test (`guard`), the definition of a value (`def`) or a claim about the loop.",
+                "In the question for this index, `%s2@head.bb1` is `i` at the loop's test, `%v5` is the value read from `haystack.len`, and `len(%v0)` is the length of `haystack`. The goal `1*%s2@head.bb1 + -1*len(%v0) <= -1` says that `i` is less than that length. `find` poses 19 questions of this kind, for the index, the narrowings, the loop's invariants and its termination.",
+                {
+                  "h": "The certificate"
+                },
+                "A solver that the compiler does not trust answers the question with a certificate, `f1 = lin 1*h18 + 1*h21 + 1*g`, followed by `close f1`. It adds three lines. The loop's test h18 says that `i` is less than `%v5`, the definition h21 says that `%v5` is the length of `haystack`, and `g` is the goal negated, `i` at least that length. Every variable cancels in the sum, which comes to 0 ≤ −1. No values satisfy it, so the goal follows from the facts.",
+                {
+                  "h": "The kernel"
+                },
+                "The kernel searches nothing. It adds the lines a certificate names, in exact integers, and accepts the certificate only if every variable cancels and what remains is false; this one is `implied`. In the second example h18 is replaced by h16, a fact about the first value of `i`, and the kernel refuses the certificate. Inside the compiler such a refusal stops the compilation before any C is written.",
+                {
+                  "h": "What is certified"
+                },
+                "Bounds, overflow, division, refinements, contracts, loop invariants and termination are decided this way, with one certificate for each question. Initialisation, ownership, borrowing and effect rows are decided by the compiler's analyses without certificates, and the manual lists those analyses among the parts that are trusted. The solver, and the search that proposes the claims about loops, are not trusted, because a wrong answer from either is a certificate the kernel refuses."
               ]
             },
             {
@@ -1547,11 +1688,12 @@
                 "struct-declaration"
               ],
               "prose": [
-                "A struct is declared with `type` and a list of fields. A value is built by passing every field in order, as in `Point(10, 20)`, or declared and then filled field by field. Assignment copies a struct, so changing `p2.x` leaves `p` unchanged. A constructor must be given every field, and `Point(10)` is rejected with E012."
+                "A struct is declared with `type` and a list of fields. A value is built by passing every field in order, as in `Point(10, 20)`, by naming every field in any order, as in `Point(y: 4, x: 3)`, or by declaring it and then filling it field by field. Assignment copies a struct, so changing `p2.x` leaves `p` unchanged.",
+                "A constructor must be given every field, and `Point(10)` is rejected with E012. The fields are either all named or all given in order, and `Point(0, y: y)` is rejected with E100."
               ],
               "specimens": [
                 {
-                  "label": "`Point(10, 20)`",
+                  "label": "`Point(10, 20)`, `Point(y: 4, x: 3)`",
                   "file": "ty_struct.ln",
                   "expect": "pass",
                   "modes": [
@@ -1564,6 +1706,11 @@
                   "label": "`Point(10)`",
                   "file": "ty_struct_args.ln",
                   "expect": "E012"
+                },
+                {
+                  "label": "`Point(0, y: y)`",
+                  "file": "ty_struct_mixed.ln",
+                  "expect": "E100"
                 }
               ]
             },
@@ -1600,7 +1747,7 @@
                 "backing-width"
               ],
               "prose": [
-                "An enum is a type with a fixed list of values. It is stored in the smallest unsigned integer that holds them, one byte for `Color`, unless a width is given after the name, as in `type Kind u16`. Enum values are not compared with `==`; `c == Color.Red` is rejected with E012, and a `case` is used instead."
+                "An enum is a type with a fixed list of values. It is stored in the smallest unsigned integer that holds them, one byte for `Color`, unless a width is given after the name, as in `type Kind u16`. Two values of a plain enum compare with `==`, as in `c == Color.Red`."
               ],
               "specimens": [
                 {
@@ -1616,7 +1763,12 @@
                 {
                   "label": "`c == Color.Red`",
                   "file": "ty_enum_eq.ln",
-                  "expect": "E012"
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
                 }
               ]
             },
@@ -1964,9 +2116,26 @@
               "id": "structural-equality",
               "title": "Structural equality",
               "prose": [
-                "`==` and its negation apply to integers, `bool`, pointers, and a slice of bytes compared with a string literal, as in `s == \"red\"`, which compares the lengths and the bytes. They do not apply to structs, arrays, enums, algebraic data types or unions: `p == q` on two `Point` values is rejected with E012. Such values are compared field by field, or with `case`."
+                "`==` and `!=` apply to integers, `bool`, pointers and plain enums, and to structs and arrays made of them. Two structs are equal when each field is equal, and two arrays when each element is; the C for `same` compares `x`, then `y`. A slice of bytes compares with a string literal, as in `s == \"red\"`, by its length and its bytes.",
+                "A slice has no other `==`, so a struct with a slice field has none either: `a == b` on two `Name` values is rejected with E012, and the message names the field. An enum whose values carry fields is matched with `case`, and `a == b` on two `Shape` values is rejected with E012 too."
               ],
               "specimens": [
+                {
+                  "label": "Structs and arrays",
+                  "file": "ex_eq_struct.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    },
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "same"
+                      ]
+                    }
+                  ]
+                },
                 {
                   "label": "`s == \"red\"`",
                   "file": "ex_eq.ln",
@@ -1978,8 +2147,13 @@
                   ]
                 },
                 {
-                  "label": "`p == q`",
-                  "file": "ex_eq_struct.ln",
+                  "label": "A slice field",
+                  "file": "ex_eq_slice_field.ln",
+                  "expect": "E012"
+                },
+                {
+                  "label": "An enum with fields",
+                  "file": "ex_eq_adt.ln",
                   "expect": "E012"
                 }
               ]
@@ -3432,13 +3606,22 @@
                 "builtin-expression"
               ],
               "prose": [
-                "`@unlikely(a[i] == 0)` has the value of `a[i] == 0`, and marks the branch as rarely taken; `@likely` marks one as usually taken. They do not change what the program computes. The current C back end does not yet pass the hint on to the C compiler."
+                "`@unlikely(a[i] == 0)` has the value of `a[i] == 0`, and marks the branch as rarely taken; `@likely` marks one as usually taken. A hint changes neither what the program computes nor what is proven about it. The C back end passes it on to the C compiler as `__builtin_expect`."
               ],
               "specimens": [
                 {
                   "label": "`@unlikely(a[i] == 0)`",
                   "file": "bi_likely.ln",
-                  "expect": "pass"
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "count",
+                        "first"
+                      ]
+                    }
+                  ]
                 }
               ]
             },
@@ -3533,23 +3716,6 @@
                   "label": "`@load(u8x32, a, 0)` on `u8[16]`",
                   "file": "bi_simd_oob.ln",
                   "expect": "E085"
-                }
-              ]
-            },
-            {
-              "id": "assume-aligned",
-              "title": "assume_aligned",
-              "grammar": [
-                "builtin-expression"
-              ],
-              "prose": [
-                "`@assume_aligned(p, 16)` states that the pointer `p` is aligned to 16 bytes. It is part of the grammar, but the code generator does not implement it yet, and a program that uses it is rejected with E100."
-              ],
-              "specimens": [
-                {
-                  "label": "`@assume_aligned(p, 16)`",
-                  "file": "bi_aligned.ln",
-                  "expect": "E100"
                 }
               ]
             }
@@ -3950,7 +4116,7 @@
               "id": "null",
               "title": "Null",
               "prose": [
-                "A pointer type has no null value. A C function that may return a null pointer is declared to return a union with `none`, such as `*u8 | none`, and the pointer is obtained only after a test. In `home_first`, the test `if h` comes before `h` is stored as a `*u8`; without it the conversion is rejected with E063."
+                "A pointer type has no null value. A C function that may return a null pointer is declared to return a union with `none`, such as `*u8 | none`, and the pointer is used only after a test. In `home_first`, inside `if h` the variable `h` is a `*u8`, and `*h` reads through it. Without the test the operand of `*` is still a `*u8 | none`, and the program is rejected with E012."
               ],
               "specimens": [
                 {
@@ -3961,7 +4127,7 @@
                 {
                   "label": "No test",
                   "file": "un_null_bad.ln",
-                  "expect": "E063",
+                  "expect": "E012",
                   "base": "un_null.ln"
                 }
               ]
@@ -4422,21 +4588,25 @@
               "id": "string",
               "title": "string",
               "prose": [
-                "The string module of the standard library declares nothing yet; its comment gives the reason.",
+                "The module `std.string` compares and searches byte strings with `eq`, `starts_with`, `ends_with`, `index_of` and `compare`. It is written in Lain and calls no C function.",
                 {
                   "excerpt": "std/string.ln",
                   "parts": [
                     [
-                      "// Standard string utilities",
-                      "// because Lain emits *u8 as uint8_t* but C expects char*."
+                      "// Byte strings",
+                      "// Each index is proven in bounds and each loop to end; none calls C."
+                    ],
+                    [
+                      "// The first position of c in s",
+                      "}"
                     ]
                   ]
                 },
-                "Text is handled with byte slices and the operations of the language: a string literal such as `\"banana\"` is a slice of bytes followed by a zero, its bytes are read by index, and `.data` passes it to C, as in the `printf` call below."
+                "`index_of` returns the length of `s` when the byte is absent, and its result type, `usize <= s.len`, says so. A caller that tests `d < name.len` may then index `name` with `d`. Without the test, `name[d]` is rejected with E085."
               ],
               "specimens": [
                 {
-                  "label": "Counting a byte",
+                  "label": "`index_of`, `ends_with`, `compare`",
                   "file": "std_string.ln",
                   "expect": "pass",
                   "modes": [
@@ -4444,6 +4614,11 @@
                       "kind": "run"
                     }
                   ]
+                },
+                {
+                  "label": "No test",
+                  "file": "std_string_bad.ln",
+                  "expect": "E085"
                 }
               ]
             }

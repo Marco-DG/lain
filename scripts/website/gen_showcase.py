@@ -197,9 +197,85 @@ def run_tamper(lain, std, sp, errors, where):
             "changes": ch, "modes": []}
 
 
+JTOOLS = {}
+
+
+def judge_tools(lain):
+    """The judge's three tools, built from the tree the compiler was built from: the driver that
+    states each obligation as a question (a VC), the untrusted solver that answers one with a
+    certificate, and judge_check, which runs that answer through the trusted kernel."""
+    root = lain.parent if (lain.parent / "src" / "tools").exists() else ROOT
+    if str(root) not in JTOOLS:
+        d = Path(tempfile.mkdtemp(prefix="jtools_", dir=TMP))
+        for t in ("judge_vc_driver", "solve_vc", "judge_check"):
+            subprocess.run(["gcc", "-std=c99", "-O2", "-w", "-o", str(d / t), "src/tools/%s.c" % t,
+                            "-I", "src"], cwd=root, check=True)
+        JTOOLS[str(root)] = d
+    return JTOOLS[str(root)]
+
+
+def judge_question(lain, work, name, m, errors, where):
+    """One obligation as the judge decides it: the VC of function m["fn"] whose header ends with
+    m["vc"] (its kind and ordinal, e.g. "bounds.hi 0"), the certificate the solver writes for it,
+    optionally with one line changed (m["tamper"]), and the kernel's verdict on that certificate."""
+    tools = judge_tools(lain)
+    rc, out, err = sh([str(tools / "judge_vc_driver"), name], work)
+    blocks = re.findall(r"^vc .*?^end$", out, re.M | re.S)
+    hit = [b for b in blocks if b.split("\n")[0].split()[1].endswith("_" + m["fn"])
+           and b.split("\n")[0].endswith(" " + m["vc"])]
+    if rc != 0 or len(hit) != 1:
+        errors.append("%s: %s: %d VCs of %s end with %r (driver rc=%d)" % (where, name, len(hit), m["fn"],
+                                                                          m["vc"], rc))
+        return None
+    vc = hit[0]
+    (work / "q.vc").write_text(vc + "\n", encoding="utf-8")
+    rc2, ans, e2 = sh([str(tools / "solve_vc"), "q.vc"], work)
+    if not ans.startswith("cert "):
+        errors.append("%s: %s: the solver wrote no certificate for %s\n%s" % (where, name, m["vc"], ans[:300]))
+        return None
+    if "tamper" in m:
+        if ans.count(m["tamper"]["from"]) != 1:
+            errors.append("%s: the certificate does not contain %r exactly once" % (where, m["tamper"]["from"]))
+            return None
+        ans = ans.replace(m["tamper"]["from"], m["tamper"]["to"])
+    (work / "q.ans").write_text(ans, encoding="utf-8")
+    rc3, verdict, e3 = sh([str(tools / "judge_check"), "q.vc", "q.ans"], work)
+    verdict = verdict.strip().split("\n")[0]
+    want = "REFUSED" if "tamper" in m else "implied"
+    if not verdict.startswith(want):
+        errors.append("%s: %s: the kernel's verdict is not %s: %s" % (where, name, want, verdict))
+    cert = "\n".join(l for l in ans.rstrip("\n").split("\n") if not l.startswith("work "))
+    return {"vc": vc, "cert": cert, "verdict": verdict, "n": len(blocks)}
+
+
+def run_judge_tamper(lain, std, sp, errors, where):
+    """A certificate the solver wrote for one obligation, with one line changed, given to the
+    kernel: the specimen's source is that certificate, and its verdict is the kernel's refusal."""
+    src_path = locate(sp["file"])
+    work = workdir(lain, std, src_path)
+    t = sp["judge_tamper"]
+    q = judge_question(lain, work, src_path.name, {"fn": t["fn"], "vc": t["vc"],
+                                                    "tamper": {"from": t["from"], "to": t["to"]}}, errors, where)
+    plain = judge_question(lain, work, src_path.name, {"fn": t["fn"], "vc": t["vc"]}, errors, where)
+    if not q or not plain:
+        return {"label": sp["label"], "file": sp["file"], "source": "", "lang": "cert", "expect": "refused",
+                "verdict": {"rc": 1, "text": "", "code": None, "line": None}, "modes": []}
+    ch = changes(plain["cert"], q["cert"])
+    return {"label": sp["label"], "file": sp["file"], "source": q["cert"], "lang": "cert", "expect": "refused",
+            "info": ["the certificate the solver wrote for %s in %s" % (t["vc"], src_path.name),
+                     "one line changed, marked"],
+            "verdict": {"rc": 1, "text": q["verdict"], "code": None, "line": ch[0]["line"] if ch else None,
+                        "info": ["judge_check ran the changed certificate through the kernel",
+                                 "inside the compiler, a certificate the kernel refuses stops the "
+                                 "compilation as an internal error, and no C is written"]},
+            "changes": ch, "modes": []}
+
+
 def run_specimen(lain, std, sp, errors, where):
     if "tamper" in sp:
         return run_tamper(lain, std, sp, errors, where)
+    if "judge_tamper" in sp:
+        return run_judge_tamper(lain, std, sp, errors, where)
     src_path = locate(sp["file"])
     source = src_path.read_text(encoding="utf-8")
     work = workdir(lain, std, src_path)
@@ -274,6 +350,16 @@ def run_specimen(lain, std, sp, errors, where):
             res["modes"].append({"id": "proof", "label": "CERTIFICATE", "text": cert,
                                  "note": "--emit-certificate, then --check-certificate: " +
                                          ("accepted, exit 0" if rc3 == 0 else "REFUSED, exit %d" % rc3)})
+        elif k == "judge":
+            q = judge_question(lain, work, name, m, errors, where)
+            if q:
+                res["modes"].append({"id": "vc", "label": "QUESTION", "text": q["vc"],
+                                     "note": "judge_vc_driver %s: one of the %d questions it states"
+                                             % (name, q["n"])})
+                res["modes"].append({"id": "jcert", "label": "CERTIFICATE",
+                                     "text": q["cert"] + "\n\n" + q["verdict"],
+                                     "note": "solve_vc wrote the certificate; judge_check ran it "
+                                             "through the kernel"})
     return res
 
 
@@ -415,8 +501,10 @@ def generate():
         lain, std, rev = Path(a.lain).resolve(), ROOT / "std", "binary " + a.lain
     else:
         lain, std = build(a.rev)
-        rev = subprocess.run(["git", "rev-parse", "--short", a.rev], cwd=ROOT, capture_output=True,
-                             text=True).stdout.strip()
+        # The last commit that changed the compiler or its library, not a.rev itself: a commit
+        # cannot contain its own hash, and a docs or website commit leaves the outputs alone.
+        rev = subprocess.run(["git", "log", "-1", "--format=%h", a.rev, "--", "src", "std"], cwd=ROOT,
+                             capture_output=True, text=True).stdout.strip()
     cat = json.loads((SHOW / "catalog.json").read_text(encoding="utf-8"))
     gram = (ROOT / "spec" / "grammar.tex").read_text(encoding="utf-8")
     errors = []
@@ -459,8 +547,14 @@ def generate():
         sys.exit(1)
     text = json.dumps(out, indent=1, ensure_ascii=False) + "\n"
     if a.check:
-        old = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
-        if old != text:
+        old = OUT.read_text(encoding="utf-8") if OUT.exists() else "{}"
+        # The outputs decide; the compiler label alone (a compiler commit that changes no
+        # output) does not.
+        x = [l for l in old.split("\n") if not l.startswith(' "compiler": ')]
+        y = [l for l in text.split("\n") if not l.startswith(' "compiler": ')]
+        if x != y:
+            diff = list(difflib.unified_diff(x, y, "committed", "fresh run", n=1, lineterm=""))
+            print("\n".join(diff[:60]), file=sys.stderr)
             print("language.generated.json is stale: run scripts/website/gen_showcase.py", file=sys.stderr)
             sys.exit(1)
         return

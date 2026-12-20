@@ -1,0 +1,7 @@
+func mean(total u32, count u32 >= 1) u32 {
+    return total / count
+}
+
+func per_day(hours u32) u32 {
+    return mean(hours, 7)
+}

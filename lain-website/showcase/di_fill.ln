@@ -1,0 +1,10 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    var sq usize[4]
+    for k in 0..4 {
+        sq[k] = k * k
+    }
+    printf("%lu\n", sq[3])
+    return 0
+}

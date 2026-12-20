@@ -1,0 +1,8 @@
+type Shape {
+    Circle { r i32 }
+    Rect { w i32, h i32 }
+}
+
+func same(a Shape, b Shape) bool {
+    return a == b
+}
