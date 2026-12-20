@@ -126,21 +126,22 @@ lifetime annotations may be rejected by Lain's more conservative
 analysis.  Higher-order borrowing patterns are constrained.
 
 % =========================================================================
-\section{C99 translation output}
+\section{C translation output}
 \label{sec:rationale.c99}
-\index{C99 backend!rationale}
+\index{C backend!rationale}
 % =========================================================================
 
 \pnum
-\textbf{Decision.}  Compile to C99 source code rather than LLVM IR,
-machine code, or bytecode.
+\textbf{Decision.}  Compile to C source code rather than LLVM IR,
+machine code, or bytecode.  The reference implementation emits C99 with GNU
+extensions.
 
 \pnum
 \textbf{Rationale.}
 \begin{itemize}
-  \item \textit{Portability}: C99 compilers exist for every platform,
-        from server-class x86 to microcontrollers.  Lain inherits this
-        portability for free.
+  \item \textit{Portability}: GCC and Clang target platforms from
+        server-class x86 to microcontrollers, and Lain inherits their
+        reach.
   \item \textit{Toolchain reuse}: users get GCC/Clang optimisation passes,
         debuggers, profilers, and sanitisers without custom tooling.
   \item \textit{Interoperability}: C interop is zero-cost because the
@@ -154,6 +155,9 @@ machine code, or bytecode.
 \textbf{Trade-offs.}  Compilation is two-phase (Lain~→~C~→~binary).
 Some optimisations are impossible without direct IR control.  The C type
 system constrains what Lain can express (e.g., no guaranteed tail calls).
+The output relies on GNU extensions (attributes, \texttt{\_\_builtin}
+functions, \texttt{\_\_int128}, vector types), so a C compiler without them
+cannot build it.
 
 % =========================================================================
 \section{No exception mechanism}
@@ -208,31 +212,42 @@ require an explicit \lain{unsafe} block.
 \end{itemize}
 
 % =========================================================================
-\section{Value Range Analysis instead of SMT}
+\section{A checked certificate instead of an SMT solver}
 \label{sec:rationale.vra}
-\index{VRA!rationale}
+\index{certificate!rationale}\index{VRA!rationale}
 % =========================================================================
 
 \pnum
-\textbf{Decision.}  Use a value range analysis --- intervals, and the relations between
-pairs of variables an octagon keeps --- for static verification instead of an SMT solver.
+\textbf{Decision.}  Decide each obligation with a certificate that a small trusted checker
+accepts.  An untrusted search proposes the invariants and ranking functions a proof needs.  No
+SMT solver is used.
 
 \pnum
 \textbf{Rationale.}
 \begin{itemize}
-  \item \textit{Decidability}: VRA always terminates in polynomial time.
-        SMT solving is NP-hard in the general case and may time out.
-  \item \textit{Predictability}: programmers can reason about what the
-        compiler will accept by thinking about integer ranges.  SMT
-        solver reasoning is opaque.
-  \item \textit{Self-containment}: the analysis is part of the compiler, with no
-        external dependency, and its every verdict can be replayed from a certificate.
+  \item \textit{A small trusted base}: what must be correct is the code that states each
+        verification condition (\texttt{src/judge/gen.h}) and the checker of certificates
+        (\texttt{src/judge/kernel.h}, \texttt{format.h}).  The search
+        (\texttt{src/solver}: Houdini, Karr's affine invariants, a linear-integer solver) is not
+        trusted, and the value range analysis supplies some of the facts it proposes.  A
+        wrong answer from the search is a certificate the checker refuses, which
+        costs a proof and never makes a false one.
+  \item \textit{Determinism}: the search and the checker are deterministic, so a program
+        gets the same verdict on every run and every machine.
+  \item \textit{Testable assumptions}: every fact the generator assumes without proof has a
+        recipe in the judge's test driver that evaluates it on real runs
+        (\texttt{judge\_vc\_driver --check-hyps}), so a false assumption
+        shows up as a failing run.
+  \item \textit{Self-containment}: the search and the checker are part of the compiler, with
+        no external dependency.
 \end{itemize}
 
 \pnum
-\textbf{Trade-offs.}  VRA is incomplete — it may reject valid programs
-that an SMT solver could prove correct.  Non-linear constraints produce
-conservatively wide ranges.
+\textbf{Trade-offs.}  The guarantee covers obligations that follow in linear integer
+arithmetic from the available facts (\S\,\ref{sec:vra.fragment}).  An invariant the search
+does not find is a refusal, and a refused program may be correct; the programmer then states
+the missing fact as a refinement, a \lain{requires}, an \lain{invariant} or an \lain{assert},
+which the checker can use.
 
 % =========================================================================
 \section{Type parameters instead of \texttt{<T>} syntax}

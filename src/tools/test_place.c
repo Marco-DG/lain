@@ -2,7 +2,7 @@
 // Places are the shared substrate for definite-assignment, borrow checking and linearity,
 // so their overlap relation must be exactly right: too coarse and every borrow conflicts
 // (useless), too sharp and we miss real aliasing (unsound).
-//   gcc -std=c99 -o /tmp/test_place src/analysis/test_place.c -I src && /tmp/test_place
+//   gcc -std=c99 -o /tmp/test_place src/tools/test_place.c -I src && /tmp/test_place
 #include "utils/common/def.h"
 #include "utils/arena.h"
 #include "utils/common/system/memory.h"

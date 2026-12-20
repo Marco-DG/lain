@@ -1,8 +1,8 @@
-// src/analysis/effects_driver.c — Phase 3.3 differential: for every function, compare the
+// src/tools/effects_driver.c — Phase 3.3 differential: for every function, compare the
 // NEW IR effect pass (analysis/effects.h, reads only the IR) against the OLD AST effect
 // analysis (sema.h effect_full). Agreement across the corpus is the parity gate for 3.3.
 //
-//   gcc -std=c99 -o /tmp/effdrv src/analysis/effects_driver.c -I src
+//   gcc -std=c99 -o /tmp/effdrv src/tools/effects_driver.c -I src
 //   /tmp/effdrv tests/vra/two_pointer_reverse_pass.ln         # prints per-func + a verdict
 //   exit 0 = all functions agree ; 1 = a mismatch (inspect) ; 2 = load/parse error
 #include "utils/common/def.h"

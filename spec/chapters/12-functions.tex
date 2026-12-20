@@ -280,6 +280,12 @@ func main() i32 {
 \pnum
 No termination analysis is performed for a function whose row names \lain{diverge}.
 
+\pnum
+The guarantee extends only as far as the calls a function makes return.  An \lain{extern}
+function has no body, and its row is believed (\S\,\ref{sec:interop.extern}); a function that
+calls one whose row does not name \lain{diverge} terminates provided that the call returns.  A
+call that waits for input, which may never arrive, is outside the guarantee.
+
 \section{Universal Function Call Syntax (UFCS)}
 \label{sec:fn.ufcs}
 \index{UFCS}

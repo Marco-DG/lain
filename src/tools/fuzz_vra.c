@@ -7,7 +7,7 @@
 //     concrete execution of that site may go out of bounds. A single counterexample
 //     is an unsoundness in a transfer function.
 //
-//   gcc -std=c99 -O2 -o /tmp/fuzz_vra src/analysis/fuzz_vra.c -I src && /tmp/fuzz_vra
+//   gcc -std=c99 -O2 -o /tmp/fuzz_vra src/tools/fuzz_vra.c -I src && /tmp/fuzz_vra
 #include "utils/common/def.h"
 #include "utils/arena.h"
 #include "utils/common/system/memory.h"

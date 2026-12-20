@@ -1,11 +1,11 @@
-// src/ir/lower_driver.c — standalone driver: parse + typecheck a Lain file with the
+// src/tools/lower_driver.c — standalone driver: parse + typecheck a Lain file with the
 // existing frontend, then LOWER each function to IR and dump it (Phase 1.2 harness).
 //
 // Reuses the real frontend (load_module → sema_resolve_module gives a TYPED AST), so
 // this exercises lowering on genuine programs. Not part of the main build.
 //
 // Build & run:
-//   gcc -std=c99 -o /tmp/lowerdrv src/ir/lower_driver.c -I src
+//   gcc -std=c99 -o /tmp/lowerdrv src/tools/lower_driver.c -I src
 //   /tmp/lowerdrv tests/ir/sum_maxi.ln
 #include "utils/common/def.h"
 #include "utils/arena.h"

@@ -3,7 +3,7 @@
 // (`p.a.y = 1`) marked the whole parent field initialised, so reading the still-unset
 // `p.a.x` reported nothing. These pin both directions of the depth-2 model — it must fire on
 // an unset leaf and stay silent once every leaf is set.
-//   gcc -std=c99 -o /tmp/test_di src/analysis/test_definite_init.c -I src && /tmp/test_di
+//   gcc -std=c99 -o /tmp/test_di src/tools/test_definite_init.c -I src && /tmp/test_di
 #include "utils/common/def.h"
 #include "utils/arena.h"
 #include "utils/common/system/memory.h"

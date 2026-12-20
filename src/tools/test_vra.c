@@ -4,7 +4,7 @@
 // REFUSES the unsafe ones. A VRA that "proves" an out-of-bounds access is worse than
 // none, so the negatives matter as much as the positives.
 //
-//   gcc -std=c99 -o /tmp/test_vra src/analysis/test_vra.c -I src && /tmp/test_vra
+//   gcc -std=c99 -o /tmp/test_vra src/tools/test_vra.c -I src && /tmp/test_vra
 #include "utils/common/def.h"
 #include "utils/arena.h"
 #include "utils/common/system/memory.h"

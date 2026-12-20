@@ -14,7 +14,7 @@ optimiser could have removed on its own.
 
 ```
  your.ln ──▶ front end ──▶ Lain-IR ──▶ analyses ──▶ backend ──▶ executable
-                          typed SSA    ownership     C99
+                          typed SSA    ownership     C
                            and CFG     borrows
                                        bounds
                                        overflow
@@ -1055,8 +1055,10 @@ Five separate facts about the function, none of them written by the programmer:
 
 ## Targets
 
-C99 is the backend that works. It compiles the whole corpus, and every listing on this page came
-out of it. The output is portable and readable, and ordinary debuggers understand it.
+C is the backend that works. It compiles the whole corpus, and every listing on this page came
+out of it. The output is C99 with GNU extensions (`__attribute__`, `__builtin_` functions,
+`__int128`, vector types), which gcc and clang accept. It is readable, and ordinary debuggers
+understand it.
 
 There was also an LLVM path, and it was removed on 2026-11-10. It lowered from the AST rather
 than from the IR, so no proof ever reached it, and before it learned to refuse it emitted
@@ -1158,8 +1160,8 @@ ordinary work rather than a redesign.
 
 ```bash
 make                                                     # build the compiler
-./lain my_program.ln -o out.c                            # Lain  -> C99
-gcc out.c -o my_program -Dlibc_printf=printf -w          # C99   -> executable
+./lain my_program.ln -o out.c                            # Lain  -> C
+gcc out.c -o my_program -Dlibc_printf=printf -w          # C     -> executable
 ```
 
 Run from the repository root if a program imports from `std/`, since module paths are resolved

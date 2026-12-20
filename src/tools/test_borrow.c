@@ -1,7 +1,7 @@
 // test_borrow.c — the borrow/escape pass on hand-built IR (sovereign, no AST). Proves the
 // dangling-reference core FIRES on an escaping local and stays QUIET on a returned param or
 // heap pointer. A borrow checker that misses a dangling return is worse than none.
-//   gcc -std=c99 -o /tmp/test_bor src/analysis/test_borrow.c -I src && /tmp/test_bor
+//   gcc -std=c99 -o /tmp/test_bor src/tools/test_borrow.c -I src && /tmp/test_bor
 #include "utils/common/def.h"
 #include "utils/arena.h"
 #include "utils/common/system/memory.h"

@@ -6,7 +6,7 @@
   <a href="https://lain-blush.vercel.app/"><strong>Official Website</strong></a>
 </p>
 
-Lain is a statically typed, compiled programming language designed for embedded systems, safety-critical software, and systems programming. Memory safety and resource safety are guaranteed entirely at compile time: no garbage collector, no reference counting, no runtime bounds checks.
+Lain is a statically typed, compiled programming language designed for embedded systems, safety-critical software, and systems programming. Memory safety and resource safety are checked at compile time, with no garbage collector, no reference counting and no run-time bounds checks.
 
 ---
 
@@ -17,12 +17,81 @@ Lain is a statically typed, compiled programming language designed for embedded 
 | **Buffer Overflows** | Impossible | Static verification (§8.6) proves every array access at compile time |
 | **Use-After-Free** | Impossible | Linear types (`mov`) ensure resources are consumed exactly once |
 | **Double Free** | Impossible | Ownership is linear; a resource is consumed exactly once |
-| **Data Races** | Structurally impossible | Lain programs are single-threaded pre-1.0; no concurrency model exists. Interrupt-aware model (M2) is roadmapped. |
+| **Data Races** | Not applicable | Lain has no threads before 1.0. Memory shared with an interrupt handler or with C code is reached through `unsafe` pointers and is not checked. An interrupt-aware model (M2) is roadmapped. |
 | **Null Dereference** | Prevented | Pointer dereference requires `unsafe` |
 | **Memory Leaks** | Prevented | Linear variables must be consumed; forgetting is a compile error |
 | **Division by Zero** | Impossible | A refinement (`b int != 0`) or a live guard (`if d != 0`) must establish it |
 | **Integer Overflow** | Impossible | Checked at compile time and REJECTED (§17); `+%` wraps, `+\|` saturates, `+?` recovers — each by request |
 | **Purity Violations** | Impossible | an effect the row does not name is rejected: I/O, allocation, a panic, or a loop that is not provably finite |
+
+---
+
+## Scope of the Guarantees
+
+The table holds for a program the compiler accepts, outside its `unsafe` blocks, and provided
+that each `assume` in them is true. Such a program has four properties.
+
+- Every index is within its array or slice, every divisor is nonzero, and no arithmetic overflows
+  and no conversion loses a value unless the program asks to wrap, saturate or test (`+%`, `+|`,
+  `+?`, `as?`).
+- Every value is written before it is read, every linear value is consumed exactly once, no
+  reference outlives its value, and nothing else reaches a value while it is borrowed with `var`.
+- Every function does only what its effect row names, and returns unless its row names `diverge`,
+  provided that each extern function it calls returns (§5.5).
+- Every refinement, `requires`, `ensures`, `invariant`, `assert` and `decreasing` holds where the
+  program states it.
+
+Bounds, arithmetic, termination and the stated facts are proved by certificates, which a checker
+separate from the search for proofs accepts before any C is written. Initialisation, ownership,
+borrowing and effect rows are decided by the compiler's own analyses. For one program,
+`lain --trust-report` lists the externs, `assume`s and `unsafe` waivers its guarantees rest on.
+
+**What is trusted.** A bug in any of these parts could make the compiler accept a program that
+lacks the properties above.
+
+| Part | What a bug there could do |
+|:-----|:--------------------------|
+| The front end: lexer, parser, type checker (`src/frontends/lain/`) | give a program a meaning other than the one written, such as the wrong type for an expression or the wrong declaration for a name |
+| The lowering to Lain-IR (`src/frontends/lain/lower.h`) | give the analyses and the C emitter a program other than the source, so the proofs are about the wrong program |
+| The ownership, initialisation, effect and write-footprint analyses (`src/analysis/`) | accept a use after a move, a read before a write, a second path to a borrowed value or an effect the row does not name, or let a caller keep a fact about memory a call writes |
+| Borrow disjointness, decided by the range analysis (`src/analysis/vra.h`) | take two borrows of one element for borrows of different elements, so the exclusive-borrow rule, and the `restrict` the C is given, rest on a false fact |
+| The obligation generator (`src/judge/gen.h`) | leave out an obligation, or state one wrongly, so that the checker proves the wrong fact |
+| The certificate checker (`src/judge/kernel.h`, `src/judge/format.h`) | accept a certificate that does not prove its obligation |
+| The recipes in the judge's test driver (`src/tools/judge_vc_driver.c`) that evaluate on real runs each fact the generator assumes | let a wrong assumption pass those tests |
+| Type layout (`src/ir/layout.h`) | give a type a size, alignment or field offset other than the C compiler's, so a proof about `@sizeof` or an offset is false in the binary |
+| The C emitter (`src/ir/emit_c.h`) | write C whose meaning differs from the IR that was proved, or C with undefined behaviour the proofs did not consider |
+| The C compiler and the C library | compile the C wrongly, or misbehave inside a library call |
+| Each `extern`'s declared effect row | let a function that performs I/O, allocates, panics or never returns be called where its row says it does not |
+
+The search for invariants and ranking functions (`src/solver/`) is not trusted, and neither is the
+range analysis where it only proposes facts to that search. A wrong answer from either is a
+certificate the checker refuses, which costs a proof and never makes a false one.
+
+**What is not claimed.**
+
+- **Running out of stack or heap.** A recursion with a measure is accepted however deep it goes.
+  `depth` below is accepted; its C crashes when built with `gcc -O0`, and exits normally with
+  `-O2`, where gcc turns the recursion into a loop. `std.mem`'s `mem_alloc` does not test the C
+  allocator's result, so when the heap is exhausted the `*u8` it returns is null.
+
+  ```lain
+  func depth(n u32) u32 {
+      if n == 0 { return 0 }
+      return depth(n - 1) +% 1
+  }
+
+  func main() i32 {
+      return (depth(4000000000) % 2) as i32
+  }
+  ```
+- **Time.** A function that returns may take any time to do it.
+- **That an extern call returns**, or does only what its row says (§5.5).
+- **What `unsafe` waives (§11.2), and what `assume` states.** Inside `unsafe` an index, an
+  arithmetic result, a divisor or a conversion is not proved, and a pointer it dereferences is believed
+  valid. An `assume` is believed.
+- **Clean-up on `panic`.** A `panic` ends the program at once without running `defer` (§6.7), so a
+  linear resource held at that point is not released by the program.
+- **Freedom from data races.** There are no threads before 1.0, as the table says.
 
 ---
 
@@ -32,15 +101,17 @@ Lain is a statically typed, compiled programming language designed for embedded 
 .ln source -> [Lain Compiler] -> out.c -> [gcc/clang] -> executable
 ```
 
-All safety checks (ownership, borrowing, bounds, purity, pattern exhaustiveness) happen during compilation. The generated C99 code contains no runtime checks.
+All safety checks (ownership, borrowing, bounds, purity, pattern exhaustiveness) happen during compilation. The generated C contains no run-time checks other than those the program asks for (`+?`, `as?` with `else`, `panic`).
 
 ---
 
 ## Quick Start
 
-**Build the compiler:**
+**Build the compiler** (from the repository root):
 ```bash
-gcc -std=c99 -Wall -Wextra -o lain src/main.c -I src
+make
+# or, by hand:
+gcc -std=c99 -O2 -o lain src/frontends/lain/main.c -I src
 ```
 
 **Compile a Lain program:**
@@ -1588,6 +1659,23 @@ it propagates to every caller, which must acknowledge it in turn or be rejected.
 > `extern func printf(fmt *u8, ...) int effects io` — performs I/O, so a caller needs `effects io`.
 > `extern func getchar() int` — *no* row, so it may do anything, and a caller must acknowledge the
 > lot (`effects io, diverge, raises, alloc`). Narrow the declaration instead.
+
+**Termination holds provided that each extern call returns.** A row without `diverge` says that the
+function's own loops and recursion end. It cannot say that of an extern, whose body the compiler
+never sees. `getchar` can wait for input forever, yet a function that calls it once needs only
+`effects io`:
+
+```lain
+extern func getchar() i32 effects io
+
+func first_byte() i32 effects io {
+    return getchar()
+}
+```
+
+So `first_byte` returns if `getchar` does, and `lain --trust-report` lists "that it ends" among
+what it believes about each extern a program calls. A loop that reads until the end of input is
+still refused (`[E011]`), since nothing in it decreases.
 
 ### 5.6 Universal Function Call Syntax (UFCS)
 
@@ -3412,7 +3500,7 @@ func helper() int { return 42 }      // OK: defined after use
 
 ## 10. C Interoperability
 
-Lain compiles to C99 and provides first-class mechanisms for interfacing with C code.
+Lain compiles to C and provides first-class mechanisms for interfacing with C code.
 
 ### 10.1 C Headers
 
@@ -3786,14 +3874,14 @@ Lain does not have a native `null` concept for its safe reference types. However
 
 ## 12. Safety Guarantees
 
-Lain eliminates entire classes of bugs at compile time without runtime overhead.
+Lain rules out these classes of bugs at compile time, without run-time checks, within the scope stated under [Scope of the Guarantees](#scope-of-the-guarantees).
 
 | Safety Concern | Guarantee | Mechanism |
 |:---------------|:----------|:----------|
 | **Buffer Overflows** | Impossible | Static verification (§8.6) proves every array access at compile time. No runtime bounds checks needed. |
 | **Use-After-Free** | Impossible | Linear Types (`mov`) ensure resources are consumed exactly once. Accessing a moved variable is a compile error. |
 | **Double Free** | Impossible | Ownership is linear; a resource must be consumed exactly once, preventing double destruction. |
-| **Data Races** | Structurally impossible | Lain programs are single-threaded pre-1.0 — no concurrency model exists, so data races are not applicable. The Borrow Checker's exclusive-mutability rule still rules out aliasing-driven bugs intra-thread. Interrupt-aware concurrency (M2) is roadmapped. |
+| **Data Races** | Not applicable | Lain has no threads before 1.0. Memory shared with an interrupt handler or with C code is reached through `unsafe` pointers and is not checked. Within one thread, the borrow checker's exclusive-mutability rule still rules out aliasing bugs. Interrupt-aware concurrency (M2) is roadmapped. |
 | **Null Dereference** | Prevented | References are valid by construction. Raw pointer dereference requires `unsafe`. |
 | **Memory Leaks** | Prevented | Linear variables (`mov`) must be consumed. Forgetting to use or destroy a resource is a compile error. |
 | **Division by Zero** | Prevented | Every divisor must be proven non-zero (`[E015]`); a refinement such as `b int != 0` is how a caller supplies the proof. |
@@ -3856,28 +3944,28 @@ line you then had to go and look up.
  .ln source -> [Lain Compiler] -> out.c -> [C Compiler] -> executable
 ```
 
-All safety checks occur during compilation. The generated C99 code contains no check the program did not write: the only run-time tests are the ones it asks for (`+?`, `as?` with `else`, `panic`).
+All safety checks occur during compilation. The generated C contains no check the program did not write: the only run-time tests are the ones it asks for (`+?`, `as?` with `else`, `panic`).
+
+The generated C is C99 with GNU extensions (`__attribute__`, `__builtin_` functions, `__int128`, vector types) and C11's `_Static_assert` and `_Alignof`, which gcc and clang accept.
 
 ### 13.2 Building the Compiler
 
-The Lain compiler is written in C99:
+The Lain compiler is written in C99, as one translation unit. From the repository root:
 
 ```bash
-gcc src/main.c -o compiler -std=c99 -Wall -Wextra \
-    -Wno-unused-function -Wno-unused-parameter
+make
+# or, by hand:
+gcc -std=c99 -O2 -o lain src/frontends/lain/main.c -I src
 ```
 
 ### 13.3 Compiling Programs
 
 ```bash
 # Step 1: Lain -> C
-./compiler my_program.ln
+./lain my_program.ln -o out.c
 
 # Step 2: C -> Executable
 gcc out.c -o my_program -Dlibc_printf=printf -Dlibc_puts=puts -w
-# or with cosmocc for portable binaries:
-./cosmocc/bin/cosmocc out.c -o my_program.exe -w \
-    -Dlibc_printf=printf -Dlibc_puts=puts
 ```
 
 ### 13.4 C Compilation Flags

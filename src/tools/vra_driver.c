@@ -1,8 +1,8 @@
-// src/analysis/vra_driver.c — run the new octagon VRA over a Lain file and report,
+// src/tools/vra_driver.c — run the new octagon VRA over a Lain file and report,
 // for every array/slice index, whether 0 ≤ idx < len was PROVEN. The first
 // end-to-end demonstration of the rebuilt proof engine.
 //
-//   gcc -std=c99 -o /tmp/vradrv src/analysis/vra_driver.c -I src
+//   gcc -std=c99 -o /tmp/vradrv src/tools/vra_driver.c -I src
 //   /tmp/vradrv tests/ir/loopidx.ln
 #include "utils/common/def.h"
 #include "utils/arena.h"

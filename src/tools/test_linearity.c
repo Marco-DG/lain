@@ -2,7 +2,7 @@
 // we can feed the exact move patterns the old sema would exit() on. A checker that MISSES a
 // use-after-move is worse than none, so the positives (must fire) matter as much as the
 // negatives (must stay quiet after a re-init).
-//   gcc -std=c99 -o /tmp/test_lin src/analysis/test_linearity.c -I src && /tmp/test_lin
+//   gcc -std=c99 -o /tmp/test_lin src/tools/test_linearity.c -I src && /tmp/test_lin
 #include "utils/common/def.h"
 #include "utils/arena.h"
 #include "utils/common/system/memory.h"

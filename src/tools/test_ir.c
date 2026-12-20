@@ -1,12 +1,12 @@
-// src/ir/test_ir.c — golden test for the IR construction API + dumper (Phase 1.2).
+// src/tools/test_ir.c — golden test for the IR construction API + dumper (Phase 1.2).
 //
 // Builds two functions' IR by hand and prints them, exercising values, blocks, the
 // alloca/load/store memory model, branches, a loop (with automatic loop-header
 // detection via the back-edge), and the dumper. Standalone — NOT part of the main
-// build (`gcc src/main.c`), which is untouched.
+// compiler (`make`), which does not include it.
 //
 // Build & run:
-//   gcc -std=c99 -o /tmp/test_ir src/ir/test_ir.c -I . && /tmp/test_ir
+//   gcc -std=c99 -o /tmp/test_ir src/tools/test_ir.c -I src && /tmp/test_ir
 //
 // Expected shape (ids are dense per function):
 //   func maxi(%0,%1) -> i32  : icmp.sgt → br_cond → two ret blocks

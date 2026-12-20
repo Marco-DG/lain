@@ -58,11 +58,11 @@ This specification does \emph{not} cover:
 
 \pnum
 Lain uses a source-to-C transpilation model.  A Lain source file (extension
-\texttt{.ln}) is processed by a conforming implementation to produce C99
-source code, which is subsequently compiled by a C99 compiler to produce an
+\texttt{.ln}) is processed by a conforming implementation to produce C
+source code, which is subsequently compiled by a C compiler to produce an
 executable.  The observable behavior of the program is defined by this
-specification; the form of the intermediate C99 code is
-\idbehav{the generated C99 code need not be human-readable}.
+specification; the form of the intermediate C code is
+\idbehav{the generated C code need not be human-readable}.
 
 \pnum
 A conforming implementation shall perform the following translation phases
@@ -84,10 +84,11 @@ in the following order:
         all variables.
   \item \textbf{Linearity and borrow checking} --- ownership and borrowing
         rules are verified as described in \S\,\ref{sec:11-ownership}.
-  \item \textbf{Value range analysis} --- bounds safety and numeric
-        constraints are verified as described in \S\,\ref{sec:13-vra}.
+  \item \textbf{Verification} --- bounds, numeric constraints, contracts and
+        termination are proved as described in \S\,\ref{sec:13-vra},
+        \S\,\ref{sec:fn.termination} and \S\,\ref{sec:21-verify}.
   \item \textbf{Code emission} --- well-formed programs are translated to
-        C99.
+        C.
 \end{enumerate}
 
 \pnum

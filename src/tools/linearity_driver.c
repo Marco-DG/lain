@@ -1,9 +1,9 @@
-// src/analysis/linearity_driver.c — Phase 3.2 differential harness for the IR linearity
+// src/tools/linearity_driver.c — Phase 3.2 differential harness for the IR linearity
 // pass. Prints E001/E002 findings per function; exit 1 if any (i.e. the new engine would
 // REJECT), 0 if clean (ACCEPT). Compare accept/reject to the old engine over the ownership
 // corpus:  pass-tests must stay clean (no false positive); move-error fail-tests must fire.
 //
-//   gcc -std=c99 -o /tmp/lindrv src/analysis/linearity_driver.c -I src
+//   gcc -std=c99 -o /tmp/lindrv src/tools/linearity_driver.c -I src
 //   /tmp/lindrv tests/ownership/use_after_move_fail.ln
 #include "utils/common/def.h"
 #include "utils/arena.h"

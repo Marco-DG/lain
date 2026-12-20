@@ -1,4 +1,4 @@
-// src/analysis/incomplete_driver.c — measure IR FAITHFULNESS (corrective backlog C3).
+// src/tools/incomplete_driver.c — measure IR FAITHFULNESS (corrective backlog C3).
 //
 // `IrFunc.incomplete` means lowering dropped or placeholder'd a construct, so every proof
 // over that function is suppressed. Left unmeasured it is an escape hatch that silently
@@ -6,7 +6,7 @@
 // per incomplete function plus a TOT summary; ir_incomplete_survey.sh aggregates them into
 // a ranked work list.
 //
-//   gcc -std=c99 -o /tmp/incdrv src/analysis/incomplete_driver.c -I src
+//   gcc -std=c99 -o /tmp/incdrv src/tools/incomplete_driver.c -I src
 #include "utils/common/def.h"
 #include "utils/arena.h"
 #include "utils/file.h"

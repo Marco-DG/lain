@@ -27,11 +27,12 @@ identical verdicts.
 
 ## 2. Compile a program
 
-Lain emits C99. There are two steps, and the second is an ordinary C compile:
+Lain emits C99 with GNU extensions (`__attribute__`, `__builtin_` functions, `__int128`, vector
+types), which gcc and clang accept. There are two steps, and the second is an ordinary C compile:
 
 ```bash
-./lain my_program.ln -o out.c                       # Lain -> C99
-gcc out.c -o my_program -Dlibc_printf=printf -w     # C99  -> executable
+./lain my_program.ln -o out.c                       # Lain -> C
+gcc out.c -o my_program -Dlibc_printf=printf -w     # C    -> executable
 ```
 
 **Why `-D`.** The standard library declares C functions under a `libc_` prefix — today exactly
