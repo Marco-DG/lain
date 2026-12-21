@@ -1,0 +1,14 @@
+// EXPECT: [E003]
+// EXPECT-TEXT: Error Ln 9, Col 5: a linear value is not consumed before it goes out of scope
+// spec: a field the pattern does not name still holds its obligation: `one(mov {a} Two)` released
+// a and dropped b, a linear Res, on the floor (accepted: a leak).
+type Res { mov h i64 }
+type Two { mov a Res, mov b Res }
+func rel(mov {h} Res) { }
+func one(mov {a} Two) {
+    rel(mov a)
+}
+func main() i32 {
+    one(mov Two(Res(1), Res(2)))
+    return 0
+}

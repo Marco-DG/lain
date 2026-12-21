@@ -1,0 +1,15 @@
+// EXPECT: [E003]
+// EXPECT-TEXT: Error Ln 10, Col 5: a linear value is not consumed before it goes out of scope
+// spec: §4.3 — the leak is the callee's: `both(mov p Pair(Res))` released a and dropped b. Its
+// mode was lost, so `rel(mov p.a)` was refused as a move out of a borrow and the leak was charged
+// to the caller's temporary.
+type Res { mov h i64 }
+type Pair(T type) { mov a T, mov b T }
+func rel(mov {h} Res) { }
+func both(mov p Pair(Res)) {
+    rel(mov p.a)
+}
+func main() i32 {
+    both(mov Pair(Res, Res(1), Res(2)))
+    return 0
+}

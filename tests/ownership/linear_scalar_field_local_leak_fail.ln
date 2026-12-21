@@ -1,0 +1,14 @@
+// spec: LANGUAGE 4.3, "the rule holds whatever the field's type": releasing one `mov` field of a
+// local and dropping the other leaks the other. Was accepted while a `mov` integer had no leaf:
+// the struct had zero leaves, `close_fd(mov t.a)` consumed all of `t`, and t.b's obligation vanished.
+// Found 2026-12-21 porting AdaCore/spark2014 ownership tests (GPL-3.0); the Lain program is written from scratch.
+// EXPECT: [E003]
+// EXPECT-TEXT: Error Ln 13, Col 5: a linear value is not consumed before it goes out of scope
+type Fd { mov handle i32 }
+type Two { mov a Fd, mov b Fd }
+func close_fd(mov {handle} Fd) { }
+func main() i32 {
+    var t = Two(Fd(3), Fd(4))
+    close_fd(mov t.a)
+    return 0
+}

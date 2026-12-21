@@ -1,0 +1,13 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: Error Ln 7, Col 15: a `var` parameter cannot be destructured
+// spec: §4.7 — a `var` parameter is not destructured. `getk(var {n, k} S)` was accepted and lowered
+// as a copy while the call passed the address of s: gcc refused the C ("incompatible type for
+// argument 1"), and --interpret stopped at NOT MODELLED.
+type S { n i32, k i32 }
+func getk(var {n, k} S) i32 {
+    return k
+}
+func main() i32 {
+    var s = S(1, 2)
+    return getk(var s)
+}

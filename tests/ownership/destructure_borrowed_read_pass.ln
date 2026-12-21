@@ -1,0 +1,18 @@
+// spec: §4.4 — a destructure that does not own (`peek({a, b} Two)`) may read the fields it lends,
+// and the caller still owns them: it releases t.a and then t.b, one field at a time. That was a
+// false E001 and E002, because a struct whose resources are `mov` integers had no leaves to tell
+// its two fields apart.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Res { mov h i32, tag i32 }
+type Two { mov a Res, mov b Res }
+func rel(mov {h} Res) effects io { libc_printf("%d\n", h) }
+func peek({a, b} Two) i32 {
+    return a.tag +% b.tag
+}
+func main() i32 effects io {
+    var t = Two(Res(7, 1), Res(8, 2))
+    libc_printf("%d\n", peek(t))
+    rel(mov t.a)
+    rel(mov t.b)
+    return 0
+}

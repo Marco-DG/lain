@@ -1,0 +1,14 @@
+// spec: spec 4.2: the same for an array of plain structs.
+// Found 2026-12-20 porting rustc tests/ui/moves/move-into-dead-array-2.rs (MIT/Apache-2.0); the Lain program is a translation.
+// EXPECT: [E001]
+// EXPECT-TEXT: Error Ln 9, Col 12: use of a value that was already moved
+type D { x u8 }
+func sink(mov a D[4]) { }
+func foo(mov a D[4]) u8 {
+    sink(mov a)
+    return a[2].x
+}
+func main() i32 {
+    var arr D[4] = [D(1), D(2), D(3), D(4)]
+    return foo(mov arr) as i32
+}

@@ -312,8 +312,9 @@ Diagnostic codes are divided into the following ranges:
     dedicated code, including: an unexpected token, using \lain{==} on enum
     types (\S\,\ref{sec:types.enum}), an empty or multi-character character
     literal, a string literal, character literal or block comment that the
-    source file ends inside, a keyword used as an identifier, and a
-    zero-field array size.
+    source file ends inside, a keyword used as an identifier, a
+    zero-field array size, and a \lain{var} parameter written as a destructuring
+    (\lain{var \{a, b\} T}: destructure it in the body, \lain{var a = var p.a}).
     Also a construct this implementation does not model, refused where it
     appears rather than translated without it, and a function beyond the
     capacity of one of its analyses (an implementation limit), refused rather

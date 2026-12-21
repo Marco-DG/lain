@@ -1258,6 +1258,19 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
             if (parser_match(TOKEN_L_BRACE)) {
                 // Destructuring: {a, b} Type
                 isize d_line = parser->line, d_col = parser->column;   // for its diagnostics
+                // ★ NOT A `var` ONE. Its names would be writable fields of the caller's value,
+                // and a write to a name is not a write to a field as far as the field checks
+                // see: an invariant (E121), a field's own bound (E086), a [packed] field (no
+                // address). It was accepted and lowered as a COPY while the call passed an
+                // address, so gcc refused the C. A reference binding in the body is checked.
+                if (is_mut) {
+                    fprintf(stderr, "[E100] Error Ln %li, Col %li: a `var` parameter cannot be "
+                            "destructured: take it whole and destructure it in the body, "
+                            "`var a = var p.a`, where every write to a field is checked.\n",
+                            (long)d_line, (long)d_col);
+                    parser_show_line(d_line, d_col);
+                    exit(1);
+                }
                 parser_advance(); // consume '{'
                 
                 IdList* names = NULL;

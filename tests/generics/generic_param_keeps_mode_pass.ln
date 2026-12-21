@@ -1,0 +1,29 @@
+// spec: §4, §6 — a parameter typed by a generic application keeps its mode. `mov p Pair(Res)` owns
+// p: releasing both fields was a false E020 ("cannot move out of a borrow"). `var p Pair(Res)` lends
+// it writable: `p.a.tag = 4` was a false E009. A destructuring `mov {a, b} Pair(Res)` owns its
+// fields like any other destructure.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Res { mov h i32, tag i32 }
+type Pair(T type) { mov a T, mov b T }
+func rel(mov {h} Res) effects io { libc_printf("%d\n", h) }
+func both(mov p Pair(Res)) effects io {
+    rel(mov p.a)
+    rel(mov p.b)
+}
+func set(var p Pair(Res)) {
+    p.a.tag = 4
+}
+func pick(mov {a, b} Pair(Res)) effects io {
+    rel(mov b)
+    rel(mov a)
+}
+func main() i32 effects io {
+    both(mov Pair(Res, Res(1, 0), Res(2, 0)))
+    var q = Pair(Res, Res(3, 0), Res(5, 0))
+    set(var q)
+    libc_printf("%d\n", q.a.tag)
+    rel(mov q.a)
+    rel(mov q.b)
+    pick(mov Pair(Res, Res(6, 0), Res(7, 0)))
+    return 0
+}

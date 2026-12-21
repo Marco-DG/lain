@@ -1113,7 +1113,13 @@ static Type *mono_resolve_type_apps(Type *t) {
         }
         Decl *inst = mono_type_instance(tmpl, &ctx, suffix);
         Id *iname = (inst->kind == DECL_STRUCT) ? inst->as.struct_decl.name : inst->as.enum_decl.type_name;
-        return type_simple(sema_arena, iname);
+        // ★ THE USE'S MODE IS KEPT, as the alias branch below keeps it: `mov p Pair(Res)` and
+        // `var p Pair(Res)` came out as shared borrows (a false E020 on `rel(mov p.a)`, a false
+        // E009 on `p.a.h = 4`, a leak reported at the caller's temporary, and a destructuring
+        // `mov {a, b} Pair(Res)` that owned none of its fields).
+        Type *r = type_simple(sema_arena, iname);
+        r->mode = t->mode;
+        return r;
     }
     // ★ D-18: AN ALIAS OF A STRUCT OR ENUM IS THAT TYPE. `type OptInt = Option(i32)` declared a
     // name that worked nowhere the type did: as a parameter (`o OptInt`) a `case` on it was

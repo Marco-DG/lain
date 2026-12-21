@@ -855,7 +855,8 @@ ty=Option_i32 struct
 ### tests/generics/generic_destruct_param_pass.ln
 rc=0
 out=
-at=const 2
+at=nonnull 2
+at=pure 2
 ty=Box_i32 struct
 ### tests/generics/generic_dup_plain_pass.ln
 rc=6
@@ -900,6 +901,19 @@ rc=0
 out=
 at=const 4
 ty=Option_i32 struct
+### tests/generics/generic_param_keeps_mode_pass.ln
+rc=0
+out=1
+out=2
+out=4
+out=3
+out=5
+out=7
+out=6
+at=nonnull 2
+ty=Pair_Res struct
+ty=Res struct
+ty=Slice_u8 scalar
 ### tests/generics/generic_return_unannotated_pass.ln
 rc=0
 out=
@@ -1404,6 +1418,29 @@ out=
 at=access 4
 at=nonnull 2
 ty=Slice_i32 scalar
+### tests/ownership/destructure_borrowed_read_pass.ln
+rc=0
+out=3
+out=7
+out=8
+at=nonnull 2
+at=pure 2
+ty=Res struct
+ty=Slice_u8 scalar
+ty=Two struct
+### tests/ownership/destructure_linear_fields_pass.ln
+rc=0
+out=1
+out=2
+out=4
+out=3
+out=5
+out=6
+ty=PRes struct
+ty=PTwo struct
+ty=Res struct
+ty=Slice_u8 scalar
+ty=Two struct
 ### tests/ownership/direct_var_borrow_pass.ln
 rc=43
 out=

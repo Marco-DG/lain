@@ -1,0 +1,16 @@
+// spec: a field of a destructured `mov` parameter released twice is still a double move.
+// Found 2026-12-20 porting rustc tests/ui/borrowck/borrowck-uninit-field-access.rs (MIT/Apache-2.0); the Lain program is a translation.
+// EXPECT: [E002]
+// EXPECT-TEXT: Error Ln 10, Col 9: this value is moved twice
+type Res { mov h i64 }
+type Two { mov a Res, mov b Res }
+func rel(mov {h} Res) { }
+func both(mov {a, b} Two) {
+    rel(mov a)
+    rel(mov a)
+    rel(mov b)
+}
+func main() i32 {
+    both(mov Two(Res(1), Res(2)))
+    return 0
+}

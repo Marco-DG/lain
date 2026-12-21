@@ -1,0 +1,19 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: Error Ln 10, Col 9: cannot move out of a borrow
+// spec: §4.4 — a destructure that does not own (`both({a, b} Two)`, a shared borrow) lends the
+// caller's value: `rel(mov a)` took a resource the caller still held, and the caller released it
+// again (a double release; the same move written `rel(mov t.a)` on a `t Two` parameter is E020).
+type Res { mov h *i32 }
+type Two { mov a Res, mov b Res }
+func rel(mov {h} Res) { }
+func both({a, b} Two) {
+    rel(mov a)
+}
+func main() i32 {
+    var p *i32 = 0
+    var t = Two(Res(p), Res(p))
+    both(t)
+    rel(mov t.a)
+    rel(mov t.b)
+    return 0
+}

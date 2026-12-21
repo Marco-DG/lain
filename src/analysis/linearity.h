@@ -157,7 +157,11 @@ static bool lin_leaves(const IrType *t, LinPath *cur, LinPath *out, int *n) {
     // a cross-module type) is one obligation for the reason lin_has_release_obligation gives:
     // concluding "owns nothing" about a type we cannot see is a fail-open.
     bool opaque_agg = (t->kind==IRT_STRUCT || t->kind==IRT_SUM) && (t->n_fields <= 0 || !t->fields);
-    if (((t->kind==IRT_PTR || t->kind==IRT_SLICE) && t->linear) || t->kind==IRT_SUM || opaque_agg) {
+    // A linear SCALAR (`mov handle i32`, I.82) is a leaf like a pointer: the obligation rule charges
+    // it, so the leaf table must name it, or a struct of two such fields has no leaves and every
+    // field move falls back to the whole-value bit (`mov t.a; mov t.b` read as one value moved twice).
+    bool lin_scalar = (t->kind==IRT_INT || t->kind==IRT_BOOL) && t->linear;
+    if (((t->kind==IRT_PTR || t->kind==IRT_SLICE) && t->linear) || lin_scalar || t->kind==IRT_SUM || opaque_agg) {
         if (!lin_has_release_obligation(t, 0)) return true;
         if (*n >= LIN_MAX_LEAVES) return false;
         out[(*n)++] = *cur;

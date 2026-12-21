@@ -1,0 +1,13 @@
+// EXPECT: [E003]
+// EXPECT-TEXT: Error Ln 8, Col 23: a linear value is not consumed before it goes out of scope
+// spec: §4.3 — the field obligations of a destructure hold in a generic instance too:
+// `both(T type, mov {a, b} Pair(T))` at T = Res drops both (accepted: the instance's parameter
+// owned nothing).
+type Res { mov h i64 }
+type Pair(T type) { mov a T, mov b T }
+func both(T type, mov {a, b} Pair(T)) {
+}
+func main() i32 {
+    both(Res, mov Pair(Res, Res(1), Res(2)))
+    return 0
+}

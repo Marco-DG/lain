@@ -1289,7 +1289,10 @@ func main() i32 {
 
 ### 4.7 Destructuring in Parameters
 
-Parameters can be destructured at the function signature level:
+Parameters can be destructured at the function signature level. `mov {a, b} T` takes the value
+apart and owns what it holds: a linear field, named or not, must be released. `{a, b} T` lends it
+for reading. A `var` parameter is not destructured ([E100]): take it whole and write
+`var a = var p.a` in the body, where every write to a field is checked.
 
 ```lain
 // VERIFY: exit 0

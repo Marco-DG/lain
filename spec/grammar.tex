@@ -425,8 +425,9 @@ contract-clause      ::= "requires" expression | "ensures" expression
                          % `requires`, `ensures` and `old` are contextual words, not keywords
 
 parameter            ::= [ "var" | "mov" ] identifier type [ refinement ]
-                       | [ "var" | "mov" ] "{" identifier { "," identifier } "}" type
-                         % the second form destructures the argument into its fields
+                       | [ "mov" ] "{" identifier { "," identifier } "}" type
+                         % the second form destructures the argument into its fields;
+                         % a `var` parameter is not destructured (E100)
 
 return-type          ::= type [ "in" identifier ] [ comparison-list ]
                        | type range-refinement [ "and" comparison-list ]

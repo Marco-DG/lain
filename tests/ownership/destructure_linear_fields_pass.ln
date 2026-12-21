@@ -1,0 +1,38 @@
+// spec: LANGUAGE 4.3: a linear field passes its obligation outward, so taking the struct apart
+// passes it back: `both(mov {a, b} Two)` owns a and b, and releasing each once is the whole
+// obligation. Releasing both was a false E002 "moved twice", and releasing none was accepted (a leak).
+// Two distinct fields of a `mov` parameter, or of a local, may also be moved out one by one (was a
+// false E001: a struct whose resources are `mov` integers had no leaves to tell them apart).
+// Found 2026-12-20 porting rustc tests/ui/borrowck/borrowck-uninit-field-access.rs (MIT/Apache-2.0); the Lain program is a translation.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Res { mov h i32 }
+type Two { mov a Res, mov b Res }
+type PRes { mov p *i32 }
+type PTwo { mov a PRes, mov b PRes }
+func rel(mov {h} Res) effects io { libc_printf("%d\n", h) }
+func prel(mov {p} PRes) { }
+func both(mov {a, b} Two) effects io {
+    rel(mov a)
+    rel(mov b)
+}
+func pboth(mov {a, b} PTwo) {
+    prel(mov b)
+    prel(mov a)
+}
+func fields(mov t Two) effects io {
+    rel(mov t.b)
+    rel(mov t.a)
+}
+func locals() effects io {
+    var t = Two(Res(5), Res(6))
+    rel(mov t.a)
+    rel(mov t.b)
+}
+func main() i32 effects io {
+    both(mov Two(Res(1), Res(2)))
+    fields(mov Two(Res(3), Res(4)))
+    locals()
+    var p *i32 = 0
+    pboth(mov PTwo(PRes(p), PRes(p)))
+    return 0
+}

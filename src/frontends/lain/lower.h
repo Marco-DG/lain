@@ -3969,8 +3969,11 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 //
                 // Only where the callee is KNOWN: an indirect call names no function, so its
                 // convention cannot be read, and it keeps the by-value shape on both sides.
-                if (pp && pp->decl && pp->decl->kind==DECL_VARIABLE && !indirect) {
-                    Type   *pdt = pp->decl->as.variable_decl.type;
+                if (pp && pp->decl && (pp->decl->kind==DECL_VARIABLE || pp->decl->kind==DECL_DESTRUCT)
+                    && !indirect) {
+                    // a destructuring parameter (`peek({a, b} Two)`) is a parameter of its type too
+                    Type   *pdt = pp->decl->kind==DECL_VARIABLE ? pp->decl->as.variable_decl.type
+                                                                : pp->decl->as.destruct_decl.type;
                     IrType *plt = ir_lower_type(c, pdt);
                     if (ir_shared_agg_by_address(plt, pdt) && a->expr) {
                         // ★ ONLY A PLACE HAS AN ADDRESS. `name(Color.Green)` passes an RVALUE —
@@ -5591,6 +5594,25 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
         if (p->decl->kind == DECL_DESTRUCT) {
             Type   *dty = p->decl->as.destruct_decl.type;
             IrType *dt  = ir_lower_type(&cc, dty);
+            // A destructure that does not own (`peek({a, b} Two)`) is a SHARED borrow: like a
+            // shared struct parameter it takes the caller's place by address (the call site reads
+            // the same rule), and each name is the field's address, as `t.a` is on a `t Two`
+            // parameter. Lowered by value, it copied a linear struct it does not own (the E020
+            // class); a `mov` of a field out of it is E020 through the borrowed pointer.
+            if (ir_shared_agg_by_address(dt, dty)) {
+                IrType *bptr = ir_type_new(cc.a, IRT_PTR); bptr->elem = dt;
+                bptr->ptr_mut = false;
+                bptr->borrowed = true;
+                IrValue *bp = ir_add_param(f, bptr, NULL);
+                bp->owns = false;
+                for (IdList *nm = p->decl->as.destruct_decl.names; nm; nm = nm->next) {
+                    IrType *fty = NULL;
+                    int idx = ir_field_index(dt, nm->id, &fty);
+                    if (idx < 0) { ir_incomplete(&cc, "destructure-field"); continue; }
+                    ir_env_add(&cc, nm->id, ir_field_ptr(f, cc.cur, bp, idx, fty), NULL);
+                }
+                continue;
+            }
             IrValue *pv = ir_add_param(f, dt, NULL);
             IrValue *slot = ir_alloca(f, cc.cur, dt);
             pv->owns = (dty && dty->mode == MODE_OWNED);
@@ -5600,17 +5622,48 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
             // ("destructure to consume"). The struct has no existence as a unit past the
             // pattern, so there is no struct-level obligation to discharge.
             //
-            // KNOWN GAP, and it is the old engine's too: the obligation does not TRANSFER to
-            // the field bindings the way a sum payload's does, so an owned field named by the
-            // pattern and then dropped on the floor is not reported. Closing it is a language
-            // decision (it would make the two corpus tests fail-tests), not a lowering one.
+            // A FIELD that is itself a linear aggregate is another matter: LANGUAGE 4.3, "holding
+            // a linear value in another struct passes the obligation outward", so taking the
+            // struct apart passes it back. `both(mov {a, b} Two)` with `mov a Res, mov b Res`
+            // owns a and b: each gets its own OWNING home slot, so dropping one is E003 and
+            // releasing each once is accepted. They were field pointers into the unowned slot,
+            // which reported nothing when both leaked and E002 "moved twice" when both were
+            // released (a soundness hole found by porting rustc's borrowck tests, 2026-12-20).
+            // A raw-pointer leaf (`mov handle *i32`) stays as it was: the destructure IS its
+            // disposal, the spec's own `close_it` example.
             slot->owns = false;
             ir_store(f, cc.cur, slot, pv);
             for (IdList *nm = p->decl->as.destruct_decl.names; nm; nm = nm->next) {
                 IrType *fty = NULL;
                 int idx = ir_field_index(dt, nm->id, &fty);
                 if (idx < 0) { ir_incomplete(&cc, "destructure-field"); continue; }
-                ir_env_add(&cc, nm->id, ir_field_ptr(f, cc.cur, slot, idx, fty), NULL);
+                IrValue *fp = ir_field_ptr(f, cc.cur, slot, idx, fty);
+                if (pv->owns && fty && fty->linear &&
+                    (fty->kind == IRT_STRUCT || fty->kind == IRT_ARRAY || fty->kind == IRT_SUM)) {
+                    IrValue *own = ir_alloca(f, cc.cur, fty);
+                    own->owns = true;
+                    ir_store(f, cc.cur, own, ir_load(f, cc.cur, fp, fty));
+                    ir_env_add(&cc, nm->id, own, NULL);
+                    continue;
+                }
+                ir_env_add(&cc, nm->id, fp, NULL);
+            }
+            // A linear aggregate field the pattern does NOT name holds its obligation all the
+            // same: `one(mov {a} Two)` that releases a must not drop b on the floor. It gets an
+            // owning slot of its own with no name, so the end of the function reports it (E003).
+            if (pv->owns && dt && dt->kind == IRT_STRUCT) {
+                for (int q = 0; q < dt->n_fields; q++) {
+                    IrType *qt = dt->fields[q];
+                    if (!qt || !qt->linear ||
+                        !(qt->kind == IRT_STRUCT || qt->kind == IRT_ARRAY || qt->kind == IRT_SUM)) continue;
+                    bool named = false;
+                    for (IdList *nm = p->decl->as.destruct_decl.names; nm && !named; nm = nm->next)
+                        named = ir_field_index(dt, nm->id, NULL) == q;
+                    if (named) continue;
+                    IrValue *own = ir_alloca(f, cc.cur, qt);
+                    own->owns = true;
+                    ir_store(f, cc.cur, own, ir_load(f, cc.cur, ir_field_ptr(f, cc.cur, slot, q, qt), qt));
+                }
             }
             continue;
         }
@@ -5658,8 +5711,14 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
             IrValue *pv = ir_add_param(f, ptr, pin);
             pv->owns = false;                       // a borrow never owns, shared or mutable
             ir_env_add(&cc, pnm, pv, NULL);
-        } else if (pt->kind == IRT_STRUCT) {
-            // a by-value struct param: materialize to a slot so its fields address
+        } else if (pt->kind == IRT_STRUCT ||
+                   (pt->kind == IRT_ARRAY && p_owns && pt->elem && !pt->elem->linear)) {
+            // a by-value struct param: materialize to a slot so its fields address. An OWNED
+            // array of plain elements too (`mov a u8[4]`): with no slot, `sink(mov a)` lowered to
+            // a call with no CONSUME and `a[2]` after it was accepted, reading the moved-out copy
+            // (spec 4.2: "the source variable is invalidated"); a local array was E001. An array
+            // of LINEAR elements is tracked as the parameter value itself, which already refuses
+            // a use after `mov` and discharges `mov a[0]; mov a[1]` element by element.
             IrValue *pv = ir_add_param(f, pt, pin);
             IrValue *slot = ir_alloca(f, cc.cur, pt);
             pv->owns = slot->owns = p_owns;         // the home slot inherits the binding's mode
