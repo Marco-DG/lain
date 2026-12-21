@@ -1,0 +1,24 @@
+// EXPECT: [E003]
+// A `case` on an owned sum parameter whose arm forgets the payload leaks it. A seed for
+// linear_twins (scripts/gates): its rebind-case twin moves the parameter into a local first
+// (`var tw_s = mov o; case tw_s`), which is hole 16 (a local scrutinee's payload was not tracked:
+// the leak compiled).
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type OptP {
+    Some { mov p *void }
+    None
+}
+func noop() {
+    var z = 0
+}
+func forget(mov o OptP) effects io {
+    case o {
+        Some(p): noop()
+        None: noop()
+    }
+}
+func main() i32 effects io, alloc {
+    forget(OptP.Some(libc_malloc(16)))
+    return 0
+}

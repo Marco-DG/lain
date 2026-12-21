@@ -1,0 +1,13 @@
+# linear_twins.py's expected failures: TEST KIND/RESOURCE HOLE. Each line is a twin known to be a finding,
+# owned by a fix (local/research/suites/SCOREBOARD.md). When the fix lands the twin turns SAME and
+# the run fails as STALE until the line is removed: this list only shrinks.
+#
+# hole 17: an owned pointer or sum PARAMETER moved into a binding stays usable (no home slot;
+# Soundness lm5). `var q = p` moves p on a local (E002); on a parameter both frees compile.
+tests/ownership/linear_copy_double_free_fail.ln param/p 17
+tests/ownership/local_ptr_bind_then_free_twice_fail.ln param/p 17
+# hole 18: an owned pointer or sum PARAMETER used twice in one constructor (Soundness lm2, p1-p3)
+tests/ownership/local_ptr_twice_in_ctor_fail.ln param/x 18
+# hole 16: a `case` on a LOCAL owned sum does not track its payload (Soundness lm2); the rebind-case
+# twin moves the tracked parameter into an untracked local scrutinee
+tests/ownership/param_sum_case_forgets_payload_fail.ln rebind-case/o 16

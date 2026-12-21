@@ -32,6 +32,7 @@ test: $(BIN)
 # not here either, though it is the one that catches data corruption an exit-code suite cannot.
 gates: $(BIN)
 	bash scripts/gates/run_tests.sh
+	python3 scripts/gates/linear_twins.py
 	bash scripts/gates/run_trust.sh
 	bash scripts/gates/readme_gate.sh
 	bash scripts/gates/spec_gate.sh

@@ -1,0 +1,17 @@
+// EXPECT: [E002]
+// One owned pointer moved twice into one constructor: the second `mov x` moves what the first
+// already took. A seed for linear_twins (scripts/gates): its PARAMETER twin is hole 18 (`Two(mov x,
+// mov x)` on a pointer parameter compiled, and rel2 freed one block twice).
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Two { mov a *void, mov b *void }
+func rel2(mov {a, b} Two) effects io {
+    libc_free(mov a)
+    libc_free(mov b)
+}
+func main() i32 effects io, alloc {
+    var x = libc_malloc(8)
+    var t = Two(mov x, mov x)
+    rel2(mov t)
+    return 0
+}
