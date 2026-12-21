@@ -72,15 +72,16 @@ done
 # readme_gate and spec_gate check documents and diagnostic CODES. E127 told users to write
 # `extern proc` for a week after `proc` was removed (2026-09-25), and three other strings named
 # it too. A string literal that names a removed keyword must be the message saying it was
-# removed. Exempt: the lexer, which recognises the keyword in order to say so, and the IR dump,
-# where `proc` is the IR's own word for an impure function, not Lain syntax.
+# removed. Exempt: the lexer, which recognises the keyword in order to say so, and the IR's two
+# printers (the dump and the --emit-ir exchange format), where `proc` is the IR's own word for an
+# impure function, not Lain syntax.
 # The attributes `@io` and `@diverges`, a second spelling of the row, were removed the same way
 # (I.67); `\b` cannot anchor before `@`, so they have their own alternative.
 REMOVED_KEYWORDS='proc'
 REMOVED_ATTRS='io|diverges'
 prose=$(grep -rnE '"[^"]*(\b('"$REMOVED_KEYWORDS"')\b|@('"$REMOVED_ATTRS"')\b)[^"]*"' src --include=*.h --include=*.c \
         | grep -vE '^[^:]+:[0-9]+:\s*//' | grep -vE 'removed|used to' \
-        | grep -vE '^src/ir/dump\.h:|^src/frontends/lain/token\.h:')
+        | grep -vE '^src/ir/(dump|exchange)\.h:|^src/frontends/lain/token\.h:')
 nprose=0
 if [ -n "$prose" ]; then
     echo "── diagnostic prose names a removed keyword ($REMOVED_KEYWORDS, @$REMOVED_ATTRS):"; echo "$prose" | head -8

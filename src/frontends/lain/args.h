@@ -20,6 +20,8 @@ typedef struct
     bool        dump_octagon;       // --dump-octagon: print the converged octagon state per block
     bool        dump_measures;      // --dump-measures: each loop's and recursion's termination measure
     char*       emit_certificate;   // --emit-certificate F: each function's proof certificate (C.2)
+    char*       emit_ir;            // --emit-ir F: the module's IR in the exchange grammar (ix1,
+                                    // src/ir/exchange.h), as the analyses and the kernels saw it
     char*       certificate_roundtrip; // --certificate-roundtrip F: parse a certificate, print it back
     char*       check_certificate;  // --check-certificate F: check F's certificates instead of searching (C.3a)
     bool        check_contracts;    // --check-contracts: run the program (refused or not) on the IR's
@@ -99,6 +101,8 @@ static const LainFlag lain_flags[] = {
     { "--dump-octagon",          NULL,       "print the converged octagon state per block" },
     { "--dump-measures",         NULL,       "print each loop's and recursion's termination measure" },
     { "--emit-certificate",      "<file>",   "write each function's proof certificate to <file>" },
+    { "--emit-ir",               "<file>",   "write the module's Lain-IR to <file>, complete, in the exchange grammar"
+                                             " (src/ir/exchange.h): what the analyses judged, refused programs included" },
     { "--certificate-roundtrip", "<file>",   "parse a certificate and print it back" },
     { "--check-certificate",     "<file>",   "check each function's proof certificate from <file> instead of searching" },
     { "--no-line-directives",    NULL,       "omit #line directives from the emitted C" },
@@ -205,6 +209,8 @@ static Args args_parse(int argc, char** argv)
             args.dump_measures = true;
         } else if (strcmp(argv[i], "--emit-certificate") == 0 && i + 1 < argc) {
             args.emit_certificate = argv[++i];
+        } else if (strcmp(argv[i], "--emit-ir") == 0 && i + 1 < argc) {
+            args.emit_ir = argv[++i];
         } else if (strcmp(argv[i], "--certificate-roundtrip") == 0 && i + 1 < argc) {
             args.certificate_roundtrip = argv[++i];
         } else if (strcmp(argv[i], "--check-certificate") == 0 && i + 1 < argc) {

@@ -27,6 +27,7 @@
 #include "ir/interp.h"   // --interpret: the IR's semantics, executable (DECIDE-W step 1)
 #include "analysis/judge_shadow.h"   // --judge=shadow: the proof engine's judge beside VRA (PE.6)
 #include "analysis/own_shadow.h"     // --own-kernel=shadow: the ownership kernel beside linearity.h (ok1)
+#include "ir/exchange.h"             // --emit-ir: the module's IR in the exchange grammar (ix1)
 #include "analysis/judge_authority.h"   // --judge=authority: the judge decides (PE.10)
 #include "static_eval.h"  // DECIDE-W step 2: module constants computed at compile time
 #include "analysis/containment.h"   // --check-invariants: the analysis's states against a real run
@@ -112,6 +113,13 @@ int main(int argc, char **argv) {
     if (args.emit_certificate) {
         vra_cert_out = fopen(args.emit_certificate, "w");
         if (!vra_cert_out) { fprintf(stderr, "lain: cannot write '%s'\n", args.emit_certificate); return 1; }
+    }
+    // --emit-ir (ix1): opened here for the same reason; written after the analyses. A program the
+    // front end refuses never has an IR, and leaves the file empty.
+    static FILE *ir_x_out = NULL;
+    if (args.emit_ir) {
+        ir_x_out = fopen(args.emit_ir, "w");
+        if (!ir_x_out) { fprintf(stderr, "lain: cannot write '%s'\n", args.emit_ir); return 1; }
     }
 
     // Initialize target config (host auto-detect unless --target= specified).
@@ -320,6 +328,13 @@ int main(int argc, char **argv) {
         // --own-kernel=shadow (ok1): the ownership kernel on the same module, every function where it
         // and linearity.h disagree reported; on refused programs too, as the judge's shadow is
         if (args.own_kernel_shadow) own_shadow_module(mod, false);
+        // --emit-ir (ix1): the module as the analyses and the kernels judged it, refused or not
+        if (ir_x_out) {
+            bool wrote = ir_exchange_write(mod, ir_data_objects, ir_x_out);
+            if (fclose(ir_x_out) != 0) wrote = false;
+            ir_x_out = NULL;
+            if (!wrote) { fprintf(stderr, "lain: cannot write the IR to '%s'\n", args.emit_ir); sema_destroy(); return 1; }
+        }
         // --dump-effects: the IR's row (I.143), for what this file defines and the instances it
         // made of generic functions defined elsewhere, after the analyses that decide DIVERGE.
         if (args.dump_effects)
