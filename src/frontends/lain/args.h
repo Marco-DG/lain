@@ -57,6 +57,9 @@ typedef struct
     bool        judge_authority;    // DEFAULT (PE.9, 2026-10-20): the judge's records DECIDE the numeric
                                     // and termination obligations (src/analysis/judge_authority.h);
                                     // --judge=vra hands them back to the range analysis
+    bool        own_kernel_shadow;  // --own-kernel=shadow (ok1): the ownership kernel beside linearity.h,
+                                    // every disagreement reported (src/analysis/own_shadow.h); no
+                                    // verdict changes
 } Args;
 
 // ★ ONE TABLE OF FLAGS (I.90). The usage screen and the unknown-option message were two lists
@@ -88,6 +91,8 @@ static const LainFlag lain_flags[] = {
                                              " (the engine before the judge; for comparison)" },
     { "--judge=",                "shadow",   "let the range analysis decide, run the judge beside it, and report on"
                                              " stderr every check where the two disagree" },
+    { "--own-kernel=",           "shadow",   "run the ownership kernel beside the linearity analysis and report on"
+                                             " stderr every function where the two disagree; no verdict changes" },
     { "--dump-ast",              NULL,       "print the AST after parsing" },
     { "--dump-niche",            NULL,       "print the niche layout decision for every enum" },
     { "--dump-effects",          NULL,       "print each function's inferred effect row" },
@@ -224,6 +229,12 @@ static Args args_parse(int argc, char** argv)
             args.judge_authority = true; args.judge_shadow = false;
         } else if (strcmp(argv[i], "--judge=vra") == 0) {
             args.judge_authority = false; args.judge_shadow = false;
+        } else if (strcmp(argv[i], "--own-kernel=shadow") == 0) {
+            args.own_kernel_shadow = true;
+        } else if (strncmp(argv[i], "--own-kernel=", 13) == 0) {
+            // one mode today; authority comes when the shadow has been clean for a week (ok1)
+            fprintf(stderr, "lain: unknown --own-kernel mode '%s' (this compiler has: shadow)\n", argv[i] + 13);
+            exit(EXIT_FAILURE);
         } else if (strncmp(argv[i], "--judge=", 8) == 0) {
             // a mode this compiler does not have is refused, never read as another or ignored
             fprintf(stderr, "lain: unknown --judge mode '%s' (this compiler has: authority, vra, shadow)\n", argv[i] + 8);

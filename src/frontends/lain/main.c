@@ -26,6 +26,7 @@
 #include "ir/wide.h"
 #include "ir/interp.h"   // --interpret: the IR's semantics, executable (DECIDE-W step 1)
 #include "analysis/judge_shadow.h"   // --judge=shadow: the proof engine's judge beside VRA (PE.6)
+#include "analysis/own_shadow.h"     // --own-kernel=shadow: the ownership kernel beside linearity.h (ok1)
 #include "analysis/judge_authority.h"   // --judge=authority: the judge decides (PE.10)
 #include "static_eval.h"  // DECIDE-W step 2: module constants computed at compile time
 #include "analysis/containment.h"   // --check-invariants: the analysis's states against a real run
@@ -316,6 +317,9 @@ int main(int argc, char **argv) {
         // --judge=shadow (PE.6): the judge on the same module, every disagreement with VRA reported;
         // on refused programs too, which is where a replacement prover's wrong facts would matter
         if (args.judge_shadow) judge_shadow_module(mod);
+        // --own-kernel=shadow (ok1): the ownership kernel on the same module, every function where it
+        // and linearity.h disagree reported; on refused programs too, as the judge's shadow is
+        if (args.own_kernel_shadow) own_shadow_module(mod, false);
         // --dump-effects: the IR's row (I.143), for what this file defines and the instances it
         // made of generic functions defined elsewhere, after the analyses that decide DIVERGE.
         if (args.dump_effects)

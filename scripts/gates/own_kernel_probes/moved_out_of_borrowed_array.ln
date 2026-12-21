@@ -1,0 +1,52 @@
+// KERNEL: from_var refuses R-BORROW
+// KERNEL: from_shared refuses R-BORROW
+// KERNEL: into_var refuses R-BORROW
+// KERNEL: from_slice refuses R-BORROW
+// KERNEL: count accepts
+// KERNEL: main accepts
+// rs1 hole 12: an element moved out of an array the function only borrows (a `var` or shared
+// parameter, or a slice of one) is freed again by the owner: a double free in safe code, which
+// linearity.h accepts in each of these four functions. A store of a new resource into a borrowed
+// array overwrites one the owner still frees. The kernel needs no rule of its own for arrays or
+// slices: a borrowed parameter is not a root, so any move out of it or linear store into it is
+// R-BORROW, whatever its type. `main` is correct and must pass: it lends an array as a `var` slice
+// and then releases both elements (linearity.h refuses it, E001/E002), and builds a struct whose
+// array field is passed in by address.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+type W { mov a Box[2] }
+func mk() Box effects io, alloc {
+    return Box(libc_malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+func from_var(var a Box[2]) effects io {
+    rel(mov a[0])
+}
+func from_shared(a Box[2]) effects io {
+    rel(mov a[0])
+}
+func into_var(var a Box[2]) effects io, alloc {
+    a[0] = mk()
+}
+func from_slice(a var Box[]) effects io {
+    if a.len > 0 {
+        rel(mov a[0])
+    }
+}
+func count(a var Box[]) i32 {
+    if a.len == 2 { return 0 }
+    return 1
+}
+func main() i32 effects io, alloc {
+    var w = W([mk(), mk()])
+    rel(mov w.a[0])
+    rel(mov w.a[1])
+    var x Box[2] = [mk(), mk()]
+    n = count(var x)
+    rel(mov x[0])
+    rel(mov x[1])
+    return n
+}

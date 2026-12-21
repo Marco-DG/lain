@@ -1,0 +1,19 @@
+# own_kernel_exceptions.txt — the disagreements between the ownership kernel and linearity.h that
+# own_kernel_gate.sh accepts, each with its cause. One per line:
+#   <file> <kernel-only|analysis-only|incomplete> <function, without its module prefix> <reason>
+# An entry is for a disagreement that is understood, not for one that is inconvenient. When its
+# cause is fixed the disagreement goes away and the gate fails until the entry is removed.
+
+# ── linearity.h's hand-over exception is broader than D-35 ────────────────────────────────────
+# `conflict(res, mov res)`: a shared borrow of res and a move of res in one call. The kernel refuses
+# the borrow (R-READ: res is moved before the call reads its arguments). linearity.h exempts every
+# argument that a `consume` just before the call names, owned parameter or not, so it accepts;
+# borrow.h refuses the program (E008), so the compiler does too. A linearity.h imprecision.
+tests/ownership/borrow_fail.ln kernel-only main                       `conflict(res, mov res)`: the kernel refuses (R-READ), linearity.h's hand-over exemption accepts, borrow.h refuses (E008)
+tests/ownership/two_phase_borrow_fail.ln kernel-only main             the same shape, `f(r, mov r)`; borrow.h refuses (E008)
+
+# ── a language rule that is not a safety rule ─────────────────────────────────────────────────
+# mw1: a field of a struct moved whole may not be written (`f.id = 3` after `mov f`), as the move
+# table says (Consumed, write: ill-formed). No resource is lost and nothing undefined happens, so
+# the kernel, which checks safety, accepts it. The rule stays linearity.h's.
+tests/ownership/moved_struct_plain_field_write_fail.ln analysis-only main   mw1: a plain field of a moved struct written; a language rule, no resource lost

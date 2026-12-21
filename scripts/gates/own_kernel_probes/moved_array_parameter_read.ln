@@ -1,0 +1,22 @@
+// KERNEL: read_bytes refuses R-READ
+// KERNEL: read_structs refuses R-READ
+// KERNEL: main accepts
+// rs1 hole 4: an array parameter taken by `mov` and moved on is gone, and reading an element after
+// the move reads what the callee now owns (spec 11.3, E001). linearity.h accepts both functions.
+// The kernel lays the array out as one leaf per element and the move covers every one.
+func sink_bytes(mov a u8[4]) { }
+func read_bytes(mov a u8[4]) u8 {
+    sink_bytes(mov a)
+    return a[2]
+}
+type D { x u8 }
+func sink_structs(mov a D[4]) { }
+func read_structs(mov a D[4]) u8 {
+    sink_structs(mov a)
+    return a[2].x
+}
+func main() i32 {
+    var bytes u8[4] = [1, 2, 3, 4]
+    var structs D[4] = [D(1), D(2), D(3), D(4)]
+    return (read_bytes(mov bytes) + read_structs(mov structs)) as i32
+}

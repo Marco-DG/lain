@@ -48,6 +48,7 @@ gates: $(BIN)
 	bash scripts/gates/bench_gate.sh
 	bash scripts/gates/dead_code_gate.sh
 	bash scripts/gates/judge_gate.sh
+	bash scripts/gates/own_kernel_gate.sh
 
 # ── THE INSTRUMENTS AFTER THE DELETIONS, 2026-09-23 ──────────────────────────────────────
 # Two engines and two backends became one of each, and SEVEN differentials went with them:

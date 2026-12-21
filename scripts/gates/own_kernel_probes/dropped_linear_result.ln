@@ -1,0 +1,25 @@
+// KERNEL: drop_pointer refuses R-LEAK
+// KERNEL: drop_sum refuses R-LEAK
+// KERNEL: keep_and_release accepts
+// KERNEL: mk accepts
+// dr1: a call's `mov` result that is never bound is never released. linearity.h tracks places and
+// follows a call's result only once it is stored, so `acquire()` as a statement compiled and the C
+// dropped the pointer. The kernel makes every linear call result a root of its own (R-LEAK).
+extern func acquire() mov *u8 effects io, alloc
+extern func release(p mov *u8) effects io
+type Box { Full { mov ptr *u8 }, Empty }
+func mk() mov Box effects io, alloc {
+    return Box.Full(acquire())
+}
+func drop_pointer() effects io, alloc {
+    acquire()
+}
+func drop_sum() effects io, alloc {
+    mk()
+}
+func keep_and_release() effects io, alloc {
+    release(acquire())
+}
+func main() i32 {
+    return 0
+}

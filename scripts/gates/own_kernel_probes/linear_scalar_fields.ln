@@ -1,0 +1,29 @@
+// KERNEL: leak_one refuses R-LEAK
+// KERNEL: close_both accepts
+// KERNEL: rel2 accepts
+// KERNEL: main accepts
+// rs1 hole 11: a `mov` field of a scalar type (`mov handle i32`, a file descriptor) owes a release
+// like a pointer does (LANGUAGE 4.3, "whatever the field's type"). Before lm1, linearity.h made no
+// leaf for a linear integer, so a struct of two such fields released once leaked with no E003
+// (`leak_one`), and released twice, correctly, was refused (E001/E002: `close_both`, `rel2`). The
+// kernel lays out every field, whatever its type, and judges both correctly.
+type Fd { mov handle i32 }
+type Two { mov a Fd, mov b Fd }
+func close_fd(mov {handle} Fd) { }
+func leak_one() {
+    var t = Two(Fd(3), Fd(4))
+    close_fd(mov t.a)
+}
+func close_both() {
+    var t = Two(Fd(3), Fd(4))
+    close_fd(mov t.a)
+    close_fd(mov t.b)
+}
+func rel2(mov t Two) {
+    close_fd(mov t.a)
+    close_fd(mov t.b)
+}
+func main() i32 {
+    rel2(mov Two(Fd(1), Fd(2)))
+    return 0
+}

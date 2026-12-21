@@ -1,0 +1,72 @@
+// KERNEL: from_var refuses R-BORROW
+// KERNEL: from_shared refuses R-BORROW
+// KERNEL: from_field refuses R-BORROW
+// KERNEL: peek accepts
+// KERNEL: through_binding refuses R-BORROW
+// KERNEL: main accepts
+// rs1 hole 13: a `case` on a linear sum the function only borrows binds the payload, and `mov p`
+// then frees the owner's resource, which the owner frees again: a double free in safe code that
+// linearity.h accepts in each scrutinee form here (a `var` parameter, a shared one, a field of a
+// borrowed struct, a local bound to a borrow). The payload is reached through a place that is not
+// rooted in anything the function owns, so moving it is R-BORROW, the same rule as hole 12. A
+// `case` that only reads the payload (`peek`) is correct and passes.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Opt {
+    Full {
+        p mov *void
+    }
+    Empty
+}
+type W { mov o Opt }
+func noop() {
+    var z = 0
+}
+func mk() Opt effects io, alloc {
+    return Opt.Full(libc_malloc(16))
+}
+func rel(mov o Opt) effects io {
+    case o {
+        Full(p): libc_free(mov p)
+        Empty: noop()
+    }
+}
+func from_var(var o Opt) effects io {
+    case o {
+        Full(p): libc_free(mov p)
+        Empty: noop()
+    }
+}
+func from_shared(o Opt) effects io {
+    case o {
+        Full(p): libc_free(mov p)
+        Empty: noop()
+    }
+}
+func from_field(var w W) effects io {
+    case w.o {
+        Full(p): libc_free(mov p)
+        Empty: noop()
+    }
+}
+func peek(var o Opt) i32 {
+    case o {
+        Full(p): return 1
+        Empty: return 0
+    }
+}
+func through_binding() effects io, alloc {
+    var o = mk()
+    var r = var o
+    case r {
+        Full(p): libc_free(mov p)
+        Empty: noop()
+    }
+    rel(mov o)
+}
+func main() i32 effects io, alloc {
+    var o = mk()
+    k = peek(var o)
+    rel(mov o)
+    return k -% 1
+}

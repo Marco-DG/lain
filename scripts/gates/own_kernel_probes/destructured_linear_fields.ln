@@ -1,0 +1,33 @@
+// KERNEL: none refuses R-LEAK
+// KERNEL: only_a refuses R-LEAK
+// KERNEL: only_b refuses R-LEAK
+// KERNEL: both accepts
+// KERNEL: rel accepts
+// KERNEL: main accepts
+// rs1 hole 3 (Soundness's lm1): `mov {a, b} Two` binds two fields that are themselves linear
+// structs, and each binding owns its Res until it is released. Before lm1, linearity.h charged
+// them nothing: `none` and `only_a` compiled and leaked, and `both`, which releases each once, was
+// refused (E001/E002).
+// The kernel's R-DESTRUCT releases only scalar `mov` leaves (`rel`'s h); a linear aggregate field
+// stays owned by its binding, so each function is judged on what it does with a and b.
+type Res { mov h i64 }
+type Two { mov a Res, mov b Res }
+func rel(mov {h} Res) { }
+func none(mov {a, b} Two) { }
+func only_a(mov {a, b} Two) {
+    rel(mov a)
+}
+func only_b(mov {a, b} Two) {
+    rel(mov b)
+}
+func both(mov {a, b} Two) {
+    rel(mov a)
+    rel(mov b)
+}
+func main() i32 {
+    none(mov Two(Res(1), Res(2)))
+    only_a(mov Two(Res(3), Res(4)))
+    only_b(mov Two(Res(5), Res(6)))
+    both(mov Two(Res(7), Res(8)))
+    return 0
+}

@@ -1,0 +1,253 @@
+// test_own_kernel.c — the ownership kernel (src/judge/own_kernel.h) on hand-built IR (ok1). Each
+// rule is made to fire once on a function written for it, a correct function beside it must pass,
+// and the witness check is fed witnesses that are wrong in each way it looks for. A kernel that
+// ACCEPTS a wrong program or a wrong witness is worse than none, so the refusals matter most.
+//   gcc -std=c99 -o /tmp/test_ok src/tools/test_own_kernel.c -I src && /tmp/test_ok
+#include "utils/common/def.h"
+#include "utils/arena.h"
+#include "utils/common/system/memory.h"
+#include "ir/ir.h"
+#include "ir/build.h"
+#include "analysis/own_finder.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+static Arena A;
+static IrName *nm(const char *s) { return ir_intern(&A, s, (isize)strlen(s)); }
+static int failures = 0;
+#define REGION ((size_t)16 << 20)
+static char *R;
+static IrFunc *mod_head, *mod_tail;
+
+static IrFunc *fn(const char *name, IrType *ret, bool ext) {
+    IrFunc *f = ir_func_new(&A, nm(name), ret, IR_FUNC_PROC);
+    f->is_extern = ext;
+    if (mod_tail) mod_tail->next = f; else mod_head = f;
+    mod_tail = f;
+    return f;
+}
+static IrValue *param(IrFunc *f, IrType *t, bool owns, const char *name) {
+    IrValue *v = ir_add_param(f, t, nm(name)); v->owns = owns; return v;
+}
+static IrValue *call(IrFunc *f, IrBlock *b, IrFunc *g, IrValue *a0, IrValue *a1) {
+    int n = (a0 != NULL) + (a1 != NULL);
+    IrType *rt = g->ret_type && g->ret_type->kind != IRT_UNIT ? g->ret_type : NULL;
+    IrInstr *x = ir_instr(f, IR_CALL, rt, n);
+    x->aux.callee = g->name;
+    if (a0) x->operands[0] = a0;
+    if (a1) x->operands[1] = a1;
+    ir_emit(b, x);
+    return x->result;
+}
+// the kernel's verdict on the finder's witness: 1 accepts, 0 refuses (rule in `why`), -1 undecided
+static int verdict(IrFunc *f, char *why, size_t cap) {
+    ir_finalize_cfg(f);
+    JMem m = jmem_over(R, REGION); OkK K; OkWitness w;
+    why[0] = 0;
+    if (!ok_setup(&K, f, mod_head, &m, 1000000) || !own_find(&K, &w)) { snprintf(why, cap, "(undecided)"); return -1; }
+    return own_kernel_check(&K, &w, why, cap) ? 1 : 0;
+}
+// rule NULL: the kernel must accept; otherwise it must refuse, naming `rule`
+static void ok_expect(const char *what, IrFunc *f, const char *rule) {
+    char why[400]; int v = verdict(f, why, sizeof why);
+    bool good = rule ? (v == 0 && strncmp(why, rule, strlen(rule)) == 0) : v == 1;
+    printf("  %-58s : %s%s%s\n", what, v == 1 ? "accepts" : v == 0 ? "refuses" : "undecided",
+           why[0] ? " — " : "", why);
+    if (!good) { printf("      <<< WRONG (expected %s)\n", rule ? rule : "accept"); failures++; }
+}
+static void check(const char *what, bool ok) {
+    printf("  %-58s : %s\n", what, ok ? "ok" : "<<< WRONG");
+    if (!ok) failures++;
+}
+
+int main(void) {
+    A = arena_new(memory_alloc, MEMORY_PAGE_MINIMUM_SIZE * 256);
+    R = malloc(REGION);
+    if (!R) return 2;
+    IrType *i32 = ir_type_int(&A, 32, true), *boolt = ir_type_bool(&A), *unit = ir_type_new(&A, IRT_UNIT);
+    IrType *optr = ir_type_new(&A, IRT_PTR); optr->elem = i32; optr->linear = true;     // `mov *i32`
+    IrType *pptr = ir_type_new(&A, IRT_PTR); pptr->elem = i32;                          // `*i32`
+    // Box { Full(mov *i32), Empty }
+    IrType *full = ir_type_new(&A, IRT_STRUCT); full->n_fields = 1;
+    full->fields = arena_push_many_aligned(&A, IrType *, 1); full->fields[0] = optr;
+    IrType *box = ir_type_new(&A, IRT_SUM); box->sname = nm("Box"); box->n_fields = 2;
+    box->fields = arena_push_many_aligned(&A, IrType *, 2); box->fields[0] = full; box->fields[1] = NULL;
+    // a linear struct with no resource in it: `mov` is the type's word, not a field's
+    IrType *ls = ir_type_new(&A, IRT_STRUCT); ls->linear = true; ls->n_fields = 1;
+    ls->fields = arena_push_many_aligned(&A, IrType *, 1); ls->fields[0] = i32;
+
+    IrFunc *acquire = fn("acquire", optr, true);
+    IrFunc *release = fn("release", unit, true); param(release, optr, true, "p");
+    IrFunc *peek = fn("peek", unit, true); param(peek, optr, false, "p");
+    IrFunc *make_box = fn("make_box", box, true);
+    IrFunc *drop_box = fn("drop_box", unit, true); param(drop_box, box, true, "b");
+    IrFunc *sink_ls = fn("sink_ls", unit, true); param(sink_ls, ls, true, "s");
+    // W { mov a [2]mov *i32 }: lowering gives the field its own array type, and passes an array
+    // into an aggregate by the address of its first element
+    IrType *arr = ir_type_new(&A, IRT_ARRAY); arr->elem = optr; arr->array_len = 2; arr->linear = true;
+    IrType *farr = ir_type_new(&A, IRT_ARRAY); *farr = *arr;
+    IrType *wty = ir_type_new(&A, IRT_STRUCT); wty->linear = true; wty->n_fields = 1;
+    wty->fields = arena_push_many_aligned(&A, IrType *, 1); wty->fields[0] = farr;
+    IrFunc *drop_w = fn("drop_w", unit, true); param(drop_w, wty, true, "w");
+
+    printf("── rules that must fire ──\n");
+    { IrFunc *f = fn("dropped_result", unit, false); IrBlock *e = f->entry;          // dr1
+      call(f, e, acquire, NULL, NULL); ir_set_ret(e, NULL);
+      ok_expect("a call's linear result dropped: R-LEAK", f, "R-LEAK"); }
+    { IrFunc *f = fn("held_in_slot", unit, false); IrBlock *e = f->entry;
+      IrValue *s = ir_alloca(f, e, optr); s->owns = true;
+      ir_store(f, e, s, call(f, e, acquire, NULL, NULL)); ir_set_ret(e, NULL);
+      ok_expect("a slot still holding a resource at return: R-LEAK", f, "R-LEAK"); }
+    { IrFunc *f = fn("read_after_release", unit, false); IrBlock *e = f->entry;
+      IrValue *v = call(f, e, acquire, NULL, NULL);
+      call(f, e, release, v, NULL); call(f, e, peek, v, NULL); ir_set_ret(e, NULL);
+      ok_expect("a released value read: R-READ", f, "R-READ"); }
+    { IrFunc *f = fn("moved_twice", unit, false); IrBlock *e = f->entry;
+      IrValue *s = ir_alloca(f, e, optr); s->owns = true;
+      ir_store(f, e, s, call(f, e, acquire, NULL, NULL));
+      ir_consume(f, e, s); ir_consume(f, e, s); ir_set_ret(e, NULL);
+      ok_expect("a slot moved twice: R-MOVE", f, "R-MOVE"); }
+    { IrFunc *f = fn("overwritten", unit, false); IrBlock *e = f->entry;
+      IrValue *s = ir_alloca(f, e, optr); s->owns = true;
+      ir_store(f, e, s, call(f, e, acquire, NULL, NULL));
+      ir_store(f, e, s, call(f, e, acquire, NULL, NULL)); ir_set_ret(e, NULL);
+      ok_expect("a store over a held resource: R-OVERWRITE", f, "R-OVERWRITE"); }
+    { IrFunc *f = fn("moves_a_borrow", unit, false); IrBlock *e = f->entry;
+      IrValue *p = param(f, optr, false, "p");
+      call(f, e, release, p, NULL); ir_set_ret(e, NULL);
+      ok_expect("a borrowed parameter released: R-BORROW", f, "R-BORROW"); }
+    { IrFunc *f = fn("returns_plain", pptr, false); IrBlock *e = f->entry;
+      ir_set_ret(e, call(f, e, acquire, NULL, NULL));
+      ok_expect("a resource returned as a plain pointer: R-RETURN", f, "R-RETURN"); }
+    { IrFunc *f = fn("loop_reacquires", unit, false);
+      IrValue *c = param(f, boolt, false, "c");
+      IrBlock *e = f->entry, *h = ir_new_block(f), *x = ir_new_block(f);
+      ir_set_br(e, h);
+      IrValue *v = call(f, h, acquire, NULL, NULL); ir_set_br_cond(h, c, h, x);
+      call(f, x, release, v, NULL); ir_set_ret(x, NULL);
+      ok_expect("a resource lost when the loop runs its root again: R-SCOPE", f, "R-SCOPE"); }
+    { IrFunc *f = fn("moved_on_one_branch", unit, false);
+      IrValue *c = param(f, boolt, false, "c");
+      IrBlock *e = f->entry, *t = ir_new_block(f), *j = ir_new_block(f);
+      IrValue *s = ir_alloca(f, e, ls); s->owns = true;
+      IrValue *fld = ir_const_int(f, e, 7, i32);
+      ir_store(f, e, s, ir_struct_new(f, e, ls, &fld, 1)); ir_set_br_cond(e, c, t, j);
+      IrValue *v = ir_load(f, t, s, ls); ir_consume(f, t, s); call(f, t, sink_ls, v, NULL); ir_set_br(t, j);
+      ir_set_ret(j, NULL);
+      ok_expect("a linear value moved on one branch only: R-BRANCH", f, "R-BRANCH"); }
+    { IrFunc *f = fn("indirect_call", unit, false); IrBlock *e = f->entry;
+      IrValue *fp = param(f, pptr, false, "fp");
+      IrValue *v = call(f, e, acquire, NULL, NULL);
+      IrInstr *x = ir_instr(f, IR_CALL, NULL, 2); x->operands[0] = fp; x->operands[1] = v; ir_emit(e, x);
+      call(f, e, release, v, NULL); ir_set_ret(e, NULL);
+      ok_expect("a linear argument to a call the kernel cannot see: R-CALL", f, "R-CALL"); }
+    { IrFunc *f = fn("no_owner", unit, false); IrBlock *e = f->entry;
+      IrValue *v = ir_opaque(f, e, optr, false, "test", NULL, 0);
+      call(f, e, release, v, NULL); ir_set_ret(e, NULL);
+      ok_expect("a linear value of no known owner handed over: R-ESCAPE", f, "R-ESCAPE"); }
+    { IrFunc *f = fn("wrong_arm_drops", unit, false);
+      IrBlock *e = f->entry, *a = ir_new_block(f), *b = ir_new_block(f);
+      IrValue *s = call(f, e, make_box, NULL, NULL), *t = ir_sum_tag(f, e, s);
+      ir_set_br_cond(e, ir_icmp(f, e, IR_CMP_EQ, t, ir_const_int(f, e, 0, t->type)), a, b);
+      ir_set_ret(a, NULL);                                            // Full, dropped
+      call(f, b, release, ir_sum_payload(f, b, s, 0, 0, optr), NULL); ir_set_ret(b, NULL);
+      ok_expect("the Full arm of a match drops its resource: R-LEAK", f, "R-LEAK"); }
+    { // ★ a tag read in another block does not narrow: the place was written on the way (ok1's fix)
+      IrFunc *f = fn("stale_tag", unit, false);
+      IrBlock *e = f->entry, *bb = ir_new_block(f), *z = ir_new_block(f), *x = ir_new_block(f), *y = ir_new_block(f);
+      IrValue *s = ir_alloca(f, e, box); s->owns = true;
+      ir_store(f, e, s, call(f, e, make_box, NULL, NULL));
+      IrValue *old = ir_load(f, e, s, box), *t = ir_sum_tag(f, e, old);
+      ir_set_br_cond(e, ir_icmp(f, e, IR_CMP_EQ, t, ir_const_int(f, e, 1, t->type)), bb, z);
+      ir_store(f, bb, s, call(f, bb, make_box, NULL, NULL));           // s is Empty here: no overwrite
+      IrValue *t2 = ir_sum_tag(f, bb, old);                            // the OLD value's tag
+      ir_set_br_cond(bb, ir_icmp(f, bb, IR_CMP_EQ, t2, ir_const_int(f, bb, 1, t2->type)), x, y);
+      ir_set_ret(x, NULL);                                             // s may hold a Full box
+      IrBlock *rel[2] = { y, z };
+      for (int k = 0; k < 2; k++) { IrValue *v = ir_load(f, rel[k], s, box); ir_consume(f, rel[k], s);
+                                    call(f, rel[k], drop_box, v, NULL); ir_set_ret(rel[k], NULL); }
+      ok_expect("a stale tag test narrows nothing: R-LEAK", f, "R-LEAK"); }
+
+    { IrFunc *f = fn("borrowed_array_into_struct", unit, false); IrBlock *e = f->entry;
+      IrType *ep = ir_type_new(&A, IRT_PTR); ep->elem = optr;               // an array's address
+      IrValue *p = param(f, ep, false, "a");                                  // borrowed
+      call(f, e, drop_w, ir_struct_new(f, e, wty, &p, 1), NULL); ir_set_ret(e, NULL);
+      ok_expect("a borrowed array copied into an owned struct: R-BORROW", f, "R-BORROW"); }
+
+    printf("── correct functions that must pass ──\n");
+    { IrFunc *f = fn("array_into_struct", unit, false); IrBlock *e = f->entry;
+      IrValue *a = ir_alloca_array(f, e, arr);
+      for (int k = 0; k < 2; k++)
+          ir_store(f, e, ir_elem_ptr(f, e, a, ir_const_int(f, e, k, i32), optr), call(f, e, acquire, NULL, NULL));
+      call(f, e, drop_w, ir_struct_new(f, e, wty, &a, 1), NULL); ir_set_ret(e, NULL);
+      ok_expect("an array moved into a struct by its address", f, NULL); }
+    { IrFunc *f = fn("acquire_release", unit, false); IrBlock *e = f->entry;
+      call(f, e, release, call(f, e, acquire, NULL, NULL), NULL); ir_set_ret(e, NULL);
+      ok_expect("acquire, then release", f, NULL); }
+    { IrFunc *f = fn("slot_round_trip", unit, false); IrBlock *e = f->entry;
+      IrValue *s = ir_alloca(f, e, optr); s->owns = true;
+      ir_store(f, e, s, call(f, e, acquire, NULL, NULL));
+      call(f, e, peek, ir_load(f, e, s, optr), NULL);
+      IrValue *v = ir_load(f, e, s, optr); ir_consume(f, e, s); call(f, e, release, v, NULL);
+      ir_store(f, e, s, call(f, e, acquire, NULL, NULL));              // live again after the move
+      IrValue *v2 = ir_load(f, e, s, optr); ir_consume(f, e, s); call(f, e, release, v2, NULL);
+      ir_set_ret(e, NULL);
+      ok_expect("a slot: store, borrow, move, store again, move", f, NULL); }
+    { IrFunc *f = fn("match_releases", unit, false);
+      IrBlock *e = f->entry, *a = ir_new_block(f), *b = ir_new_block(f);
+      IrValue *s = call(f, e, make_box, NULL, NULL), *t = ir_sum_tag(f, e, s);
+      ir_set_br_cond(e, ir_icmp(f, e, IR_CMP_EQ, t, ir_const_int(f, e, 1, t->type)), a, b);
+      ir_set_ret(a, NULL);                                            // Empty owns nothing
+      call(f, b, release, ir_sum_payload(f, b, s, 0, 0, optr), NULL); ir_set_ret(b, NULL);
+      ok_expect("a match: Empty returns, Full releases its payload", f, NULL); }
+    { IrFunc *f = fn("loop_releases", unit, false);
+      IrValue *c = param(f, boolt, false, "c");
+      IrBlock *e = f->entry, *h = ir_new_block(f), *x = ir_new_block(f);
+      ir_set_br(e, h);
+      call(f, h, release, call(f, h, acquire, NULL, NULL), NULL); ir_set_br_cond(h, c, h, x);
+      ir_set_ret(x, NULL);
+      ok_expect("a loop that acquires and releases each time", f, NULL); }
+    { IrFunc *f = fn("returns_owner", optr, false); IrBlock *e = f->entry;
+      ir_set_ret(e, call(f, e, acquire, NULL, NULL));
+      ok_expect("a resource returned as `mov`", f, NULL); }
+
+    printf("── witnesses the check must refuse ──\n");
+    { IrFunc *f = fn("witnessed", unit, false);
+      IrValue *c = param(f, boolt, false, "c");
+      IrBlock *e = f->entry, *h = ir_new_block(f), *x = ir_new_block(f);
+      ir_set_br(e, h);
+      call(f, h, release, call(f, h, acquire, NULL, NULL), NULL); ir_set_br_cond(h, c, h, x);
+      ir_set_ret(x, NULL); ir_finalize_cfg(f);
+      JMem m = jmem_over(R, REGION); OkK K; OkWitness w; char why[400];
+      bool built = ok_setup(&K, f, mod_head, &m, 1000000) && own_find(&K, &w);
+      check("the least witness is found", built);
+      if (built) {
+          check("the least witness is accepted", own_kernel_check(&K, &w, why, sizeof why));
+          int clears = 0, refused = 0;                      // every bit is needed
+          for (int32_t b = 0; b < w.nb; b++)
+              for (int32_t i = 0; i < w.nleaf; i++)
+                  for (int k = 0; k < 32; k++) {
+                      OkS bit = (OkS)1 << k;
+                      if (!(w.in[b][i] & bit)) continue;
+                      w.in[b][i] &= ~bit; clears++;
+                      refused += !own_kernel_check(&K, &w, why, sizeof why);
+                      w.in[b][i] |= bit;
+                  }
+          printf("    %d single-bit clears, %d refused\n", clears, refused);
+          check("every single-bit clear of the witness is refused", clears > 0 && refused == clears);
+          w.nb--; check("a witness of the wrong shape is refused", !own_kernel_check(&K, &w, why, sizeof why) && strncmp(why, "WITNESS", 7) == 0); w.nb++;
+          OkS keep = w.in[f->entry->id][0]; w.in[f->entry->id][0] = OK_M;
+          check("an entry state without the initial one is refused", !own_kernel_check(&K, &w, why, sizeof why) && strstr(why, "entry"));
+          w.in[f->entry->id][0] = keep;
+          check("the same witness is accepted again", own_kernel_check(&K, &w, why, sizeof why));
+          K.budget = 3;
+          check("a spent work budget refuses", !own_kernel_check(&K, &w, why, sizeof why) && strstr(why, "budget"));
+      }
+      JMem tiny = jmem_over(R, 64); OkK K2;
+      check("a region too small to lay out refuses", !ok_setup(&K2, f, mod_head, &tiny, 1000000)); }
+
+    printf("=================================================================\n");
+    printf(failures ? "own kernel: %d FAILURE(S)\n" : "own kernel: ALL PASSED\n", failures);
+    free(R);
+    return failures ? 1 : 0;
+}
