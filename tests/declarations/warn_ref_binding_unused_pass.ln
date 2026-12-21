@@ -1,0 +1,15 @@
+// A reference binding that is neither read nor written through is reported like any other local:
+// `ref` borrows `data.value` and nothing uses it.
+// EXPECT-WARNING: [W001] Warning Ln 13, Col 5: 'ref' is never read.
+type Data { value i32 }
+
+func get_ref(var d Data) var i32 {
+    return var d.value
+}
+
+func main() i32 {
+    var data Data
+    data.value = 42
+    var ref = get_ref(var data)
+    return data.value
+}

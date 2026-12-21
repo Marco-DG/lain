@@ -285,8 +285,9 @@ def run_specimen(lain, std, sp, errors, where):
     rc, out, err = sh([str(lain), name, "-o", "out.c"], work)
     text = (out + err).strip()
     code = re.search(r"\[(E\d{3})\]", text)
+    # the error's own line: a warning printed before it has a `Ln` too
+    line = re.search(r"Ln (\d+)", text[code.start():]) if code else None
     code = code.group(1) if code else None
-    line = re.search(r"Ln (\d+)", text) if code else None
     exp = sp["expect"]
     if exp == "pass":
         ok = rc == 0

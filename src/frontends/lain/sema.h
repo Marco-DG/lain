@@ -138,6 +138,7 @@ static PtrInitIdxEntry *sema_ptr_init_idx = NULL;
 #include "sema/monomorph.h"
 #include "sema/ownership_spelling.h"
 #include "sema/undeclared.h"
+#include "sema/unused.h"
 
 Type *current_return_type = NULL;
 Decl *current_function_decl = NULL;

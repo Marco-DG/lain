@@ -1,0 +1,8 @@
+// Not W002: `@store(buf, 0, v)` writes `buf`'s bytes, so `buf` changes although it is never
+// assigned. Without the @store the warning is right.
+// EXPECT-NO-WARNING
+func lanes() i32 {
+    var buf u8[16] = [1 for i in 0..16]
+    @store(buf, 0, @splat(u8x16, 65))
+    return buf[3] as i32
+}

@@ -1,0 +1,14 @@
+// Not W002: `buf` is never assigned in `first`, but `fill(var buf)` writes its elements, so
+// `buf` changes. Without the call the warning is right (the array is never changed).
+// EXPECT-NO-WARNING
+func fill(var b u8[4]) {
+    for i in 0..4 {
+        b[i] = 7
+    }
+}
+
+func first() u8 {
+    var buf u8[4] = [0, 0, 0, 0]
+    fill(var buf)
+    return buf[0]
+}

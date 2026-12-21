@@ -1,0 +1,7 @@
+// W001: a local that nothing reads is reported, and the program still compiles: a warning never
+// changes whether a program is accepted (spec 4.1). `perimeter` is computed and never used.
+// EXPECT-WARNING: [W001] Warning Ln 5, Col 5: 'perimeter' is never read.
+func area(w i32 >= 0 and <= 1000, h i32 >= 0 and <= 1000) i32 {
+    perimeter = 2 * (w + h)
+    return w * h
+}

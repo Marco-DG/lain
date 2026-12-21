@@ -247,6 +247,8 @@ int main(int argc, char **argv) {
     // function incomplete for exactly this, and that seam stays as the fail-closed backstop).
     // The same walk enforces spec 9's rule that control cannot leave a deferred statement (E138).
     if (sema_check_undeclared(program, args.filename)) { sema_destroy(); return 1; }
+    // W001, W002 (sema/unused.h): a name never read, a `var` never changed. Warnings only.
+    sema_warn_unused(program, modname, args.filename);
 
     // ── STAGE 3.5, THE SPLIT ─────────────────────────────────────────────────────────────
     // `--engine=ir` makes the SOVEREIGN IR analyses authoritative for what they actually

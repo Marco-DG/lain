@@ -850,6 +850,27 @@ func main() i32 {
 }
 ```
 
+**A `var` that never changes is reported.** A `var` declared with a value and never changed after
+it is reported with the warning `[W002]`, since it can be declared without `var`. A warning does not
+stop the compile:
+
+```lain
+func scaled(x i32 >= 0 and <= 1000) i32 {
+    var limit i32 = 100
+    if x > limit { return limit * 2 }
+    return x * 2
+}
+```
+
+```
+[W002] Warning Ln 2, Col 5: 'limit' never changes: declare it without `var`.
+```
+
+A change is an assignment, and also anything that may write the variable through another name:
+passing it as `var x`, taking `&x`, writing an element or a field, or `@store` into it. A `var`
+declared without a value is set later, and a reference binding such as `var x = var p.x` (§4.5)
+uses `var` to name a place; neither is reported.
+
 ### 3.3 Type Annotations
 
 Types can be optionally specified on any declaration:
@@ -885,6 +906,29 @@ y = 30           // Assignment (y was declared var)
 // x = 40        // ERROR: x is immutable
 ```
 
+**A name that is never read is reported.** Since `=` declares a name that is not in scope, a
+misspelt assignment compiles: `totl = total +% a[i] as u32` declares `totl` and leaves `total` as it
+was. A local that nothing reads is reported with the warning `[W001]`, and when a `var` declared
+before it has a name one or two letters away, the warning names it:
+
+```lain
+func sum(a u8[]) u32 {
+    var total u32 = 0
+    for i in 0..a.len {
+        totl = total +% a[i] as u32
+    }
+    return total
+}
+```
+
+```
+[W001] Warning Ln 4, Col 9: 'totl' is never read: did you mean to change 'total'?
+[W002] Warning Ln 2, Col 5: 'total' never changes: declare it without `var`.
+```
+
+The program compiles, and `sum` returns 0. A name that begins with `_` is not reported, so a value
+computed only for its effect can be named: `_first = getchar()` reads a character and drops it.
+
 ### 3.6 Lexical Block Scoping
 
 Variables declared within a block are only visible within that block:
@@ -893,7 +937,7 @@ Variables declared within a block are only visible within that block:
 func scoped() i32 {
     var total = 0
     if true {
-        var step = 20      // visible only inside this block
+        step = 20          // visible only inside this block
         total = total + step
     }
     return total           // 20; `step` is not in scope here
@@ -3740,7 +3784,7 @@ func kept(var n u32, q *var u32) u32 {
 
 func main() i32 {
     var y u32 = 0
-    var py = &y
+    py = &y
     if kept(var y, py) != 6 { return 1 }
     return 0
 }
@@ -3959,6 +4003,8 @@ and it is reconciled against the compiler's own strings by a gate.
 | `[E085]` | Bounds | An index not provably within bounds |
 | `[E086]` | Overflow or narrowing | A result, or a narrowing, not proven to fit |
 | `[E106]` | Undeclared identifier | Using a name nothing in scope declares |
+| `[W001]` | Never read (warning) | A local that nothing reads (§3.5); a name beginning with `_` is exempt |
+| `[W002]` | Never changes (warning) | A `var` with a value that nothing changes (§3.2) |
 
 Every diagnostic gives the code, the line and column, the message, the file position, and a
 source excerpt with a caret under the construct. The column is where the construct starts, and
@@ -4034,7 +4080,9 @@ Tests live under `tests/`, one directory per topic (`ownership/`, `borrow/`, `vr
 
 - **`*_fail.ln`** must be **refused**. A `// EXPECT: [E010]` line requires that code in the output,
   a `// EXPECT-TEXT: …` line requires that text, and the first error must say where it is.
-- **`*_pass.ln`** must **compile**, and gcc must accept the C it emits.
+- **`*_pass.ln`** must **compile**, and gcc must accept the C it emits. A `// EXPECT-WARNING: …`
+  line requires that warning, and then no other may be printed; `// EXPECT-NO-WARNING` requires
+  none. A test with neither is not checked for warnings.
 - **Any other `.ln`** must compile.
 
 Beside a test that is not `_fail`, two more files may say what its program does:

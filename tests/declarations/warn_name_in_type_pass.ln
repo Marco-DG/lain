@@ -1,0 +1,19 @@
+// Not W001: a name used only in another declaration's type is read. `n` sizes the array `a`
+// (a VLA, sized at run time) and nothing else names it; sized by `k` instead, `n` is reported.
+// The parameter `m` is read the same way, by `b`'s type: parameters are not reported by default,
+// and LAIN_WARN_ALL=1, which reports them, is silent on `m` too.
+// EXPECT-NO-WARNING
+func sum_to(k usize >= 1 and <= 64) usize {
+    n = k
+    var a usize[n]
+    var s usize = 0
+    for i in 0..k {
+        a[i] = i
+        s = s +% a[i]
+    }
+    return s
+}
+
+func last(m usize >= 1, b i32[m]) i32 {
+    return b[b.len - 1]
+}

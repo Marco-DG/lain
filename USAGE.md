@@ -146,8 +146,8 @@ Three flags are accepted and do nothing. They are listed here rather than in the
 because a no-op documented as a feature is worse than an absent one:
 
 - `--engine=…` and `--backend=…` — legacy selectors. There is one engine and one backend.
-- `--no-w130` — `W120` is the only warning the compiler emits; the warning this suppressed was
-  removed along with `proc`.
+- `--no-w130` — the warning this suppressed was removed along with `proc`. The compiler's warnings
+  are `W001` and `W002` (a name never read, a `var` never changed) and `W120` (a sum given a tag).
 
 An unrecognised flag is an error rather than a filename, so a mistyped flag fails the build instead
 of being read as a source path.

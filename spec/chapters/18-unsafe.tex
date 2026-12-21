@@ -295,7 +295,7 @@ func kept(var n u32, q *var u32) u32 {
 
 func main() i32 {
     var y u32 = 0
-    var py = &y
+    py = &y
     if kept(var y, py) != 6 { return 1 }
     return 0
 }

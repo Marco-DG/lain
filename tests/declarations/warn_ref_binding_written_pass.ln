@@ -1,0 +1,26 @@
+// A reference binding is a view of another place: `var x = var p.x`, a reborrow `var r2 = var r`,
+// and `var r = get(var d)` where `get` returns `var i32`. A write through one reaches the place,
+// so it is a use (not W001), and its `var` is the reference form (not W002). Each write below
+// shows in the output (the .expected file): deleting one of these names would change it.
+// EXPECT-NO-WARNING
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type P { x i32, y i32 }
+
+func get(var p P) var i32 {
+    return var p.y
+}
+
+func main() i32 effects io {
+    var p = P(1, 2)
+    var x = var p.x
+    x = 7
+    var m i32 = 1
+    var r = var m
+    var r2 = var r
+    r2 = 6
+    var y = get(var p)
+    y = 9
+    libc_printf("%d %d %d\n", p.x, p.y, m)
+    return 0
+}

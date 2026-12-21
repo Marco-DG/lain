@@ -1,0 +1,11 @@
+// Not W002: `var y i32` has no initializer, so it is set later; that is what `var` is for here.
+// EXPECT-NO-WARNING
+func pick(c bool) i32 {
+    var y i32
+    if c {
+        y = 1
+    } else {
+        y = 2
+    }
+    return y
+}

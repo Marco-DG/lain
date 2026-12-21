@@ -234,6 +234,21 @@ ty=Slice_u8 scalar
 rc=0
 out=Passed.
 ty=Slice_u8 scalar
+### tests/declarations/warn_ref_binding_unused_pass.ln
+rc=42
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=Data struct
+### tests/declarations/warn_ref_binding_written_pass.ln
+rc=0
+out=7 9 6
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=P struct
+ty=Slice_u8 scalar
 ### tests/effects/decl_attributes_reach_c_pass.ln
 rc=2
 out=

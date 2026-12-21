@@ -1,0 +1,9 @@
+// A name that begins with `_` is never read on purpose: W001 does not report it. The first
+// character is read and dropped; only its effect, consuming input, is wanted.
+// EXPECT-NO-WARNING
+extern func getchar() i32 effects io
+
+func skip_one() i32 effects io {
+    _first = getchar()
+    return getchar()
+}

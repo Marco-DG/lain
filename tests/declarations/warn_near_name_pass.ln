@@ -1,0 +1,12 @@
+// W001's hint. `totl = total +% a[i]` meant to change `total`; with a bare `=` it declares a new
+// name, so `total` stays 0. The warning names the `var` it was probably meant to change, one or
+// two edits away, and W002 reports `total` itself, which now never changes.
+// EXPECT-WARNING: [W001] Warning Ln 9, Col 9: 'totl' is never read: did you mean to change 'total'?
+// EXPECT-WARNING: [W002] Warning Ln 7, Col 5: 'total' never changes: declare it without `var`.
+func sum(a u8[]) u32 {
+    var total u32 = 0
+    for i in 0..a.len {
+        totl = total +% a[i] as u32
+    }
+    return total
+}

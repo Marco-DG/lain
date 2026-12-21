@@ -25,9 +25,9 @@ func main() i32 effects io {
     var b u8[3] = [7, 8, 9]
     var k = Cursor(b, 0)
     if k.pos < k.src.len {
-        var x = current(k)
+        x = current(k)
         advance(var k)
-        var y = k.src[k.pos - 1]          // in bounds: pos >= 1 (ensures) and pos <= len (the field)
+        y = k.src[k.pos - 1]          // in bounds: pos >= 1 (ensures) and pos <= len (the field)
         if k.pos != 1 { return 1 }
         libc_printf("%d %d\n", x, y)
     }

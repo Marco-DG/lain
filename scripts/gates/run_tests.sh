@@ -6,6 +6,8 @@
 #   other .ln  → treated as passing by default
 # If a _fail.ln file contains "// EXPECT: [EXXX]" in its contents,
 # stderr must contain that code.
+# A program that compiles may pin its WARNINGS: each "// EXPECT-WARNING: <text>" line must appear
+# in the output and no other [Wnnn] line may; "// EXPECT-NO-WARNING" requires none at all.
 #
 #   bash scripts/gates/run_tests.sh                     the whole suite
 #   bash scripts/gates/run_tests.sh tests/a.ln ...      only these tests (.ln or .sh), in this order
@@ -225,6 +227,30 @@ run_test() {
             FAIL_COUNT=$((FAIL_COUNT + 1))
             FAILED_TESTS+=("$file (emitted C rejected by gcc: $GCC_ERR)")
             return
+        fi
+        # ★ A WARNING IS PINNED LIKE AN ERROR'S TEXT (wn1). A warning never changes the verdict, so
+        # nothing above could see one. `// EXPECT-WARNING: <text>` lines must each appear in the
+        # output, and the program must print no OTHER warning: the count of `[Wnnn]` lines equals
+        # the count of EXPECT-WARNING lines. `// EXPECT-NO-WARNING` pins the silent side, where a
+        # warning would be wrong (a reference written through, an array a call fills). A test with
+        # neither tag is not checked for warnings: many corpus programs draw true W001/W002 that are
+        # not what they test.
+        local nwant nwarn etext
+        nwant=$(grep -cE '// EXPECT-WARNING: ' "$file")
+        if (( nwant > 0 )) || grep -qE '// EXPECT-NO-WARNING' "$file"; then
+            while IFS= read -r etext; do
+                if [[ -n "$etext" ]] && ! echo "$out" | grep -qF -- "$etext"; then
+                    FAIL_COUNT=$((FAIL_COUNT + 1))
+                    FAILED_TESTS+=("$file (expected the warning: $etext)")
+                    return
+                fi
+            done < <(grep -oE '// EXPECT-WARNING: .*' "$file" | sed 's|^// EXPECT-WARNING: ||')
+            nwarn=$(echo "$out" | grep -cE '^\[W[0-9]+\]')
+            if (( nwarn != nwant )); then
+                FAIL_COUNT=$((FAIL_COUNT + 1))
+                FAILED_TESTS+=("$file (expected $nwant warning(s), got $nwarn: $(echo "$out" | grep -m1 -E '^\[W[0-9]+\]'))")
+                return
+            fi
         fi
         PASS_COUNT=$((PASS_COUNT + 1))
     fi

@@ -83,6 +83,14 @@ func main() i32 {
   declared as \lain{var}, it is a reassignment.
 \end{note}
 
+\begin{note}
+  A misspelt reassignment is therefore a declaration: \lain{totl = total + 1} declares
+  \lain{totl} and leaves \lain{total} unchanged.  The reference implementation reports a local
+  that nothing reads with the warning \diagcode{W001}, naming a \lain{var} declared before it
+  whose name is one or two letters away; a name that begins with \lain{\_} is not reported.  A
+  warning does not change whether a program is accepted (\S\,\ref{sec:conformance.impl}).
+\end{note}
+
 \section{Mutable variable declaration}
 \label{sec:stmt.var}
 \index{variable declaration}
@@ -113,7 +121,7 @@ func count_lines(text u8[]) usize {
 }
 
 func main() i32 {
-    var s = "a\nb\n"
+    s = "a\nb\n"
     if count_lines(s[0..s.len]) != 2 { return 1 }
     return 0
 }
@@ -132,6 +140,15 @@ var buf u8[256]              // OK: type present; unassigned until written
   or an initializer expression.  A declaration with neither is
   \illformed{}~(\diagcode{E100}).
 \end{constraint}
+
+\begin{note}
+  The reference implementation reports a \lain{var} declared with an initializer that nothing
+  changes with the warning \diagcode{W002}.  Passing it as a \lain{var} argument, taking its
+  address, or writing one of its elements or fields counts as a change.  A declaration without an
+  initializer, and a binding whose initializer is a reference (\lain{var x = var p.x}), are not
+  reported.  A warning does not change whether a program is accepted
+  (\S\,\ref{sec:conformance.impl}).
+\end{note}
 
 \begin{constraint}
   When both a type annotation and an initializer are present, the type of

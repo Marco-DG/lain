@@ -1,0 +1,8 @@
+// W002: a `var` with an initializer that is never changed is reported: it can be declared
+// without `var`. The program still compiles.
+// EXPECT-WARNING: [W002] Warning Ln 5, Col 5: 'limit' never changes: declare it without `var`.
+func scaled(x i32 >= 0 and <= 1000) i32 {
+    var limit i32 = 100
+    if x > limit { return limit * 2 }
+    return x * 2
+}
