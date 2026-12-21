@@ -1,0 +1,117 @@
+// KERNEL: same_field refuses R-COARG
+// KERNEL: two_fields accepts
+// KERNEL: two_locals accepts
+// KERNEL: shared_twice accepts
+// KERNEL: unwritten_twice accepts
+// KERNEL: through_binding refuses R-COARG
+// KERNEL: param_twice refuses R-COARG
+// KERNEL: two_params accepts
+// KERNEL: two_elements accepts
+// KERNEL: same_element refuses R-COARG
+// KERNEL: slice_of_written_array refuses R-COARG
+// KERNEL: slice_of_other_array accepts
+// KERNEL: slice_after_a_branch refuses R-COARG
+// KERNEL: disjoint_subslices accepts
+// KERNEL: overlapping_subslices refuses R-COARG
+// KERNEL: computed_bound refuses R-COARG
+// R-COARG (LANGUAGE 4.4, E004): two reference arguments of one call that may reach the same
+// storage, where the callee writes through one of them. The C passes both `restrict`, so the write
+// is undefined behaviour for the other. Different fields and elements at different constant
+// indices are different places; two shared borrows may meet; so may two `var` ones the callee
+// never writes (its write footprint). A reference keeps what it was made from through a binding
+// and through a slice, whose constant bounds name its elements (a computed bound names the whole
+// array: computed_bound waits for a judge certificate); past a join of two origins it may be
+// either (slice_after_a_branch). The holes rs1 found (1, 2, 6a-c) pass a slice of the array the
+// callee writes, or a `var` binding of the place; at lm1 the compiler accepts through_binding,
+// slice_of_written_array and slice_after_a_branch, and the kernel refuses them.
+type Bar { p i64, q i64 }
+type Foo { a Bar, b Bar }
+func w(var x Bar, y Bar) i64 {
+    x.p = y.q
+    return x.p
+}
+func both(x Bar, y Bar) i64 { return x.p +% y.q }
+func peek2(var x Bar, var y Bar) i64 { return x.p +% y.q }
+func g(var a u8[4], s u8[]) u8 {
+    if s.len < 1 { return 0 }
+    a[0] = 9
+    return s[0]
+}
+func h(var d u8[], s u8[]) {
+    if d.len < 1 or s.len < 1 { return }
+    d[0] = s[0]
+}
+func same_field() i64 {
+    var foo = Foo(Bar(1, 2), Bar(3, 4))
+    return w(var foo.a, foo.a)
+}
+func two_fields() i64 {
+    var foo = Foo(Bar(1, 2), Bar(3, 4))
+    return w(var foo.a, foo.b)
+}
+func two_locals() i64 {
+    var x = Bar(1, 2)
+    y = Bar(3, 4)
+    return w(var x, y)
+}
+func shared_twice() i64 {
+    foo = Foo(Bar(1, 2), Bar(3, 4))
+    return both(foo.a, foo.a)
+}
+func unwritten_twice() i64 {
+    var x = Bar(1, 2)
+    return peek2(var x, var x)
+}
+func through_binding() i64 {
+    var foo = Foo(Bar(1, 2), Bar(3, 4))
+    var r = var foo.a
+    return w(var r, foo.a)
+}
+func param_twice(var x Bar) i64 { return w(var x, x) }
+func two_params(var x Bar, y Bar) i64 { return w(var x, y) }
+func two_elements() i64 {
+    var bs Bar[2] = [Bar(1, 2), Bar(3, 4)]
+    return w(var bs[0], bs[1])
+}
+func same_element() i64 {
+    var bs Bar[2] = [Bar(1, 2), Bar(3, 4)]
+    return w(var bs[1], bs[1])
+}
+func slice_of_written_array() u8 {
+    var arr u8[4] = [1, 1, 1, 1]
+    s u8[] = arr[0..2]
+    return g(var arr, s)
+}
+func slice_of_other_array() u8 {
+    var arr u8[4] = [1, 1, 1, 1]
+    other u8[4] = [2, 2, 2, 2]
+    s u8[] = other[0..2]
+    return g(var arr, s)
+}
+func slice_after_a_branch(c bool) u8 {
+    var arr u8[4] = [1, 1, 1, 1]
+    other u8[4] = [2, 2, 2, 2]
+    var s u8[] = other[0..2]
+    if c { s = arr[1..3] }
+    return g(var arr, s)
+}
+func disjoint_subslices() {
+    var arr u8[4] = [1, 2, 3, 4]
+    h(var arr[0..2], arr[2..4])
+}
+func overlapping_subslices() {
+    var arr u8[4] = [1, 2, 3, 4]
+    h(var arr[0..3], arr[2..4])
+}
+func computed_bound(k usize >= 1 and <= 3) {
+    var arr u8[4] = [1, 2, 3, 4]
+    h(var arr[0..k], arr[k..4])
+}
+func main() i32 {
+    var x = Bar(5, 6)
+    y = Bar(7, 8)
+    t = two_fields() +% two_locals() +% shared_twice() +% unwritten_twice()
+    u = two_params(var x, y) +% two_elements()
+    if t == u and slice_of_other_array() == 0 { return 1 }
+    return 0
+}

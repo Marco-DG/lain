@@ -4,13 +4,18 @@
 # An entry is for a disagreement that is understood, not for one that is inconvenient. When its
 # cause is fixed the disagreement goes away and the gate fails until the entry is removed.
 
-# ── linearity.h's hand-over exception is broader than D-35 ────────────────────────────────────
-# `conflict(res, mov res)`: a shared borrow of res and a move of res in one call. The kernel refuses
-# the borrow (R-READ: res is moved before the call reads its arguments). linearity.h exempts every
-# argument that a `consume` just before the call names, owned parameter or not, so it accepts;
-# borrow.h refuses the program (E008), so the compiler does too. A linearity.h imprecision.
-tests/ownership/borrow_fail.ln kernel-only main                       `conflict(res, mov res)`: the kernel refuses (R-READ), linearity.h's hand-over exemption accepts, borrow.h refuses (E008)
-tests/ownership/two_phase_borrow_fail.ln kernel-only main             the same shape, `f(r, mov r)`; borrow.h refuses (E008)
+# ── R-COARG on a computed index needs W5 ──────────────────────────────────────────────────────
+# `swap2(var a[i], var a[j])` with i = 1 and j = 5 in two `var` slots. borrow.h proves i != j with
+# the octagon. The kernel names an element at a computed index as the whole array, and the judge
+# certificate of i != j that would let it accept (W5) is not built yet.
+tests/ownership/coarg_alias_element_disjoint_pass.ln kernel-only main   W5 not built: borrow.h proves i != j with the octagon, the kernel needs a judge certificate of it
+
+# ── the kernel's reason is a second one, and real ────────────────────────────────────────────
+# `run` passes `slide(a, b)` with a and b both `xs[0..n]`, and slide writes `out` while it reads
+# `src`: both are `restrict`, so that is undefined behaviour (rs1 hole 1: the co-argument check
+# does not follow a slice binding). The compiler refuses the program for its E087 only. With
+# sizes that agree (b = xs[0..n - 1]) it compiles it.
+tests/ownership/dependent_size_negative_fail.ln kernel-only run   R-COARG is right: two slices of xs, one written (rs1 hole 1); the compiler refuses only for E087
 
 # ── a language rule that is not a safety rule ─────────────────────────────────────────────────
 # mw1: a field of a struct moved whole may not be written (`f.id = 3` after `mov f`), as the move

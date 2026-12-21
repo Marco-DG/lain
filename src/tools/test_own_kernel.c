@@ -89,6 +89,15 @@ int main(void) {
     IrType *wty = ir_type_new(&A, IRT_STRUCT); wty->linear = true; wty->n_fields = 1;
     wty->fields = arena_push_many_aligned(&A, IrType *, 1); wty->fields[0] = farr;
     IrFunc *drop_w = fn("drop_w", unit, true); param(drop_w, wty, true, "w");
+    // R-COARG: `wr(var x i32, y i32) { x = y }` writes its first parameter, `rd2(var x, var y)`
+    // writes neither (W3: footprint.h's claims, which the finder copies into the witness)
+    IrType *rptr = ir_type_new(&A, IRT_PTR); rptr->elem = i32; rptr->ptr_mut = true; rptr->borrowed = true;
+    IrType *sptr = ir_type_new(&A, IRT_PTR); sptr->elem = i32; sptr->borrowed = true;
+    IrFunc *wr = fn("wr", unit, false);
+    { IrValue *x = param(wr, rptr, false, "x"), *y = param(wr, sptr, false, "y");
+      ir_store(wr, wr->entry, x, ir_load(wr, wr->entry, y, i32)); ir_set_ret(wr->entry, NULL); ir_finalize_cfg(wr); }
+    IrFunc *rd2 = fn("rd2", unit, false);
+    { param(rd2, rptr, false, "x"); param(rd2, rptr, false, "y"); ir_set_ret(rd2->entry, NULL); ir_finalize_cfg(rd2); }
 
     printf("── rules that must fire ──\n");
     { IrFunc *f = fn("dropped_result", unit, false); IrBlock *e = f->entry;          // dr1
@@ -174,6 +183,28 @@ int main(void) {
       call(f, e, drop_w, ir_struct_new(f, e, wty, &p, 1), NULL); ir_set_ret(e, NULL);
       ok_expect("a borrowed array copied into an owned struct: R-BORROW", f, "R-BORROW"); }
 
+    { IrFunc *f = fn("coarg_same", unit, false); IrBlock *e = f->entry;
+      IrValue *a = ir_alloca(f, e, i32); ir_store(f, e, a, ir_const_int(f, e, 1, i32));
+      call(f, e, wr, a, a); ir_set_ret(e, NULL);
+      ok_expect("one slot to a written and a read parameter: R-COARG", f, "R-COARG"); }
+    { IrFunc *f = fn("coarg_param_twice", unit, false); IrBlock *e = f->entry;
+      IrValue *p = param(f, rptr, false, "p");
+      call(f, e, wr, p, p); ir_set_ret(e, NULL);
+      ok_expect("one parameter to both: R-COARG", f, "R-COARG"); }
+    { IrFunc *f = fn("coarg_through_slot", unit, false); IrBlock *e = f->entry;
+      IrValue *a = ir_alloca(f, e, i32); ir_store(f, e, a, ir_const_int(f, e, 1, i32));
+      IrValue *r = ir_alloca(f, e, rptr); ir_store(f, e, r, a);              // `var r = var a`
+      call(f, e, wr, ir_load(f, e, r, rptr), a); ir_set_ret(e, NULL);
+      ok_expect("a reference binding of the slot beside it: R-COARG", f, "R-COARG"); }
+    { IrFunc *f = fn("coarg_after_join", unit, false); IrBlock *e = f->entry;
+      IrValue *c = param(f, boolt, false, "c");
+      IrValue *a = ir_alloca(f, e, i32), *b = ir_alloca(f, e, i32), *r = ir_alloca(f, e, rptr);
+      ir_store(f, e, a, ir_const_int(f, e, 1, i32)); ir_store(f, e, b, ir_const_int(f, e, 2, i32));
+      ir_store(f, e, r, b);
+      IrBlock *t = ir_new_block(f), *j = ir_new_block(f);
+      ir_set_br_cond(e, c, t, j); ir_store(f, t, r, a); ir_set_br(t, j);    // r is a or b
+      call(f, j, wr, a, ir_load(f, j, r, rptr)); ir_set_ret(j, NULL);
+      ok_expect("a reference that may be either slot after a join: R-COARG", f, "R-COARG"); }
     printf("── correct functions that must pass ──\n");
     { IrFunc *f = fn("array_into_struct", unit, false); IrBlock *e = f->entry;
       IrValue *a = ir_alloca_array(f, e, arr);
@@ -181,6 +212,20 @@ int main(void) {
           ir_store(f, e, ir_elem_ptr(f, e, a, ir_const_int(f, e, k, i32), optr), call(f, e, acquire, NULL, NULL));
       call(f, e, drop_w, ir_struct_new(f, e, wty, &a, 1), NULL); ir_set_ret(e, NULL);
       ok_expect("an array moved into a struct by its address", f, NULL); }
+    { IrFunc *f = fn("coarg_two_slots", unit, false); IrBlock *e = f->entry;
+      IrValue *a = ir_alloca(f, e, i32), *b = ir_alloca(f, e, i32), *r = ir_alloca(f, e, rptr);
+      ir_store(f, e, a, ir_const_int(f, e, 1, i32)); ir_store(f, e, b, ir_const_int(f, e, 2, i32));
+      ir_store(f, e, r, b);
+      call(f, e, wr, a, ir_load(f, e, r, rptr)); ir_set_ret(e, NULL);
+      ok_expect("two slots, one through a reference binding", f, NULL); }
+    { IrFunc *f = fn("coarg_unwritten", unit, false); IrBlock *e = f->entry;
+      IrValue *a = ir_alloca(f, e, i32); ir_store(f, e, a, ir_const_int(f, e, 1, i32));
+      call(f, e, rd2, a, a); ir_set_ret(e, NULL);
+      ok_expect("one slot to two parameters the callee never writes", f, NULL); }
+    { IrFunc *f = fn("coarg_two_params", unit, false); IrBlock *e = f->entry;
+      IrValue *p = param(f, rptr, false, "p"), *q = param(f, sptr, false, "q");
+      call(f, e, wr, p, q); ir_set_ret(e, NULL);
+      ok_expect("two parameters, each to one", f, NULL); }
     { IrFunc *f = fn("acquire_release", unit, false); IrBlock *e = f->entry;
       call(f, e, release, call(f, e, acquire, NULL, NULL), NULL); ir_set_ret(e, NULL);
       ok_expect("acquire, then release", f, NULL); }
@@ -243,6 +288,34 @@ int main(void) {
           K.budget = 3;
           check("a spent work budget refuses", !own_kernel_check(&K, &w, why, sizeof why) && strstr(why, "budget"));
       }
+    // W2: r is stored on both paths, with the same place, so at j it is a. (Two different places
+    // would join to "not known", which overlaps d too: the lattice has one root per reference.)
+    { IrFunc *f = fn("witnessed_w2", unit, false); IrBlock *e = f->entry;
+      IrValue *c = param(f, boolt, false, "c");
+      IrValue *a = ir_alloca(f, e, i32), *b = ir_alloca(f, e, i32), *d = ir_alloca(f, e, i32), *r = ir_alloca(f, e, rptr);
+      ir_store(f, e, a, ir_const_int(f, e, 1, i32)); ir_store(f, e, b, ir_const_int(f, e, 2, i32));
+      ir_store(f, e, d, ir_const_int(f, e, 3, i32)); ir_store(f, e, r, a);
+      IrBlock *t = ir_new_block(f), *j = ir_new_block(f);
+      ir_set_br_cond(e, c, t, j); ir_store(f, t, r, a); ir_set_br(t, j);
+      call(f, j, wr, d, ir_load(f, j, r, rptr)); ir_set_ret(j, NULL); ir_finalize_cfg(f);
+      (void)b;
+      JMem m = jmem_over(R, REGION); OkK K; OkWitness w; char why[400];
+      bool built = ok_setup(&K, f, mod_head, &m, 1000000) && own_find(&K, &w);
+      check("W2: the least witness is accepted", built && own_kernel_check(&K, &w, why, sizeof why));
+      int tried = 0, refused = 0;
+      for (int32_t bb = 0; built && bb < w.nb; bb++)
+          for (int32_t i = 0; i < w.nleaf; i++) {
+              OkP keep = w.pin[bb][i];
+              if (keep.t == OKT_BOT) continue;
+              w.pin[bb][i] = OK_PBOT; tried++;
+              refused += !own_kernel_check(&K, &w, why, sizeof why);
+              w.pin[bb][i] = keep;
+          }
+      printf("    %d provenance narrowings, %d refused\n", tried, refused);
+      check("W2: every provenance narrowed to nothing is refused", tried > 0 && refused == tried);
+      if (built) { OkP keep = w.pin[j->id][3]; w.pin[j->id][3] = OK_PTOP;
+                   check("W2: r not known at j makes the call R-COARG", !own_kernel_check(&K, &w, why, sizeof why) && strstr(why, "R-COARG"));
+                   w.pin[j->id][3] = keep; } }
       JMem tiny = jmem_over(R, 64); OkK K2;
       check("a region too small to lay out refuses", !ok_setup(&K2, f, mod_head, &tiny, 1000000)); }
 

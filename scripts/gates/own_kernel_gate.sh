@@ -13,9 +13,10 @@
 #   2. PROBES. own_kernel_probes/*.ln are programs the kernel must decide a given way whatever
 #      linearity.h says (`// KERNEL: <fn> refuses <RULE>` or `// KERNEL: <fn> accepts`): the rs1
 #      holes linearity.h accepts, dr1, and correct programs it refuses.
-#   3. WITNESSES. On tests/ownership, every single-bit clear of an accepted function's witness (up to
-#      200 per function) must be refused: the least witness has no bit to spare, and a kernel that
-#      accepts a weakened one has stopped checking something.
+#   3. WITNESSES. On tests/ownership and tests/borrow, every one-step weakening of an accepted
+#      function's witness (a state's bit cleared, a reference's provenance narrowed; up to 200 per
+#      function) must be refused: the least witness has nothing to spare, and a kernel that accepts
+#      a weakened one has stopped checking something.
 #   4. THE FLAG. `lain --own-kernel=shadow` must print the driver's lines, on the probes and on
 #      tests/{ownership,borrow,generics,match,memory}: the gate's fast path is the compiler's path.
 #
@@ -102,10 +103,10 @@ echo "own_kernel_gate probes: $np files, $pbad failures"
 
 # ── 3. the witnesses ─────────────────────────────────────────────────────────────────────────
 : > "$T/mut"
-for f in tests/ownership/*.ln; do "$T/okd" "$f" --mutate 2> /dev/null >> "$T/mut"; done
+for f in tests/ownership/*.ln tests/borrow/*.ln; do "$T/okd" "$f" --mutate 2> /dev/null >> "$T/mut"; done
 read -r nf tried refused <<< "$(awk '/^MUTATE /{n++; t+=$4; r+=$6} END {print n+0, t+0, r+0}' "$T/mut")"
 awk '/^MUTATE / && $4 != $6 {print "  ★ a weakened witness accepted: " $0}' "$T/mut"
-echo "own_kernel_gate witnesses: $nf functions, $tried single-bit clears, $refused refused"
+echo "own_kernel_gate witnesses: $nf functions, $tried one-step weakenings, $refused refused"
 [ "$tried" -gt 1000 ] && [ "$tried" -eq "$refused" ] || fail=1
 
 # ── 4. the flag ──────────────────────────────────────────────────────────────────────────────

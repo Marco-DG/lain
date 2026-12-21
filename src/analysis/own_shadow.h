@@ -5,15 +5,16 @@
 // local/internal/design/ownership_certificates.md, step M1).
 //
 // For each function with a body, two verdicts:
-//   - linearity.h's: its findings (E001 E002 E003 E016 E020 E021 E140), as the report prints them;
+//   - the analyses': linearity.h's findings (E001 E002 E003 E016 E020 E021 E140) and borrow.h's;
 //   - the kernel's, on the witness own_finder.h writes (the least one in the kernel's lattice, so a
 //     refusal means that no witness exists, not that the finder missed one).
 // They are compared, and every function where they differ gets one line on stderr:
-//   own-kernel: kernel-only <fn> Ln <n>: <rule>: <what>   the kernel refuses, linearity.h accepts:
-//                                                         a hole in linearity.h, or a kernel rule
+//   own-kernel: kernel-only <fn> Ln <n>: <rule>: <what>   the kernel refuses, both analyses accept:
+//                                                         a hole in them, or a kernel rule
 //                                                         stricter than the spec
-//   own-kernel: analysis-only <fn> Ln <n>: <codes>        linearity.h refuses, the kernel accepts: a
-//                                                         gap in the kernel, or a linearity.h rule
+//   own-kernel: analysis-only <fn> Ln <n>: <codes>        an analysis refuses for a reason the
+//                                                         kernel covers, and the kernel accepts: a
+//                                                         gap in the kernel, or an analysis rule
 //                                                         that is not about safety
 //   own-kernel: incomplete <fn>: <why>                    the kernel could not decide (its region,
 //                                                         its work budget, an IR form it refuses
@@ -21,12 +22,22 @@
 // then one line of counts. scripts/gates/own_kernel_gate.sh fails on any line that its exceptions
 // file does not name and explain. With `all` (the driver's --all), the functions where the two
 // agree get a line too (`both-accept`, `both-refuse` with the kernel's rule), so a probe can pin
-// the kernel's verdict whatever linearity.h says.
+// the kernel's verdict whatever the analyses say. The classes are over what the kernel covers:
+// `both-accept` is a function the kernel accepts and no covered finding refuses, so it may still
+// be refused for something else (a live-region E004, an overflow).
 //
 // It runs after the report, on refused programs too: a hole matters exactly where linearity.h
-// accepts, and a kernel gap where it refuses. linearity.h runs again here, per function, because
+// accepts, and a kernel gap where it refuses. The analyses run again here, per function, because
 // the report sums every analysis's findings into one count.
+//
+// The kernel checks linearity and, since ob1, co-arguments (R-COARG). So a function either analysis
+// refuses, for any reason, is not `kernel-only`; but `analysis-only` counts only the findings the
+// kernel is meant to make: linearity.h's, and borrow.h's co-argument codes E008 and E139. Its E004
+// (shared by co-arguments and live regions), E009 and E010 wait for the rules that cover them.
+// borrow.h runs here without the range analysis, so it may see two elements `a[i]`, `a[j]` as one
+// where the report, with it, does not.
 #include "linearity.h"
+#include "borrow.h"
 #include "own_finder.h"
 #include <stdlib.h>
 
@@ -52,6 +63,21 @@ static int own_shadow_func(IrFunc *f, IrFunc *mod, void *buf, size_t cap, char *
     }
     bool lin_refuses = L && L->nfinds > 0;
     if (L) lin_free(L);
+    Borrow *B = borrow_analyze_mod(f, mod);
+    bool bor_any = false, bor_coarg = false;
+    for (int i = 0; B && i < B->nfinds; i++) {
+        int c = B->finds[i].code;
+        const char *s = c == 87 ? "E139" : c == 8 ? "E008" : c == 9 ? "E009" : c == 10 ? "E010" : "E004";
+        bor_any = true;
+        if (c == 87 || c == 8) {
+            bor_coarg = true;
+            if (!*line) *line = B->finds[i].line;
+            if (!strstr(codes, s) && nl < (int)sizeof codes - 8)
+                nl += snprintf(codes + nl, sizeof codes - (size_t)nl, "%s%s", nl ? " " : "", s);
+        }
+    }
+    borrow_free(B);
+    bool an_refuses = lin_refuses || bor_any, an_owed = lin_refuses || bor_coarg;
     JMem jm = jmem_over(buf, cap);
     OkK K; OkWitness w;
     if (!ok_setup(&K, f, mod, &jm, OWN_SHADOW_BUDGET)) {
@@ -67,14 +93,14 @@ static int own_shadow_func(IrFunc *f, IrFunc *mod, void *buf, size_t cap, char *
     if (!ok && (strncmp(kwhy, "MEMORY", 6) == 0 || strstr(kwhy, "work budget"))) {
         snprintf(why, whycap, "%s", kwhy); return 4;
     }
-    if (ok && !lin_refuses) return 0;
+    if (ok && !an_owed) return 0;
     if (!ok) {
         const char *ln = strstr(kwhy, ", line ");
         if (ln) *line = (isize)strtoll(ln + 7, NULL, 10);
         snprintf(why, whycap, "%s", kwhy);
-        return lin_refuses ? 1 : 2;
+        return an_refuses ? 1 : 2;
     }
-    snprintf(why, whycap, "linearity.h reports %s", codes); return 3;
+    snprintf(why, whycap, "the analyses report %s", codes); return 3;
 }
 
 static OwnShadowCounts own_shadow_module(IrFunc *mod, bool all) {
@@ -106,7 +132,7 @@ static OwnShadowCounts own_shadow_module(IrFunc *mod, bool all) {
     lin_mod = saved;
     free(buf);
     fprintf(stderr, "own-kernel: %d function%s: %d both accept, %d both refuse, %d only the kernel refuses, "
-            "%d only linearity.h refuses, %d not decided\n", n.fns, n.fns == 1 ? "" : "s", n.both_ok, n.both_refuse,
+            "%d only the analyses refuse, %d not decided\n", n.fns, n.fns == 1 ? "" : "s", n.both_ok, n.both_refuse,
             n.kernel_only, n.analysis_only, n.incomplete);
     return n;
 }

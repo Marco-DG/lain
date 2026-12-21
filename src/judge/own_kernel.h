@@ -1,25 +1,28 @@
 #ifndef LAIN_JUDGE_OWN_KERNEL_H
 #define LAIN_JUDGE_OWN_KERNEL_H
-// own_kernel.h — the OWNERSHIP KERNEL, linearity part (ok1; the design and its measurements are
-// local/internal/design/ownership_certificates.md). TRUSTED, and kept small: it is to the ownership
-// analyses what kernel.h is to the proof search. Today it runs only in `--own-kernel=shadow`
-// (analysis/own_shadow.h), where its verdict is compared with linearity.h's and changes nothing. It decides whether a WITNESS (the
-// state of every tracked place at every block's entry) is an inductive invariant of a function
-// under the rules below, and whether that invariant implies the function's ownership obligations.
+// own_kernel.h — the OWNERSHIP KERNEL: linearity (ok1) and co-argument borrows (ob1). The design
+// and its measurements are local/internal/design/ownership_certificates.md. TRUSTED, and kept
+// small: it is to the ownership analyses what kernel.h is to the proof search. Today it runs only
+// in `--own-kernel=shadow` (analysis/own_shadow.h), where its verdict is compared with
+// linearity.h's and borrow.h's and changes nothing. It decides whether a WITNESS (the state of
+// every tracked place at every block's entry, W1, and what every reference held in one may point
+// into, W2, given every function's write claim, W3) is an inductive invariant of a function under
+// the rules below, and whether that invariant implies the function's ownership obligations.
 // It searches nothing: one pass over each block, in block-list order. The witness comes from the
 // untrusted side (own_finder.h computes the least one; an analysis may write its own).
 //
-// THE STATE (spec 11.2, "Linear states"): per LEAF of each tracked ROOT, the SET of states the leaf
-// may be in: U (Uninit), L (Unconsumed: holds a value), M (Consumed). A set, so a join is a union
-// and a check asks "may it be M?" A leaf that is a SUM of at most OK_VARIANTS variants also says
-// WHICH variants it may hold while L (one bit each): a tag test narrows them on each edge, so the
-// arm of a variant that owns nothing holds no resource, and the impossible fall-through of an
-// exhaustive match is left with no state at all, which marks it unreachable. A ROOT is an alloca, an owned parameter, or an OWNER value (a
-// linear value that came into being here: a call's result, an aggregate built here, a payload
-// taken out of an owned sum, a load a `mov` turned into the moved value). A root's leaves are its
-// type's scalar positions: every field at every depth, every element of an array of at most
-// OK_MAX_LEAVES leaves; a longer array is ONE leaf, updated weakly. A place a projection cannot
-// name exactly (a computed index, a cast) is its enclosing range, updated weakly: S ∪ {new}.
+// THE STATE (spec 11.2, "Linear states"): per LEAF of each tracked ROOT, the SET of states the
+// leaf may be in: U (Uninit), L (Unconsumed: holds a value), M (Consumed). A set, so a join is a
+// union and a check asks "may it be M?" A leaf that is a SUM of at most OK_VARIANTS variants also
+// says WHICH variants it may hold while L (one bit each): a tag test narrows them on each edge, so
+// the arm of a variant that owns nothing holds no resource, and the impossible fall-through of an
+// exhaustive match is left with no state at all, which marks it unreachable. A ROOT is an alloca,
+// an owned parameter, or an OWNER value (a linear value that came into being here: a call's
+// result, an aggregate built here, a payload taken out of an owned sum, a load a `mov` turned into
+// the moved value). A root's leaves are its type's scalar positions: every field at every depth,
+// every element of an array of at most OK_MAX_LEAVES leaves; a longer array is ONE leaf, updated
+// weakly. A place a projection cannot name exactly (a computed index, a cast) is its enclosing
+// range, updated weakly: S ∪ {new}.
 //
 // THE RULES, each tied to its clause (the refusal names it):
 //   R-READ      11.3 E001  a place read, borrowed or compared may not be M at any leaf under it
@@ -41,8 +44,16 @@
 //                          field that is itself a linear aggregate stays owned by its binding
 //   R-CALL      a linear argument goes only to a call whose parameters the kernel can see
 //   R-ESCAPE    a linear value handed over must have a known owner (a root, or a place it was loaded from)
-// WHAT IT BELIEVES: the IR (lowering), its types' `linear`/`owns` flags and parameter modes, and
-// an extern's declared parameter modes. Uninitialised reads (E005) are definite initialisation's
+//   R-COARG     11.3 E004  two reference arguments of one call may not reach overlapping storage when
+//                          the callee's write claim (W3) writes through either: both are `restrict`
+//
+// PROVENANCE (W2, ob1): per leaf that holds a reference (a borrowed pointer that is not raw, or a
+// slice), the leaves of one root it may point into, a borrowed parameter, static storage, nothing
+// yet, or "not known" (which overlaps everything). Two different roots join to "not known".
+// WHAT IT BELIEVES: the IR (lowering), its types' `linear`/`owns`/`borrowed` flags and parameter
+// modes, an extern's declared parameter modes, and the W3 write claims, which footprint.h computes
+// and R-FOOT is to check (until it lands, R-COARG is as sound as footprint.h's claims). Two
+// parameters are disjoint where either is written: every caller is checked by R-COARG. Uninitialised reads (E005) are definite initialisation's
 // rule over the same state, not checked here yet.
 //
 // Its memory is the caller's region (mem.h): running out refuses. Its work is counted against a
@@ -58,7 +69,14 @@ enum { OK_U = 1, OK_L = 2, OK_M = 4, OK_VSHIFT = 3, OK_VARIANTS = 29 };
 #define OK_ROOT_CAP  4096          // a root with more leaves is one leaf
 #define OK_DEPTH       24
 
-typedef struct { const IrType *ty; uint8_t res, owned; OkS lfull; } OkLeaf;   // lfull: L and every variant
+typedef struct { const IrType *ty; uint8_t res, owned, ref; OkS lfull; } OkLeaf;   // lfull: L and every variant
+// PROVENANCE (R-COARG, ob1): what a REFERENCE (a borrowed pointer that is not raw, or a slice) may
+// point into. t >= 0: leaves lo .. lo+n-1 of this function's root t. Otherwise one of the targets
+// below; a borrowed parameter k is OKT_PARAM0 - k. A raw pointer is not a reference: the spec lets
+// it alias anything (11, unsafe), and nothing is promised about it.
+typedef struct { int32_t t, lo, n; } OkP;
+enum { OKT_TOP = -1, OKT_BOT = -2, OKT_STATIC = -3, OKT_PARAM0 = -4 };
+static const OkP OK_PTOP = { OKT_TOP, 0, 0 }, OK_PBOT = { OKT_BOT, 0, 0 };
 enum { OKR_NONE, OKR_PLACE, OKR_OWNER };
 typedef struct { int32_t first, n; uint8_t kind, linear, hasres; const IrType *ty; } OkRoot;
 enum { OKP_FOREIGN, OKP_LOCAL };
@@ -72,6 +90,12 @@ typedef struct {
     OkPlace *pl; uint8_t *pl_done;
     uint64_t work, budget;
     bool check, failed; char *why; size_t whycap;
+    OkP *vp; int32_t *vp_blk, *parx; int32_t cur;   // a load's provenance, and the block that made it
+    // W3, the WRITE CLAIMS: bit k of wc_w[i] says function wc_fn[i] may write through its parameter
+    // k. R-COARG reads them; R-FOOT (not yet: the claims come from footprint.h, untrusted, until
+    // it lands) is the rule that checks each against its function's body. A callee with no claim,
+    // or a parameter past bit 63, is taken as written unless its type is a shared `*T`.
+    const IrFunc *const *wc_fn; const uint64_t *wc_w; int32_t wc_n;
 } OkK;
 
 static void ok_fail(OkK *K, const IrInstr *at, isize line, const char *rule, const char *what, int32_t v) {
@@ -118,6 +142,12 @@ static bool ok_res(const IrType *t, int d) {
 }
 static bool ok_lin(const IrType *t) { return t && (t->linear || ok_res(t, 0)); }
 static bool ok_agg(const IrType *t) { return t && t->kind == IRT_STRUCT && t->n_fields > 0 && t->fields; }
+static bool ok_isref(const IrType *t) {
+    return t && ((t->kind == IRT_PTR && t->borrowed && !t->is_raw) || t->kind == IRT_SLICE);
+}
+// A PARAMETER that is a reference: also an array not taken by `mov`, which is passed by address (an
+// array field, by contrast, is the storage itself)
+static bool ok_isrefparam(const IrType *t) { return ok_isref(t) || (t && t->kind == IRT_ARRAY); }
 static int64_t ok_count(const IrType *t, int d) {
     if (!t || d > OK_DEPTH) return 1;
     if (ok_agg(t)) {
@@ -142,7 +172,7 @@ static void ok_lay(OkK *K, const IrType *t, int d, uint8_t owned, int32_t *at) {
         return;
     }
     OkLeaf *l = &K->leaf[(*at)++];
-    l->ty = t; l->res = (uint8_t)ok_res(t, d); l->owned = owned; l->lfull = OK_L;
+    l->ty = t; l->res = (uint8_t)ok_res(t, d); l->owned = owned; l->lfull = OK_L; l->ref = (uint8_t)ok_isref(t);
     if (t && t->kind == IRT_SUM && t->fields && t->n_fields > 0 && t->n_fields <= OK_VARIANTS)
         l->lfull |= (((OkS)1 << t->n_fields) - 1) << OK_VSHIFT;
 }
@@ -165,7 +195,7 @@ static bool ok_root(OkK *K, int32_t v, const IrType *t, uint8_t kind, bool owned
     }
     OkLeaf *nl = K->leaf;
     int32_t at = K->nleaf;
-    if (whole) { nl[at].ty = t; nl[at].res = (uint8_t)ok_res(t, 0); nl[at].owned = owned; nl[at].lfull = OK_L; at++; }
+    if (whole) { nl[at].ty = t; nl[at].res = (uint8_t)ok_res(t, 0); nl[at].owned = owned; nl[at].lfull = OK_L; nl[at].ref = 0; at++; }
     else if (destruct && ok_agg(t)) {
         for (int i = 0; i < t->n_fields; i++) {
             const IrType *ft = t->fields[i];
@@ -259,14 +289,122 @@ static void ok_use(OkK *K, OkS *st, IrValue *v, const IrInstr *at) {
     if (ok_vsrc(K, v, &p, 0) == OKV_VIEW) ok_read(K, st, &p, at);
 }
 // A root (re)defined: R-SCOPE, then every leaf takes `s`.
-static void ok_define(OkK *K, OkS *st, int32_t v, bool live, const IrInstr *at) {
+static void ok_define(OkK *K, OkS *st, OkP *pv, int32_t v, bool live, const IrInstr *at) {
     const OkRoot *r = &K->root[v];
     if (!ok_work(K, (uint64_t)r->n)) return;
     for (int32_t i = r->first; i < r->first + r->n; i++) {
+        pv[i] = live ? OK_PTOP : OK_PBOT;          // a slot starts empty; a value made here, unknown
         if (K->leaf[i].owned && ok_lres(K, i, st[i]))
             ok_fail(K, at, 0, "R-SCOPE (11.3 E003)", "a resource is lost when its root is entered again", v);
         st[i] = live ? K->leaf[i].lfull : (OkS)OK_U;
     }
+}
+// ── provenance: the lattice, and what a value points into ────────────────────────────────────────
+static OkP ok_pjoin(OkP a, OkP b) {
+    if (a.t == OKT_BOT) return b;
+    if (b.t == OKT_BOT) return a;
+    if (a.t != b.t || a.t == OKT_TOP) return OK_PTOP;
+    if (a.t < 0) return a;                                   // the same parameter, or static storage
+    int32_t lo = a.lo < b.lo ? a.lo : b.lo, hi = a.lo + a.n > b.lo + b.n ? a.lo + a.n : b.lo + b.n;
+    OkP r = { a.t, lo, hi - lo };
+    return r;
+}
+static bool ok_pin(OkP a, OkP b) {                           // a is contained in b
+    if (a.t == OKT_BOT || b.t == OKT_TOP) return true;
+    if (a.t != b.t) return false;
+    return a.t < 0 || (a.lo >= b.lo && a.lo + a.n <= b.lo + b.n);
+}
+static bool ok_poverlap(OkP a, OkP b) {
+    if (a.t == OKT_BOT || b.t == OKT_BOT || a.t == OKT_STATIC || b.t == OKT_STATIC) return false;
+    if (a.t == OKT_TOP || b.t == OKT_TOP) return true;
+    if (a.t != b.t) return false;                            // two roots, two parameters, a root and a parameter
+    return a.t < 0 || (a.lo < b.lo + b.n && b.lo < a.lo + a.n);
+}
+// A constant index or length: an IR constant, or a sum or difference of two (`a[0..4]` lowers its
+// length as `4 - 0`). Only small non-negative values, so nothing here can overflow.
+static bool ok_cval(const OkK *K, IrValue *v, int64_t *out, int d) {
+    if (!v || v->id < 0 || v->id >= K->nv || d > 8) return false;
+    IrInstr *x = K->def[v->id];
+    int64_t a, b;
+    if (!x) return false;
+    if (x->op == IR_CONST) { *out = x->aux.imm; return *out >= 0 && *out <= ((int64_t)1 << 40); }
+    if ((x->op != IR_ADD && x->op != IR_SUB) || x->n_operands != 2) return false;
+    if (!ok_cval(K, x->operands[0], &a, d + 1) || !ok_cval(K, x->operands[1], &b, d + 1)) return false;
+    *out = x->op == IR_ADD ? a + b : a - b;
+    return *out >= 0;
+}
+// What value v points into, at this point of the block being replayed. A place of this function
+// is its leaves; a parameter that is a reference is that parameter; a load of a reference from a
+// leaf is what the state said the leaf held when the load ran (in another block: not known); a
+// slice `a[lo..hi]` of a local array is its elements lo .. hi-1 when both bounds are constants,
+// else the whole array. Anything else is not known (OKT_TOP), which overlaps everything.
+static OkP ok_vprov(OkK *K, IrValue *v, int d) {
+    if (!v || v->id < 0 || v->id >= K->nv || d > 16) return OK_PTOP;
+    OkPlace p = ok_place(K, v, 0);
+    if (p.k == OKP_LOCAL) { OkP r = { p.root, p.lo, p.n }; return r; }
+    IrInstr *x = K->def[v->id];
+    if (!x) {
+        if (K->parx[v->id] > 0 && ok_isrefparam(v->type)) { OkP r = { OKT_PARAM0 - (K->parx[v->id] - 1), 0, 0 }; return r; }
+        return OK_PTOP;
+    }
+    switch (x->op) {
+        case IR_LOAD: return K->vp_blk[v->id] == K->cur ? K->vp[v->id] : OK_PTOP;
+        case IR_CAST: case IR_FIELD_PTR: case IR_ELEM_PTR: case IR_SLICE_DATA: case IR_SUBSLICE:
+            return x->n_operands >= 1 ? ok_vprov(K, x->operands[0], d + 1) : OK_PTOP;
+        case IR_MAKE_SLICE: {
+            IrValue *data = x->n_operands >= 1 ? x->operands[0] : NULL;
+            IrInstr *dd = (data && data->id >= 0 && data->id < K->nv) ? K->def[data->id] : NULL;
+            if (!dd || dd->op != IR_ELEM_PTR || dd->n_operands < 2) return ok_vprov(K, data, d + 1);
+            OkP whole = ok_vprov(K, dd->operands[0], d + 1);
+            OkPlace bp = ok_place(K, dd->operands[0], 0);
+            const IrType *t = bp.ty;
+            int64_t lo, len;
+            if (whole.t < 0 || bp.k != OKP_LOCAL || bp.weak || !t || t->kind != IRT_ARRAY || ok_summary(t)
+                || x->n_operands < 2 || !ok_cval(K, dd->operands[1], &lo, 0) || !ok_cval(K, x->operands[1], &len, 0)
+                || lo + len > t->array_len)
+                return whole;
+            int64_t e = (int64_t)ok_count(t->elem, 1);
+            if (e * t->array_len != bp.n) return whole;          // not one leaf group per element
+            OkP r = { bp.root, bp.lo + (int32_t)(lo * e), (int32_t)(len * e) };
+            return r;
+        }
+        case IR_STR_CONST: { OkP r = { OKT_STATIC, 0, 0 }; return r; }
+        case IR_CONST: return OK_PBOT;
+        default: return OK_PTOP;
+    }
+}
+// R-COARG (11.3 E004 E139): two reference arguments of one call that may point into the same
+// storage, where the callee may write through either. The C passes both `restrict`, and a write
+// through one is then undefined for a read through the other (LANGUAGE 4.4: `f(var a[i], var a[i])`
+// is legal when f writes neither). Whether the callee writes through parameter k is its write
+// claim (W3); without one, anything but a shared `*T` is taken as written.
+static bool ok_writes(OkK *K, const IrFunc *g, int k, const IrType *pt) {
+    if (k < 64)
+        for (int32_t i = 0; i < K->wc_n; i++)
+            if (ok_work(K, 1) && K->wc_fn[i] == g) return (K->wc_w[i] >> k) & 1u;
+    return !(pt->kind == IRT_PTR && !pt->ptr_mut);
+}
+static void ok_coarg(OkK *K, const IrInstr *x, const IrFunc *g) {
+    enum { NA = 16 };
+    OkP pr[NA]; bool mu[NA]; int32_t ids[NA]; int n = 0;
+    const IrParam *pp = g->params;
+    int k0 = x->aux.callee ? 0 : 1;
+    for (int k = k0; k < x->n_operands && pp; k++, pp = pp->next) {
+        const IrType *pt = pp->value ? pp->value->type : NULL;
+        if (!pp->value || pp->value->owns || !ok_isrefparam(pt)) continue;
+        if (n == NA) { ok_fail(K, x, 0, "R-COARG", "more reference arguments than the kernel compares", -1); return; }
+        pr[n] = ok_vprov(K, x->operands[k], 0);
+        mu[n] = ok_writes(K, g, k - k0, pt);
+        ids[n] = x->operands[k] ? x->operands[k]->id : -1;
+        n++;
+    }
+    if (!ok_work(K, (uint64_t)(n * n))) return;
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++)
+            if ((mu[i] || mu[j]) && ok_poverlap(pr[i], pr[j])) {
+                ok_fail(K, x, 0, "R-COARG (11.3 E004)", "two arguments may reach the same storage, and the callee may write through one", ids[j]);
+                return;
+            }
 }
 // The type operand k of an aggregate constructor fills: a struct's field, a variant's payload field,
 // an array's element.
@@ -288,12 +426,21 @@ static const IrFunc *ok_callee(OkK *K, const IrInstr *c) {
         if (ok_work(K, 1) && g->name && g->name->length == n->length && memcmp(g->name->name, n->name, (size_t)n->length) == 0) return g;
     return NULL;
 }
-static void ok_block(OkK *K, const IrBlock *b, OkS *st) {
+static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
     IrValue *hand[16]; int nh = 0;                 // the places the CONSUMEs before a call hand over
     IrValue *proj[16]; int npj = 0;                // the owned sums this block has taken a payload from
+    K->cur = b->id;
     for (const IrInstr *x = b->instrs; x && !(K->failed && K->check); x = x->next) {
         if (x->ghost) continue;                    // never emitted (ir/ghost.h)
         IrValue *o0 = x->n_operands >= 1 ? x->operands[0] : NULL;
+        if (x->op == IR_LOAD && x->result && x->result->id >= 0 && x->result->id < K->nv && ok_isref(x->result->type)) {
+            OkPlace lp = ok_place(K, o0, 0);       // what the loaded reference points into, now
+            OkP got = OK_PBOT; bool any = false;
+            if (lp.k == OKP_LOCAL && ok_work(K, (uint64_t)lp.n))
+                for (int32_t i = lp.lo; i < lp.lo + lp.n; i++) if (K->leaf[i].ref) { got = ok_pjoin(got, pv[i]); any = true; }
+            K->vp[x->result->id] = any ? got : OK_PTOP;
+            K->vp_blk[x->result->id] = K->cur;
+        }
         switch (x->op) {
             case IR_FIELD_PTR: case IR_ELEM_PTR:   // forming a sub-place's address is not a use (D-31)
                 for (int k = 1; k < x->n_operands; k++) ok_use(K, st, x->operands[k], x);
@@ -309,10 +456,12 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st) {
                     break;
                 }
                 if (!ok_work(K, (uint64_t)p.n)) break;
+                OkP sp = p.n == 1 ? ok_vprov(K, val, 0) : OK_PTOP;   // a whole aggregate: not followed
                 for (int32_t i = p.lo; i < p.lo + p.n; i++) {
                     if (K->leaf[i].owned && ok_lres(K, i, st[i]))
                         ok_fail(K, x, 0, "R-OVERWRITE (11.8 E021)", "a store over a resource that may still be held", p.root);
                     st[i] = p.weak ? (st[i] | K->leaf[i].lfull) : K->leaf[i].lfull;
+                    if (K->leaf[i].ref) pv[i] = p.weak ? ok_pjoin(pv[i], sp) : sp;
                 }
                 break;
             }
@@ -325,6 +474,7 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st) {
             case IR_CALL: {
                 const IrFunc *g = ok_callee(K, x);
                 const IrParam *pp = g ? g->params : NULL;
+                if (g) ok_coarg(K, x, g);
                 for (int k = x->aux.callee ? 0 : 1; k < x->n_operands; k++) {
                     IrValue *a = x->operands[k];
                     bool owned = pp && pp->value && pp->value->owns, handed = false;
@@ -377,7 +527,7 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st) {
         if (x->op != IR_CONSUME && x->op != IR_CONST && x->op != IR_FIELD_PTR && x->op != IR_ELEM_PTR &&
             x->op != IR_LOAD && x->op != IR_CAST && x->op != IR_CALL) nh = 0;
         if (x->result && x->result->id >= 0 && x->result->id < K->nv && K->root[x->result->id].kind)
-            ok_define(K, st, x->result->id, x->op != IR_ALLOCA, x);
+            ok_define(K, st, pv, x->result->id, x->op != IR_ALLOCA, x);
     }
     if (b->term.kind == IR_TERM_BR_COND && !(K->failed && K->check)) ok_use(K, st, b->term.cond, NULL);
     if (b->term.kind != IR_TERM_RET || (K->failed && K->check)) return;
@@ -414,7 +564,12 @@ static bool ok_setup(OkK *K, const IrFunc *f, const IrFunc *mod, JMem *m, uint64
     K->nv = f->next_value_id > 0 ? f->next_value_id : 1; K->nb = f->next_block_id;
     K->def = JMEM_NEW(m, IrInstr *, K->nv); K->root = JMEM_NEW(m, OkRoot, K->nv);
     K->pl = JMEM_NEW(m, OkPlace, K->nv); K->pl_done = JMEM_NEW(m, uint8_t, K->nv);
-    if (!K->def || !K->root || !K->pl || !K->pl_done) return false;
+    K->vp = JMEM_NEW(m, OkP, K->nv); K->vp_blk = JMEM_NEW(m, int32_t, K->nv); K->parx = JMEM_NEW(m, int32_t, K->nv);
+    if (!K->def || !K->root || !K->pl || !K->pl_done || !K->vp || !K->vp_blk || !K->parx) return false;
+    memset(K->vp_blk, 0xff, sizeof *K->vp_blk * (size_t)K->nv); memset(K->parx, 0, sizeof *K->parx * (size_t)K->nv);
+    K->cur = -1;
+    { int32_t k = 0;                                                       // parameter k is parx = k + 1
+      for (IrParam *p = f->params; p; p = p->next, k++) if (p->value && p->value->id >= 0 && p->value->id < K->nv) K->parx[p->value->id] = k + 1; }
     memset(K->def, 0, sizeof *K->def * (size_t)K->nv); memset(K->root, 0, sizeof *K->root * (size_t)K->nv);
     memset(K->pl_done, 0, (size_t)K->nv);
     for (IrBlock *b = f->blocks; b; b = b->next) {
@@ -454,12 +609,12 @@ static bool ok_setup(OkK *K, const IrFunc *f, const IrFunc *mod, JMem *m, uint64
     return true;
 }
 // The state at the function's entry: an owned parameter holds its value, every other leaf is Uninit.
-static void ok_initial(const OkK *K, OkS *st) {
-    for (int32_t i = 0; i < K->nleaf; i++) st[i] = OK_U;
+static void ok_initial(const OkK *K, OkS *st, OkP *pv) {
+    for (int32_t i = 0; i < K->nleaf; i++) { st[i] = OK_U; pv[i] = OK_PBOT; }
     for (IrParam *p = K->f->params; p; p = p->next) {
         if (!p->value || p->value->id < 0 || p->value->id >= K->nv) continue;
         const OkRoot *r = &K->root[p->value->id];
-        for (int32_t i = r->kind ? r->first : 0; r->kind && i < r->first + r->n; i++) st[i] = K->leaf[i].lfull;
+        for (int32_t i = r->kind ? r->first : 0; r->kind && i < r->first + r->n; i++) { st[i] = K->leaf[i].lfull; pv[i] = OK_PTOP; }
     }
 }
 
@@ -511,33 +666,38 @@ static void ok_edge(OkK *K, const IrBlock *b, int j, OkS *st) {
 // A leaf with NO state marks its block unreachable: every leaf's set is nonempty at the entry, and
 // only an edge whose tag test cannot hold empties one, so the edge checks keep every reached
 // block's sets nonempty. Such a block is not run (its code never executes).
-typedef struct { int32_t nb, nleaf; OkS **in; } OkWitness;
+// in: W1, each block's entry state; pin: W2, the provenance of its references; wc: W3, the write
+// claims (see OkK)
+typedef struct { int32_t nb, nleaf; OkS **in; OkP **pin; const IrFunc *const *wc_fn; const uint64_t *wc_w; int32_t wc_n; } OkWitness;
 static bool ok_dead(const OkK *K, const OkS *s) { for (int32_t i = 0; i < K->nleaf; i++) if (!s[i]) return true; return false; }
 static bool own_kernel_check(OkK *K, const OkWitness *w, char *why, size_t whycap) {
     K->check = true; K->failed = false; K->why = why; K->whycap = whycap; K->work = 0;
     if (why && whycap) why[0] = 0;
-    if (!w || w->nb != K->nb || w->nleaf != K->nleaf || !w->in) { ok_fail(K, NULL, 0, "WITNESS", "its shape is not this function's", -1); return false; }
-    OkS *st = JMEM_NEW(K->m, OkS, K->nleaf ? K->nleaf : 1), *init = JMEM_NEW(K->m, OkS, K->nleaf ? K->nleaf : 1),
-        *es = JMEM_NEW(K->m, OkS, K->nleaf ? K->nleaf : 1);
-    if (!st || !init || !es) { ok_fail(K, NULL, 0, "MEMORY", "the caller's region is full", -1); return false; }
-    ok_initial(K, init);
+    if (!w || w->nb != K->nb || w->nleaf != K->nleaf || !w->in || !w->pin || w->wc_n < 0 || (w->wc_n && (!w->wc_fn || !w->wc_w))) { ok_fail(K, NULL, 0, "WITNESS", "its shape is not this function's", -1); return false; }
+    K->wc_fn = w->wc_fn; K->wc_w = w->wc_w; K->wc_n = w->wc_n;
+    int32_t nl = K->nleaf ? K->nleaf : 1;
+    OkS *st = JMEM_NEW(K->m, OkS, nl), *init = JMEM_NEW(K->m, OkS, nl), *es = JMEM_NEW(K->m, OkS, nl);
+    OkP *pv = JMEM_NEW(K->m, OkP, nl), *pinit = JMEM_NEW(K->m, OkP, nl);
+    if (!st || !init || !es || !pv || !pinit) { ok_fail(K, NULL, 0, "MEMORY", "the caller's region is full", -1); return false; }
+    ok_initial(K, init, pinit);
     const IrBlock *e = K->f->entry;
-    if (!e || e->id < 0 || e->id >= K->nb || !w->in[e->id]) { ok_fail(K, NULL, 0, "WITNESS", "no entry state", -1); return false; }
+    if (!e || e->id < 0 || e->id >= K->nb || !w->in[e->id] || !w->pin[e->id]) { ok_fail(K, NULL, 0, "WITNESS", "no entry state", -1); return false; }
     for (int32_t i = 0; i < K->nleaf; i++)
-        if (init[i] & ~w->in[e->id][i]) { ok_fail(K, NULL, 0, "WITNESS", "the entry state does not hold the initial one", i); return false; }
+        if ((init[i] & ~w->in[e->id][i]) || !ok_pin(pinit[i], w->pin[e->id][i])) { ok_fail(K, NULL, 0, "WITNESS", "the entry state does not hold the initial one", i); return false; }
     for (const IrBlock *b = K->f->blocks; b && !K->failed; b = b->next) {
-        if (b->id < 0 || b->id >= K->nb || !w->in[b->id]) { ok_fail(K, NULL, 0, "WITNESS", "a block with no state", b->id); return false; }
+        if (b->id < 0 || b->id >= K->nb || !w->in[b->id] || !w->pin[b->id]) { ok_fail(K, NULL, 0, "WITNESS", "a block with no state", b->id); return false; }
         if (K->nleaf && ok_dead(K, w->in[b->id])) continue;
         memcpy(st, w->in[b->id], sizeof *st * (size_t)K->nleaf);
-        ok_block(K, b, st);
+        memcpy(pv, w->pin[b->id], sizeof *pv * (size_t)K->nleaf);
+        ok_block(K, b, st, pv);
         const IrBlock *s[2]; int ns = ok_succs(b, s);
         for (int j = 0; j < ns && !K->failed; j++) {
-            if (!s[j] || s[j]->id < 0 || s[j]->id >= K->nb || !w->in[s[j]->id]) { ok_fail(K, NULL, 0, "WITNESS", "an edge to a block with no state", b->id); break; }
+            if (!s[j] || s[j]->id < 0 || s[j]->id >= K->nb || !w->in[s[j]->id] || !w->pin[s[j]->id]) { ok_fail(K, NULL, 0, "WITNESS", "an edge to a block with no state", b->id); break; }
             if (!ok_work(K, (uint64_t)K->nleaf)) break;
             memcpy(es, st, sizeof *es * (size_t)K->nleaf);
             ok_edge(K, b, j, es);
             for (int32_t i = 0; i < K->nleaf; i++)
-                if (es[i] & ~w->in[s[j]->id][i]) { ok_fail(K, NULL, 0, "WITNESS", "not inductive: an edge leaves a state its target does not hold", s[j]->id); break; }
+                if ((es[i] & ~w->in[s[j]->id][i]) || !ok_pin(pv[i], w->pin[s[j]->id][i])) { ok_fail(K, NULL, 0, "WITNESS", "not inductive: an edge leaves a state its target does not hold", s[j]->id); break; }
         }
     }
     return !K->failed;

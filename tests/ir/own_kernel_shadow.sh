@@ -37,7 +37,7 @@ shadow=$("$ROOT/lain" leak.ln --own-kernel=shadow -o d.c 2>&1); rs=$?
 [ $rp -eq 1 ] && [ $rs -eq 1 ] || { echo "2: exit $rp / $rs"; exit 1; }
 [ "$(echo "$shadow" | grep -v '^own-kernel: ')" = "$plain" ] || { echo "2: the diagnostics changed under shadow: $shadow"; exit 1; }
 echo "$shadow" | grep -q '\[E003\]' || { echo "2: E003 lost: $shadow"; exit 1; }
-echo "$shadow" | grep -qE '^own-kernel: 1 function: 0 both accept, 1 both refuse, 0 only the kernel refuses, 0 only linearity.h refuses' \
+echo "$shadow" | grep -qE '^own-kernel: 1 function: 0 both accept, 1 both refuse, 0 only the kernel refuses, 0 only the analyses refuse' \
     || { echo "2: not both refused: $shadow"; exit 1; }
 echo "$shadow" | grep -qE '^own-kernel: (kernel-only|analysis-only|incomplete)' && { echo "2: a disagreement line: $shadow"; exit 1; }
 out=$("$ROOT/lain" drop.ln --own-kernel=authority -o e.c 2>&1); rc=$?
