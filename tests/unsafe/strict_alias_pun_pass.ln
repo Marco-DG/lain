@@ -1,0 +1,112 @@
+// spec: §18 — a pointer cast inside `unsafe` may reuse an object's memory as another type (a
+// pun), and the program must read the same bytes back at every optimisation level. C calls an
+// access whose type is not the object's undefined (the effective-type rule), and gcc and clang at
+// -O2 assumed a `float` store leaves an `int32_t` alone: `pun_i32` returned the 1 it had stored,
+// where -O0 and the interpreter read 0. An access through a raw pointer is now a copy of bytes,
+// and a raw pointer of any pointee type takes `restrict` away from the slice beside it. Each value
+// that crosses types here is 0 or 0.0, whose bytes agree, so the interpreter (interp_gate) checks
+// the same output; hint_gate runs it at -O0 and -O2, strict_alias_levels.sh at -O0 to -O3 and -Os.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+// an i32 written through a *var f32
+func pun_i32(p *var i32, q *var f32) i32 {
+    var r i32 = 0
+    unsafe {
+        *p = 1
+        *q = 0.0
+        r = *p
+    }
+    return r
+}
+
+// an f32 written through a *var u32
+func pun_f32(a *var f32, b *var u32) i32 {
+    var r f32 = 0.0
+    unsafe {
+        *a = 1.0
+        *b = 0
+        r = *a
+    }
+    if r == 0.0 { return 0 }
+    return 1
+}
+
+// an f32 read through a *u32 after a store through the f32
+func read_f32_as_u32(a *var f32, b *u32) u32 {
+    var r u32 = 0
+    unsafe {
+        *a = 0.0
+        r = *b
+    }
+    return r
+}
+
+// a u32 read through a *f32 after a store through the u32
+func read_u32_as_f32(w *var u32, q *f32) i32 {
+    var r f32 = 1.0
+    unsafe {
+        *w = 0
+        r = *q
+    }
+    if r == 0.0 { return 0 }
+    return 1
+}
+
+// the same pun through a borrow: `var *q` hands `put` the raw pointer as its parameter
+func put(var y f32) {
+    y = 0.0
+}
+
+func pun_through_borrow(var a i32, q *var f32) i32 {
+    a = 1
+    unsafe { put(var *q) }
+    return a
+}
+
+// a raw pointer of another pointee type still aliases a `var` slice beside it
+func beside_slice(var a i32[], p *var f32) i32 {
+    var r i32 = 0
+    if 0 < a.len {
+        a[0] = 1
+        unsafe { *p = 0.0 }
+        r = a[0]
+    }
+    return r
+}
+
+func main() i32 effects io {
+    var x i32 = 7
+    var px = &x
+    var qx *var f32 = 0
+    unsafe { qx = px as *var f32 }
+    libc_printf("i32 written as f32: %d\n", pun_i32(px, qx))
+
+    var y f32 = 7.0
+    var py = &y
+    var wy *var u32 = 0
+    unsafe { wy = py as *var u32 }
+    libc_printf("f32 written as u32: %d\n", pun_f32(py, wy))
+
+    var z f32 = 1.0
+    var pz = &z
+    var rz *u32 = 0
+    unsafe { rz = pz as *u32 }
+    libc_printf("f32 read as u32: %u\n", read_f32_as_u32(pz, rz))
+
+    var u u32 = 7
+    var pu = &u
+    var fu *f32 = 0
+    unsafe { fu = pu as *f32 }
+    libc_printf("u32 read as f32: %d\n", read_u32_as_f32(pu, fu))
+
+    var v i32 = 7
+    var qv *var f32 = 0
+    unsafe { qv = &v as *var f32 }
+    libc_printf("through a borrow: %d\n", pun_through_borrow(var v, qv))
+
+    var arr i32[2] = [7, 7]
+    var pa *var f32 = 0
+    unsafe { pa = &arr[0] as *var f32 }
+    libc_printf("beside a slice: %d\n", beside_slice(var arr, pa))
+    return 0
+}

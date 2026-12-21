@@ -345,6 +345,8 @@ static void ir_emit_sentinel_cmp(IrType *back, int vid, long long sent, FILE *o)
 }
 
 static IrInstr *ir_pk_of(IrValue *p);                  // [packed] field access (below)
+static bool ir_rd_of(IrValue *p);                      // an address a raw pointer reached (below)
+static bool ir_c_byte_copy(const IrType *t);
 static void ir_emit_packed_load(IrInstr *i, FILE *o);
 static void ir_emit_packed_store(IrInstr *i, FILE *o);
 // ★ A FACT THE COMPILER ESTABLISHED IS HANDED TO GCC. A refinement is checked at every call, a
@@ -535,6 +537,13 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
                 && i->operands[0]->type->elem->kind != IRT_VECTOR)
                  fprintf(o, "  __builtin_memcpy(&v%d, v%d, sizeof v%d);\n",
                          i->result->id, i->operands[0]->id, i->result->id);
+            // Through a raw pointer: a copy of the bytes, in the type `*p` would read (ir_rd_of).
+            else if (ir_rd_of(i->operands[0]) && i->operands[0]->type
+                     && ir_c_byte_copy(i->operands[0]->type->elem)) {
+                fputs("  { ", o); ir_ctype(i->operands[0]->type->elem, o);
+                fprintf(o, " lain_m; __builtin_memcpy(&lain_m, v%d, sizeof lain_m); v%d = lain_m; }\n",
+                        i->operands[0]->id, i->result->id);
+            }
             else fprintf(o, "  v%d = *v%d;\n", i->result->id, i->operands[0]->id);
             break;
         case IR_STORE:
@@ -560,13 +569,19 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
                 IrType *val  = i->operands[1]->type;
                 bool needs = slot && val && slot->kind != val->kind
                           && (slot->kind==IRT_PTR || slot->kind==IRT_FUNC);
-                fputs("  *", o); fprintf(o, "v%d = ", i->operands[0]->id);
+                // Through a raw pointer: the value converted as `*p = v` would convert it, then
+                // copied as bytes (ir_rd_of).
+                bool bytes = ir_rd_of(i->operands[0]) && ir_c_byte_copy(slot);
+                if (bytes) { fputs("  { ", o); ir_ctype(slot, o); fputs(" lain_m = ", o); }
+                else { fputs("  *", o); fprintf(o, "v%d = ", i->operands[0]->id); }
                 // Through `uintptr_t`, because the integer is typically narrower than a
                 // pointer and a direct cast is `-Wint-to-pointer-cast`. The old emitter has
                 // always spelled it this way — `(const uint8_t *)(uintptr_t)0LL` is how a
                 // niche-packed `none` is written — so this is the same idiom, not a new one.
                 if (needs) { fputc('(', o); ir_ctype(slot, o); fputs(")(uintptr_t)", o); }
-                fprintf(o, "v%d;\n", i->operands[1]->id);
+                if (bytes) fprintf(o, "v%d; __builtin_memcpy(v%d, &lain_m, sizeof lain_m); }\n",
+                                   i->operands[1]->id, i->operands[0]->id);
+                else fprintf(o, "v%d;\n", i->operands[1]->id);
             }
             break;
         case IR_SLICE_LEN:  fprintf(o, "  v%d = v%d.len;\n",  i->result->id, i->operands[0]->id); break;
@@ -1063,25 +1078,174 @@ static void ir_pk_build(IrFunc *f, Arena *a) {
                 exit(1);
             }
 }
+// The container a [packed] field lives in, read as `*vB` — or, behind a raw pointer (ir_rd_of),
+// copied into `lain_m` first and named so.
+static const char *ir_packed_container(IrValue *base, char *buf, size_t n, FILE *o) {
+    if (!ir_rd_of(base)) { snprintf(buf, n, "*v%d", base->id); return buf; }
+    fputs("  { ", o); ir_ctype(base->type->elem, o);
+    fprintf(o, " lain_m; __builtin_memcpy(&lain_m, v%d, sizeof lain_m);", base->id);
+    return "lain_m";
+}
 static void ir_emit_packed_load(IrInstr *i, FILE *o) {
     IrInstr *fp = ir_pk_of(i->operands[0]);
     IrStructLayout L = ir_struct_layout(fp->operands[0]->type->elem);
     int k = fp->aux.field_idx, w = L.width[k];
     unsigned long long m = w >= 64 ? ~0ULL : ((1ULL << w) - 1);
+    char buf[32]; const char *c = ir_packed_container(fp->operands[0], buf, sizeof buf, o);
     fprintf(o, "  v%d = (", i->result->id); ir_ctype(i->result->type, o); fputs(")", o);
     if (L.sgn[k] && w < 64)                 // sign-extend the field's top bit
-        fprintf(o, "((int64_t)(((((uint64_t)*v%d >> %d) & 0x%llxULL) ^ 0x%llxULL) - 0x%llxULL));\n",
-                fp->operands[0]->id, L.off[k], m, 1ULL << (w - 1), 1ULL << (w - 1));
+        fprintf(o, "((int64_t)(((((uint64_t)%s >> %d) & 0x%llxULL) ^ 0x%llxULL) - 0x%llxULL));",
+                c, L.off[k], m, 1ULL << (w - 1), 1ULL << (w - 1));
     else
-        fprintf(o, "(((uint64_t)*v%d >> %d) & 0x%llxULL);\n", fp->operands[0]->id, L.off[k], m);
+        fprintf(o, "(((uint64_t)%s >> %d) & 0x%llxULL);", c, L.off[k], m);
+    fputs(c == buf ? "\n" : " }\n", o);
 }
 static void ir_emit_packed_store(IrInstr *i, FILE *o) {
     IrInstr *fp = ir_pk_of(i->operands[0]);
     IrStructLayout L = ir_struct_layout(fp->operands[0]->type->elem);
     int k = fp->aux.field_idx, w = L.width[k], b = fp->operands[0]->id;
     unsigned long long m = w >= 64 ? ~0ULL : ((1ULL << w) - 1);
-    fprintf(o, "  *v%d = (uint%d_t)(((uint64_t)*v%d & ~(0x%llxULL << %d)) | (((uint64_t)v%d & 0x%llxULL) << %d));\n",
-            b, L.container_bits, b, m, L.off[k], i->operands[1]->id, m, L.off[k]);
+    char buf[32]; const char *c = ir_packed_container(fp->operands[0], buf, sizeof buf, o);
+    fprintf(o, "  %s = (uint%d_t)(((uint64_t)%s & ~(0x%llxULL << %d)) | (((uint64_t)v%d & 0x%llxULL) << %d));",
+            c, L.container_bits, c, m, L.off[k], i->operands[1]->id, m, L.off[k]);
+    if (c == buf) fputc('\n', o);
+    else fprintf(o, " __builtin_memcpy(v%d, &lain_m, sizeof lain_m); }\n", b);
+}
+
+// ── AN ACCESS THROUGH A RAW POINTER IS A COPY OF BYTES (al1) ───────────────────────────────
+// `unsafe` may cast a pointer to any pointee type, and C calls an access whose type is not the
+// object's undefined (C11 6.5p7, effective types): gcc and clang assume a `float` store leaves
+// an `int32_t` alone. p24 stored 1 through a `*var i32`, 0.0 through a `*var f32` cast from the
+// same address, read the `i32` back, and the build returned the 1 it had stored at -O2 and -O3
+// (0 at -O0 and in the interpreter). `-fno-strict-aliasing` hid it, but a flag the reader must
+// remember is not a semantics. So an access whose address a raw pointer reached is emitted as
+// `__builtin_memcpy` through a local of the type `*p` names: C defines a copy of the bytes
+// whatever the object's type, type-based alias analysis leaves it alone (as a character access),
+// and gcc and clang emit the same one load or store. It is also defined at any alignment.
+//
+// "A raw pointer reached it" is a fact about the ADDRESS, not its type: `p.v` through a `*var S`
+// is a FIELD_PTR whose own type is not raw, and `set(var *q)` hands `set` a borrow that IS q, so
+// the floats `set` stores went past TBAA again inside the caller it was inlined into. The set is
+// closed under the address steps (field, element, cast, arithmetic, slice data, a local slot
+// that stored one, a phi), into a callee's parameter (`fed`, direct calls and, for an indirect
+// one, every function whose address is taken) and back out of a return (`ret`), to a fixed point
+// over the module. What no raw pointer reached (locals, borrows and slices of safe code) keeps
+// its typed access.
+static bool ir_c_byte_copy(const IrType *t) {
+    return t && t->kind != IRT_ARRAY && t->kind != IRT_UNIT && t->kind != IRT_NEVER
+             && t->kind != IRT_ZINT;
+}
+typedef struct { IrFunc *f; bool *fed, *rd, *slot; bool ret, taken; } IrRdFn;
+static IrRdFn *ir_rd_fns = NULL; static int ir_rd_nf = 0;
+static bool   *ir_rd_cur = NULL; static int ir_rd_ncur = 0;
+static bool ir_rd_of(IrValue *p) {
+    return p && ir_rd_cur && p->id >= 0 && p->id < ir_rd_ncur && ir_rd_cur[p->id];
+}
+static IrRdFn *ir_rd_named(const IrName *n) {
+    for (int k = 0; n && k < ir_rd_nf; k++) {
+        const IrName *g = ir_rd_fns[k].f->name;
+        if (g && g->length == n->length && memcmp(g->name, n->name, (size_t)n->length) == 0) return &ir_rd_fns[k];
+    }
+    return NULL;
+}
+static int ir_n_params(const IrFunc *f) { int n = 0; for (IrParam *p = f->params; p; p = p->next) n++; return n; }
+// One function's set, given what its callers feed it; monotone, so it only grows across rounds.
+static bool ir_rd_func(IrRdFn *F, bool indirect_ret) {
+    IrFunc *f = F->f; int n = f->next_value_id; bool grew = false, ch = true;
+#define IR_RD(v) ((v) && (v)->id >= 0 && (v)->id < n && F->rd[(v)->id])
+    int k = 0;
+    for (IrParam *p = f->params; p; p = p->next, k++)
+        if (p->value && p->value->id < n && !F->rd[p->value->id]
+            && ((p->value->type && p->value->type->is_raw) || (F->fed && F->fed[k])))
+            F->rd[p->value->id] = grew = true;
+    while (ch) {
+        ch = false;
+        for (IrBlock *b = f->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next) {
+                IrValue *v = i->result, *a0 = i->n_operands > 0 ? i->operands[0] : NULL;
+                if (i->op == IR_STORE && i->n_operands >= 2 && a0 && a0->id >= 0 && a0->id < n
+                    && IR_RD(i->operands[1]) && !F->slot[a0->id]) { F->slot[a0->id] = ch = true; continue; }
+                if (!v || v->id < 0 || v->id >= n || F->rd[v->id]) continue;
+                bool r = v->type && v->type->kind == IRT_PTR && v->type->is_raw;
+                switch (i->op) {
+                    case IR_FIELD_PTR: case IR_ELEM_PTR: case IR_CAST: case IR_SLICE_DATA:
+                    case IR_MAKE_SLICE: case IR_SUBSLICE: r = r || IR_RD(a0); break;
+                    case IR_ADD: case IR_SUB: r = r || IR_RD(a0) || (i->n_operands > 1 && IR_RD(i->operands[1])); break;
+                    case IR_PHI: for (IrPhiArg *pa = i->phi_args; pa; pa = pa->next) r = r || IR_RD(pa->value); break;
+                    case IR_LOAD: r = r || (a0 && a0->id >= 0 && a0->id < n && F->slot[a0->id]); break;
+                    case IR_CALL: {
+                        IrRdFn *G = i->aux.callee ? ir_rd_named(i->aux.callee) : NULL;
+                        r = r || (G ? G->ret : (!i->aux.callee && indirect_ret));
+                        break;
+                    }
+                    default: break;
+                }
+                if (r) F->rd[v->id] = ch = true;
+            }
+        grew = grew || ch;
+    }
+#undef IR_RD
+    return grew;
+}
+static bool ir_rd_feed(IrRdFn *G, IrInstr *call, int first, const bool *rd, int n) {
+    bool ch = false; int k = 0;
+    if (!G->fed || ir_n_params(G->f) != call->n_operands - first) return false;
+    for (IrParam *p = G->f->params; p; p = p->next, k++) {
+        IrValue *a = call->operands[first + k];
+        if (a && a->id >= 0 && a->id < n && rd[a->id] && !G->fed[k]) G->fed[k] = ch = true;
+    }
+    return ch;
+}
+static void ir_rd_build(IrFunc *funcs, Arena *a) {
+    ir_rd_nf = 0; ir_rd_cur = NULL; ir_rd_ncur = 0;
+    for (IrFunc *f = funcs; f; f = f->next) if (!f->is_extern && f->next_value_id > 0) ir_rd_nf++;
+    ir_rd_fns = ir_rd_nf ? arena_push_many_aligned(a, IrRdFn, ir_rd_nf) : NULL;
+    int k = 0;
+    for (IrFunc *f = funcs; f; f = f->next) {
+        if (f->is_extern || f->next_value_id <= 0) continue;
+        IrRdFn *F = &ir_rd_fns[k++]; int n = f->next_value_id, np = ir_n_params(f);
+        F->f = f; F->ret = F->taken = false;
+        F->rd = arena_push_many_aligned(a, bool, n); F->slot = arena_push_many_aligned(a, bool, n);
+        F->fed = np ? arena_push_many_aligned(a, bool, np) : NULL;
+        for (int j = 0; j < n; j++) F->rd[j] = F->slot[j] = false;
+        for (int j = 0; j < np; j++) F->fed[j] = false;
+    }
+    for (int q = 0; q < ir_rd_nf; q++)
+        for (IrBlock *b = ir_rd_fns[q].f->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next)
+                if (i->op == IR_FUNC_REF) { IrRdFn *G = ir_rd_named(i->aux.callee); if (G) G->taken = true; }
+    for (bool ch = true; ch; ) {
+        ch = false;
+        bool indirect_ret = false;
+        for (int q = 0; q < ir_rd_nf; q++) indirect_ret = indirect_ret || (ir_rd_fns[q].taken && ir_rd_fns[q].ret);
+        for (int q = 0; q < ir_rd_nf; q++) {
+            IrRdFn *F = &ir_rd_fns[q]; int n = F->f->next_value_id;
+            if (ir_rd_func(F, indirect_ret)) ch = true;
+            for (IrBlock *b = F->f->blocks; b; b = b->next) {
+                IrValue *rv = b->term.kind == IR_TERM_RET ? b->term.cond : NULL;
+                if (rv && rv->id >= 0 && rv->id < n && F->rd[rv->id] && !F->ret) F->ret = ch = true;
+                for (IrInstr *i = b->instrs; i; i = i->next) {
+                    if (i->op != IR_CALL) continue;
+                    if (i->aux.callee) { IrRdFn *G = ir_rd_named(i->aux.callee); if (G && ir_rd_feed(G, i, 0, F->rd, n)) ch = true; }
+                    else for (int g = 0; g < ir_rd_nf; g++)
+                        if (ir_rd_fns[g].taken && ir_rd_feed(&ir_rd_fns[g], i, 1, F->rd, n)) ch = true;
+                }
+            }
+        }
+    }
+}
+// The table for the function being emitted; one emitted on its own gets a set of its own.
+static void ir_rd_enter(IrFunc *f, Arena *a) {
+    for (int k = 0; k < ir_rd_nf; k++)
+        if (ir_rd_fns[k].f == f) { ir_rd_cur = ir_rd_fns[k].rd; ir_rd_ncur = f->next_value_id; return; }
+    int n = f->next_value_id > 0 ? f->next_value_id : 0;
+    IrRdFn F = { f, NULL, NULL, NULL, false, false };
+    if (n) {
+        F.rd = arena_push_many_aligned(a, bool, n); F.slot = arena_push_many_aligned(a, bool, n);
+        for (int j = 0; j < n; j++) F.rd[j] = F.slot[j] = false;
+        ir_rd_func(&F, false);
+    }
+    ir_rd_cur = F.rd; ir_rd_ncur = n;
 }
 
 // ★ #line DIRECTIVES (I.100). The emitted C had none since the IR emitter replaced src/emit/
@@ -1149,6 +1313,7 @@ static void ir_emit_func_c(IrFunc *f, IrFunc *mod, FILE *o, Arena *a) {
 }
 static void ir_emit_func_body_c(IrFunc *f, IrFunc *mod, FILE *o, Arena *a) {
     ir_pk_build(f, a);
+    ir_rd_enter(f, a);
     // The signature and the locals take the function's first positioned line.
     { isize first = 0;
       for (IrBlock *b=f->blocks; b && !first; b=b->next) {
@@ -1965,6 +2130,7 @@ static void ir_emit_sa_expr(IrSAExpr *x, FILE *o) {
 }
 
 void ir_emit_module_c(IrFunc *funcs, FILE *o, Arena *a) {
+    ir_rd_build(funcs, a);
     fputs("#include <stdint.h>\n#include <stddef.h>\n\n", o);
     // ★ FLOATING POINT IS NOT CONTRACTED (spec 12, I.133). `a * b + c` gave a different double
     // under `gcc -O2 -mfma` (GNU C's default is -ffp-contract=fast, so the multiply and the add

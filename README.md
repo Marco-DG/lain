@@ -1159,9 +1159,9 @@ ordinary work rather than a redesign.
 # 10. Quick Start
 
 ```bash
-make                                                     # build the compiler
-./lain my_program.ln -o out.c                            # Lain  -> C
-gcc out.c -o my_program -Dlibc_printf=printf -w          # C     -> executable
+make                                                                 # build the compiler
+./lain my_program.ln -o out.c                                        # Lain  -> C
+gcc out.c -o my_program -Dlibc_printf=printf -fno-strict-aliasing -w # C     -> executable
 ```
 
 Run from the repository root if a program imports from `std/`, since module paths are resolved

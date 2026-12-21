@@ -1,0 +1,4 @@
+struct through bytes: 0
+u64 written as two u32: 0
+u64 read as two u32: 10
+u32 written as a struct: 0

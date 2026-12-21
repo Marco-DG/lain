@@ -31,8 +31,8 @@ Lain emits C99 with GNU extensions (`__attribute__`, `__builtin_` functions, `__
 types), which gcc and clang accept. There are two steps, and the second is an ordinary C compile:
 
 ```bash
-./lain my_program.ln -o out.c                       # Lain -> C
-gcc out.c -o my_program -Dlibc_printf=printf -w     # C    -> executable
+./lain my_program.ln -o out.c                                        # Lain -> C
+gcc out.c -o my_program -Dlibc_printf=printf -fno-strict-aliasing -w # C    -> executable
 ```
 
 **Why `-D`.** The standard library declares C functions under a `libc_` prefix — today exactly
@@ -40,7 +40,7 @@ gcc out.c -o my_program -Dlibc_printf=printf -w     # C    -> executable
 compilation. The emitted C still calls them by those names, so each one used must be mapped back:
 
 ```bash
-gcc out.c -o prog -Dlibc_printf=printf -Dlibc_puts=puts -w
+gcc out.c -o prog -Dlibc_printf=printf -Dlibc_puts=puts -fno-strict-aliasing -w
 ```
 
 Omit a mapping a program needs and the linker reports an undefined symbol.
@@ -49,6 +49,12 @@ Omit a mapping a program needs and the linker reports an undefined symbol.
 emitted declaration is `int32_t printf(uint8_t*, ...)`. The mismatch is real rather than spurious —
 it is the prefix convention meeting gcc's built-in prototype — and it is a warning, not an error, so
 the program still builds. `-w` silences it.
+
+**Why `-fno-strict-aliasing`.** Belt and braces. A read or write through a raw pointer, which
+`unsafe` may cast to any pointee type, is emitted as a copy of its bytes (`__builtin_memcpy`), which
+C defines whatever type the memory holds, so a program reads the same at `-O0` and `-O2` without
+the flag. The flag covers C edited by hand, and a pun through a `*volatile` pointer, which stays one
+typed access.
 
 **Where the output goes.** `-o` is relative to the **working directory**, not to the source file.
 Without `-o` the C is written to `out.c`.

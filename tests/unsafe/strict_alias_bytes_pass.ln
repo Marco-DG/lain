@@ -1,0 +1,88 @@
+// spec: §18 — puns over whole objects, each the same at every optimisation level (see
+// strict_alias_pun_pass.ln): a struct's bytes written through a byte pointer, a u64 written and
+// read through two u32 pointers, and a u32 written through a struct pointer. Every value is chosen
+// so that the output is the same on a little-endian and a big-endian target. The interpreter does
+// not model these views yet (pointer arithmetic, a pointer into a scalar), so interp_gate counts
+// the program as not modelled; hint_gate and strict_alias_levels.sh run it.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+[ordered]
+type Pair { lo u16, hi u16 }
+
+// a struct written through its fields, then its first two bytes through a *var u8
+func struct_bytes(s *var Pair, b *var u8) u16 {
+    var r u16 = 9
+    unsafe {
+        s.lo = 513
+        s.hi = 513
+        *b = 0
+        *(b + 1) = 0
+        r = s.lo
+    }
+    return r
+}
+
+// a u64 written whole, then both halves through *var u32, then read whole
+func u64_halves_written(w *var u64, h *var u32) u64 {
+    var r u64 = 9
+    unsafe {
+        *w = 7
+        *h = 0
+        *(h + 1) = 0
+        r = *w
+    }
+    return r
+}
+
+// a u64 written whole, then read through two *u32 (5 in each half)
+func u64_halves_read(w *var u64, h *u32) u32 {
+    var lo u32 = 0
+    var hi u32 = 0
+    unsafe {
+        *w = 21474836485
+        lo = *h
+        hi = *(h + 1)
+    }
+    return lo +% hi
+}
+
+// a u32 written whole, then through a *var Pair, then read whole
+func word_as_struct(w *var u32, s *var Pair) u32 {
+    var r u32 = 9
+    unsafe {
+        *w = 7
+        s.lo = 0
+        s.hi = 0
+        r = *w
+    }
+    return r
+}
+
+func main() i32 effects io {
+    var p Pair
+    p.lo = 0
+    p.hi = 0
+    var pp = &p
+    var pb *var u8 = 0
+    unsafe { pb = pp as *var u8 }
+    libc_printf("struct through bytes: %u\n", struct_bytes(pp, pb) as u32)
+
+    var x u64 = 1
+    var px = &x
+    var hx *var u32 = 0
+    unsafe { hx = px as *var u32 }
+    libc_printf("u64 written as two u32: %llu\n", u64_halves_written(px, hx))
+
+    var y u64 = 1
+    var py = &y
+    var hy *u32 = 0
+    unsafe { hy = py as *u32 }
+    libc_printf("u64 read as two u32: %u\n", u64_halves_read(py, hy))
+
+    var z u32 = 1
+    var pz = &z
+    var sz *var Pair = 0
+    unsafe { sz = pz as *var Pair }
+    libc_printf("u32 written as a struct: %u\n", word_as_struct(pz, sz))
+    return 0
+}

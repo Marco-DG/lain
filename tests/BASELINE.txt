@@ -3667,6 +3667,26 @@ ty=Slice_u8 scalar
 rc=0
 out=42
 ty=Slice_u8 scalar
+### tests/unsafe/strict_alias_bytes_pass.ln
+rc=0
+out=struct through bytes: 0
+out=u64 written as two u32: 0
+out=u64 read as two u32: 10
+out=u32 written as a struct: 0
+ty=Pair struct
+ty=Slice_u8 scalar
+### tests/unsafe/strict_alias_pun_pass.ln
+rc=0
+out=i32 written as f32: 0
+out=f32 written as u32: 0
+out=f32 read as u32: 0
+out=u32 read as f32: 0
+out=through a borrow: 0
+out=beside a slice: 0
+at=access 2
+at=nonnull 2
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
 ### tests/unsafe/unsafe_nested_pass.ln
 rc=0
 out=

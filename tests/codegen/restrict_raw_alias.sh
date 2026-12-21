@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # `restrict` on a slice parameter is dropped exactly when another parameter carries a raw pointer
-# that could alias its elements (tests/trust/restrict_raw_alias_pass.ln is the miscompile), and
-# kept otherwise, since it is what lets gcc vectorise `out[i] = a[i] + b[i]`.
+# (tests/trust/restrict_raw_alias_pass.ln is the miscompile), and kept otherwise, since it is what
+# lets gcc vectorise `out[i] = a[i] + b[i]`. The raw pointer's pointee type does not matter, since
+# an `unsafe` cast can point a `*var u16` into a `u32[]` (`beside_slice` in
+# tests/unsafe/strict_alias_pun_pass.ln is that miscompile, with an f32 pointer and an i32 slice).
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LAIN="$ROOT/lain"
@@ -29,10 +31,15 @@ func two_slices(out var u32[], a u32[]) {
         i = i + 1
     }
 }
-func unrelated(a var u32[], q *var u16) u32 {
+func other_pointee(a var u32[], q *var u16) u32 {
     if a.len == 0 { return 0 }
     a[0] = 1
     unsafe { *q = 2 }
+    return a[0]
+}
+func no_pointer(a var u32[], k u16) u32 {
+    if a.len == 0 { return 0 }
+    a[0] = k as u32
     return a[0]
 }
 func main() i32 { return 0 }
@@ -44,7 +51,8 @@ proto() { grep -m1 -E "^[^ ].*m_$1\(" "$D/m.c"; }
 for fn in raw_param raw_field; do
     proto $fn | grep -q 'uint8_t\* restrict' && { echo "$fn kept restrict beside a raw pointer"; exit 1; }
 done
-for fn in two_slices unrelated; do
+proto other_pointee | grep -q 'uint32_t\* restrict' && { echo "other_pointee kept restrict beside a raw pointer"; exit 1; }
+for fn in two_slices no_pointer; do
     proto $fn | grep -q 'uint32_t\* restrict' || { echo "$fn lost restrict with nothing to alias it"; exit 1; }
 done
 exit 0

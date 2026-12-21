@@ -120,7 +120,7 @@ gcc -std=c99 -O2 -o lain src/frontends/lain/main.c -I src
 ./lain my_program.ln -o out.c
 
 # Step 2: C -> Executable
-gcc out.c -o my_program -Dlibc_printf=printf -Dlibc_puts=puts -w
+gcc out.c -o my_program -Dlibc_printf=printf -Dlibc_puts=puts -fno-strict-aliasing -w
 
 # Step 3: Run
 ./my_program
@@ -4007,8 +4007,10 @@ gcc -std=c99 -O2 -o lain src/frontends/lain/main.c -I src
 ./lain my_program.ln -o out.c
 
 # Step 2: C -> Executable
-gcc out.c -o my_program -Dlibc_printf=printf -Dlibc_puts=puts -w
+gcc out.c -o my_program -Dlibc_printf=printf -Dlibc_puts=puts -fno-strict-aliasing -w
 ```
+
+`-fno-strict-aliasing` is belt and braces. A read or write through a raw pointer, which `unsafe` may cast to any pointee type (§11.3), is emitted as a copy of its bytes, which C defines whatever type the memory holds, so the emitted C reads the same at every optimisation level without the flag. The flag covers C edited by hand, and a pun through a `*volatile` pointer, which stays one typed access.
 
 ### 13.4 C Compilation Flags
 
@@ -4018,6 +4020,7 @@ When compiling the generated `out.c`:
 |:-----|:--------|
 | `-Dlibc_printf=printf` | Maps Lain's `libc_printf` to C's `printf` |
 | `-Dlibc_puts=puts` | Maps Lain's `libc_puts` to C's `puts` |
+| `-fno-strict-aliasing` | Belt and braces for C edited by hand (§13.3) |
 | `-w` | Suppress C compiler warnings from generated code |
 
 > [!IMPORTANT]
