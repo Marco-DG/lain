@@ -1,5 +1,5 @@
 {
- "compiler": "f0729592",
+ "compiler": "967e1c98",
  "keywords": [
   "and",
   "as",
@@ -110,7 +110,7 @@
         },
         {
          "rule": "parameter",
-         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"var\" | \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields"
+         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
         }
        ],
        "specimens": [
@@ -350,7 +350,7 @@
        "grammar": [
         {
          "rule": "parameter",
-         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"var\" | \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields"
+         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
         }
        ],
        "specimens": [
@@ -4722,7 +4722,7 @@
        "grammar": [
         {
          "rule": "parameter",
-         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"var\" | \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields"
+         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
         }
        ],
        "prose": [
@@ -5019,7 +5019,7 @@
        "grammar": [
         {
          "rule": "parameter",
-         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"var\" | \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields"
+         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
         }
        ],
        "prose": [
@@ -6000,7 +6000,7 @@
        "grammar": [
         {
          "rule": "parameter",
-         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"var\" | \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields"
+         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
         }
        ],
        "prose": [
