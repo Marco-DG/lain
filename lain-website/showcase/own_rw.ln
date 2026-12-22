@@ -5,7 +5,7 @@ func copy_into(a Data, var b Data) {
 }
 
 func main() i32 {
-    var src = Data(1)
+    src = Data(1)
     var dst = Data(0)
     copy_into(src, var dst)
     return dst.v

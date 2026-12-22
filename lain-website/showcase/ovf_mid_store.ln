@@ -1,4 +1,4 @@
 func mid(lo i32, hi i32) i32 {
-    var s i32 = lo + hi
+    s i32 = lo + hi
     return s / 2
 }

@@ -6,7 +6,7 @@ type Point {
 }
 
 func main() i32 effects io {
-    var p = Point(10, 20)
+    p = Point(10, 20)
     var p2 = p
     p2.x = 30
     r = Point(y: 4, x: 3)

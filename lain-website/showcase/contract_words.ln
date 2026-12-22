@@ -1,6 +1,6 @@
 func main() i32 {
-    var old = 2
-    var ensures = 3
-    var requires = 4
+    old = 2
+    ensures = 3
+    requires = 4
     return old + ensures + requires
 }

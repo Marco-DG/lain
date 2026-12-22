@@ -12,7 +12,7 @@ func next(var c Cursor) u8
     requires c.pos < c.src.len
     ensures c.pos == old c.pos + 1
 {
-    var x = c.src[c.pos]
+    x = c.src[c.pos]
     c.pos = c.pos + 1
     return x
 }

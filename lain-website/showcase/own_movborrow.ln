@@ -5,7 +5,7 @@ func keep(mov a Data, b Data) i32 {
 }
 
 func main() i32 {
-    var d = Data(1)
-    var e = Data(2)
+    d = Data(1)
+    e = Data(2)
     return keep(mov d, e)
 }

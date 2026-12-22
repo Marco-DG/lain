@@ -376,7 +376,7 @@
                   ]
                 },
                 {
-                  "label": "`var s i32 = lo + hi`",
+                  "label": "`s i32 = lo + hi`",
                   "file": "ovf_mid_store.ln",
                   "expect": "E086"
                 },
@@ -1358,7 +1358,7 @@
               ],
               "specimens": [
                 {
-                  "label": "`var z i64 = 30`",
+                  "label": "`z i64 = 30`",
                   "file": "bind_annot.ln",
                   "expect": "pass",
                   "modes": [
@@ -2669,11 +2669,11 @@
               "id": "mov",
               "title": "mov",
               "prose": [
-                "`mov` transfers ownership of a value, and the variable it was moved from can no longer be used. After `var b = mov a`, the value belongs to `b`, and reading `a.id` is rejected with E001."
+                "`mov` transfers ownership of a value, and the variable it was moved from can no longer be used. After `b = mov a`, the value belongs to `b`, and reading `a.id` is rejected with E001."
               ],
               "specimens": [
                 {
-                  "label": "`var b = mov a`",
+                  "label": "`b = mov a`",
                   "file": "own_mov.ln",
                   "expect": "pass"
                 },

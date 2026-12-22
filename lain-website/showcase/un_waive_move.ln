@@ -4,7 +4,7 @@ func consume(mov r Res) {
 }
 
 func f() {
-    var r = Res(1)
+    r = Res(1)
     unsafe {
         consume(mov r)
         consume(mov r)

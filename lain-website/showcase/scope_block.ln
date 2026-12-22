@@ -3,7 +3,7 @@ import std.c.{printf}
 func scoped() i32 {
     var total = 0
     if true {
-        var step = 20
+        step = 20
         total = total + step
     }
     return total
