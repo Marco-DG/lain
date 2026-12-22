@@ -1,0 +1,16 @@
+// EXPECT: [E003]
+// A `case` on a local owned sum takes its payload; an arm that does nothing with the payload drops
+// it. The ownership kernel refuses it; the linearity analysis did not.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type OptP {
+    Some { mov p *void }
+    None
+}
+func main() i32 effects io, alloc {
+    var o = OptP.Some(libc_malloc(16))
+    case o {
+        Some(p): return 1
+        None: return 0
+    }
+}

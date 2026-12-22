@@ -176,6 +176,37 @@ int main(void) {
       for (int k = 0; k < 2; k++) { IrValue *v = ir_load(f, rel[k], s, box); ir_consume(f, rel[k], s);
                                     call(f, rel[k], drop_box, v, NULL); ir_set_ret(rel[k], NULL); }
       ok_expect("a stale tag test narrows nothing: R-LEAK", f, "R-LEAK"); }
+    { // ★ ...nor through a sole predecessor that writes the place (the walk back stops at a write)
+      IrFunc *f = fn("stale_tag_pred", unit, false);
+      IrBlock *e = f->entry, *w = ir_new_block(f), *bb = ir_new_block(f), *z = ir_new_block(f), *x = ir_new_block(f), *y = ir_new_block(f);
+      IrValue *s = ir_alloca(f, e, box); s->owns = true;
+      ir_store(f, e, s, call(f, e, make_box, NULL, NULL));
+      IrValue *old = ir_load(f, e, s, box), *t = ir_sum_tag(f, e, old);
+      ir_set_br_cond(e, ir_icmp(f, e, IR_CMP_EQ, t, ir_const_int(f, e, 1, t->type)), w, z);
+      ir_store(f, w, s, call(f, w, make_box, NULL, NULL)); ir_set_br(w, bb);   // written one block back
+      ir_set_br_cond(bb, ir_icmp(f, bb, IR_CMP_EQ, t, ir_const_int(f, bb, 1, t->type)), x, y);
+      ir_set_ret(x, NULL);                                             // s may hold a Full box
+      IrBlock *rel[2] = { y, z };
+      for (int k = 0; k < 2; k++) { IrValue *v = ir_load(f, rel[k], s, box); ir_consume(f, rel[k], s);
+                                    call(f, rel[k], drop_box, v, NULL); ir_set_ret(rel[k], NULL); }
+      ok_expect("a tag test past a write one block back: R-LEAK", f, "R-LEAK"); }
+    { // ★ ...nor at a join, where one way in wrote the place
+      IrFunc *f = fn("stale_tag_join", unit, false);
+      IrBlock *e = f->entry, *m = ir_new_block(f), *p1 = ir_new_block(f), *p2 = ir_new_block(f), *j = ir_new_block(f),
+              *z = ir_new_block(f), *x = ir_new_block(f), *y = ir_new_block(f);
+      IrValue *c = param(f, boolt, false, "c"), *s = ir_alloca(f, e, box); s->owns = true;
+      ir_store(f, e, s, call(f, e, make_box, NULL, NULL));
+      IrValue *old = ir_load(f, e, s, box), *t = ir_sum_tag(f, e, old);
+      ir_set_br_cond(e, ir_icmp(f, e, IR_CMP_EQ, t, ir_const_int(f, e, 1, t->type)), m, z);
+      ir_set_br_cond(m, c, p1, p2);
+      ir_store(f, p1, s, call(f, p1, make_box, NULL, NULL)); ir_set_br(p1, j);
+      ir_set_br(p2, j);
+      ir_set_br_cond(j, ir_icmp(f, j, IR_CMP_EQ, t, ir_const_int(f, j, 1, t->type)), x, y);
+      ir_set_ret(x, NULL);
+      IrBlock *rel[2] = { y, z };
+      for (int k = 0; k < 2; k++) { IrValue *v = ir_load(f, rel[k], s, box); ir_consume(f, rel[k], s);
+                                    call(f, rel[k], drop_box, v, NULL); ir_set_ret(rel[k], NULL); }
+      ok_expect("a tag test at a join one way in wrote: R-LEAK", f, "R-LEAK"); }
 
     { IrFunc *f = fn("borrowed_array_into_struct", unit, false); IrBlock *e = f->entry;
       IrType *ep = ir_type_new(&A, IRT_PTR); ep->elem = optr;               // an array's address
@@ -205,7 +236,48 @@ int main(void) {
       ir_set_br_cond(e, c, t, j); ir_store(f, t, r, a); ir_set_br(t, j);    // r is a or b
       call(f, j, wr, a, ir_load(f, j, r, rptr)); ir_set_ret(j, NULL);
       ok_expect("a reference that may be either slot after a join: R-COARG", f, "R-COARG"); }
+    { IrFunc *f = fn("two_loads_one_consume", optr, false); IrBlock *e = f->entry;   // `defer close(mov f); return f`
+      IrValue *s = ir_alloca(f, e, optr); ir_store(f, e, s, call(f, e, acquire, NULL, NULL));
+      IrValue *r = ir_load(f, e, s, optr), *v = ir_load(f, e, s, optr); ir_consume(f, e, s); call(f, e, release, v, NULL);
+      ir_set_ret(e, r);
+      ok_expect("a slot loaded twice before one move, both used", f, "R-READ"); }
+    { IrFunc *f = fn("dyn_refill_other_index", unit, false); IrBlock *e = f->entry;  // mov a[i]; a[j] = v
+      IrValue *a = ir_alloca_array(f, e, arr), *is = ir_alloca(f, e, i32), *js = ir_alloca(f, e, i32);
+      for (int k = 0; k < 2; k++) ir_store(f, e, ir_elem_ptr(f, e, a, ir_const_int(f, e, k, i32), optr), call(f, e, acquire, NULL, NULL));
+      ir_store(f, e, is, ir_const_int(f, e, 1, i32)); ir_store(f, e, js, ir_const_int(f, e, 0, i32));
+      IrValue *v = ir_load(f, e, ir_elem_ptr(f, e, a, ir_load(f, e, is, i32), optr), optr);
+      ir_consume(f, e, ir_elem_ptr(f, e, a, ir_load(f, e, is, i32), optr)); call(f, e, release, v, NULL);
+      ir_store(f, e, ir_elem_ptr(f, e, a, ir_load(f, e, js, i32), optr), call(f, e, acquire, NULL, NULL));
+      ir_set_ret(e, NULL);
+      ok_expect("a move at a[i], a store at a[j]: R-OVERWRITE", f, "R-OVERWRITE"); }
     printf("── correct functions that must pass ──\n");
+    { IrFunc *f = fn("dyn_refill", unit, false); IrBlock *e = f->entry;   // mov a[i]; a[i] = v; then a released
+      IrValue *a = ir_alloca_array(f, e, arr), *is = ir_alloca(f, e, i32);
+      for (int k = 0; k < 2; k++) ir_store(f, e, ir_elem_ptr(f, e, a, ir_const_int(f, e, k, i32), optr), call(f, e, acquire, NULL, NULL));
+      ir_store(f, e, is, ir_const_int(f, e, 1, i32));
+      IrValue *v = ir_load(f, e, ir_elem_ptr(f, e, a, ir_load(f, e, is, i32), optr), optr);
+      ir_consume(f, e, ir_elem_ptr(f, e, a, ir_load(f, e, is, i32), optr)); call(f, e, release, v, NULL);
+      ir_store(f, e, ir_elem_ptr(f, e, a, ir_load(f, e, is, i32), optr), call(f, e, acquire, NULL, NULL));
+      for (int k = 0; k < 2; k++) {
+          IrValue *ek = ir_elem_ptr(f, e, a, ir_const_int(f, e, k, i32), optr);
+          IrValue *w = ir_load(f, e, ek, optr); ir_consume(f, e, ek); call(f, e, release, w, NULL);
+      }
+      ir_set_ret(e, NULL);
+      ok_expect("a move at a computed a[i], then a[i] refilled", f, NULL); }
+    { IrFunc *f = fn("dyn_transform", unit, false); IrBlock *e = f->entry;   // a[i] = g(mov a[i]): the destination's i first
+      IrValue *a = ir_alloca_array(f, e, arr), *is = ir_alloca(f, e, i32);
+      for (int k = 0; k < 2; k++) ir_store(f, e, ir_elem_ptr(f, e, a, ir_const_int(f, e, k, i32), optr), call(f, e, acquire, NULL, NULL));
+      ir_store(f, e, is, ir_const_int(f, e, 1, i32));
+      IrValue *dst = ir_elem_ptr(f, e, a, ir_load(f, e, is, i32), optr);
+      IrValue *v = ir_load(f, e, ir_elem_ptr(f, e, a, ir_load(f, e, is, i32), optr), optr);
+      ir_consume(f, e, ir_elem_ptr(f, e, a, ir_load(f, e, is, i32), optr)); call(f, e, release, v, NULL);
+      ir_store(f, e, dst, call(f, e, acquire, NULL, NULL));
+      for (int k = 0; k < 2; k++) {
+          IrValue *ek = ir_elem_ptr(f, e, a, ir_const_int(f, e, k, i32), optr);
+          IrValue *w = ir_load(f, e, ek, optr); ir_consume(f, e, ek); call(f, e, release, w, NULL);
+      }
+      ir_set_ret(e, NULL);
+      ok_expect("a[i] refilled through an address formed before the move", f, NULL); }
     { IrFunc *f = fn("array_into_struct", unit, false); IrBlock *e = f->entry;
       IrValue *a = ir_alloca_array(f, e, arr);
       for (int k = 0; k < 2; k++)

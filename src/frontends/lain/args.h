@@ -93,8 +93,8 @@ static const LainFlag lain_flags[] = {
                                              " (the engine before the judge; for comparison)" },
     { "--judge=",                "shadow",   "let the range analysis decide, run the judge beside it, and report on"
                                              " stderr every check where the two disagree" },
-    { "--own-kernel=",           "shadow",   "run the ownership kernel beside the linearity analysis and report on"
-                                             " stderr every function where the two disagree; no verdict changes" },
+    { "--own-kernel=",           "shadow",   "do not let the ownership kernel refuse (it does by default, beside the"
+                                             " linearity analysis): report on stderr every function where the two disagree" },
     { "--dump-ast",              NULL,       "print the AST after parsing" },
     { "--dump-niche",            NULL,       "print the niche layout decision for every enum" },
     { "--dump-effects",          NULL,       "print each function's inferred effect row" },
@@ -238,7 +238,7 @@ static Args args_parse(int argc, char** argv)
         } else if (strcmp(argv[i], "--own-kernel=shadow") == 0) {
             args.own_kernel_shadow = true;
         } else if (strncmp(argv[i], "--own-kernel=", 13) == 0) {
-            // one mode today; authority comes when the shadow has been clean for a week (ok1)
+            // enforcing beside linearity.h is the default (ok2); shadow turns it off for one compile
             fprintf(stderr, "lain: unknown --own-kernel mode '%s' (this compiler has: shadow)\n", argv[i] + 13);
             exit(EXIT_FAILURE);
         } else if (strncmp(argv[i], "--judge=", 8) == 0) {

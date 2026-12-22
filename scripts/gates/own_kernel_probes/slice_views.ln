@@ -1,0 +1,32 @@
+// KERNEL: view_read_only accepts
+// KERNEL: move_through_view refuses R-BORROW
+// KERNEL: main accepts
+// A slice is a view: the elements it reaches are the viewed array's to release, so a local slice
+// of linear elements owes nothing (the kernel charged one as an owner, R-LEAK, on a program that
+// only reads through it). Moving an element out through the view is still R-BORROW.
+type Res { mov h *i32, v i64 }
+func rel(mov {h, v} Res) { }
+func mk(v i64) Res {
+    var n *i32 = 0
+    return Res(n, v)
+}
+func peek(r Res) i64 {
+    return r.v
+}
+func view_read_only() i64 {
+    var a Res[1] = [mk(0)]
+    s = a[0..1]
+    t = peek(s[0])
+    rel(mov a[0])
+    return t
+}
+func move_through_view() {
+    var a Res[1] = [mk(0)]
+    s = a[0..1]
+    rel(mov s[0])
+    rel(mov a[0])
+}
+func main() i32 {
+    t = view_read_only()
+    return t as% i32
+}

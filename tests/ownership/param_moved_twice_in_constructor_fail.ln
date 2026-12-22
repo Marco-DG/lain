@@ -1,0 +1,17 @@
+// EXPECT: [E002]
+// One owned parameter given to two fields of one constructor is moved twice. The ownership kernel
+// refuses it; the linearity analysis did not.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Two { mov a *void, mov b *void }
+func dup(mov x *void) Two {
+    return Two(mov x, mov x)
+}
+func rel2(mov {a, b} Two) effects io {
+    libc_free(mov a)
+    libc_free(mov b)
+}
+func main() i32 effects io, alloc {
+    rel2(dup(libc_malloc(16)))
+    return 0
+}

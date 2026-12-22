@@ -1,0 +1,67 @@
+// KERNEL: deep_leak refuses R-MOVE
+// KERNEL: deep_twice refuses R-MOVE
+// KERNEL: sink refuses R-MOVE
+// KERNEL: deep_whole accepts
+// KERNEL: main accepts
+// rs1 hole 23: past its limits (24 fields deep, 256 leaves in an array, 4,096 in a root) the kernel
+// keeps a value as ONE leaf that owes a release if anything inside it does, updated weakly: it
+// fails closed, never taking the value to owe nothing. A move of a field 30 deep reads the field
+// and then moves its whole leaf weakly, so handing the value on moves a place that may have been
+// moved: refused at the first such move, whether the program is wrong or not (the compiler then
+// says E100, an implementation limit, rather than name a rule). A value moved whole is followed.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+func rel(mov {p} Box) effects io { libc_free(mov p) }
+type N0 { mov b Box, mov e Box }
+type N1 { mov c N0 }
+type N2 { mov c N1 }
+type N3 { mov c N2 }
+type N4 { mov c N3 }
+type N5 { mov c N4 }
+type N6 { mov c N5 }
+type N7 { mov c N6 }
+type N8 { mov c N7 }
+type N9 { mov c N8 }
+type N10 { mov c N9 }
+type N11 { mov c N10 }
+type N12 { mov c N11 }
+type N13 { mov c N12 }
+type N14 { mov c N13 }
+type N15 { mov c N14 }
+type N16 { mov c N15 }
+type N17 { mov c N16 }
+type N18 { mov c N17 }
+type N19 { mov c N18 }
+type N20 { mov c N19 }
+type N21 { mov c N20 }
+type N22 { mov c N21 }
+type N23 { mov c N22 }
+type N24 { mov c N23 }
+type N25 { mov c N24 }
+type N26 { mov c N25 }
+type N27 { mov c N26 }
+type N28 { mov c N27 }
+type N29 { mov c N28 }
+type N30 { mov c N29 }
+func deep_leak() effects io, alloc {
+    var x = N30(N29(N28(N27(N26(N25(N24(N23(N22(N21(N20(N19(N18(N17(N16(N15(N14(N13(N12(N11(N10(N9(N8(N7(N6(N5(N4(N3(N2(N1(N0(Box(libc_malloc(16)), Box(libc_malloc(16)))))))))))))))))))))))))))))))))
+    rel(mov x.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.b)
+}
+func deep_twice() effects io, alloc {
+    var x = N30(N29(N28(N27(N26(N25(N24(N23(N22(N21(N20(N19(N18(N17(N16(N15(N14(N13(N12(N11(N10(N9(N8(N7(N6(N5(N4(N3(N2(N1(N0(Box(libc_malloc(16)), Box(libc_malloc(16)))))))))))))))))))))))))))))))))
+    rel(mov x.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.b)
+    rel(mov x.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.e)
+    rel(mov x.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.e)
+}
+func sink(mov x N30) effects io {
+    rel(mov x.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.b)
+    rel(mov x.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.c.e)
+}
+func deep_whole() effects io, alloc {
+    var x = N30(N29(N28(N27(N26(N25(N24(N23(N22(N21(N20(N19(N18(N17(N16(N15(N14(N13(N12(N11(N10(N9(N8(N7(N6(N5(N4(N3(N2(N1(N0(Box(libc_malloc(16)), Box(libc_malloc(16)))))))))))))))))))))))))))))))))
+    sink(mov x)
+}
+func main() i32 effects io, alloc {
+    return 0
+}

@@ -103,6 +103,78 @@ static int own_shadow_func(IrFunc *f, IrFunc *mod, void *buf, size_t cap, char *
     snprintf(why, whycap, "the analyses report %s", codes); return 3;
 }
 
+// ── ok2: ENFORCING, beside linearity.h ────────────────────────────────────────────────────────────
+// The default. After a function's report (main.c), the kernel checks it, and a refusal by one of
+// its LINEARITY rules is a diagnostic, with linearity.h's code and message for the class
+// (lin_finding_text): a program either of the two refuses is refused, so the kernel can only add
+// refusals. Printed only where neither linearity.h nor the borrow pass found anything in the
+// function (`prior`): one error is never reported twice. A leak, or a release on only some paths,
+// points at where the value was made, the line to change, not at the return. Not enforced:
+// R-COARG, which refuses one correct program until W5 (`swap2(var a[i], var a[j])` with i != j
+// proven by the octagon), and is skipped so the check goes on. Where the kernel CANNOT SEE (a
+// linear value handed to a call it does not know, R-CALL, or with no owner it knows, R-ESCAPE;
+// its region or work budget; no witness), the function is refused as past an implementation
+// limit (E100), never taken as owing nothing. The corpus has no such function (own_kernel_gate).
+// `--own-kernel=shadow` turns enforcing off for one compile and reports every disagreement
+// instead (above).
+static bool own_diag_of(const char *rule, const char **code, const char **msg) {
+    static const struct { const char *rule; int lin; } map[] = {
+        { "R-READ (11.3 E001)", 1 },     { "R-MOVE (11.3 E002)", 2 },      { "R-LEAK (11.3 E003)", 3 },
+        { "R-LEAK (11.13 E016)", 16 },   { "R-SCOPE (11.3 E003)", 3 },     { "R-BRANCH (11.13 E016)", 16 },
+        { "R-BORROW (11.8 E020)", 20 },  { "R-OVERWRITE (11.8 E021)", 21 }, { "R-BORROW (11.8 E021)", 22 },
+        { "R-RETURN (11.3 E140)", 40 },
+    };
+    // The kernel's rules for what OTHER analyses decide: their code and the message they print
+    // (report.h). A link that adds a rule adds its row here, or the rule's refusal reads as a limit.
+    static const struct { const char *rule, *code, *msg; } other[] = {
+        { NULL, NULL, NULL },
+    };
+    for (size_t i = 0; rule && i < sizeof map / sizeof map[0]; i++)
+        if (strcmp(rule, map[i].rule) == 0) { lin_finding_text(map[i].lin, code, msg); return true; }
+    for (size_t i = 0; rule && other[i].rule; i++)
+        if (strcmp(rule, other[i].rule) == 0) { *code = other[i].code; *msg = other[i].msg; return true; }
+    return false;
+}
+static int own_enforce_func(IrFunc *f, IrFunc *mod, const char *file, int prior) {
+    if (f->is_extern || f->incomplete || !f->entry) return 0;
+    static void *buf;
+    if (!buf) buf = malloc(OWN_SHADOW_REGION);
+    if (!buf) return 0;
+    JMem jm = jmem_over(buf, OWN_SHADOW_REGION);
+    OkK K; OkWitness w; char why[400];
+    static const char *limit = "the ownership check cannot follow this function here (an implementation "
+                               "limit), so it is refused rather than judged on a partial view";
+    isize line = 0, col = 0;
+    for (const IrBlock *b = f->entry; b && !line; b = b->next)    // where the function begins
+        for (const IrInstr *x = b->instrs; x && !line; x = x->next) if (x->line > 0) { line = x->line; col = x->col; }
+    bool seen = ok_setup(&K, f, mod, &jm, OWN_SHADOW_BUDGET) && own_find(&K, &w);
+    if (seen) {
+        K.enforce = true;
+        if (own_kernel_check(&K, &w, why, sizeof why)) return 0;
+    }
+    if (prior) return 0;                                          // linearity.h refused it: its diagnostics only
+    const char *code, *msg;
+    if (seen && K.fail_rule && ok_root_capped(&K, K.fail_v)) {   // the value is past a limit: where it is made
+        const IrInstr *d = K.def[K.fail_v];
+        if (d && d->line > 0) { line = d->line; col = d->col; }
+        ir_diag(file, line, col, "E100", "this value is nested deeper, or has more elements, than the ownership check "
+                                         "follows one by one (an implementation limit), so the function is refused "
+                                         "rather than judged on a partial view");
+        return 1;
+    }
+    if (!seen || !own_diag_of(K.fail_rule, &code, &msg)) {
+        if (seen && K.fail_line > 0) { line = K.fail_line; col = K.fail_col; }
+        ir_diag(file, line, col, "E100", limit);
+        return 1;
+    }
+    line = K.fail_line; col = K.fail_col;
+    bool at_value = strncmp(K.fail_rule, "R-LEAK", 6) == 0 || strncmp(K.fail_rule, "R-BRANCH", 8) == 0 ||
+                    strncmp(K.fail_rule, "R-SCOPE", 7) == 0;          // a value lost: where it was made
+    const IrInstr *d = (at_value && K.fail_v >= 0 && K.fail_v < K.nv) ? K.def[K.fail_v] : NULL;
+    if (d && d->line > 0) { line = d->line; col = d->col; }
+    ir_diag(file, line, col, code, msg);
+    return 1;
+}
 static OwnShadowCounts own_shadow_module(IrFunc *mod, bool all) {
     OwnShadowCounts n; memset(&n, 0, sizeof n);
     void *buf = malloc(OWN_SHADOW_REGION);

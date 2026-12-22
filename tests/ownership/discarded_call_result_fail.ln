@@ -1,0 +1,8 @@
+// EXPECT: [E003]
+// An owned value no binding ever holds still owes its release: the statement `libc_malloc(8)`
+// makes one and drops it. The ownership kernel refuses it; the linearity analysis did not.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+func main() i32 effects io, alloc {
+    libc_malloc(8)
+    return 0
+}

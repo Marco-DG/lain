@@ -1,0 +1,14 @@
+// EXPECT: [E002]
+// An owned parameter moved into a binding is gone: releasing the parameter afterwards moves it a
+// second time. The ownership kernel refuses it; the linearity analysis did not.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+func f(mov p *void) effects io {
+    var q = mov p
+    libc_free(mov q)
+    libc_free(mov p)
+}
+func main() i32 effects io, alloc {
+    f(libc_malloc(16))
+    return 0
+}

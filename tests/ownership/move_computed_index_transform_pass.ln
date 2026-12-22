@@ -1,0 +1,19 @@
+// `a[i] = f(mov a[i])` at a computed index: the element is moved into a call and its result put
+// back in the same place, before the array is released whole. Every element is released once.
+import std.c.{FILE, fopen, fclose}
+type F { mov h *FILE }
+func mk() F effects io, alloc { return F(fopen("/dev/null", "w")) }
+func rel(mov {h} F) effects io { fclose(mov h) }
+func rela(mov a F[2]) effects io {
+    rel(mov a[0])
+    rel(mov a[1])
+}
+func keep(mov x F) F { return x }
+func idx(n i32) i32 { return n & 1 }
+func main() i32 effects io, alloc {
+    var a F[2] = [mk(), mk()]
+    var i = idx(3)
+    a[i] = keep(mov a[i])
+    rela(mov a)
+    return 0
+}

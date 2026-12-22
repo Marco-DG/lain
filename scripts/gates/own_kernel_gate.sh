@@ -2,14 +2,19 @@
 # own_kernel_gate.sh — the ownership kernel (src/judge/own_kernel.h) agrees with linearity.h on the
 # whole corpus, except where own_kernel_exceptions.txt names the disagreement and says why (ok1).
 #
-# The kernel runs in shadow today (`--own-kernel=shadow`): it decides nothing, and this gate is what
-# makes its verdicts mean something before it is given authority. Four checks:
-#   1. CORPUS. Every .ln under tests/ and std/ through src/tools/own_kernel_driver.c, which lowers
-#      the file and runs analysis/own_shadow.h as the compiler's flag does, without the proof
-#      search. Every `kernel-only`, `analysis-only` or `incomplete` line must match an exception
-#      (file, class, function); an exception that matches no line fails too, so a fixed
-#      disagreement leaves the list in the commit that fixes it. A driver that crashes fails. Fewer
-#      than 3,000 function verdicts fails: a run that read nothing cannot pass.
+# The kernel ENFORCES its linearity rules beside linearity.h (ok2): a program either refuses is
+# refused. Its co-argument rule runs in shadow only. Four checks:
+#   1. CORPUS. Every .ln under tests/, std/, bench/, handwritten/ and lain-website/showcase/ through
+#      src/tools/own_kernel_driver.c, which lowers the file and runs analysis/own_shadow.h as the
+#      compiler's flag does, without the proof search. Every `kernel-only`, `analysis-only` or
+#      `incomplete` line must match an exception (file, class, function); an exception that matches
+#      no line fails too, so a fixed disagreement leaves the list in the commit that fixes it. A
+#      `kernel-only` refusal by any rule but R-COARG (the one not enforced), or an `incomplete`
+#      line (refused as past a limit, E100), in any file but a `_fail` test fails whatever the
+#      exceptions say: the compiler would refuse a correct program. In a `_fail` test, a refusal
+#      whose code is the test's `// EXPECT:` code needs no exception: it is the refusal the test
+#      pins (run_tests.sh checks the compiler prints it). A driver that crashes fails.
+#      Fewer than 3,000 function verdicts fails: a run that read nothing cannot pass.
 #   2. PROBES. own_kernel_probes/*.ln are programs the kernel must decide a given way whatever
 #      linearity.h says (`// KERNEL: <fn> refuses <RULE>` or `// KERNEL: <fn> accepts`): the rs1
 #      holes linearity.h accepts, dr1, and correct programs it refuses.
@@ -40,7 +45,7 @@ while IFS= read -r f; do
     fi
     grep -E '^own-kernel: (kernel-only|analysis-only|incomplete) ' "$T/one" | sed "s|^own-kernel: |$f |" >> "$T/lines"
     grep -E '^own-kernel: [0-9]+ functions?:' "$T/one" | sed "s|^|$f |" >> "$T/counts"
-done < <(find tests std -name '*.ln' | sort)
+done < <(find tests std bench handwritten lain-website/showcase -name '*.ln' 2> /dev/null | sort)
 [ $crashed -eq 0 ] || fail=1
 python3 - "$T/lines" "$T/counts" "$EXC" <<'PY' || fail=1
 import re, sys
@@ -59,18 +64,28 @@ for l in open(sys.argv[3]):
 def matches(e, f, cls, fn):
     mod = f[:-3].replace('/', '_') if f.endswith('.ln') else f
     return e['file'] == f and e['cls'] == cls and fn in (e['fn'], mod + '_' + e['fn'])
-bad = 0
+def is_fail(f): return '_fail' in f.rsplit('/', 1)[-1]
+def refuses(cls, l):                  # ok2: does the compiler refuse on this line's account?
+    m = re.search(r' Ln -?\d+: (R-[A-Z-]+)', l)
+    return cls == 'incomplete' or (cls == 'kernel-only' and not (m and m.group(1) == 'R-COARG'))
+def pinned(f, cls, l):                # a kernel-only refusal a `_fail` test expects, by its code
+    m = re.search(r' Ln -?\d+: (R-[A-Z-]+) \([0-9.]+ (E\d+)\)', l)
+    if cls != 'kernel-only' or not m or m.group(1) == 'R-COARG' or not is_fail(f): return False
+    e = re.search(r'^// EXPECT: \[(E\d+)\]', open(f).read(), re.M)
+    return bool(e) and e.group(1) == m.group(2)
+bad = 0; npin = 0
 for l in lines:
     f, cls, fn = l.split(' ', 3)[:3]
     hit = [e for e in exc if matches(e, f, cls, fn)]
-    if hit:
-        for e in hit: e['used'] += 1
-    else:
-        bad += 1; print('  ★ ' + l)
+    for e in hit: e['used'] += 1
+    if refuses(cls, l) and not is_fail(f):
+        bad += 1; print('  ★ enforced, and refuses a correct program: ' + l)
+    elif not hit and pinned(f, cls, l): npin += 1
+    elif not hit: bad += 1; print('  ★ ' + l)
 stale = [e for e in exc if not e['used']]
 for e in stale: print('  ★ stale exception (no such disagreement now; fixed? remove its line): %s %s %s' % (e['file'], e['cls'], e['fn']))
-print('own_kernel_gate corpus: %d function verdicts, %d disagreements, %d explained by %d exceptions, %d not'
-      % (judged, len(lines), len(lines) - bad, len(exc), bad))
+print('own_kernel_gate corpus: %d function verdicts, %d disagreements: %d pinned by a _fail test, %d explained by %d exceptions, %d not'
+      % (judged, len(lines), npin, len(lines) - npin - bad, len(exc), bad))
 if judged < 3000: print('  ★ fewer than 3,000 function verdicts: the driver read nothing'); sys.exit(1)
 sys.exit(1 if bad or stale else 0)
 PY

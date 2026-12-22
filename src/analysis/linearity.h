@@ -946,4 +946,19 @@ static void lin_free(Lin *L){
     if (L->hold_in) { for(int i=0;i<L->nb;i++) free(L->hold_in[i]); free(L->hold_in); }
     free(L->linsl); free(L->movesl); free(L->load_clean); free(L->def); free(L->finds); free(L); }
 
+// A finding's diagnostic: its code and its message. report.h prints linearity.h's findings with
+// it, and the ownership kernel's enforcement (own_shadow.h) its refusals, so one class of error
+// reads the same whichever of the two found it.
+static void lin_finding_text(int c, const char **code, const char **msg) {
+    *code = c==1 ? "E001" : c==2 ? "E002" : c==16 ? "E016" : c==20 ? "E020"
+          : (c==21 || c==22) ? "E021" : c==40 ? "E140" : "E003";
+    *msg  = c==1 ? "use of a value that was already moved"
+          : c==2 ? "this value is moved twice"
+          : c==20 ? "cannot move out of a borrow — this place is lent to the function, not owned by it; its owner still holds it"
+          : c==21 ? "this assignment overwrites a linear value that still holds a resource, which is then lost — consume it first (`mov`)"
+          : c==22 ? "this assignment overwrites a linear value through a borrow — the resource there is the owner's, it cannot be consumed here, and it would be lost"
+          : c==16 ? "consumed on some paths but not others"
+          : c==40 ? "a value that must be released is returned as a plain one, which releases nothing: declare the return type `mov`, so the caller receives the obligation"
+          : "a linear value is not consumed before it goes out of scope";
+}
 #endif // LAIN_LINEARITY_H

@@ -399,7 +399,9 @@ static Vra *(*ir_report_vra_hook)(IrFunc *f) = NULL;
 // global on entry and NULLS IT ON EXIT, so reading it here gave the first function a module
 // and every one after it nothing — the co-argument aliasing check silently stopped running
 // after the first callee, which is exactly where `mix(var x, var x)` lives.
+static int ir_report_own_prior;             // linearity.h's and the borrow pass's findings in the last function reported
 static int ir_report_findings(IrFunc *f, IrFunc *mod, const char *file, bool numeric) {
+    ir_report_own_prior = 0;
     ir_diag_fn = f;
     int n = 0;
 
@@ -428,20 +430,14 @@ static int ir_report_findings(IrFunc *f, IrFunc *mod, const char *file, bool num
                               B->finds[q].line == fi->line && B->finds[q].col == fi->col);
             if (superseded) continue;
         }
-        const char *code = fi->code==1 ? "E001" : fi->code==2 ? "E002"
-                         : fi->code==16 ? "E016" : fi->code==20 ? "E020"
-                         : (fi->code==21 || fi->code==22) ? "E021" : fi->code==40 ? "E140" : "E003";
-        const char *msg  = fi->code==1 ? "use of a value that was already moved"
-                         : fi->code==2 ? "this value is moved twice"
-                         : fi->code==20 ? "cannot move out of a borrow — this place is lent to the function, not owned by it; its owner still holds it"
-                         : fi->code==21 ? "this assignment overwrites a linear value that still holds a resource, which is then lost — consume it first (`mov`)"
-                         : fi->code==22 ? "this assignment overwrites a linear value through a borrow — the resource there is the owner's, it cannot be consumed here, and it would be lost"
-                         : fi->code==16 ? "consumed on some paths but not others"
-                         : fi->code==40 ? "a value that must be released is returned as a plain one, which releases nothing: declare the return type `mov`, so the caller receives the obligation"
-                         : "a linear value is not consumed before it goes out of scope";
+        const char *code, *msg;
+        lin_finding_text(fi->code, &code, &msg);
         ir_diag(file, fi->line, fi->col, code, msg);
         n++;
     }
+    // ok2: the ownership kernel reports a refusal of this function only where neither linearity.h
+    // nor the borrow pass found anything in it (main.c), so one error is never reported twice
+    ir_report_own_prior = L->nfinds + (B ? B->nfinds : 0);
     lin_free(L);
 
     di_mod = mod;                 // the shared-borrow read rule needs callee signatures

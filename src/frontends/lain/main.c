@@ -321,6 +321,8 @@ int main(int argc, char **argv) {
                               ? diagnostic_show_line : NULL;
             ir_diag_mark = ir_diag_excerpt ? diagnostic_show_mark : NULL;
             found += ir_report_findings(f, mod, args.filename, args.engine_ir_numeric);
+            // ok2: the ownership kernel enforces its linearity rules beside linearity.h (own_shadow.h)
+            if (!args.own_kernel_shadow) found += own_enforce_func(f, mod, args.filename, ir_report_own_prior);
         }
         ir_diag_excerpt = NULL; ir_diag_mark = NULL;
         if (args.judge_authority) { ir_report_vra_hook = NULL; jau_vra_release(); }   // any the report did not take

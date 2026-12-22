@@ -2,9 +2,10 @@
 #define LAIN_JUDGE_OWN_KERNEL_H
 // own_kernel.h — the OWNERSHIP KERNEL: linearity (ok1) and co-argument borrows (ob1). The design
 // and its measurements are local/internal/design/ownership_certificates.md. TRUSTED, and kept
-// small: it is to the ownership analyses what kernel.h is to the proof search. Today it runs only
-// in `--own-kernel=shadow` (analysis/own_shadow.h), where its verdict is compared with
-// linearity.h's and borrow.h's and changes nothing. It decides whether a WITNESS (the state of
+// small: it is to the ownership analyses what kernel.h is to the proof search. It ENFORCES its
+// linearity rules beside linearity.h (ok2, analysis/own_shadow.h's own_enforce_func): a program
+// either refuses is refused. Its co-argument rule (R-COARG) runs only in `--own-kernel=shadow`,
+// where every verdict is compared with linearity.h's and borrow.h's and changes nothing. It decides whether a WITNESS (the state of
 // every tracked place at every block's entry, W1, and what every reference held in one may point
 // into, W2, given every function's write claim, W3) is an inductive invariant of a function under
 // the rules below, and whether that invariant implies the function's ownership obligations.
@@ -69,7 +70,10 @@ enum { OK_U = 1, OK_L = 2, OK_M = 4, OK_VSHIFT = 3, OK_VARIANTS = 29 };
 #define OK_ROOT_CAP  4096          // a root with more leaves is one leaf
 #define OK_DEPTH       24
 
-typedef struct { const IrType *ty; uint8_t res, owned, ref; OkS lfull; } OkLeaf;   // lfull: L and every variant
+// lfull: L and every variant. cap: the leaf stands for a whole value past a limit (OK_DEPTH,
+// OK_MAX_LEAVES, OK_ROOT_CAP) that owes a release somewhere inside: updated weakly, it fails closed,
+// and a refusal over it is reported as the limit it is (own_shadow.h), not as a rule broken.
+typedef struct { const IrType *ty; uint8_t res, owned, ref, cap; OkS lfull; } OkLeaf;
 // PROVENANCE (R-COARG, ob1): what a REFERENCE (a borrowed pointer that is not raw, or a slice) may
 // point into. t >= 0: leaves lo .. lo+n-1 of this function's root t. Otherwise one of the targets
 // below; a borrowed parameter k is OKT_PARAM0 - k. A raw pointer is not a reference: the spec lets
@@ -80,7 +84,7 @@ static const OkP OK_PTOP = { OKT_TOP, 0, 0 }, OK_PBOT = { OKT_BOT, 0, 0 };
 enum { OKR_NONE, OKR_PLACE, OKR_OWNER };
 typedef struct { int32_t first, n; uint8_t kind, linear, hasres; const IrType *ty; } OkRoot;
 enum { OKP_FOREIGN, OKP_LOCAL };
-typedef struct { uint8_t k, weak, stop; int32_t root, lo, n; const IrType *ty; } OkPlace;
+typedef struct { uint8_t k, weak, stop; int32_t root, lo, n, pd; const IrType *ty; } OkPlace;   // pd: ty's depth in the root's layout
 enum { OKV_NOTLIN, OKV_OWNER, OKV_VIEW, OKV_UNKNOWN };
 
 typedef struct {
@@ -90,6 +94,14 @@ typedef struct {
     OkPlace *pl; uint8_t *pl_done;
     uint64_t work, budget;
     bool check, failed; char *why; size_t whycap;
+    // The first refusal, for a diagnostic: its rule, the value it names, and where (the instruction,
+    // or the return's line). `enforce`: R-COARG is not counted (ok2 enforces linearity only; a
+    // co-argument refusal changes no state, so the check goes on past it).
+    bool enforce; const char *fail_rule; int32_t fail_v; isize fail_line, fail_col, term_col;
+    // A REFILL in flight (block-local): a move out of a[i] at a computed index, the array's states
+    // before it (pend_st), and the index; pend_root < 0 when none.
+    int32_t pend_root, pend_lo, pend_n; IrValue *pend_ix; OkS *pend_st;
+    const IrBlock **pred1;   // each block's one predecessor; NULL when it has none or several
     OkP *vp; int32_t *vp_blk, *parx; int32_t cur;   // a load's provenance, and the block that made it
     // W3, the WRITE CLAIMS: bit k of wc_w[i] says function wc_fn[i] may write through its parameter
     // k. R-COARG reads them; R-FOOT (not yet: the claims come from footprint.h, untrusted, until
@@ -100,7 +112,9 @@ typedef struct {
 
 static void ok_fail(OkK *K, const IrInstr *at, isize line, const char *rule, const char *what, int32_t v) {
     if (!K->check || K->failed) return;
+    if (K->enforce && strncmp(rule, "R-COARG", 7) == 0) return;
     K->failed = true;
+    K->fail_rule = rule; K->fail_v = v; K->fail_line = at ? at->line : line; K->fail_col = at ? at->col : K->term_col;
     if (K->why && K->whycap)
         snprintf(K->why, K->whycap, "%s: %s (%%%d, line %lld)", rule, what, v,
                  (long long)(at ? at->line : line));
@@ -138,6 +152,7 @@ static bool ok_res(const IrType *t, int d) {
         return false;
     }
     if (t->kind == IRT_ARRAY) return ok_res(t->elem, d + 1);
+    if (t->kind == IRT_SLICE) return false;      // a view: its elements are the viewed array's to release
     return t->linear;
 }
 static bool ok_lin(const IrType *t) { return t && (t->linear || ok_res(t, 0)); }
@@ -162,7 +177,13 @@ static int64_t ok_count(const IrType *t, int d) {
     return 1;
 }
 static bool ok_summary(const IrType *t) { return t && t->kind == IRT_ARRAY && t->array_len > 0 && ok_count(t, 0) == 1 && ok_count(t->elem, 0) * t->array_len != 1; }
+// A one-element array of one-leaf elements is laid out as its element (`OptP[1]`: the leaf is the
+// sum, so a `case a[0]` narrows it), and addressed so (ok_place).
+static bool ok_one(const IrType *t, int d) {
+    return t && d <= OK_DEPTH && t->kind == IRT_ARRAY && t->array_len == 1 && ok_count(t, d) == 1;
+}
 static void ok_lay(OkK *K, const IrType *t, int d, uint8_t owned, int32_t *at) {
+    if (ok_one(t, d)) { ok_lay(K, t->elem, d + 1, owned, at); return; }
     if (t && d <= OK_DEPTH && ok_agg(t)) {
         for (int i = 0; i < t->n_fields; i++) ok_lay(K, t->fields[i], d + 1, owned, at);
         return;
@@ -173,6 +194,7 @@ static void ok_lay(OkK *K, const IrType *t, int d, uint8_t owned, int32_t *at) {
     }
     OkLeaf *l = &K->leaf[(*at)++];
     l->ty = t; l->res = (uint8_t)ok_res(t, d); l->owned = owned; l->lfull = OK_L; l->ref = (uint8_t)ok_isref(t);
+    l->cap = (uint8_t)(l->res && t && (((ok_agg(t) || t->kind == IRT_ARRAY) && d > OK_DEPTH) || ok_summary(t)));
     if (t && t->kind == IRT_SUM && t->fields && t->n_fields > 0 && t->n_fields <= OK_VARIANTS)
         l->lfull |= (((OkS)1 << t->n_fields) - 1) << OK_VSHIFT;
 }
@@ -195,7 +217,8 @@ static bool ok_root(OkK *K, int32_t v, const IrType *t, uint8_t kind, bool owned
     }
     OkLeaf *nl = K->leaf;
     int32_t at = K->nleaf;
-    if (whole) { nl[at].ty = t; nl[at].res = (uint8_t)ok_res(t, 0); nl[at].owned = owned; nl[at].lfull = OK_L; nl[at].ref = 0; at++; }
+    if (whole) { nl[at].ty = t; nl[at].res = (uint8_t)ok_res(t, 0); nl[at].owned = owned; nl[at].lfull = OK_L; nl[at].ref = 0;
+                 nl[at].cap = nl[at].res; at++; }
     else if (destruct && ok_agg(t)) {
         for (int i = 0; i < t->n_fields; i++) {
             const IrType *ft = t->fields[i];
@@ -205,6 +228,12 @@ static bool ok_root(OkK *K, int32_t v, const IrType *t, uint8_t kind, bool owned
     K->nleaf = at;
     for (int32_t i = r->first; i < at; i++) r->hasres |= K->leaf[i].res;
     return at == r->first + r->n;
+}
+// Does root v hold a leaf past a limit (OkLeaf.cap)?
+static bool ok_root_capped(const OkK *K, int32_t v) {
+    if (v < 0 || v >= K->nv || !K->root[v].kind) return false;
+    for (int32_t i = K->root[v].first; i < K->root[v].first + K->root[v].n; i++) if (K->leaf[i].cap) return true;
+    return false;
 }
 
 // ── places: which leaves an address names ─────────────────────────────────────────────────────
@@ -219,29 +248,84 @@ static OkPlace ok_place(OkK *K, IrValue *v, int d) {
         p.weak = p.stop = (uint8_t)(r->ty == NULL);
     } else if (x && (x->op == IR_FIELD_PTR || x->op == IR_ELEM_PTR || x->op == IR_CAST) && x->n_operands >= 1) {
         p = ok_place(K, x->operands[0], d + 1);
+        // A step counts leaves at the depth its type has in the root's layout (pd), as ok_lay laid
+        // them out: past OK_DEPTH an aggregate is ONE leaf, and a field of it is that leaf, weakly.
+        // Counted from depth 1 instead, a field below the cap named leaves of the NEXT root.
         if (p.k == OKP_LOCAL && !p.stop) {
             const IrType *t = p.ty;
             if (x->op == IR_CAST) p.weak = p.stop = 1;                  // a punned view: all of it, weakly
             else if (x->op == IR_FIELD_PTR) {
                 int i = x->aux.field_idx;
-                if (!ok_agg(t) || i < 0 || i >= t->n_fields) p.weak = p.stop = 1;
+                if (!ok_agg(t) || p.pd > OK_DEPTH || i < 0 || i >= t->n_fields) p.weak = p.stop = 1;
                 else {
-                    for (int k = 0; k < i; k++) p.lo += (int32_t)ok_count(t->fields[k], 1);
-                    p.n = (int32_t)ok_count(t->fields[i], 1); p.ty = t->fields[i];
+                    for (int k = 0; k < i; k++) p.lo += (int32_t)ok_count(t->fields[k], p.pd + 1);
+                    p.n = (int32_t)ok_count(t->fields[i], p.pd + 1); p.ty = t->fields[i]; p.pd++;
                 }
             } else {                                                      // ELEM_PTR
                 IrInstr *ix = (x->n_operands >= 2 && x->operands[1] && x->operands[1]->id >= 0 &&
                                x->operands[1]->id < K->nv) ? K->def[x->operands[1]->id] : NULL;
-                if (!t || t->kind != IRT_ARRAY || ok_summary(t) || ok_count(t, 1) <= 1) p.weak = p.stop = 1;
-                else if (ix && ix->op == IR_CONST && ix->aux.imm >= 0 && ix->aux.imm < t->array_len) {
-                    int32_t e = (int32_t)ok_count(t->elem, 1);
-                    p.lo += (int32_t)ix->aux.imm * e; p.n = e; p.ty = t->elem;
+                // A WIDE access (`@load(u8x16, buf, 0)`, `@store`) spans elem_width elements from the
+                // index: a[k..k+w). Read as one element, a 16-byte load of an array with one byte
+                // stored looked initialised, and a 16-byte store missed a live borrow of a[3] (rs1
+                // hole 28). Such a place ends here (stop): nothing addresses into a vector.
+                int64_t w = x->aux.elem_width > 1 ? x->aux.elem_width : 1;
+                if (w == 1 && ok_one(t, p.pd)) { p.ty = t->elem; p.pd++; }          // in bounds: element 0
+                else if (!t || t->kind != IRT_ARRAY || p.pd > OK_DEPTH || ok_summary(t) || ok_count(t, p.pd) <= 1) p.weak = p.stop = 1;
+                else if (ix && ix->op == IR_CONST && ix->aux.imm >= 0 && ix->aux.imm + w <= t->array_len) {
+                    int32_t e = (int32_t)ok_count(t->elem, p.pd + 1);
+                    p.lo += (int32_t)ix->aux.imm * e; p.n = e * (int32_t)w; p.ty = t->elem; p.pd++;
+                    if (w > 1) p.stop = 1;
                 } else p.weak = p.stop = 1;                               // a computed index: every element
+            }
+            const OkRoot *pr = &K->root[p.root];                          // never past its own root
+            if (p.lo < pr->first || p.n < 0 || p.lo + p.n > pr->first + pr->n) {
+                p.lo = pr->first; p.n = pr->n; p.weak = p.stop = 1;
             }
         }
     }
     K->pl[v->id] = p; K->pl_done[v->id] = 1;
     return p;
+}
+// SAME INDEX: do index values a and c hold the same number where they are read? The same SSA
+// value, or two loads of one local slot whose address never escapes (every use of it is a load's
+// or a store's address), with no store to it between the two loads, in one block, in either
+// order. `mov a[i]` lowers to a load of a[i] and a consume of a[i] that read i twice, and
+// `a[i] = f(mov a[i])` reads the destination's i before the move's.
+static bool ok_same_index(OkK *K, IrValue *a, IrValue *c) {
+    if (a == c) return true;
+    if (!a || !c || a->id < 0 || a->id >= K->nv || c->id < 0 || c->id >= K->nv) return false;
+    const IrInstr *da = K->def[a->id], *dc = K->def[c->id];
+    if (!da || !dc || da->op != IR_LOAD || dc->op != IR_LOAD || da->n_operands < 1 || dc->n_operands < 1) return false;
+    IrValue *sl = da->operands[0];
+    if (!sl || sl != dc->operands[0] || sl->id < 0 || sl->id >= K->nv || !K->def[sl->id] || K->def[sl->id]->op != IR_ALLOCA) return false;
+    const IrInstr *lo = da, *hi = dc, *y;
+    for (int pass = 0; pass < 2; pass++) {         // which comes first: the walk forward finds the other
+        for (y = lo->next; y && y != hi; y = y->next) if (!ok_work(K, 1)) return false;
+        if (y) break;
+        lo = dc; hi = da;
+    }
+    if (!y) return false;                          // not in one block
+    for (y = lo->next; y != hi; y = y->next)
+        if (y->op == IR_STORE && y->n_operands >= 1 && y->operands[0] == sl) return false;
+    for (const IrBlock *b = K->f->blocks; b; b = b->next)
+        for (const IrInstr *z = b->instrs; z; z = z->next) {
+            if (!ok_work(K, 1)) return false;
+            for (int k = 0; k < z->n_operands; k++)
+                if (z->operands[k] == sl && !((z->op == IR_LOAD || z->op == IR_STORE) && k == 0)) return false;
+        }
+    return true;
+}
+// An element of an exactly known array at a computed index: its array's place and the index.
+static bool ok_dyn_elem(OkK *K, IrValue *v, OkPlace *base, IrValue **ix) {
+    const IrInstr *d = (v && v->id >= 0 && v->id < K->nv) ? K->def[v->id] : NULL;
+    if (!d || d->op != IR_ELEM_PTR || d->n_operands < 2 || !d->operands[1] || d->aux.elem_width > 1) return false;
+    IrValue *i = d->operands[1];
+    const IrInstr *di = (i->id >= 0 && i->id < K->nv) ? K->def[i->id] : NULL;
+    if (di && di->op == IR_CONST) return false;
+    *base = ok_place(K, d->operands[0], 0);
+    if (base->k != OKP_LOCAL || base->weak || !base->ty || base->ty->kind != IRT_ARRAY) return false;
+    *ix = i;
+    return true;
 }
 // Where a linear value comes from: an OWNER root (itself), a VIEW of the place it was loaded from,
 // or nothing known. Casts are transparent: `libc_free(mov p as *void)` hands over p.
@@ -280,6 +364,14 @@ static void ok_escape(OkK *K, OkS *st, IrValue *v, const IrInstr *at, isize line
     if (k == OKV_NOTLIN) return;
     if (k == OKV_UNKNOWN) { ok_fail(K, at, line, "R-ESCAPE", "a linear value of no known owner is handed over", v ? v->id : -1); return; }
     ok_move(K, st, &p, at, line);
+}
+// A value about to be handed over whose source may have been moved: a SECOND MOVE (E002, as
+// linearity names it), checked before the handover's read would call it a use (E001).
+static void ok_moved_again(OkK *K, OkS *st, IrValue *v, const IrInstr *at) {
+    OkPlace p; int k = ok_vsrc(K, v, &p, 0);
+    if ((k != OKV_OWNER && k != OKV_VIEW) || p.k != OKP_LOCAL || !ok_work(K, (uint64_t)p.n)) return;
+    for (int32_t i = p.lo; i < p.lo + p.n; i++)
+        if (st[i] & OK_M) { ok_fail(K, at, 0, "R-MOVE (11.3 E002)", "a place that may have been moved is moved again", p.root); return; }
 }
 // An operand used in place: an address of a local place is a read of it; a VIEW is a read of its place.
 static void ok_use(OkK *K, OkS *st, IrValue *v, const IrInstr *at) {
@@ -363,7 +455,7 @@ static OkP ok_vprov(OkK *K, IrValue *v, int d) {
                 || x->n_operands < 2 || !ok_cval(K, dd->operands[1], &lo, 0) || !ok_cval(K, x->operands[1], &len, 0)
                 || lo + len > t->array_len)
                 return whole;
-            int64_t e = (int64_t)ok_count(t->elem, 1);
+            int64_t e = (int64_t)ok_count(t->elem, bp.pd + 1);
             if (e * t->array_len != bp.n) return whole;          // not one leaf group per element
             OkP r = { bp.root, bp.lo + (int32_t)(lo * e), (int32_t)(len * e) };
             return r;
@@ -426,13 +518,41 @@ static const IrFunc *ok_callee(OkK *K, const IrInstr *c) {
         if (ok_work(K, 1) && g->name && g->name->length == n->length && memcmp(g->name->name, n->name, (size_t)n->length) == 0) return g;
     return NULL;
 }
+// An ARRAY goes into an aggregate, or to an owned array parameter, by its ADDRESS, a pointer to its
+// first element: `struct_new (%tmp)` for `W([mk(), mk()])`, `call rela(%tmp)` for
+// `rela([mk(), mk()])`, %tmp the array built in place. The array moves, so the place moves (the
+// new root or the callee holds its resources); out of a place this function does not own, that is
+// R-BORROW; and a place of another shape than the slot's array is refused, not guessed at.
+static bool ok_hand_array(OkK *K, OkS *st, const IrType *slot, IrValue *a, const IrInstr *x) {
+    if (!slot || slot->kind != IRT_ARRAY || !ok_lin(slot) || !a || !a->type || a->type->kind != IRT_PTR) return false;
+    OkPlace p = ok_place(K, a, 0);
+    if (p.k == OKP_LOCAL && !(p.ty && p.ty->kind == IRT_ARRAY && p.ty->array_len == slot->array_len))
+        ok_fail(K, x, 0, "R-ESCAPE", "a linear array handed over through a pointer to a place of another shape", a->id);
+    else ok_move(K, st, &p, x, 0);
+    return true;
+}
 static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
     IrValue *hand[16]; int nh = 0;                 // the places the CONSUMEs before a call hand over
     IrValue *proj[16]; int npj = 0;                // the owned sums this block has taken a payload from
     K->cur = b->id;
+    K->pend_root = -1;
     for (const IrInstr *x = b->instrs; x && !(K->failed && K->check); x = x->next) {
         if (x->ghost) continue;                    // never emitted (ir/ghost.h)
         IrValue *o0 = x->n_operands >= 1 ? x->operands[0] : NULL;
+        // A REFILL: `mov a[i]; ...; a[i] = v` with the same i, nothing touching a between (forming an
+        // address does not): a's states return to what they were before the move, the element
+        // holding a value again. Anything else that names a place of a's cancels it.
+        bool refill = false;
+        if (K->pend_root >= 0) {
+            OkPlace bp; IrValue *ix;
+            if (x->op == IR_STORE && ok_dyn_elem(K, o0, &bp, &ix) && bp.root == K->pend_root && bp.lo == K->pend_lo &&
+                bp.n == K->pend_n && ok_same_index(K, K->pend_ix, ix)) refill = true;
+            else if (x->op != IR_ELEM_PTR && x->op != IR_FIELD_PTR && x->op != IR_CAST)
+                for (int k = 0; k < x->n_operands; k++) {
+                    OkPlace q = ok_place(K, x->operands[k], 0);
+                    if (q.k == OKP_LOCAL && q.root == K->pend_root) { K->pend_root = -1; break; }
+                }
+        }
         if (x->op == IR_LOAD && x->result && x->result->id >= 0 && x->result->id < K->nv && ok_isref(x->result->type)) {
             OkPlace lp = ok_place(K, o0, 0);       // what the loaded reference points into, now
             OkP got = OK_PBOT; bool any = false;
@@ -447,6 +567,7 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                 break;
             case IR_STORE: {
                 IrValue *val = x->n_operands >= 2 ? x->operands[1] : NULL;
+                ok_moved_again(K, st, val, x);
                 ok_use(K, st, val, x);
                 ok_escape(K, st, val, x, 0);
                 OkPlace p = ok_place(K, o0, 0);
@@ -458,16 +579,25 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                 if (!ok_work(K, (uint64_t)p.n)) break;
                 OkP sp = p.n == 1 ? ok_vprov(K, val, 0) : OK_PTOP;   // a whole aggregate: not followed
                 for (int32_t i = p.lo; i < p.lo + p.n; i++) {
-                    if (K->leaf[i].owned && ok_lres(K, i, st[i]))
-                        ok_fail(K, x, 0, "R-OVERWRITE (11.8 E021)", "a store over a resource that may still be held", p.root);
-                    st[i] = p.weak ? (st[i] | K->leaf[i].lfull) : K->leaf[i].lfull;
+                    if (refill) st[i] = (OkS)(K->pend_st[i - p.lo] | K->leaf[i].lfull);   // the moved element is filled
+                    else {
+                        if (K->leaf[i].owned && ok_lres(K, i, st[i]))
+                            ok_fail(K, x, 0, "R-OVERWRITE (11.8 E021)", "a store over a resource that may still be held", p.root);
+                        st[i] = p.weak ? (st[i] | K->leaf[i].lfull) : K->leaf[i].lfull;
+                    }
                     if (K->leaf[i].ref) pv[i] = p.weak ? ok_pjoin(pv[i], sp) : sp;
                 }
+                if (refill) K->pend_root = -1;
                 break;
             }
             case IR_CONSUME: {
-                OkPlace p = ok_place(K, o0, 0);
+                OkPlace p = ok_place(K, o0, 0), bp;
+                IrValue *ix;
+                bool dyn = p.k == OKP_LOCAL && ok_dyn_elem(K, o0, &bp, &ix) && bp.lo == p.lo && bp.n == p.n && K->pend_st &&
+                           ok_work(K, (uint64_t)p.n);
+                if (dyn) memcpy(K->pend_st, st + p.lo, sizeof *st * (size_t)p.n);   // before the move
                 ok_move(K, st, &p, x, 0);
+                if (dyn) { K->pend_root = p.root; K->pend_lo = p.lo; K->pend_n = p.n; K->pend_ix = ix; }
                 if (nh < 16) hand[nh++] = o0;
                 break;
             }
@@ -478,12 +608,15 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                 for (int k = x->aux.callee ? 0 : 1; k < x->n_operands; k++) {
                     IrValue *a = x->operands[k];
                     bool owned = pp && pp->value && pp->value->owns, handed = false;
+                    const IrType *ptype = pp && pp->value ? pp->value->type : NULL;
                     for (int h = 0; h < nh; h++) handed |= hand[h] == a;
                     if (pp) pp = pp->next;
                     if (owned && handed) continue;                        // `consume %a; call f(%a)` (D-35)
                     OkPlace tmp;
                     if (!g && ok_vsrc(K, a, &tmp, 0) != OKV_NOTLIN) { ok_fail(K, x, 0, "R-CALL", "a linear argument to a call the kernel cannot see", a ? a->id : -1); break; }
+                    if (owned) ok_moved_again(K, st, a, x);
                     ok_use(K, st, a, x);
+                    if (owned && ok_hand_array(K, st, ptype, a, x)) continue;   // `rela([mk(), mk()])`
                     if (owned) ok_escape(K, st, a, x, 0);
                 }
                 if (!x->aux.callee) ok_use(K, st, o0, x);
@@ -493,20 +626,10 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
             case IR_STRUCT_NEW: case IR_SUM_NEW: case IR_ARRAY_NEW: case IR_MAKE_SLICE:
                 for (int k = 0; k < x->n_operands; k++) {
                     IrValue *a = x->operands[k];
+                    ok_moved_again(K, st, a, x);
                     ok_use(K, st, a, x);
-                    // An ARRAY goes into an aggregate by its ADDRESS, a pointer to its first element:
-                    // `struct_new (%tmp)` for `W([mk(), mk()])`, %tmp the array built in place. The
-                    // array moves into the new value, so the place moves (the new root holds its
-                    // resources); out of a place this function does not own, that is R-BORROW; and a
-                    // place of another shape than the slot's array is refused, not guessed at.
                     const IrType *slot = x->op == IR_MAKE_SLICE ? NULL : ok_slot_type(x, k);
-                    if (slot && slot->kind == IRT_ARRAY && ok_lin(slot) && a && a->type && a->type->kind == IRT_PTR) {
-                        OkPlace p = ok_place(K, a, 0);
-                        if (p.k == OKP_LOCAL && !(p.ty && p.ty->kind == IRT_ARRAY && p.ty->array_len == slot->array_len))
-                            ok_fail(K, x, 0, "R-ESCAPE", "a linear array handed over through a pointer to a place of another shape", a->id);
-                        else ok_move(K, st, &p, x, 0);
-                        continue;
-                    }
+                    if (ok_hand_array(K, st, slot, a, x)) continue;   // an ARRAY goes in by its address
                     ok_escape(K, st, a, x, 0);
                 }
                 break;
@@ -518,8 +641,31 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                 OkPlace p; ok_vsrc(K, o0, &p, 0);
                 ok_move(K, st, &p, x, 0);
                 if (npj < 16) proj[npj++] = o0;
+                // The sum moves into the payloads this block takes, so a payload field of the
+                // variant that owes a release and is never taken here is lost with it: `Both(a)`
+                // for `Both { mov a, mov b }` leaks b (rs1 hole 16, multi_field m3).
+                const IrType *st_ = o0 ? o0->type : NULL; int vk = x->aux.sum.variant;
+                const IrType *vt = (st_ && st_->kind == IRT_SUM && st_->fields && vk >= 0 && vk < st_->n_fields) ? st_->fields[vk] : NULL;
+                for (int fi = 0; vt && ok_agg(vt) && fi < vt->n_fields && fi < 64; fi++) {
+                    if (!ok_res(vt->fields[fi], 1)) continue;
+                    bool taken = false;
+                    for (const IrInstr *y = b->instrs; y && !taken; y = y->next)
+                        taken = !y->ghost && y->op == IR_SUM_PAYLOAD && y->n_operands >= 1 && y->operands[0] == o0 &&
+                                y->aux.sum.variant == vk && y->aux.sum.field == fi && y->result &&
+                                y->result->id >= 0 && y->result->id < K->nv && K->root[y->result->id].kind == OKR_OWNER;
+                    if (!taken) { ok_fail(K, x, 0, "R-LEAK (11.3 E003)", "a payload field that owes a release is never bound", p.k == OKP_LOCAL ? p.root : -1); break; }
+                }
                 break;
             }
+            case IR_LOAD:                          // the `mov` lowering's load (its value an owner, a CONSUME next):
+                if (x->result && x->result->id >= 0 && x->result->id < K->nv && K->root[x->result->id].kind == OKR_OWNER) {
+                    OkPlace p = ok_place(K, o0, 0);   // a moved place is MOVED AGAIN (E002), as linearity names it
+                    if (p.k == OKP_LOCAL && ok_work(K, (uint64_t)p.n))
+                        for (int32_t i = p.lo; i < p.lo + p.n; i++)
+                            if (st[i] & OK_M) { ok_fail(K, x, 0, "R-MOVE (11.3 E002)", "a place that may have been moved is moved again", p.root); break; }
+                }
+                ok_use(K, st, o0, x);
+                break;
             default:
                 for (int k = 0; k < x->n_operands; k++) ok_use(K, st, x->operands[k], x);
                 break;
@@ -532,6 +678,7 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
     if (b->term.kind == IR_TERM_BR_COND && !(K->failed && K->check)) ok_use(K, st, b->term.cond, NULL);
     if (b->term.kind != IR_TERM_RET || (K->failed && K->check)) return;
     IrValue *rv = b->term.cond; isize line = b->term.line;
+    K->term_col = b->term.col;
     if (rv) {
         if (ok_res(rv->type, 0) && !ok_res(K->f->ret_type, 0))
             ok_fail(K, NULL, line, "R-RETURN (11.3 E140)", "a value that owes a release is returned as a plain one", rv->id);
@@ -542,8 +689,9 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
         const OkRoot *r = &K->root[v];
         if (!r->kind || !ok_work(K, (uint64_t)r->n)) continue;
         for (int32_t i = r->first; i < r->first + r->n; i++) {
-            if (K->leaf[i].owned && ok_lres(K, i, st[i]))
-                ok_fail(K, NULL, line, "R-LEAK (11.3 E003)", "a resource may still be held at the return", v);
+            if (K->leaf[i].owned && ok_lres(K, i, st[i]))         // released on some path: E016
+                ok_fail(K, NULL, line, (st[i] & OK_M) ? "R-LEAK (11.13 E016)" : "R-LEAK (11.3 E003)",
+                        "a resource may still be held at the return", v);
             if ((ok_lres(K, i, st[i]) || (r->linear && !r->hasres && (st[i] & OK_L))) && (st[i] & OK_M))
                 ok_fail(K, NULL, line, "R-BRANCH (11.13 E016)", "consumed on some paths and not on others", v);
         }
@@ -592,11 +740,17 @@ static bool ok_setup(OkK *K, const IrFunc *f, const IrFunc *mod, JMem *m, uint64
             } else if (x->op == IR_LOAD && x->n_operands >= 1 && ok_lin(x->result->type)) {
                 // the `mov` lowering: LOAD P; address arithmetic; CONSUME P — the loaded value is the owner now
                 const IrInstr *c = x->next;
-                while (c && (c->op == IR_CONST || c->op == IR_ELEM_PTR || c->op == IR_FIELD_PTR || c->op == IR_CAST)) c = c->next;
+                // an index read between (`mov a[i]` reads i twice); never a second linear load, which
+                // would make two owners of one value (`return f` beside a `defer` that moves f)
+                while (c && (c->op == IR_CONST || c->op == IR_ELEM_PTR || c->op == IR_FIELD_PTR || c->op == IR_CAST ||
+                             (c->op == IR_LOAD && !(c->result && ok_lin(c->result->type))))) c = c->next;
                 if (c && c->op == IR_CONSUME && c->n_operands >= 1) {
-                    OkPlace a = ok_place(K, x->operands[0], 0), b2 = ok_place(K, c->operands[0], 0);
+                    OkPlace a = ok_place(K, x->operands[0], 0), b2 = ok_place(K, c->operands[0], 0), ba, bb;
+                    IrValue *ia, *ib;                       // a computed index: the same element only by ok_same_index
                     bool same = c->operands[0] == x->operands[0] ||
-                                (a.k == OKP_LOCAL && b2.k == OKP_LOCAL && a.root == b2.root && a.lo == b2.lo && a.n == b2.n);
+                                (a.k == OKP_LOCAL && b2.k == OKP_LOCAL && !a.weak && !b2.weak && a.root == b2.root && a.lo == b2.lo && a.n == b2.n) ||
+                                (ok_dyn_elem(K, x->operands[0], &ba, &ia) && ok_dyn_elem(K, c->operands[0], &bb, &ib) &&
+                                 ba.root == bb.root && ba.lo == bb.lo && ba.n == bb.n && ok_same_index(K, ia, ib));
                     if (same && !ok_root(K, r, x->result->type, OKR_OWNER, true, false)) return false;
                 }
             } else if (x->op == IR_SUM_PAYLOAD && x->n_operands >= 1 && ok_res(x->result->type, 0)) {
@@ -606,6 +760,20 @@ static bool ok_setup(OkK *K, const IrFunc *f, const IrFunc *mod, JMem *m, uint64
             }
         }
     memset(K->pl_done, 0, (size_t)K->nv);       // roots made after a place was first asked: ask again
+    K->pend_root = -1; K->pend_st = JMEM_NEW(m, OkS, K->nleaf ? K->nleaf : 1);
+    K->pred1 = JMEM_NEW(m, const IrBlock *, K->nb ? K->nb : 1);
+    uint8_t *np = JMEM_NEW(m, uint8_t, K->nb ? K->nb : 1);
+    if (!K->pend_st || !K->pred1 || !np) return false;
+    memset(K->pred1, 0, sizeof *K->pred1 * (size_t)(K->nb ? K->nb : 1)); memset(np, 0, (size_t)(K->nb ? K->nb : 1));
+    for (const IrBlock *b = f->blocks; b; b = b->next) {
+        const IrBlock *sc[2]; int ns = ok_succs(b, sc);
+        for (int j = 0; j < ns; j++) {
+            if (!sc[j] || sc[j]->id < 0 || sc[j]->id >= K->nb || (j == 1 && sc[1] == sc[0])) continue;
+            if (np[sc[j]->id] < 2) np[sc[j]->id]++;
+            K->pred1[sc[j]->id] = b;
+        }
+    }
+    for (int32_t i = 0; i < K->nb; i++) if (np[i] != 1) K->pred1[i] = NULL;
     return true;
 }
 // The state at the function's entry: an owned parameter holds its value, every other leaf is Uninit.
@@ -622,24 +790,40 @@ static void ok_initial(const OkK *K, OkS *st, OkP *pv) {
 // On the edge where `sum_tag s == k` holds, s is variant k; where it fails, s is not. Only for a
 // value that cannot change between the test and the branch: an owner (an SSA value), or a load in
 // this block after which nothing in the block writes memory.
+static bool ok_writes_none(const IrInstr *x) {
+    for (; x; x = x->next)
+        if (x->op == IR_STORE || x->op == IR_CALL || x->op == IR_CONSUME || x->op == IR_OPAQUE) return false;
+    return true;
+}
 static bool ok_stable(const OkK *K, const IrBlock *b, IrValue *s) {
     if (!s || s->id < 0 || s->id >= K->nv) return false;
     if (K->root[s->id].kind == OKR_OWNER) return true;
     const IrInstr *d = K->def[s->id];
     if (!d || d->op != IR_LOAD) return false;
-    const IrInstr *x = b->instrs;
-    while (x && x != d) x = x->next;
-    // ★ A LOAD IN ANOTHER BLOCK IS NOT STABLE: a store on the way to this block may have changed the
-    // place, and the tag tested is the old value's. The first version read "not found in this block"
-    // as "nothing after it writes" and narrowed the place by a stale tag.
-    if (!x) return false;
-    for (x = x->next; x; x = x->next)
-        if (x->op == IR_STORE || x->op == IR_CALL || x->op == IR_CONSUME || x->op == IR_OPAQUE) return false;
-    return true;
+    // ★ A LOAD IN ANOTHER BLOCK is stable only back through SOLE predecessors that write nothing,
+    // to the load's block, where nothing after the load writes: every path to this branch then
+    // passes the load and no write after it. Anything else may have changed the place, and the tag
+    // tested is the old value's (the first version read "not found in this block" as "nothing
+    // after it writes" and narrowed the place by a stale tag). A `case` on a sum of three or more
+    // variants tests its second tag one block after the load.
+    for (int hop = 0; b && hop < 64; hop++) {
+        const IrInstr *x = b->instrs;
+        while (x && x != d) x = x->next;
+        if (x) return ok_writes_none(x->next);
+        if (!ok_writes_none(b->instrs) || b->id < 0 || b->id >= K->nb) return false;
+        b = K->pred1[b->id];
+    }
+    return false;
 }
 static void ok_edge(OkK *K, const IrBlock *b, int j, OkS *st) {
     if (b->term.kind != IR_TERM_BR_COND || !b->term.cond || b->term.cond->id < 0 || b->term.cond->id >= K->nv) return;
     const IrInstr *c = K->def[b->term.cond->id];
+    // A branch on a CONSTANT takes one side: the other edge carries no state (`if true { ... }`
+    // with no else; its empty state marks the target unreachable from here).
+    if (c && c->op == IR_CONST && b->term.a != b->term.b) {
+        if ((c->aux.imm != 0) != (j == 0)) memset(st, 0, sizeof *st * (size_t)K->nleaf);
+        return;
+    }
     if (!c || c->op != IR_ICMP || c->n_operands != 2 || (c->aux.cmp != IR_CMP_EQ && c->aux.cmp != IR_CMP_NE)) return;
     for (int side = 0; side < 2; side++) {
         IrValue *a = c->operands[side], *kv = c->operands[1 - side];
@@ -672,6 +856,7 @@ typedef struct { int32_t nb, nleaf; OkS **in; OkP **pin; const IrFunc *const *wc
 static bool ok_dead(const OkK *K, const OkS *s) { for (int32_t i = 0; i < K->nleaf; i++) if (!s[i]) return true; return false; }
 static bool own_kernel_check(OkK *K, const OkWitness *w, char *why, size_t whycap) {
     K->check = true; K->failed = false; K->why = why; K->whycap = whycap; K->work = 0;
+    K->fail_rule = NULL; K->fail_v = -1; K->fail_line = K->fail_col = 0;
     if (why && whycap) why[0] = 0;
     if (!w || w->nb != K->nb || w->nleaf != K->nleaf || !w->in || !w->pin || w->wc_n < 0 || (w->wc_n && (!w->wc_fn || !w->wc_w))) { ok_fail(K, NULL, 0, "WITNESS", "its shape is not this function's", -1); return false; }
     K->wc_fn = w->wc_fn; K->wc_w = w->wc_w; K->wc_n = w->wc_n;

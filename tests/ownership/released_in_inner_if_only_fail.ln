@@ -1,0 +1,17 @@
+// EXPECT: [E016]
+// A value made inside an `if` and released only in an inner `if` leaks on the other path, as one
+// made at function scope does. The ownership kernel refuses it; the linearity analysis did not.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+func f(c i32) effects io, alloc {
+    if c > 0 {
+        var x = libc_malloc(8)
+        if c == 2 {
+            libc_free(mov x)
+        }
+    }
+}
+func main() i32 effects io, alloc {
+    f(2)
+    return 0
+}

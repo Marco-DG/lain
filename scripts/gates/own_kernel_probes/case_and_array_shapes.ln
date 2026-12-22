@@ -1,0 +1,109 @@
+// KERNEL: three_variants_local accepts
+// KERNEL: three_variants_param accepts
+// KERNEL: three_variants_one_arm_drops refuses R-LEAK
+// KERNEL: binds_one_of_two refuses R-LEAK
+// KERNEL: released_under_if_true accepts
+// KERNEL: array_literal_argument accepts
+// KERNEL: case_on_one_element accepts
+// KERNEL: case_on_one_element_drops refuses R-LEAK
+// KERNEL: main accepts
+// Correct programs the ok1 kernel refused with R-LEAK (found by own_kernel_gate on new pass tests):
+// a `case` on a sum of three variants tests its second tag one block after the load, where a tag
+// test did not narrow the sum (now: back through sole predecessors that write nothing); an array
+// literal passed straight to a `mov` array parameter goes by its address (ok_hand_array, as into
+// a constructor); a one-element array `OptP[1]` was one leaf typed as the array, so `case a[0]`
+// could not narrow it (now laid out and addressed as its element). An arm that drops its payload
+// is still refused, and so is one that binds fewer names than the variant has fields that owe a
+// release (`Both(a)`: b was lost when the sum moved into a; rs1 hole 16, m3). The untaken side of
+// a branch on a constant carries nothing (`if true { free a; free b }`, m2).
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Two {
+    Both { mov a *void, mov b *void }
+    One { mov c *void }
+    Neither
+}
+type OptP {
+    Some { mov p *void }
+    None
+}
+type Box { mov p *void }
+func noop() {
+    var z = 0
+}
+func three_variants_local() effects io, alloc {
+    var o = Two.One(malloc(8))
+    case o {
+        Both(a, b):
+            free(mov a)
+            free(mov b)
+        One(c): free(mov c)
+        Neither: noop()
+    }
+}
+func three_variants_param(mov o Two) effects io {
+    case o {
+        Both(a, b):
+            free(mov a)
+            free(mov b)
+        One(c): free(mov c)
+        Neither: noop()
+    }
+}
+func three_variants_one_arm_drops() effects io, alloc {
+    var o = Two.One(malloc(8))
+    case o {
+        Both(a, b):
+            free(mov a)
+            free(mov b)
+        One(c): noop()
+        Neither: noop()
+    }
+}
+func binds_one_of_two() effects io, alloc {
+    var o = Two.Both(malloc(8), malloc(8))
+    case o {
+        Both(a): free(mov a)
+        One(c): free(mov c)
+        Neither: noop()
+    }
+}
+func released_under_if_true() effects io, alloc {
+    var o = Two.Both(malloc(8), malloc(8))
+    case o {
+        Both(a, b): if true {
+            free(mov a)
+            free(mov b)
+        }
+        One(c): free(mov c)
+        Neither: noop()
+    }
+}
+func mk() Box effects io, alloc { return Box(malloc(16)) }
+func rel(mov {p} Box) effects io { free(mov p) }
+func rela(mov a Box[2]) effects io {
+    rel(mov a[0])
+    rel(mov a[1])
+}
+func array_literal_argument() effects io, alloc {
+    rela([mk(), mk()])
+}
+func mk_opt() OptP effects io, alloc { return OptP.Some(malloc(8)) }
+func case_on_one_element() effects io, alloc {
+    var a OptP[1] = [mk_opt()]
+    case a[0] {
+        Some(p): free(mov p)
+        None: noop()
+    }
+}
+func case_on_one_element_drops() effects io, alloc {
+    var a OptP[1] = [mk_opt()]
+    case a[0] {
+        Some(p): noop()
+        None: noop()
+    }
+}
+func main() i32 effects io, alloc {
+    three_variants_local()
+    return 0
+}

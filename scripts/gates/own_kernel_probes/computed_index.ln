@@ -1,0 +1,94 @@
+// KERNEL: refill accepts
+// KERNEL: refill_loop accepts
+// KERNEL: transform accepts
+// KERNEL: other_index refuses R-OVERWRITE
+// KERNEL: access_between refuses R-MOVE
+// KERNEL: index_changed refuses R-OVERWRITE
+// KERNEL: refill_twice refuses R-OVERWRITE
+// KERNEL: then_whole refuses R-MOVE
+// KERNEL: main accepts
+// rs1 hole 22: `mov a[i]` at a computed index may have moved any element (a weak update), so a
+// later move of the whole array or of any element is refused. The one exception is the REFILL:
+// `a[i] = v` with the same i (two loads of one local slot that never escapes, nothing stored to it
+// between, in either order) in the same block, nothing naming a place of `a` between, puts a back
+// as it was before the move; `a[i] = f(mov a[i])` reads the destination's i first. Another index,
+// an access between, a changed i or a second store are refused. Known limits, refused though
+// correct: a branch between the move and the refill, and `t = mov a[i]; a[i] = mov a[j]` with i
+// and j proven distinct (W5).
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+func mk() Box effects io, alloc { return Box(libc_malloc(16)) }
+func rel(mov {p} Box) effects io { libc_free(mov p) }
+func rela(mov a Box[2]) effects io {
+    rel(mov a[0])
+    rel(mov a[1])
+}
+func idx(n i32) i32 { return n & 1 }
+func refill(n i32) effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    var i = idx(n)
+    rel(mov a[i])
+    a[i] = mk()
+    rela(mov a)
+}
+func refill_loop() effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    var i = 0
+    while i < 2 decreasing 2 - i {
+        rel(mov a[i])
+        a[i] = mk()
+        i += 1
+    }
+    rela(mov a)
+}
+func f(mov b Box) Box { return b }
+func transform(n i32) effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    var i = idx(n)
+    a[i] = f(mov a[i])
+    rela(mov a)
+}
+func other_index(n i32) effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    var i = idx(n)
+    var j = idx(n + 1)
+    rel(mov a[i])
+    a[j] = mk()
+    rela(mov a)
+}
+func access_between(n i32) effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    var i = idx(n)
+    rel(mov a[i])
+    rel(mov a[0])
+    a[i] = mk()
+    a[0] = mk()
+    rela(mov a)
+}
+func index_changed(n i32) effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    var i = idx(n)
+    rel(mov a[i])
+    i = 1 - i
+    a[i] = mk()
+    rela(mov a)
+}
+func refill_twice(n i32) effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    var i = idx(n)
+    rel(mov a[i])
+    a[i] = mk()
+    a[i] = mk()
+    rela(mov a)
+}
+func then_whole(n i32) effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    var i = idx(n)
+    rel(mov a[i])
+    rela(mov a)
+}
+func main() i32 effects io, alloc {
+    refill(3)
+    return 0
+}

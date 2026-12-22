@@ -1,0 +1,20 @@
+// EXPECT: [E002]
+// `mov a[i]` at a computed index, then the whole array moved: element i is released twice. The
+// ownership kernel refuses it; the linearity analysis did not.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+func mk() Box effects io, alloc { return Box(libc_malloc(16)) }
+func rel(mov {p} Box) effects io { libc_free(mov p) }
+func rela(mov a Box[2]) effects io {
+    rel(mov a[0])
+    rel(mov a[1])
+}
+func idx(n i32) i32 { return n & 1 }
+func main() i32 effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    var i = idx(3)
+    rel(mov a[i])
+    rela(mov a)
+    return 0
+}

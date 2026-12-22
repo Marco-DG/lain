@@ -295,17 +295,23 @@ def compile_(src_dir, name, text):
     c = p[:-3] + '.c'
     if os.path.exists(c):
         os.remove(c)
-    r = subprocess.run([LAIN] + KERNEL_FLAG + [p, '-o', c], capture_output=True, text=True, timeout=300)
+    # the verdict: the compiler as users run it (the kernel enforces beside linearity.h, ok2)
+    r = subprocess.run([LAIN, p, '-o', c], capture_output=True, text=True, timeout=300)
     codes = sorted(set(re.findall(r'^\[(E\d+)\]', r.stdout + r.stderr, re.M)))
-    return r.returncode, codes, (c if r.returncode == 0 and os.path.exists(c) else None), (r.stdout + r.stderr)
+    out = r.stdout + r.stderr
+    if KERNEL_FLAG:     # the kernel leg: a second compile in shadow, for its disagreement lines only
+        k = subprocess.run([LAIN] + KERNEL_FLAG + [p, '-o', c[:-2] + '.k.c'], capture_output=True, text=True, timeout=300)
+        out = k.stdout + k.stderr
+    return r.returncode, codes, (c if r.returncode == 0 and os.path.exists(c) else None), out
 
 
 # THE KERNEL LEG. Where the tree has the ownership kernel (src/judge/own_kernel.h, ok1), every
-# compile runs it in shadow: it decides nothing, and prints a line for each function where it and
-# linearity.h disagree (own_kernel_gate.sh). A twin should keep its original's agreement, so a
+# twin is compiled a second time with it in shadow, which prints a line for each function where it
+# and linearity.h disagree (own_kernel_gate.sh). The verdict is the first, ordinary compile, where
+# the kernel refuses beside linearity.h (ok2): shadow mode would take that authority away. A twin should keep its original's agreement, so a
 # disagreement CLASS the twin shows and its original does not is reported, as NEW. On a KNOWN twin
 # (a hole linearity.h accepts) `kernel-only` is the kernel being right. Reported, never failing:
-# the kernel has no authority yet, and own_kernel_gate.sh owns its exceptions.
+# a kernel refusal is already in the verdict, and own_kernel_gate.sh owns its exceptions.
 KERNEL_FLAG = ['--own-kernel=shadow'] if os.path.exists('src/judge/own_kernel.h') else []
 KCLASS = re.compile(r'^own-kernel: (kernel-only|analysis-only|incomplete) (\S+) (Ln \d+: \S+)?', re.M)
 
