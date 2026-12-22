@@ -1,0 +1,13 @@
+// A `for` over a range always ends (spec 6.2: "the bound is the range"), whatever computes the
+// bound. With the bound read in the loop's head, a call there was a new value on every trip, and
+// `for i in 0..cnt(t)` was refused E011 (not provably terminating). Evaluated once before the loop
+// (spec 8.3), the bound is fixed and the counter ranks the loop. Exit 5 (Research's fr4).
+func cnt(a u8[]) usize >= 0 effects {
+    return a.len
+}
+func main() i32 {
+    t u8[5] = [1, 2, 3, 4, 5]
+    var s i32 = 0
+    for i in 0..cnt(t) { s = s +% 1 }
+    return s
+}

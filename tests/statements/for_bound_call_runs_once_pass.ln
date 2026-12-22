@@ -1,0 +1,15 @@
+// A call in a `for` range's upper bound runs once, before the loop (spec 8.3): k printed "K" and
+// bumped n on every trip, 4 calls for 3 trips (a per-trip extern such as strlen makes the loop
+// quadratic). Now: one "K", 3 trips, n = 1, exit 31 (Research's fr1).
+extern func libc_puts(s *u8) i32 effects io
+func k(var n u32) u32 >= 1 and <= 3 effects io {
+    libc_puts("K")
+    n = n +% 1
+    return 3
+}
+func main() i32 effects io {
+    var n u32 = 0
+    var c i32 = 0
+    for i in 0..k(var n) { c = c +% 1 }
+    return c * 10 + ((n & 7) as i32)
+}

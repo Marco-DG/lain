@@ -1,0 +1,13 @@
+// A `for` range's bounds are each evaluated ONCE, before the first trip (spec 8.3). The upper bound
+// was lowered inside the loop's head and read again on every trip, so this loop, which lowers n in
+// its body, ran 3 trips. It runs 6, as in Rust, Python, Zig, Swift and C++, on every leg (Research's
+// fr3). BASELINE pins the exit value, 6.
+func main() i32 {
+    var n u32 = 6
+    var c i32 = 0
+    for i in 0..n {
+        n = n -% 1
+        c = c +% 1
+    }
+    return c
+}

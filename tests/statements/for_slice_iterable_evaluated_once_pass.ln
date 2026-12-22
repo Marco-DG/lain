@@ -1,0 +1,15 @@
+// A `for` over a slice evaluates its iterable once (spec 8.3), as the range form now evaluates
+// both bounds: gs prints "K" and bumps n once, the loop sums 1 + 2 + 3, exit 61 (Research's fr2).
+extern func libc_puts(s *u8) i32 effects io
+func gs(var n u32, a u8[]) u8[] effects io {
+    libc_puts("K")
+    n = n +% 1
+    return a
+}
+func main() i32 effects io {
+    var n u32 = 0
+    t u8[3] = [1, 2, 3]
+    var c i32 = 0
+    for x in gs(var n, t) { c = c +% (x as i32) }
+    return (c & 15) * 10 + ((n & 7) as i32)
+}

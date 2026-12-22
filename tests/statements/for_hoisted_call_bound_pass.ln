@@ -1,0 +1,12 @@
+// The control for for_pure_call_bound_terminates_pass.ln: the bound hoisted into a name by hand,
+// accepted before and after the bound was evaluated once by the lowering itself. Exit 5 (fr5).
+func cnt(a u8[]) usize >= 0 effects {
+    return a.len
+}
+func main() i32 {
+    t u8[5] = [1, 2, 3, 4, 5]
+    var s i32 = 0
+    h = cnt(t)
+    for i in 0..h { s = s +% 1 }
+    return s
+}

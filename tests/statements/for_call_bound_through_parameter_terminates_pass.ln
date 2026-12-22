@@ -1,0 +1,16 @@
+// As for_pure_call_bound_terminates_pass.ln, with the bound computed from a parameter: was E011,
+// now ranked by its counter, and the guarded sum reads a[0..5). Exit 0 (Research's fr6).
+func cnt(a u8[]) usize >= 0 effects {
+    return a.len
+}
+func sum(a u8[]) u32 {
+    var s u32 = 0
+    for i in 0..cnt(a) {
+        if i < a.len { s = s +% (a[i] as u32) }
+    }
+    return s
+}
+func main() i32 {
+    t u8[5] = [1, 2, 3, 4, 5]
+    return sum(t) as% i32 -% 15
+}

@@ -5132,11 +5132,15 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 // never bound, so it read whatever `i` meant outside the loop and printed 0
                 // every iteration.
                 if (xn) ir_env_add(c, xn, icell, NULL);
+                // The upper bound is evaluated ONCE, before the loop, after the lower (spec 8.3), as
+                // `lo` is: lowered inside `head` it ran on every trip, so `for i in 0..n { n = n -% 1 }`
+                // ran 3 trips of 6, an extern bound (`strlen`) ran per trip, and a bound by a call was
+                // no loop-invariant value to the termination engine (E011 on `0..cnt(t)`).
+                IrValue *hi = hi_e ? ir_lower_expr(c, hi_e) : ir_const_int(c->f,c->cur,0,ity);
                 IrBlock *head=ir_new_block(c->f), *body=ir_new_block(c->f), *exit=ir_new_block(c->f);
                 IrBlock *f_pre = c->cur;             // the entry edge's block, for the invariants
                 ir_set_br(c->cur, head); c->cur = head;
                 IrValue *iv = ir_load(c->f, head, icell, ity);
-                IrValue *hi = hi_e ? ir_lower_expr(c, hi_e) : ir_const_int(c->f,head,0,ity);
                 // ★ THE COUNTER'S SIGNEDNESS PICKS THE PREDICATE. This was ULT/ULE for every counter,
                 // and a counter takes the bounds' type (i32 for literals). The interpreter, the IR's
                 // meaning, compares a ULT as uint64, so `for i in -3..2` never ran there, and the
