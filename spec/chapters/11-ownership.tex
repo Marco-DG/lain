@@ -34,6 +34,11 @@ Owned   & \lain{mov name T} & \lain{f(mov x)} & transfers ownership; source beco
 \end{longtable}
 
 \pnum
+A shared borrow is read-only inside \lain{unsafe} as well: a pointer obtained from a place reached
+through one may only be read through, during the borrow and after it ends, since the lender relies
+on the place being unchanged (\S\,\ref{sec:unsafe.ub}).
+
+\pnum
 Local variables declared with \lain{var name = expr} have mutable storage
 accessible within their scope; their ownership mode in the type system is
 Owned.  When the value is of a \emph{linear} type, an Owned local must be

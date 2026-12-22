@@ -3819,6 +3819,43 @@ func main() i32 {
 }
 ```
 
+**A pointer from a shared borrow is read-only.** `&` of a place reached through a shared borrow (a
+shared parameter, a field or element of one, an element of a shared slice) gives a pointer that may
+only be read through. Casting it to `*var` and writing through it is undefined behaviour, inside the
+call and after it returns: the caller lent the place shared, so it keeps what it knew about the
+place across the call (Specification, chapter 18). Rust has the same rule for a pointer made from a
+`&T`. Below, `g` has tested `s.v < 4`, so after `f(s)` it indexes `t` with no check, and the C it is
+compiled to reads `t[9]`:
+
+```lain
+type S { v u32, w u32 }
+
+func f(s S) {
+    p = &s.v                      // a *u32
+    nine u32 = 9
+    unsafe {
+        *(p as *var u32) = nine   // undefined: s is a shared borrow
+    }
+}
+
+func g(var s S) i32 {
+    t u8[4] = [10, 11, 12, 13]
+    if s.v < 4 {
+        f(s)                      // lent shared, so s.v is still below 4
+        return t[s.v] as i32      // no bounds check; reads t[9]
+    }
+    return 99
+}
+
+func main() i32 {
+    var s = S(1, 2)
+    return g(var s)
+}
+```
+
+A place the function owns, or holds as a `var` parameter, is not covered: inside `g`, the same
+write through `&s.v` is defined, and the compiler then no longer takes `s.v < 4` as proven.
+
 **A write must leave a value of the type that is read.** A store through a raw pointer may write
 any bytes, and a later read of the place assumes them to be a value of its type. A `bool` is the
 byte 0 or 1, so writing 2 into one, as `*(&v as *var u8) = 2` does, is undefined behaviour: the C

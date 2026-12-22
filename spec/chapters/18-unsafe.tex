@@ -228,8 +228,16 @@ incorrect}:
 \begin{itemize}
   \item Dereferencing a null pointer.
   \item Dereferencing a pointer to freed or uninitialized memory.
-  \item Writing to memory through a pointer derived from a read-only
-        (shared) source.
+  \item Writing through a pointer obtained, directly or through casts, from a place reached
+        through a shared borrow (\S\,\ref{sec:own.modes}): a shared parameter, a field or element
+        of one, or an element of a shared slice parameter.  Such a pointer may only be read
+        through, while the borrow lasts and after it ends, because the lender relies on the place
+        being unchanged and \lain{unsafe} does not waive that (\S\,\ref{sec:unsafe.not-disabled}).
+        Inside \lain{func f(s S)}, \lain{p = \&s.v} is a \lain{*u32}, and
+        \lain{*(p as *var u32) = 9} is undefined although the cast is accepted: a caller that
+        tested \lain{s.v < 4} before \lain{f(s)} may then read \lain{t[s.v]} outside
+        \lain{t u8[4]} although the index was proven in bounds.  A pointer from a place the
+        function owns, or holds as a \lain{var} parameter, is not covered by this item.
   \item Accessing an array element with an out-of-range index.
   \item Dividing or taking a remainder by zero, shifting by an amount outside $[0, N)$ for an
         $N$-bit operand, or a signed arithmetic result that does not fit its type (operands
