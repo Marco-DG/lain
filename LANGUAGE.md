@@ -85,6 +85,9 @@ certificate the checker refuses, which costs a proof and never makes a false one
   }
   ```
 - **Time.** A function that returns may take any time to do it.
+- **That two resource values are two resources.** Each value of a linear type is released exactly
+  once, but a value built from a raw integer, such as `Fd(1)`, is trusted to own what it wraps:
+  building two from one descriptor closes it twice (§4.3).
 - **That an extern call returns**, or does only what its row says (§5.5).
 - **What `unsafe` waives (§11.2), and what `assume` states.** Inside `unsafe` an index, an
   arithmetic result, a divisor or a conversion is not proved, and a pointer it dereferences is believed
@@ -358,15 +361,15 @@ var y = 20     // Without semicolon
 Floating-point types support the standard arithmetic operators (`+`, `-`, `*`, `/`) and comparison operators. The modulo operator `%` is **not** available for floating-point types.
 
 A float is initialised from a float literal. An integer literal is **not** implicitly converted:
-`var pi f64 = 3` is `[E012] implicit conversion between float and integer`, and the message asks
+`pi f64 = 3` is `[E012] implicit conversion between float and integer`, and the message asks
 for an explicit `as` cast.
 
 ```lain
 func main() i32 {
-    var pi f64 = 3.14159
-    var radius f32 = 5.0
-    var n i32 = 7
-    var scaled f64 = n as f64
+    pi f64 = 3.14159
+    radius f32 = 5.0
+    n i32 = 7
+    scaled f64 = n as f64
     return 0
 }
 ```
@@ -381,10 +384,10 @@ func main() i32 {
 extern func libc_printf(fmt *u8, ...) i32 effects io
 
 func main() i32 effects io {
-    var x bool = true
-    var y bool = false
+    x bool = true
+    y bool = false
 
-    if x {
+    if x and !y {
         libc_printf("x is true\n")
     }
     return 0
@@ -457,8 +460,8 @@ func main() i32 {
     var bytes u8[256]
     bytes[0] = 1
 
-    var lit int[3] = [10, 20, 30]
-    var x = lit[0]
+    lit int[3] = [10, 20, 30]
+    x = lit[0]
     return x
 }
 ```
@@ -472,7 +475,7 @@ Slices are dynamic views into arrays. They consist of a pointer and a length.
 ```lain
 func main() i32 {
     var arr int[5] = [1, 2, 3, 4, 5]
-    var s int[] = arr[0..3]   // Slice of elements [0, 1, 2]
+    s int[] = arr[0..3]       // Slice of elements [0, 1, 2]
     return s.len as i32
 }
 ```
@@ -565,12 +568,12 @@ type Point {
 }
 
 func main() i32 {
-    var p = Point(10, 20)     // positional construction
-    var r = Point(y: 20, x: 10) // by field name: the same value
+    p = Point(10, 20)         // positional construction
+    r = Point(y: 20, x: 10)   // by field name: the same value
     if r.x != p.x { return 1 }
 
-    var x = p.x               // field access
-    var y = p.y
+    x = p.x                   // field access
+    y = p.y
 
     var p2 = p                // a struct assignment copies
     p2.x = 30
@@ -717,10 +720,10 @@ type Shape {
 }
 
 func main() i32 {
-    var c = Color.Red
-    var shape = Shape.Circle(10)
-    var rect = Shape.Rectangle(5, 8)
-    var p = Shape.Point
+    c = Color.Red
+    shape = Shape.Circle(10)
+    rect = Shape.Rectangle(5, 8)
+    p = Shape.Point
     return 0
 }
 ```
@@ -742,9 +745,9 @@ type Shape {
 }
 
 func main() i32 {
-    var s = Shape.Circle(10)
+    s = Shape.Circle(10)
     unsafe {
-        var r = s.Circle.radius      // Zero-overhead direct C union access
+        r = s.Circle.radius      // Zero-overhead direct C union access
         if r as i32 != 10 { return 1 }
     }
     return 0
@@ -1003,7 +1006,7 @@ func take_ownership(mov r Resource) i32 {
 func main() i32 {
     var a Resource
     a.id = 1
-    var b = mov a            // a is moved into b; a is now invalid
+    b = mov a                // a is moved into b; a is now invalid
     if b.id != 1 { return 1 }
 
     var c Resource
@@ -1045,7 +1048,7 @@ func wrap(mov r Resource) Container {
 func main() i32 {
     var a Resource
     a.id = 5
-    var c = wrap(mov a)
+    c = wrap(mov a)
     if c.inner.id != 5 { return 1 }
     return 0
 }
@@ -1083,6 +1086,32 @@ func leak(mov f Fd) {         // ERROR [E003]
 ```
 [E003] Error Ln 6, Col 15: a linear value is not consumed before it goes out of scope
 ```
+
+**Linearity tracks values, not the resources they stand for.** Each `Fd` value is released exactly
+once, but `Fd(n)` can be built from any integer in safe code, and each build is a new value.
+Nothing ties two values that wrap the same descriptor:
+
+```lain
+extern func close(fd i32) i32 effects io
+
+type Fd { mov fd i32 }
+
+func close_fd(mov {fd} Fd) i32 effects io {
+    return close(fd)
+}
+
+func main() i32 effects io {
+    if close_fd(Fd(1)) != 0 { return 1 }
+    return close_fd(Fd(1))     // compiles: a second value, and fd 1 is closed again
+}
+```
+
+The second `close` fails with `EBADF`, and if another file had been given descriptor 1 in between,
+it would close that file. A module constant of a resource type is the same: it is built anew at
+each mention, so `close_fd(mov STDOUT_FD)` twice closes twice. The code that builds a resource value
+from a raw integer is trusted to own what it wraps, as code inside `unsafe` is trusted (§11). Build
+such a value only where the resource is acquired, in the function that calls `open`, and never from
+a literal elsewhere.
 
 Holding a linear value in another struct passes the obligation outward, and the annotation is what
 makes that visible — omit it and the declaration itself is refused:
@@ -1368,7 +1397,7 @@ func transfer(mov item Item) Item {
 func main() i32 {
     var i Item
     i.id = 6
-    var j = transfer(mov i)
+    j = transfer(mov i)
     if j.id as i32 != 6 { return 1 }
     return 0
 }
@@ -1734,8 +1763,8 @@ func is_even(n int) bool {
 }
 
 func main() {
-    var x = 10
-    var even = x.is_even()  // Equivalent to: is_even(x)
+    x = 10
+    even = x.is_even()      // Equivalent to: is_even(x)
 }
 ```
 
@@ -2309,7 +2338,7 @@ func kind(c u8) i32 {
 }
 
 func label(width i32) u8[:0] {
-    var size = case width {
+    size = case width {
         1..=10:  "Small"
         11..=50: "Medium"
         else:    "Large"
@@ -2363,7 +2392,7 @@ By default, `case expr` consumes the scrutinee (for linear types). To inspect a 
 ```lain
 // VERIFY: exit 0
 func inspect() i32 {
-    var x = 42
+    x = 42
     var result = 0
     case &x {            // Borrowed match: x is NOT consumed
         42: result = 1
@@ -2625,11 +2654,11 @@ exclude 0 (§17, and §12 for `[E015]`):
 type Small = i32 >= 1 and <= 100
 
 func arith(a Small, b Small) i32 {
-    var sum  = a + b
-    var diff = a - b
-    var prod = a * b
-    var quot = a / b
-    var rem  = a % b
+    sum  = a + b
+    diff = a - b
+    prod = a * b
+    quot = a / b
+    rem  = a % b
     return sum + diff + prod + quot + rem
 }
 
@@ -2876,14 +2905,14 @@ func narrow(d f64) f32 {
 }
 ```
 
-**Float/int (explicit, requires `as`).** Note the literal: `var f f64 = 3` is itself `[E012]`,
+**Float/int (explicit, requires `as`).** Note the literal: `f f64 = 3` is itself `[E012]`,
 because an integer literal does not implicitly become a float either.
 
 ```lain
 func main() i32 {
-    var f f64 = 3.0
-    var i = f as int     // Explicit: float -> int (3.0 is a constant, so it is proven to fit)
-    var g = i as f64     // Explicit: int -> float
+    f f64 = 3.0
+    i = f as int         // Explicit: float -> int (3.0 is a constant, so it is proven to fit)
+    g = i as f64         // Explicit: int -> float
     return 0
 }
 ```
@@ -2916,9 +2945,9 @@ func main() i32 {
 ```lain
 func main() i32 {
     var n int = 42
-    var p = &n
+    p = &n
     unsafe {
-        var vp = p as *void    // pointer cast inside unsafe
+        vp = p as *void        // pointer cast inside unsafe
     }
     return 0
 }
@@ -3297,7 +3326,7 @@ judge; it is kept to compare the two.
 
 4. **Assignment tracking**: Ranges are updated through assignments.
 
-5. **Linear constraint propagation**: `var x = y + 1` implies `x > y`, as a *relation* and not
+5. **Linear constraint propagation**: `x = y + 1` implies `x > y`, as a *relation* and not
    merely as two separate ranges.
 
 That last one is worth seeing, because a relation between two variables is invisible in any single
@@ -3309,7 +3338,7 @@ zero there is accepted:
 type Small = i32 >= 0 and <= 1000
 
 func rel(y Small) i32 {
-    var x = y + 1
+    x = y + 1
     if x <= y {
         return 5 /% 0      // unreachable: the compiler has x > y
     }
@@ -3352,7 +3381,7 @@ func main() i32 {
         x = x + 1
     }
     assert x == 10                  // proven: the loop ran exactly 10 times
-    var t u8[10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    t u8[10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     var j usize = 0
     while j < 10 {
         j = j + 1
@@ -3670,7 +3699,7 @@ func main() i32 {
     var x = 7
     unsafe {
         var ptr = &x as *var i32    // Address-of and the cast: OK inside unsafe
-        var val = *ptr              // Pointer dereference: OK inside unsafe
+        val = *ptr                  // Pointer dereference: OK inside unsafe
         *ptr = 42                   // Write through pointer
         if val != 7 { return 1 }
     }
@@ -3759,10 +3788,10 @@ Raw pointers (`*int`, `*void`) bypass Lain's ownership system. **Dereferencing**
 
 ```lain
 func main() i32 {
-    var p *int = 0
+    p *int = 0
 
     unsafe {
-        var y = *p      // OK (compiles, though dangerous at runtime)
+        y = *p          // OK (compiles, though dangerous at runtime)
     }
     return 0
 }
@@ -3821,7 +3850,7 @@ type S { v i32 }
 func main() i32 {
     var s S
     s.v = 7
-    var p = &s
+    p = &s
     var a = 0
     var b = 0
     unsafe {
@@ -3939,13 +3968,13 @@ Unsafe blocks can be nested and combined with control flow:
 // VERIFY: exit 0
 func main() i32 {
     var x = 7
-    var p = &x
+    p = &x
     unsafe {
         unsafe {
-            var val = *p        // OK: nested unsafe
+            val = *p            // OK: nested unsafe
             if val != 7 { return 1 }
         }
-        var val2 = *p           // OK: still inside outer unsafe
+        val2 = *p               // OK: still inside outer unsafe
         if val2 != 7 { return 2 }
     }
     return 0
@@ -4131,7 +4160,7 @@ func find(p *u8, ok bool) *u8 | NotFound {
 }
 
 func main() i32 {
-    var r *u8 | NotFound = find("x", false)
+    r *u8 | NotFound = find("x", false)
     var got = 9
     case r {
         NotFound: got = 0
@@ -4146,7 +4175,7 @@ Absence is the same construct: `*u8 | none` is a pointer or nothing, and `none` 
 marker. A marker can also carry data, `T | ParseErr(line i32)`, written `ParseErr(42)` and taken
 apart in a `case` arm as `ParseErr(line)`.
 
-A local that holds a union must have its type written out: `var r = find("x", false)` is
+A local that holds a union must have its type written out: `r = find("x", false)` is
 `[E012]`.
 
 ### 14.2 Testing a Union
@@ -4173,7 +4202,7 @@ func pick(x *u8 | none, d *u8) *u8 {
 
 func main() i32 {
     var d u8[:0] = "d"
-    var a *u8 | none = none
+    a *u8 | none = none
     if pick(a, d.data) != d.data { return 1 }   // none: the default
     return 0
 }
@@ -4190,7 +4219,7 @@ func parse(x i32, bad bool) i32 | ParseErr(line i32) {
 }
 
 func main() i32 {
-    var r i32 | ParseErr(line i32) = parse(7, true)
+    r i32 | ParseErr(line i32) = parse(7, true)
     var line_seen i32 = 0
     case r {
         ParseErr(line): line_seen = line
@@ -4217,7 +4246,7 @@ type Small = u8 < 200
 
 func get(ok bool) Small | NotFound {
     if ok {
-        var v Small = 7
+        v Small = 7
         return v
     }
     return NotFound
@@ -4235,7 +4264,7 @@ func or_leave(ok bool) Small | Failed {
 func main() i32 {
     if or_zero(true) != 7 { return 1 }
     if or_zero(false) != 0 { return 2 }
-    var a Small | Failed = or_leave(false)
+    a Small | Failed = or_leave(false)
     var got = 9
     case a {
         Failed: got = 0
@@ -4274,7 +4303,7 @@ func load(p *u8, a bool, b bool) *u8 | NotFound | Denied {
 }
 
 func main() i32 {
-    var r *u8 | NotFound | Denied = load("x", true, false)
+    r *u8 | NotFound | Denied = load("x", true, false)
     var got = 9
     case r {
         NotFound: got = 1
@@ -4312,13 +4341,13 @@ spot with `else`, and no union is ever stored (§17):
 ```lain
 // VERIFY: exit 0
 func main() i32 effects raises {
-    var a i32 = 2000000000
+    a i32 = 2000000000
     s = a +? a else 0                  // overflows: the fallback
     if s != 0 { return 1 }
-    var big i32 = 300
+    big i32 = 300
     n = big as? u8 else 255            // 300 does not fit a u8
     if n != 255 { return 2 }
-    var k i32 = 7
+    k i32 = 7
     p = k *? k else panic("overflow")  // fits: 49
     if p != 49 { return 3 }
     return 0
@@ -4387,7 +4416,7 @@ All local variables, structs, and arrays in Lain are **stack-allocated** by defa
 type Point { x i32, y i32 }
 
 func main() i32 {
-    var x int = 42           // Stack-allocated integer
+    x int = 42               // Stack-allocated integer
     var arr int[100]         // Stack-allocated array of 100 ints
     var p Point              // Stack-allocated struct
     return 0
@@ -4403,7 +4432,7 @@ extern func malloc(size usize) mov *void effects io, alloc
 extern func free(ptr mov *void) effects io
 
 func main() int effects io, alloc {
-    var ptr = malloc(1024)    // Heap allocation
+    ptr = malloc(1024)        // Heap allocation
     // ... use ptr ...
     free(mov ptr)             // Explicit deallocation
     return 0
@@ -4638,7 +4667,7 @@ func clamp_add(a u32, b i32) u32 {
 ```
 
 Two literals state no type between them, so the operation takes the type of the place its result
-goes: `x u8 = 250 +% 10` is 4. Where the result goes nowhere typed, as in `var y = 250 +% 10`, it is
+goes: `x u8 = 250 +% 10` is 4. Where the result goes nowhere typed, as in `y = 250 +% 10`, it is
 the literals' own type, `i32` (260 here), or `i64` for a literal outside `i32`.
 
 The full selection rule — including what happens when an operand is itself plain arithmetic the
@@ -4652,7 +4681,7 @@ bounded arithmetic needs no annotation:
 ```lain
 func bounded(a i32, b i32) i32 {
     if a < 1000 and a > 0 and b < 1000 and b > 0 {
-        var s i32 = a + b     // proven: at most 1998
+        s i32 = a + b         // proven: at most 1998
         return s
     }
     return 0
@@ -4717,7 +4746,7 @@ and is usable today as an ordinary identifier:
 ```lain
 // VERIFY: exit 0
 func main() i32 {
-    var export = 3
+    export = 3
     if export != 3 { return 1 }
     return 0
 }

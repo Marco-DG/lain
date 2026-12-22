@@ -463,7 +463,7 @@ type Small = u8 < 200
 
 func get(ok bool) Small | NotFound {
     if ok {
-        var v Small = 7
+        v Small = 7
         return v
     }
     return NotFound
@@ -481,7 +481,7 @@ func or_leave(ok bool) Small | Failed {
 func main() i32 {
     if or_zero(true) != 7 { return 1 }
     if or_zero(false) != 0 { return 2 }
-    var a Small | Failed = or_leave(false)
+    a Small | Failed = or_leave(false)
     var got = 9
     case a {
         Failed: got = 0
@@ -518,7 +518,7 @@ func load(p *u8, a bool, b bool) *u8 | NotFound | Denied {
 }
 
 func main() i32 {
-    var r *u8 | NotFound | Denied = load("x", true, false)
+    r *u8 | NotFound | Denied = load("x", true, false)
     var got = 9
     case r {
         NotFound: got = 1
@@ -573,13 +573,13 @@ func next(a i32) i32 {
 \begin{laincode}
 // VERIFY: exit 0
 func main() i32 effects raises {
-    var a i32 = 2000000000
+    a i32 = 2000000000
     s = a +? a else 0                  // overflows: the fallback
     if s != 0 { return 1 }
-    var big i32 = 300
+    big i32 = 300
     n = big as? u8 else 255            // 300 does not fit a u8
     if n != 255 { return 2 }
-    var k i32 = 7
+    k i32 = 7
     p = k *? k else panic("overflow")  // fits: 49
     if p != 49 { return 3 }
     return 0

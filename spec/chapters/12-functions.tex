@@ -331,7 +331,7 @@ func is_empty(s u8[]) bool { return s.len == 0 }
 
 func main() i32 {
     var buf = "hello"
-    var empty = buf.is_empty()   // desugars to: is_empty(buf)
+    empty = buf.is_empty()       // desugars to: is_empty(buf)
     if empty { return 1 }
     return 0
 }
@@ -568,9 +568,9 @@ func inv(b Small) i32 { return 100 / b }
 func two() i32 >= 1 { return 2 }
 
 func main() i32 {
-    var f *func(i32, i32) i32 = div_or_zero
-    var g *func() Small = two
-    var h *func(Pos) i32 = inv
+    f *func(i32, i32) i32 = div_or_zero
+    g *func() Small = two
+    h *func(Pos) i32 = inv
     q = f(10, g())
     r = h(4)
     if q != 5 { return 1 }
@@ -589,7 +589,7 @@ func inc(x i32) i32 { return x +% 1 }
 func apply(f *func(i32) i32, x i32) i32 { return f(x) }
 
 func main() i32 {
-    var g *func(*func(i32) i32, i32) i32 = apply
+    g *func(*func(i32) i32, i32) i32 = apply
     if g(inc, 5) != 6 { return 1 }
     return 6
 }

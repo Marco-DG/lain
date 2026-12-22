@@ -538,7 +538,7 @@ would assume a fact nobody established.
 func pair_sum(arr i32[>= 2]) i32 { return arr[0] +% arr[1] }
 
 func main() i32 {
-    var one i32[1] = [42]
+    one i32[1] = [42]
     // pair_sum(one)        // [E087]: len 1 < required 2
     var two i32[2] = [1, 2]
     return pair_sum(two)    // OK: len 2 satisfies >= 2
@@ -647,7 +647,7 @@ by their operand; the range of \lain{@movemask}.
 \begin{example}
 \begin{laincode}
 func reverse(arr i32[], out i32[arr.len]) {
-    var n = arr.len
+    n = arr.len
     for i in 0..n {
         out[n - i - 1] = arr[i]   // n - i - 1 is in [0, n - 1] since i < n
     }

@@ -617,7 +617,7 @@ declaration may therefore reuse the name.
 \begin{laincode}
 // VERIFY: exit 0
 func main() i32 {
-    var t u8[3] = [7, 8, 9]
+    t u8[3] = [7, 8, 9]
     var n = 0
     for i in 0..=3 { n = n + 1 }        // 0, 1, 2 and 3
     var s u32 = 0

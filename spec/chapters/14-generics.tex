@@ -45,8 +45,8 @@ func identity(T type, x T) T {
 }
 
 func main() i32 {
-    var n = identity(int, 42)       // T = int, given; monomorphized
-    var s = identity("hi")          // T = u8[:0], inferred; a separate monomorphization
+    n = identity(int, 42)           // T = int, given; monomorphized
+    s = identity("hi")              // T = u8[:0], inferred; a separate monomorphization
     return 0
 }
 \end{laincode}
@@ -136,7 +136,7 @@ type Option(T type) {
 }
 
 func main() i32 {
-    var x Option(int) = Option(int).Some(42)   // the variable states the instance
+    x Option(int) = Option(int).Some(42)       // the variable states the instance
     return 0
 }
 \end{laincode}

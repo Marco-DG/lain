@@ -59,7 +59,7 @@ Inside an \lain{unsafe} block, the following operations are permitted:
         value modulo $2^N$, for a signed one that value read in two's complement.  For an
         unsigned target of 8, 16, 32 or 64 bits this is C17's conversion; \lain{x as u12} keeps
         12 bits, which no C type does.  The analysis of the code after the block reasons from
-        that value: with \lain{var y u16 = 260}, \lain{unsafe \{ x = y as u8 \}} leaves
+        that value: with \lain{y u16 = 260}, \lain{unsafe \{ x = y as u8 \}} leaves
         \lain{x} equal to 4.
 \end{enumerate}
 
@@ -69,8 +69,8 @@ The index below is proven from the wrapped value, 4, in the safe code after the 
 \begin{laincode}
 // VERIFY: exit 0
 func main() i32 {
-    var a i32[8] = [1, 2, 3, 4, 5, 6, 7, 8]
-    var y u16 = 260
+    a i32[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    y u16 = 260
     var x u8 = 0
     unsafe {
         x = y as u8
@@ -88,7 +88,7 @@ array.
 \begin{laincode}
 // VERIFY: exit 0
 func main() i32 {
-    var y u32 = 70000
+    y u32 = 70000
     var x u12 = 0
     unsafe {
         x = y as u12
@@ -267,7 +267,7 @@ storage is not in itself an error:
 type D { v i32 >= 0 and <= 3 }
 
 func main() i32 {
-    var t i32[4] = [10, 20, 30, 40]
+    t i32[4] = [10, 20, 30, 40]
     var d = D(1)
     unsafe {
         var q = &d.v as *var i32

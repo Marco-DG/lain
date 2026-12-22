@@ -250,7 +250,7 @@ func main() i32 {
     var data = Data(42)
     var r = var data.v         // mutable borrow of data.v starts
     r = 7                      // last use of r: the borrow ends HERE (NLL)
-    var y = data.v             // OK: the borrow has expired
+    y = data.v                 // OK: the borrow has expired
     return y
 }
 \end{laincode}

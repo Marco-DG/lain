@@ -455,7 +455,7 @@ the compiler:
 func scan(src u8[4096], n u32 < 4097, start u32 < 4097, term u8) u32 {
     var i u32 = start
     while (i + 15) in 0..src.len and i +% 16 <= n {
-        var hit u32 = @movemask(@load(u8x16, src, i) == term) & (65535 as u32)
+        hit u32 = @movemask(@load(u8x16, src, i) == term) & (65535 as u32)
         if hit != 0 {
             i = i +% (@ctz(hit) as u32)
             break
@@ -618,7 +618,7 @@ func gcd(a0 usize, b0 usize) usize {
     var a usize = a0
     var b usize = b0
     while b > 0 decreasing b {
-        var t usize = b
+        t usize = b
         b = a % b
         a = t
     }
@@ -909,7 +909,7 @@ type Small = u8 < 200
 
 func get(flag bool) Small | NotFound | Denied {
     if flag {
-        var v Small = 1
+        v Small = 1
         return v
     }
     return NotFound

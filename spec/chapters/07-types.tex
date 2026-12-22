@@ -152,9 +152,9 @@ type Twelve = int >= 0 and <= 4095
 type Pressure = int >= 0 and <= 1000
 
 func main() int {
-    var x u12 = 4095        // logical bit-width: a 12-bit quantity, container = uint16_t
-    var y Twelve = 4095     // the same range as an int refinement
-    var p Pressure = 500
+    x u12 = 4095            // logical bit-width: a 12-bit quantity, container = uint16_t
+    y Twelve = 4095         // the same range as an int refinement
+    p Pressure = 500
     return 0
 }
 \end{laincode}
@@ -185,7 +185,7 @@ Assignments whose source value range violates the alias constraint are
 type Percent = int >= 0 and <= 100
 
 func main() int {
-    var ok Percent = 75              // accepted: 75 fits [0, 100]
+    ok Percent = 75                  // accepted: 75 fits [0, 100]
     // var bad Percent = 150         // refused, E086: 150 > 100
     return 0
 }
@@ -846,7 +846,7 @@ func main() i32 {
 \begin{laincode}
 // VERIFY: exit 7
 func main() i32 {
-    var v u8x16 = @splat(u8x16, 3)
+    v u8x16 = @splat(u8x16, 3)
     w = v + 4
     if w[0] != 7 { return 1 }
     return 7
@@ -1284,7 +1284,7 @@ func find(p *u8, ok bool) *u8 | NotFound {
 }
 
 func main() i32 {
-    var r *u8 | NotFound = find("x", false)
+    r *u8 | NotFound = find("x", false)
     var got = 9
     case r {
         NotFound: got = 0
@@ -1372,7 +1372,7 @@ func parse(x i32, bad bool) i32 | ParseErr(line i32) {
 }
 
 func main() i32 {
-    var r i32 | ParseErr(line i32) = parse(7, true)
+    r i32 | ParseErr(line i32) = parse(7, true)
     case r {
         ParseErr(line):
             if line != 42 { return 1 }
@@ -1384,7 +1384,7 @@ func main() i32 {
 
 \begin{note}
   \textbf{What this implementation does.}  A local of a union type shall be declared with its
-  type written out, as in the examples above: \lain{var r = find("x", false)} is refused with
+  type written out, as in the examples above: \lain{r = find("x", false)} is refused with
   \diagcode{E012}.
 \end{note}
 
@@ -1476,7 +1476,7 @@ MAX i32 = 100
 type Percent = i32 >= 0 and <= MAX
 
 func main() i32 {
-    var p Percent = 100              // proven: 100 <= MAX
+    p Percent = 100                  // proven: 100 <= MAX
     if p != 100 { return 1 }
     return 0
 }
