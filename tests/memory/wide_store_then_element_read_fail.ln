@@ -1,0 +1,11 @@
+// EXPECT: [E085]
+// h28: a wide @load/@store (a vector's elem_width elements) at a constant index was ONE element to
+// the judge: after a 16-lane store at buf[0] it still believed buf[3] = 1, and arr[buf[3]] (index 4
+// of 4) was proved in bounds. A wide access now names no single cell: the store havocs the array.
+func main() i32 {
+    var buf u8[16] = [1 for i in 0..16]
+    var arr i32[4] = [10, 11, 12, 13]
+    @store(buf, 0, @splat(u8x16, 4))
+    i = buf[3] as i32
+    return arr[i]
+}

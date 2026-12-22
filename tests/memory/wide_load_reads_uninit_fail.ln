@@ -1,0 +1,10 @@
+// EXPECT: [E019]
+// h28: a wide @load/@store (a vector's elem_width elements) at a constant index was ONE element to
+// definite initialisation: a 16-lane load at 0 read one element's state, and 15 bytes were never
+// written. A wide load reads its whole span (here the array, past what DI can name exactly).
+func main() i32 {
+    var buf u8[16]
+    buf[0] = 1
+    var v u8x16 = @load(u8x16, buf, 0)
+    return @popcount(@movemask(v == 1)) as i32
+}

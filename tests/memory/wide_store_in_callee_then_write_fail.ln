@@ -1,0 +1,15 @@
+// EXPECT: [E085]
+// h28: a wide @load/@store (a vector's elem_width elements) at a constant index was ONE element to
+// the callee's write footprint, as wide_store_in_callee_then_read_fail.ln: here the index is
+// WRITTEN (arr[4] = 7 was a stack-buffer-overflow write under ASan).
+func f(var b u8[16]) {
+    @store(b, 0, @splat(u8x16, 4))
+}
+func main() i32 {
+    var buf u8[16] = [1 for i in 0..16]
+    var arr i32[4] = [10, 11, 12, 13]
+    f(var buf)
+    i = buf[3] as i32
+    arr[i] = 7
+    return arr[1]
+}

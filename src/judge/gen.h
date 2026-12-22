@@ -896,7 +896,9 @@ static bool jg_cells(JG *g) {
             if (i->op == IR_ELEM_PTR && lk && ke && ke[0] == ']' && ke[1] == 0 && g->alen[b0->id] > 0) {
                 __int128 kj;
                 size_t m = (size_t)(lk - ap);
-                if (i->n_operands >= 2 && jg_const_of(g, i->operands[1], &kj) && k0 + kj >= 0 && k0 + kj < g->alen[b0->id]) {
+                // a WIDE access (a vector's elem_width elements, h28) is no one cell: it is an element
+                // address of the array, whose store havocs every cell
+                if (i->n_operands >= 2 && i->aux.elem_width <= 1 && jg_const_of(g, i->operands[1], &kj) && k0 + kj >= 0 && k0 + kj < g->alen[b0->id]) {
                     char buf[48]; int n = snprintf(buf, sizeof buf, "[%lld]", (long long)(k0 + kj));
                     char *pth = JG_NEW(g, char, m + (size_t)n + 1);
                     if (!pth) return jg_fail(g, "out of memory");
@@ -912,7 +914,7 @@ static bool jg_cells(JG *g) {
             }
             __int128 kx;
             if ((i->op == IR_FIELD_PTR && g->aroot[b0->id] >= 0) ||
-                (i->op == IR_ELEM_PTR && g->aroot[b0->id] >= 0 && jg_elem_const(g, b0->id, i, &kx))) {
+                (i->op == IR_ELEM_PTR && i->aux.elem_width <= 1 && g->aroot[b0->id] >= 0 && jg_elem_const(g, b0->id, i, &kx))) {
                 char buf[48]; int n = i->op == IR_FIELD_PTR ? snprintf(buf, sizeof buf, ".%lld", (long long)i->aux.field_idx)
                                                            : snprintf(buf, sizeof buf, "[%lld]", (long long)kx);
                 size_t m = strlen(g->apath[b0->id]);

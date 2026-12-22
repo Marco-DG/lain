@@ -58,6 +58,9 @@ int main(void){
     IrValue *c0 = ir_const_int(f,e,0,i32), *c1 = ir_const_int(f,e,1,i32), *c1b = ir_const_int(f,e,1,i32);
     IrValue *a0 = ir_elem_ptr(f,e,a,c0,i32), *a1 = ir_elem_ptr(f,e,a,c1,i32), *a1b = ir_elem_ptr(f,e,a,c1b,i32);
     IrValue *p  = ir_add_param(f, ir_type_new(&A,IRT_PTR), nm("p"));
+    // h28: a WIDE access, a 4-lane vector at a[0] (elem_width 4), covers a[0..4)
+    IrValue *c3 = ir_const_int(f,e,3,i32), *c4 = ir_const_int(f,e,4,i32);
+    IrValue *aw0 = ir_elem_ptr_wide(f,e,a,c0,i32,4), *a3 = ir_elem_ptr(f,e,a,c3,i32), *a4 = ir_elem_ptr(f,e,a,c4,i32);
     ir_set_ret(e,NULL);
 
     int nvar; IrInstr **def = mkdef(f,&nvar);
@@ -79,6 +82,13 @@ int main(void){
     // equal ones (two SSA values, one element) are the same.
     pexpect("a[0] vs a[1]  constants, no bridge",                 ir_place_overlaps(&pa0,&pa1),  false);
     pexpect("a[1] vs a[1]  constants (2 SSA), no bridge",         ir_place_overlaps(&pa1,&pa1b), true);
+    // h28: a WIDE access at a constant index is a RANGE of its width: a 4-lane access at a[0] covers
+    // a[3] and leaves a[4] apart. It was one element, so a live `var a[3]` was disjoint from it.
+    IrPlace paw0=P(aw0), pa3=P(a3), pa4=P(a4);
+    pexpect("a[0..4) (a 4-lane access) is ranged, span 4",     paw0.nproj == 1 && paw0.proj[0].ranged && paw0.proj[0].wide && paw0.proj[0].span_known && paw0.proj[0].span == 4, true);
+    pexpect("a[0..4) vs a[3]  (inside the span)",             ir_place_overlaps(&paw0,&pa3),  true);
+    pexpect("a[0..4) vs a[4]  (past the span)",               ir_place_overlaps(&paw0,&pa4),  false);
+    pexpect("a[0..4) vs a[0]  (its first element)",           ir_place_overlaps(&paw0,&pa0),  true);
     // ★ the beyond-Rust seam: with a disjointness oracle, they separate.
     ir_place_index_disjoint_fn = fake_disjoint;
     pexpect("a[i] vs a[j]  WITH numeric bridge (i != j proven)",   ir_place_overlaps(&pai,&paj), false);

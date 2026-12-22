@@ -75,7 +75,8 @@ static int jfw_path(IrFunc *f, IrInstr **def, int nvar, IrValue *v, char *out, b
                 break;
             case IR_ELEM_PTR: {
                 IrInstr *ci = d->n_operands >= 2 && d->operands[1] && d->operands[1]->id >= 0 && d->operands[1]->id < nvar ? def[d->operands[1]->id] : NULL;
-                if (ci && ci->op == IR_CONST && ci->aux.imm >= 0 && ns < 16) snprintf(steps[ns++], sizeof steps[0], "[%lld]", (long long)ci->aux.imm);
+                // a WIDE access (a vector's elem_width elements, h28) is no one element: the array's path
+                if (ci && ci->op == IR_CONST && ci->aux.imm >= 0 && d->aux.elem_width <= 1 && ns < 16) snprintf(steps[ns++], sizeof steps[0], "[%lld]", (long long)ci->aux.imm);
                 else ns = 0;                                   // any element: the array's path
                 break;
             }

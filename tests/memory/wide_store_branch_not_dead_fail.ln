@@ -1,0 +1,12 @@
+// EXPECT: [E085]
+// h28: a wide @load/@store (a vector's elem_width elements) at a constant index was ONE element to
+// the judge: believing buf[5] still 0, it called the read below the test dead (index 9 of 1).
+func main() i32 {
+    var buf u8[16] = [0 for i in 0..16]
+    var d i32[1] = [7]
+    @store(buf, 0, @splat(u8x16, 9))
+    if buf[5] == 0 {
+        return 0
+    }
+    return d[buf[5]]
+}

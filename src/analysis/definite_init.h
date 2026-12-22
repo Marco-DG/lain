@@ -161,6 +161,16 @@ static bool di_range(Di *D, const IrPlace *p, int *lo, int *n, bool *summ) {
             continue;
         }
         if (pj->kind==IRPJ_INDEX) {
+            // a WIDE access (h28) as the last step: its span's leaves, exactly, where its index and
+            // width are constants inside the array; else the enclosing array (stricter to read, and
+            // a store credits nothing)
+            if (pj->wide && i == p->nproj-1 && t && t->kind==IRT_ARRAY && !di_is_summary(t) && pj->span_known) {
+                int64_t k = di_const_index(D, pj->index);
+                if (k < 0 || pj->span <= 0 || k + pj->span > t->array_len) return false;
+                long e = di_leaves(t->elem);
+                *lo += (int)(k * e); *n = (int)(pj->span * e);
+                return true;
+            }
             if (!t || t->kind!=IRT_ARRAY || pj->ranged) return false;
             if (di_is_summary(t)) { *summ = true; return false; }
             int64_t k = di_const_index(D, pj->index);

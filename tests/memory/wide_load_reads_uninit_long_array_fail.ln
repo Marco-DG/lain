@@ -1,0 +1,10 @@
+// EXPECT: [E019]
+// h28: a wide @load/@store (a vector's elem_width elements) at a constant index was ONE element to
+// definite initialisation at any array size (the judge names element cells up to 16 only; DI has no
+// such limit): a 16-lane load from a u8[32] with only buf[0] written (Main Compiler Worker's p11).
+func main() i32 {
+    var buf u8[32]
+    buf[0] = 1
+    var v u8x16 = @load(u8x16, buf, 0)
+    return @popcount(@movemask(v == 1)) as i32
+}

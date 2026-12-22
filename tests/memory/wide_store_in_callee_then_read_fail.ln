@@ -1,0 +1,14 @@
+// EXPECT: [E085]
+// h28: a wide @load/@store (a vector's elem_width elements) at a constant index was ONE element to
+// the callee's write footprint (fieldwrites.h): f wrote "[0]", so the caller kept buf[3]. A wide
+// access in a callee is its whole array to the caller.
+func f(var b u8[16]) {
+    @store(b, 0, @splat(u8x16, 4))
+}
+func main() i32 {
+    var buf u8[16] = [1 for i in 0..16]
+    var arr i32[4] = [10, 11, 12, 13]
+    f(var buf)
+    i = buf[3] as i32
+    return arr[i]
+}

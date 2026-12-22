@@ -1293,6 +1293,10 @@ out=
 ### tests/memory/uninit_pass.ln
 rc=0
 out=
+### tests/memory/wide_store_initialises_its_span_pass.ln
+rc=0
+out=
+at=vector_size 1
 ### tests/modules/declared_range_crosses_module_pass.ln
 rc=0
 out=

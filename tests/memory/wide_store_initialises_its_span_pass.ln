@@ -1,0 +1,8 @@
+// h28: a 16-lane @store at buf[0] writes buf[0..16), and definite initialisation credits exactly
+// that span (a wide last step at a constant index inside the array). It was refused with E019:
+// only element 0 was credited.
+func main() i32 {
+    var buf u8[16]
+    @store(buf, 0, @splat(u8x16, 3))
+    return (buf[5] as i32) - 3
+}

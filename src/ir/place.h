@@ -58,6 +58,11 @@ typedef struct {
     // separate matters because the length is usually not a bare constant — `a[2..6]` lowers the
     // length as `sub 6, 2`, so a version keyed on `span_known` alone changed nothing at all.
     bool       ranged;
+    // h28: a WIDE access (`@load`/`@store` of a vector, IR_ELEM_PTR's aux.elem_width > 1) covers
+    // elem_width elements from its index: ranged, its span that width. It was one element to every
+    // place model, so a 16-lane store at buf[0] left buf[1..15] "unchanged" to the judge, unwritten
+    // to DI and disjoint from a live `var buf[3]` to the borrow checker (hole 28).
+    bool       wide;
 } IrProj;
 
 typedef struct {
@@ -118,11 +123,15 @@ static IrPlace ir_place_of(IrInstr **def, int nvar, IrValue *v) {
         }
         if (d->op == IR_ELEM_PTR && d->n_operands>=2) {
             if (nrev < IR_PLACE_MAX_PROJ) {
+                bool wide = d->aux.elem_width > 1;
                 rev[nrev].kind=IRPJ_INDEX; rev[nrev].field=0; rev[nrev].index=d->operands[1];
                 rev[nrev].off_known  = ir_place_const_of(def, nvar, d->operands[1], &rev[nrev].off);
-                rev[nrev].ranged     = (pending_len != NULL);
+                rev[nrev].ranged     = (pending_len != NULL) || wide;
                 rev[nrev].span_known = pending_len
                                      && ir_place_const_of(def, nvar, pending_len, &rev[nrev].span);
+                rev[nrev].wide       = wide && !pending_len;           // both: a range of unknown length
+                if (rev[nrev].wide) { rev[nrev].span = d->aux.elem_width; rev[nrev].span_known = true; }
+                else if (wide) rev[nrev].span_known = false;
                 nrev++;
             } else p.truncated = true;
             pending_len = NULL;

@@ -1,0 +1,10 @@
+// EXPECT: [E085]
+// h28: a wide @load/@store (a vector's elem_width elements) at a constant index was ONE element to
+// the judge: an 8-lane store at buf[8] changes buf[12].
+func main() i32 {
+    var buf u8[16] = [1 for i in 0..16]
+    var arr i32[4] = [10, 11, 12, 13]
+    @store(buf, 8, @splat(u8x8, 4))
+    i = buf[12] as i32
+    return arr[i]
+}

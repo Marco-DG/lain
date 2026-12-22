@@ -1,0 +1,17 @@
+// EXPECT: [E135]
+// h28: a wide @load/@store (a vector's elem_width elements) at a constant index was ONE element to
+// the judge, here its dead-return check: believing buf[5] still 0, the `return` of a [noreturn]
+// function was dead, and the C ran past noreturn (Main Compiler Worker's p9).
+[noreturn]
+func guard(x u8) effects raises {
+    var buf u8[16] = [0 for i in 0..16]
+    @store(buf, 0, @splat(u8x16, 9))
+    if buf[5] != 0 {
+        return
+    }
+    panic("guard")
+}
+func main() i32 effects raises {
+    guard(1)
+    return 7
+}

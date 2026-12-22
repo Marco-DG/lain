@@ -1,0 +1,11 @@
+// EXPECT: [E085]
+// h28: a wide @load/@store (a vector's elem_width elements) at a constant index was ONE element to
+// the judge, here through a SLICE of the array (Main Compiler Worker's p10): the slice's data is the
+// array's address, and the 16-lane store at s[0] changes buf[3].
+func main() i32 {
+    var t i32[4] = [10, 11, 12, 13]
+    var buf u8[16] = [1 for i in 0..16]
+    s = buf[0..16]
+    @store(s, 0, @splat(u8x16, 9))
+    return t[buf[3]]
+}

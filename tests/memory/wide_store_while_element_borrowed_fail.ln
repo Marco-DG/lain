@@ -1,0 +1,12 @@
+// EXPECT: [E004]
+// h28: a wide @load/@store (a vector's elem_width elements) at a constant index was ONE element to
+// the borrow checker: buf[0] and buf[3] were two constant points, so a live `var buf[3]` was
+// disjoint from the store. The store's place now spans buf[0..16).
+func main() i32 {
+    var buf u8[16] = [1 for i in 0..16]
+    var arr i32[4] = [10, 11, 12, 13]
+    var r = var buf[3]
+    @store(buf, 0, @splat(u8x16, 4))
+    i = r as i32
+    return arr[i]
+}
