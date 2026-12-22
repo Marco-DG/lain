@@ -33,6 +33,8 @@ a pointer type argument) is SKIPPED and counted. THE FLOOR: of the tests with a 
 at least LINEAR_TWINS_FLOOR percent (default 50) must give a parameter twin (param, generic or
 rebind), or the run fails: a generator that builds nothing judges nothing.
 
+THE KERNEL LEG: see KERNEL_FLAG below (reported, never failing).
+
 EXPECTED FAILURES. scripts/gates/linear_twins_expected.txt lists `TEST KIND/RESOURCE HOLE` for
 twins that are findings already known and owned by a fix (holes 16-18: Soundness's lm2, lm5). They are
 reported as KNOWN and do not fail the run; when a fix lands they turn SAME, and a listed twin
@@ -293,9 +295,29 @@ def compile_(src_dir, name, text):
     c = p[:-3] + '.c'
     if os.path.exists(c):
         os.remove(c)
-    r = subprocess.run([LAIN, p, '-o', c], capture_output=True, text=True, timeout=300)
+    r = subprocess.run([LAIN] + KERNEL_FLAG + [p, '-o', c], capture_output=True, text=True, timeout=300)
     codes = sorted(set(re.findall(r'^\[(E\d+)\]', r.stdout + r.stderr, re.M)))
     return r.returncode, codes, (c if r.returncode == 0 and os.path.exists(c) else None), (r.stdout + r.stderr)
+
+
+# THE KERNEL LEG. Where the tree has the ownership kernel (src/judge/own_kernel.h, ok1), every
+# compile runs it in shadow: it decides nothing, and prints a line for each function where it and
+# linearity.h disagree (own_kernel_gate.sh). A twin should keep its original's agreement, so a
+# disagreement CLASS the twin shows and its original does not is reported, as NEW. On a KNOWN twin
+# (a hole linearity.h accepts) `kernel-only` is the kernel being right. Reported, never failing:
+# the kernel has no authority yet, and own_kernel_gate.sh owns its exceptions.
+KERNEL_FLAG = ['--own-kernel=shadow'] if os.path.exists('src/judge/own_kernel.h') else []
+KCLASS = re.compile(r'^own-kernel: (kernel-only|analysis-only|incomplete) (\S+) (Ln \d+: \S+)?', re.M)
+
+
+def kernel_classes(out):
+    """{class: first 'function Ln N: RULE'} from one compile's own-kernel lines."""
+    k = {}
+    for m in KCLASS.finditer(out):
+        # the name is mangled from the file's path: keep the twin's own function (`tw_main_p`)
+        fn = re.sub(r'^.*__tw\d+_(param|generic|rebind_case|rebind|direct|rebound)_', '', m.group(2))
+        k.setdefault(m.group(1), '%s %s' % (fn, m.group(3) or ''))
+    return k
 
 
 # run_tests' own mapping of the C library names (scripts/gates/run_tests.sh GCC_FLAGS)
@@ -333,7 +355,9 @@ def main():
             ln = ln.split('#')[0].split()
             if len(ln) >= 3:
                 expected[(ln[0], ln[1])] = ln[2]
-    stats = dict(tests=0, linear=0, param_built=0, twins=0, same=0, findings=0, known=0, other=0, skipped=0, stale=0)
+    stats = dict(tests=0, linear=0, param_built=0, twins=0, same=0, findings=0, known=0, other=0, skipped=0, stale=0,
+                 kernel_new=0)
+    kern = []
     seen_expected = set()
     rows = []
     # inside the tree (see compile_), under local/: gitignored, and removed again
@@ -341,7 +365,7 @@ def main():
     td = os.path.join('local', 'linear_twins.%d' % os.getpid())
     os.makedirs(td)
     try:
-        run_all(tests, td, keep, expected, stats, seen_expected, rows)
+        run_all(tests, td, keep, expected, stats, seen_expected, rows, kern)
     finally:
         subprocess.run(['rm', '-rf', '--', td])
         if made_local:
@@ -350,6 +374,8 @@ def main():
             except OSError:
                 pass
     report(rows, stats, expected, seen_expected)
+    if KERNEL_FLAG:
+        report_kernel(kern, stats, expected)
     rc = 0
     if stats['linear'] and stats['param_built'] * 100 < stats['linear'] * FLOOR:
         print('  FLOOR: %d of %d tests with a linear local gave a parameter twin (need %d%%). FAIL.'
@@ -359,7 +385,7 @@ def main():
     return rc
 
 
-def run_all(tests, td, keep, expected, stats, seen_expected, rows):
+def run_all(tests, td, keep, expected, stats, seen_expected, rows, kern):
     for t in tests:
         text = open(t).read()
         stats['tests'] += 1
@@ -370,7 +396,8 @@ def run_all(tests, td, keep, expected, stats, seen_expected, rows):
         d = os.path.join(td, os.path.dirname(t))
         os.makedirs(d, exist_ok=True)
         # the original, compiled the same way as its twins: its verdict and output are the reference
-        orc, ocodes, oc, _ = compile_(d, os.path.basename(t), text)
+        orc, ocodes, oc, oout = compile_(d, os.path.basename(t), text)
+        okern = kernel_classes(oout)
         if is_fail and orc == 0:
             rows.append((t, 'original', 'SETUP', 'the _fail test compiles here')); continue
         ref_out = run_c(oc, []) if (not is_fail and oc) else None
@@ -391,6 +418,11 @@ def run_all(tests, td, keep, expected, stats, seen_expected, rows):
                 os.makedirs(os.path.join(keep, os.path.dirname(t)), exist_ok=True)
                 open(os.path.join(keep, os.path.dirname(t), name), 'w').write(tx)
             key = (t, kind)
+            if KERNEL_FLAG:
+                new = {k: v for k, v in kernel_classes(out).items() if k not in okern}
+                if new:
+                    stats['kernel_new'] += 1
+                    kern.append((t, kind, ', '.join('%s (%s)' % kv for kv in sorted(new.items()))))
             if is_fail:
                 if rc == 0:
                     v = 'ACCEPTED'
@@ -442,6 +474,15 @@ def report(rows, stats, expected, seen_expected):
           'OTHER %(other)d (refused without the expected code: triage)   STALE %(stale)d' % stats)
     for key in sorted(set(expected) - seen_expected):
         print('  listed but not built here: %s %s (hole %s)' % (key[0], key[1], expected[key]))
+
+
+
+def report_kernel(kern, stats, expected):
+    print('  kernel leg (--own-kernel=shadow): %d of %d twins show a disagreement their original does '
+          'not' % (stats['kernel_new'], stats['twins']))
+    for t, kind, what in kern:
+        tag = 'KNOWN hole %s, ' % expected[(t, kind)] if (t, kind) in expected else ''
+        print('    %-58s %-14s %sNEW %s' % (t, kind, tag, what))
 
 
 if __name__ == '__main__':
