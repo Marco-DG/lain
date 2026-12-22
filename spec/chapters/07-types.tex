@@ -516,8 +516,10 @@ func narrow(d f64) f32 {
 \lain{bool} has exactly two values: \lain{true} and \lain{false}.  Every boolean the language
 makes has this type: the literals, the comparisons, \lain{in}, and \lain{and}, \lain{or} and
 \lain{!} (\S\,\ref{sec:expr.logical}); none of them is an integer.
-\lain{bool} is stored as a single byte; its exact representation is
-\idbehav{whether \lain{true} is 1 or any non-zero value}.
+\lain{bool} is stored as a single byte, 0 for \lain{false} and 1 for \lain{true}.  No other
+byte is a value of \lain{bool}: the other 254 patterns are niches that a sum may use
+(\S\,\ref{sec:types.adt}), and writing one into a \lain{bool}'s storage is undefined behavior
+(\S\,\ref{sec:unsafe.ub}).
 
 \begin{constraint}
   There are no implicit \textbf{value} conversions between \lain{bool}

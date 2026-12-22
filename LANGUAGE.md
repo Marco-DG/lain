@@ -378,7 +378,7 @@ func main() i32 {
 
 | Type | Description | C Equivalent |
 |:-----|:------------|:-------------|
-| `bool` | Boolean type with values `true` and `false` | `_Bool` |
+| `bool` | Boolean type with values `true` and `false`, stored as the byte 0 or 1 | `_Bool` |
 
 ```lain
 extern func libc_printf(fmt *u8, ...) i32 effects io
@@ -3816,6 +3816,37 @@ func main() i32 {
     py = &y
     if kept(var y, py) != 6 { return 1 }
     return 0
+}
+```
+
+**A write must leave a value of the type that is read.** A store through a raw pointer may write
+any bytes, and a later read of the place assumes them to be a value of its type. A `bool` is the
+byte 0 or 1, so writing 2 into one, as `*(&v as *var u8) = 2` does, is undefined behaviour: the C
+it is compiled to may then find both `v` and `!v` false. Writing into an enumeration a value that
+is none of its variants, or into a refined field a value its predicate excludes, is undefined in
+the same way (Specification, chapter 18).
+
+**A call through a function pointer needs the function's own type.** A cast from one
+function-pointer type to another is `[E012]`, but inside `unsafe` a function pointer can be cast to
+`*void` and from there to any function-pointer type. Calling a function through a pointer whose
+parameters or result differ from its own is undefined behaviour. Below, `f` takes an `f32` and is
+called with the integer 42; the C it is compiled to returns 2, since `f` reads its argument from a
+register the call never set:
+
+```lain
+func f(x f32) i32 {
+    if x > 1.0 { return 1 }
+    return 2
+}
+
+func main() i32 {
+    h *func(f32) i32 = f
+    var r i32 = 0
+    unsafe {
+        g = (h as *void) as *func(i32) i32
+        r = g(42)       // undefined: f reads a float it was never given
+    }
+    return r
 }
 ```
 
