@@ -542,12 +542,68 @@ static bool jg_pushver(JG *g, int kind, int32_t cell, int32_t blk, int32_t idx, 
 // one through an unchecked index may write anywhere in its root.
 enum { JR_NONE, JR_LOCAL, JR_BORROWED, JR_LEAKED };
 
-static IrFunc *jg_callee(const JG *g, IrInstr *i) {
+static IrFunc *jg_callee(const JG *g, IrInstr *i) {           // a direct call's function, in the module
     if (i->op != IR_CALL || !i->aux.callee) return NULL;
     for (IrFunc *c = g->mod; c; c = c->next)
         if (c->name && c->name->length == i->aux.callee->length &&
             !memcmp(c->name->name, i->aux.callee->name, (size_t)c->name->length)) return c;
     return NULL;
+}
+// h38: may f KEEP the address it is lent as parameter k past the call, for a later raw write to
+// name (`func b(var x u32, var h H) { h.p = &x }`)? Read from f's body by a CONSERVATIVE rule, the
+// judge's own (footprint.h's retention summary is an analysis the judge does not trust). The
+// parameter, and every value made from it (a field's or an element's address, a cast, a slice of
+// it), may be used only as a load's or a store's address, as the base of another such value, by a
+// place FACT (no run-time effect, as below), or as an argument to a call of a function with a body
+// that does not keep that parameter itself. Any other use keeps it: stored as a value, returned,
+// branched on, compared, handed to an indirect call, a recursion (f on the call stack), or past 8
+// calls deep. An EXTERN may keep an address it receives as a RAW pointer (a variadic argument's,
+// its type unknown, too), and no other: a `var`, struct or array argument is borrowed for the call
+// only, and a C function that keeps one is a broken extern (the trust boundary, spec 17).
+static bool jg_keeps(JG *g, IrFunc *f, int k, IrFunc **stk, int nstk) {
+    if (!f || nstk >= 8 || k < 0) return true;
+    IrParam *pp = f->params;
+    for (int q = 0; pp && q < k; q++) pp = pp->next;
+    if (f->is_extern) {
+        const IrType *pt = pp && pp->value ? pp->value->type : NULL;
+        return !pt || (pt->kind == IRT_PTR && pt->is_raw);
+    }
+    if (!f->entry) return true;
+    for (int q = 0; q < nstk; q++) if (stk[q] == f) return true;
+    if (!pp || !pp->value || pp->value->id < 0) return true;
+    int32_t nv = f->next_value_id > 0 ? f->next_value_id : 1;
+    if (pp->value->id >= nv) return true;
+    uint8_t *der = calloc((size_t)nv, 1);
+    if (!der) return true;
+    IrFunc *st2[8];
+    for (int q = 0; q < nstk; q++) st2[q] = stk[q];
+    st2[nstk] = f;
+    der[pp->value->id] = 1;
+    bool keep = false;
+    for (bool grew = true; grew && !keep; ) {                // to a fixpoint: a loop's uses come before its defs
+        grew = false;
+        for (IrBlock *b = f->blocks; b && !keep; b = b->next) {
+            for (IrInstr *i = b->instrs; i && !keep; i = i->next)
+                for (int a = 0; a < i->n_operands && !keep; a++) {
+                    IrValue *o = i->operands[a];
+                    if (!o || o->id < 0 || o->id >= nv || !der[o->id]) continue;
+                    if ((i->op == IR_LOAD || i->op == IR_STORE) && a == 0) continue;
+                    if (i->op == IR_INIT || i->op == IR_SHAPE || i->op == IR_BORROW || i->op == IR_BORROW_END || i->op == IR_CONSUME) continue;
+                    if ((i->op == IR_FIELD_PTR || i->op == IR_ELEM_PTR || i->op == IR_CAST || i->op == IR_SLICE_DATA ||
+                         i->op == IR_MAKE_SLICE || i->op == IR_SUBSLICE) && a == 0) {
+                        if (i->result && i->result->id >= 0 && i->result->id < nv && !der[i->result->id]) { der[i->result->id] = 1; grew = true; }
+                        continue;
+                    }
+                    IrFunc *h = jg_callee(g, i);                 // passed on: kept where that callee keeps it
+                    if (h && !jg_keeps(g, h, a, st2, nstk + 1)) continue;
+                    keep = true;
+                }
+            IrValue *tc = b->term.cond;
+            if (tc && tc->id >= 0 && tc->id < nv && der[tc->id]) keep = true;
+        }
+    }
+    free(der);
+    return keep;
 }
 // The type an attributable address points at, or NULL.
 static const IrType *jg_pointee(JG *g, int32_t id) {
@@ -944,8 +1000,20 @@ static bool jg_cells(JG *g) {
                 if (i->op == IR_INIT || i->op == IR_SHAPE || i->op == IR_BORROW || i->op == IR_BORROW_END || i->op == IR_CONSUME) continue;
                 if (i->op == IR_CALL && !(i->aux.callee == NULL && k == 0) &&
                     !(i->result && jg_carries_raw(i->result->type, 0))) {
-                    if (g->rclass[r] < JR_BORROWED) g->rclass[r] = JR_BORROWED;
-                    continue;
+                    // h38: lent to a parameter the callee may keep (jg_keeps) it is LEAKED, so a raw
+                    // store after the call, the caller's or a later callee's, may write it. A SHARED
+                    // lend stays BORROWED: a pointer derived from a place reached through a shared
+                    // borrow may only be read through (a write through one is undefined, spec 18)
+                    IrFunc *cf = jg_callee(g, i);
+                    int first = i->aux.callee ? 0 : 1;
+                    IrParam *pp = cf ? cf->params : NULL;
+                    for (int q = first; pp && q < k; q++) pp = pp->next;
+                    const IrType *pt = pp && pp->value ? pp->value->type : NULL;
+                    bool shared = pt && pt->kind == IRT_PTR && !pt->is_raw && !pt->ptr_mut;
+                    if (shared || (cf && !jg_keeps(g, cf, k - first, NULL, 0))) {
+                        if (g->rclass[r] < JR_BORROWED) g->rclass[r] = JR_BORROWED;
+                        continue;
+                    }
                 }
                 g->rclass[r] = JR_LEAKED;
             }

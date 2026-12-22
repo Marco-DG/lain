@@ -1,0 +1,23 @@
+// EXPECT: [E085]
+// h38: the judge assumed a call never keeps an address it was lent. A root lent to a call was
+// BORROWED, which a raw store does not reach, so a callee that stores the address (`h.p = &x`)
+// let the caller's unsafe write change n behind the proof: t[n] read index 5 of 4 in SAFE code
+// (interp: PROOF FAILED; ASan: stack-buffer-overflow). A root lent to a `var` parameter the callee
+// may keep (gen.h's jg_keeps, a conservative reading of its body) is LEAKED after the call.
+type H { p *var u32 }
+func b(var x u32, var h H) {
+    h.p = &x
+}
+func main() i32 effects diverge {
+    var n u32 = 1
+    var z u32 = 0
+    var h = H(&z)
+    b(var n, var h)
+    t u8[4] = [10, 11, 12, 13]
+    if n < 4 {
+        hundred u32 = 5
+        unsafe { *h.p = hundred }
+        return t[n] as i32
+    }
+    return 99
+}

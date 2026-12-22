@@ -1,0 +1,19 @@
+// EXPECT: [E085]
+// h38: the judge assumed a call never keeps an address it was lent (callee_keeps_address_caller_writes_fail.ln).
+// Kept, then the write goes through pointer arithmetic from the kept pointer (Research's p9).
+type H { p *var u32 }
+func b(var a u32[4], var h H) {
+    h.p = &a[0]
+}
+func main() i32 {
+    var a u32[4] = [1, 1, 1, 1]
+    var z u32 = 0
+    var h = H(&z)
+    b(var a, var h)
+    t u8[4] = [10, 11, 12, 13]
+    if a[2] < 4 {
+        unsafe { *(h.p + 2) = 100 }
+        return t[a[2]] as i32
+    }
+    return 99
+}

@@ -1,0 +1,26 @@
+// EXPECT: [E011]
+// h38: the judge assumed a call never keeps an address it was lent. A root lent to a call was
+// BORROWED, which a raw store does not reach, so a callee that stores the address (`h.p = &x`)
+// kept: here the measure i of a loop with no `diverge` is rewritten through the kept address on
+// each trip, and the loop never ends (it hung at -O0 and in the interpreter; Research's p6).
+type H { p *var u32 }
+func keep(var x u32, var h H) {
+    h.p = &x
+}
+func f(n u32) i32 {
+    var i u32 = n
+    var z u32 = 0
+    var h = H(&z)
+    keep(var i, var h)
+    var c i32 = 0
+    ten u32 = 10
+    while i > 0 {
+        i = i - 1
+        c = c +% 1
+        unsafe { *h.p = ten }
+    }
+    return c
+}
+func main() i32 {
+    return f(3)
+}

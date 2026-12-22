@@ -1,0 +1,17 @@
+// EXPECT: [E085]
+// h38: an EXTERN may keep an address it receives as a RAW pointer (spec 17; a `var`, struct or
+// array argument it may not), so `ext_keep(&n)` leaves n to any later call: ext_poke() may write it,
+// and n < 4 tested before that call no longer bounds t[n] (Documentation's e2: ASan stack-buffer-
+// overflow with a C ext_poke that writes 5). A root passed as a raw pointer to an extern is LEAKED.
+extern func ext_keep(x *var u32) effects io
+extern func ext_poke() effects io
+func main() i32 effects io {
+    var n u32 = 1
+    ext_keep(&n)
+    t u8[4] = [10, 11, 12, 13]
+    if n < 4 {
+        ext_poke()
+        return t[n] as i32
+    }
+    return 99
+}

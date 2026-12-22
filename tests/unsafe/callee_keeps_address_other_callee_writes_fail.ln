@@ -1,0 +1,24 @@
+// EXPECT: [E085]
+// h38: the judge assumed a call never keeps an address it was lent. A root lent to a call was
+// BORROWED, which a raw store does not reach, so a callee that stores the address (`h.p = &x`)
+// let a SECOND callee, poke(var h), write n through it; as callee_keeps_address_caller_writes.
+type H { p *var u32 }
+func keep(var x u32, var h H) {
+    h.p = &x
+}
+func poke(var h H) {
+    hundred u32 = 5
+    unsafe { *h.p = hundred }
+}
+func main() i32 {
+    var n u32 = 1
+    var z u32 = 0
+    var h = H(&z)
+    keep(var n, var h)
+    t u8[4] = [10, 11, 12, 13]
+    if n < 4 {
+        poke(var h)
+        return t[n] as i32
+    }
+    return 99
+}

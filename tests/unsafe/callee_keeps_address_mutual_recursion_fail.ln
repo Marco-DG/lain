@@ -1,0 +1,25 @@
+// EXPECT: [E085]
+// h38: the judge assumed a call never keeps an address it was lent. A root lent to a call was
+// BORROWED, which a raw store does not reach, so a callee that stores the address (`h.p = &x`)
+// kept: here through a mutual recursion, a(var x) -> b(var x) -> a ... whose base case stores
+// &x. jg_keeps reads a function already on its call stack as keeping every parameter.
+type H { p *var u32 }
+func a(var x u32, var h H, d u32) effects diverge {
+    if d > 0 { b(var x, var h, d - 1) }
+}
+func b(var x u32, var h H, d u32) effects diverge {
+    if d > 0 { a(var x, var h, d - 1) } else { h.p = &x }
+}
+func main() i32 effects diverge {
+    var n u32 = 1
+    var z u32 = 0
+    var h = H(&z)
+    a(var n, var h, 1)
+    t u8[4] = [10, 11, 12, 13]
+    if n < 4 {
+        hundred u32 = 100
+        unsafe { *h.p = hundred }
+        return t[n] as i32
+    }
+    return 99
+}

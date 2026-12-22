@@ -1,0 +1,20 @@
+// EXPECT: [E085]
+// h38: the judge assumed a call never keeps an address it was lent (callee_keeps_address_caller_writes_fail.ln).
+// Kept here in a raw field of a `var` struct parameter's field (Research's p8).
+type S { v u32, k u32 }
+type H { p *var u32 }
+func b(var s S, var h H) {
+    h.p = &s.v
+}
+func main() i32 {
+    var s = S(1, 2)
+    var z u32 = 0
+    var h = H(&z)
+    b(var s, var h)
+    t u8[4] = [10, 11, 12, 13]
+    if s.v < 4 {
+        unsafe { *h.p = 100 }
+        return t[s.v] as i32
+    }
+    return 99
+}

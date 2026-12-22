@@ -1,0 +1,22 @@
+// EXPECT: [E085]
+// h38: the judge assumed a call never keeps an address it was lent. A root lent to a call was
+// BORROWED, which a raw store does not reach, so a callee that stores the address (`h.p = &x`)
+// kept: here a field's address, `&q.k` of a `var` struct parameter.
+type H { p *var u32 }
+type P { k u32 }
+func keep(var q P, var h H) {
+    h.p = &q.k
+}
+func main() i32 {
+    var q = P(1)
+    var z u32 = 0
+    var h = H(&z)
+    keep(var q, var h)
+    t u8[4] = [10, 11, 12, 13]
+    if q.k < 4 {
+        hundred u32 = 5
+        unsafe { *h.p = hundred }
+        return t[q.k] as i32
+    }
+    return 99
+}

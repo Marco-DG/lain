@@ -3685,6 +3685,11 @@ at=const 2
 rc=0
 out=
 at=const 2
+### tests/unsafe/callee_lends_without_keeping_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=H struct
 ### tests/unsafe/loop_written_measure_pass.ln
 rc=0
 out=3 9 0

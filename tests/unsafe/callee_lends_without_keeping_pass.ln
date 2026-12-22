@@ -1,0 +1,20 @@
+// h38: a root lent to a callee that does NOT keep its address stays BORROWED, so a raw store
+// elsewhere leaves it alone: bump writes through x and keeps nothing, h.p points at z, and n < 4
+// still bounds t[n] after `*h.p = 100`. jg_keeps reads bump's body: x is only a store's address.
+type H { p *var u32 }
+func bump(var x u32) {
+    x = x +% 1
+}
+func main() i32 {
+    var n u32 = 1
+    var z u32 = 0
+    var h = H(&z)
+    bump(var n)
+    t u8[4] = [10, 11, 12, 13]
+    if n < 4 {
+        hundred u32 = 100
+        unsafe { *h.p = hundred }
+        return t[n] as i32 - 12
+    }
+    return 99
+}
