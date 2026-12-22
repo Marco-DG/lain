@@ -87,6 +87,15 @@ contains (\S\,\ref{sec:types.slice}).  The compiler believes this, as it believe
 function that breaks it makes the program's behaviour undefined.
 
 \pnum
+An \lain{extern}'s reference parameters --- a \lain{var} parameter, and a struct or array
+parameter, which C receives by address (\S\,\ref{sec:interop.abi}) --- lend the argument's storage
+for the duration of the call only: the C function shall not keep the address after it returns.
+The compiler believes this too, and an access through an address kept past the call has undefined
+behaviour.  A C function may keep an address it receives as a raw pointer (\lain{\&x}, or a
+\lain{*T} value), and an implementation shall not assume that the storage it points to is
+unchanged by later calls.
+
+\pnum
 Ownership annotations on extern parameters work identically to those on
 native Lain functions; the borrow checker tracks ownership of resources
 obtained via extern calls.
@@ -142,7 +151,7 @@ output.
 \lain{u}$N$, \lain{i}$N$ (other $N$) & the narrowest of the above that holds it & e.g.\ \lain{u3} is \texttt{uint8\_t} \\
 \lain{f32}         & \texttt{float}      & IEEE 754 \\
 \lain{f64}         & \texttt{double}     & IEEE 754 \\
-\lain{bool}        & \texttt{\_Bool}     & C99 bool (1 byte); \idbehav{0 or 1} \\
+\lain{bool}        & \texttt{\_Bool}     & C99 bool (1 byte), 0 or 1 (\S\,\ref{sec:types.bool}) \\
 shared struct \lain{T} & \texttt{T * restrict} & a parameter \\
 \lain{var} struct \lain{T} & \texttt{T * restrict} & a parameter \\
 \lain{mov} struct \lain{T} & \texttt{T}   & by value \\

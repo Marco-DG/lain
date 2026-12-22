@@ -88,7 +88,8 @@ certificate the checker refuses, which costs a proof and never makes a false one
 - **That two resource values are two resources.** Each value of a linear type is released exactly
   once, but a value built from a raw integer, such as `Fd(1)`, is trusted to own what it wraps:
   building two from one descriptor closes it twice (§4.3).
-- **That an extern call returns**, or does only what its row says (§5.5).
+- **That an extern call returns**, does only what its row says (§5.5), and keeps no pointer to a
+  `var`, struct or array argument after it returns (§10.2).
 - **What `unsafe` waives (§11.2), and what `assume` states.** Inside `unsafe` an index, an
   arithmetic result, a divisor or a conversion is not proved, and a pointer it dereferences is believed
   valid. An `assume` is believed.
@@ -3626,6 +3627,56 @@ extern func exit(status int)
 Ownership annotations (`mov`) can be applied to extern parameters and return types.
 `malloc` returns `mov *void` (the caller owns the allocation).
 `free` takes `mov *void` (it consumes the pointer).
+
+**A `var` argument is lent for the call only.** An extern's `var` parameter, and a struct or array
+parameter, reach C as a pointer to the caller's storage, and the C function may use that pointer
+only until it returns. The compiler relies on this, and after the call it assumes that nothing but
+the program changes the argument. A C function that keeps the pointer is a broken extern, in the
+same way as one that does more than its effect row says. Rust's FFI has the same rule: a `&mut T`
+passed to C is valid for the call only. With this C,
+
+```c
+static uint32_t *kept;
+void ext_keep(uint32_t *x) { kept = x; }
+void ext_poke(void) { if (kept) *kept = 5; }
+```
+
+the program below is accepted, and the C it is compiled to reads `t[5]`:
+
+```lain
+extern func ext_keep(x var u32) effects io
+extern func ext_poke() effects io
+
+func main() i32 effects io {
+    var n u32 = 1
+    ext_keep(var n)               // the C keeps &n: a broken extern
+    t u8[4] = [10, 11, 12, 13]
+    if n < 4 {
+        ext_poke()                // writes 5 into n
+        return t[n] as i32        // proven in bounds; reads t[5]
+    }
+    return 99
+}
+```
+
+To give C a pointer it may keep, declare the parameter as a raw pointer and pass `&n`. C may then
+write `n` during any later call, so test `n` after those calls:
+
+```lain
+extern func ext_keep(x *var u32) effects io
+extern func ext_poke() effects io
+
+func main() i32 effects io {
+    var n u32 = 1
+    ext_keep(&n)                  // C may keep this pointer
+    ext_poke()                    // and write n through it
+    t u8[4] = [10, 11, 12, 13]
+    if n < 4 {
+        return t[n] as i32
+    }
+    return 99
+}
+```
 
 **The command line.** `main` takes no parameters, or exactly C's two: `func main(argc i32, argv
 **u8) i32` (`argc` may be spelled `int`). Any other parameter list is `[E100]`. `argv` is a raw
