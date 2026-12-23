@@ -1,0 +1,15 @@
+import std.c.{printf}
+
+type Half = u32 < 2147483648
+
+func half(n u32) Half | none {
+    if n % 2 != 0 { return none }
+    return n / 2
+}
+
+func main() i32 effects io {
+    h Half | none = half(4000000000)
+    if h { printf("%u\n", h) }
+    printf("%zu\n", @sizeof(Half | none))
+    return 0
+}

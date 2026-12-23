@@ -1,0 +1,8 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    p = @sizeof(*u8 | NotFound | Denied)
+    b = @sizeof(bool | Unknown)
+    printf("%zu %zu\n", p, b)
+    return 0
+}

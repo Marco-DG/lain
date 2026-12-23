@@ -1,0 +1,15 @@
+import std.c.{printf}
+
+func last2(a u16) u32 {
+    s = (a as u32) * (a as u32)
+    assert s % 4 != 2
+    return s % 4
+}
+
+func main() i32 effects io {
+    for a in 0..6 {
+        printf("%u ", last2(a))
+    }
+    printf("\n")
+    return 0
+}

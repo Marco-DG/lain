@@ -1,0 +1,15 @@
+import std.c.{printf}
+
+type Small = u8 < 200
+
+func parse(c u8) Small | Bad(at i32) {
+    if c >= 200 { return Bad(c as i32) }
+    s Small = c
+    return s
+}
+
+func main() i32 effects io {
+    n = @sizeof(Small | Bad(at i32))
+    printf("%zu\n", n)
+    return 0
+}

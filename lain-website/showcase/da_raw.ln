@@ -1,0 +1,6 @@
+func add(var out i32[n], a i32[n], b i32[n],
+         n usize, p *var i32) {
+    for i in 0..n {
+        out[i] = a[i] +% b[i]
+    }
+}

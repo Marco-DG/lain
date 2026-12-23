@@ -1037,6 +1037,33 @@
               "grammar": [],
               "specimens": [
                 {
+                  "label": "`add`",
+                  "file": "da_add.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "add"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "A raw pointer beside",
+                  "file": "da_raw.ln",
+                  "expect": "pass",
+                  "base": "da_add.ln",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "add"
+                      ]
+                    }
+                  ]
+                },
+                {
                   "label": "No effects",
                   "file": "get.ln",
                   "expect": "pass",
@@ -1062,10 +1089,55 @@
                     }
                   ],
                   "base": "get.ln"
+                },
+                {
+                  "label": "`sq`",
+                  "file": "da_sq.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "sq"
+                      ]
+                    }
+                  ]
                 }
               ],
               "prose": [
-                "Facts established by the compiler are passed to the C compiler as function attributes. Since `get` has no effects, it is declared `pure` in the generated C; the version with `effects io` is not. The declared length `n` of `a` becomes `access(read_only, 2, 1)`."
+                "The generated C declares each function with facts the compiler has established about it, written as GCC attributes and as the `restrict` qualifier. A C programmer writes these by hand and the C compiler takes them on trust, so a wrong one makes the behaviour of the program undefined. Here none is written by the programmer, and each follows from a check the program has passed.",
+                {
+                  "h": "Array parameters"
+                },
+                "`add` stores the sums of two arrays in a third:",
+                {
+                  "program": "da_add.ln",
+                  "from": 1
+                },
+                "In the C each array parameter becomes two, a length followed by a pointer, and the declaration of `add` states three things about the pointers. They are `restrict`, because the borrow checker rejects every call in which `out` could share memory with `a` or `b` (Exclusive borrows). They are `nonnull`, because a borrow is never null. Each `access` attribute pairs a pointer with the parameter that holds its length, and says whether the function only reads the array, `read_only`, or may also write it, `read_write`; which arrays a function writes is computed from its body.",
+                "Compiled with -O3, gcc vectorizes the loop of `add` as it is. When `restrict` is removed from the same C, gcc reports that the loop is versioned for vectorization because of possible aliasing, and it emits a test of whether the arrays overlap, followed by a second loop for the case where they do.",
+                "A C program that calls `add` is checked against the same declaration. gcc warns when the caller states a length greater than the array it passes, passes one array as both `out` and `a`, or passes a null pointer, at -O0 as at -O2.",
+                {
+                  "h": "Raw pointers"
+                },
+                "A raw pointer is not followed by the borrow checker, and it may point into any array, whatever its type. When a parameter is a raw pointer, or holds one, no parameter of the function is declared `restrict`, and the function is not declared `nonnull`. The second version of `add` takes a raw pointer `p` that it never uses, and its declaration has neither attribute.",
+                {
+                  "h": "Pure and const functions"
+                },
+                "A function is declared `pure` when its effect row is empty and it writes nothing through its parameters. Its result then depends only on its arguments and on the memory they point to, and gcc may reuse the result of one call for a second call with the same arguments when no memory is written between them. `get` reads an element of an array and is `pure`; the version with `effects io` prints the element, and is declared with neither attribute.",
+                {
+                  "program": "get.ln",
+                  "from": 1
+                },
+                "A function that also takes no reference parameter is declared `const`, since its result depends on the values of its arguments alone; `sq` below is one. Within one C file gcc sees the body of every function and derives both facts itself, so these two attributes take effect where a function is called from another file.",
+                {
+                  "h": "Refinements"
+                },
+                "A refinement on a parameter holds on entry, since every call has been checked against it. The C states it to gcc with `__builtin_unreachable`; in `sq` the path on which `x` lies outside 0 to 46340 is marked unreachable, and gcc may drop any test that the range decides. 46340 is the largest `i32` whose square is an `i32`.",
+                {
+                  "program": "da_sq.ln",
+                  "from": 1
+                }
               ]
             },
             {
@@ -1084,6 +1156,22 @@
                   "modes": [
                     {
                       "kind": "run"
+                    },
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "look"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "Pointers and `bool`",
+                  "file": "niche_sizes.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
                     }
                   ]
                 },
@@ -1091,14 +1179,80 @@
                   "label": "`u32 | none`",
                   "file": "niche_full.ln",
                   "expect": "E064"
+                },
+                {
+                  "label": "`Half | none`",
+                  "file": "niche_half.ln",
+                  "expect": "pass",
+                  "base": "niche_full.ln",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    },
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "main"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "A marker with data",
+                  "file": "niche_tag.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
                 }
               ],
               "prose": [
-                "A union of a value type and one or more markers needs no separate tag when the value type has unused bit patterns. `Small` is a `u8` restricted to values below 200, so the compiler represents `NotFound` as 200 and `Denied` as 201, and the union occupies one byte. A `u32` has no unused patterns, so `u32 | none` is rejected with E064.",
+                "A union holds either a value of its value type or one of its markers. When no marker carries data, the union occupies exactly the storage of the value type, with no tag, and each marker is stored as a bit pattern that no value of that type can have.",
+                {
+                  "h": "A refined byte"
+                },
+                "`Small` is a `u8` below 200, so the patterns from 200 to 255 are never values of `Small`. The compiler stores `NotFound` as 200 and `Denied` as 201, and `Small | NotFound | Denied` occupies one byte:",
+                {
+                  "program": "niche_markers.ln",
+                  "from": 3
+                },
                 {
                   "figure": "niche",
                   "file": "niche_markers.ln",
                   "caption": "The byte of `Small | NotFound | Denied`."
+                },
+                "In the C, `look` returns a one-byte type whose name records the range of its values, and `return Denied` becomes the constant 201.",
+                {
+                  "h": "Pointers and booleans"
+                },
+                "A pointer union stores its markers at addresses where no object is ever placed. In `*u8 | NotFound | Denied`, `NotFound` is 0 and `Denied` is 8, and the union is the size of a pointer, 8 bytes; the C convention of a null pointer for a missing result is the case of a single marker. A `bool` is stored as 0 or 1, so `bool | Unknown` stores `Unknown` as 2 and occupies one byte.",
+                {
+                  "program": "niche_sizes.ln",
+                  "from": 3
+                },
+                {
+                  "h": "A value type with no spare pattern"
+                },
+                "Every pattern of a `u32` is a value, so `u32 | none` has nowhere to store `none`. Lain does not add a hidden tag; the union is rejected with E064, and the message proposes a refined alias:",
+                {
+                  "program": "niche_full.ln",
+                  "from": 1
+                },
+                "Half of a `u32` is below 2147483648, which leaves the upper half of the patterns unused. With the result type refined to say so, `none` is stored as 2147483648 and `Half | none` occupies four bytes:",
+                {
+                  "program": "niche_half.ln",
+                  "from": 3
+                },
+                "In the C, the test `if h` is a comparison of the value with 2147483648. A union without data markers costs no storage beyond its value type, and a test of it costs one comparison.",
+                {
+                  "h": "Markers that carry data"
+                },
+                "A marker may carry data, as `Bad(at i32)` does. The union then holds either a `Small` or an `i32`, and the patterns of one cannot be told from those of the other. The compiler adds a one-byte tag, which with the alignment of the `i32` makes the union 8 bytes, and reports it with W120:",
+                {
+                  "program": "niche_tag.ln",
+                  "from": 3
                 }
               ]
             },
@@ -1127,10 +1281,46 @@
                       "kind": "check"
                     }
                   ]
+                },
+                {
+                  "label": "`assert s % 4 != 2`",
+                  "file": "it_square.ln",
+                  "expect": "E012",
+                  "modes": [
+                    {
+                      "kind": "check"
+                    }
+                  ]
                 }
               ],
               "prose": [
-                "`lain --check-contracts` runs a program in the interpreter, including a program the compiler rejects, and checks every contract and bound during execution. It stops at the first violation and reports where it occurred."
+                "`lain --check-contracts` runs a program in the interpreter, whether or not the compiler accepts it. The interpreter executes the program one operation at a time, and checks during the run what the compiler checks by proof: each index against the length of its array, each arithmetic result against its type, each divisor, and each `requires`, `ensures`, loop invariant and `assert`. The compiler's refusals are printed first; the run then stops at the first check that fails, and reports where.",
+                {
+                  "h": "A refused program, run"
+                },
+                "`find` reads one element past the end of its array, and is rejected with E085; the message gives a call that reaches the read, `find(haystack, 0)` with an empty array. The run of `main` searches `\"abc\"` for a byte it does not contain, and stops at the same read with `access at index 3 outside [0, 3)`.",
+                {
+                  "program": "find_off_by_one_main.ln",
+                  "from": 1
+                },
+                "A contract is checked where it applies. `window` requires `off + n <= a.len`, and the call `window(b, 3, 2)` asks for elements 3 and 4 of a 4-element array; the compiler rejects the call with E012, and the run stops at it with CONTRACT FAILED.",
+                {
+                  "program": "window_cursor_broken.ln",
+                  "from": 19
+                },
+                {
+                  "h": "Programs the prover cannot follow"
+                },
+                "A refusal does not always mean that the program is wrong. The square of any integer leaves a remainder of 0 or 1 when divided by 4, so the `assert` in `last2` holds for every argument; the compiler cannot prove it, and rejects the `assert` with E012. The run checks it for each of the six arguments that `main` passes, and completes:",
+                {
+                  "program": "it_square.ln",
+                  "from": 3
+                },
+                "A run checks only the inputs it is given. When it stops, as with `find`, it confirms that the refusal is an error; when it completes, as here, it shows that those inputs are handled correctly and says nothing of the others.",
+                {
+                  "h": "Accepted programs"
+                },
+                "`lain --interpret` runs an accepted program in the same way, without emitting C, and checks each fact the compiler proved at the point where the program uses it. A fact that fails there is an error in the compiler, not in the program, and the interpreter is used in this way to test the compiler's analyses."
               ]
             }
           ]

@@ -1,5 +1,5 @@
 {
- "compiler": "fe825056",
+ "compiler": "282fa50",
  "keywords": [
   "and",
   "as",
@@ -1783,6 +1783,57 @@
        "grammar": [],
        "specimens": [
         {
+         "label": "`add`",
+         "file": "da_add.ln",
+         "source": "func add(var out i32[n], a i32[n], b i32[n],\n         n usize) {\n    for i in 0..n {\n        out[i] = a[i] +% b[i]\n    }\n}",
+         "expect": "pass",
+         "verdict": {
+          "rc": 0,
+          "text": "",
+          "code": null,
+          "line": null
+         },
+         "modes": [
+          {
+           "id": "c",
+           "label": "C",
+           "text": "__attribute__((nonnull))\n__attribute__((access(read_write, 2, 1)))\n__attribute__((access(read_only, 4, 3)))\n__attribute__((access(read_only, 6, 5)))\nvoid da_add_add(size_t __len_v0,\n    int32_t* restrict __ptr_v0,\n    size_t __len_v1,\n    int32_t* restrict __ptr_v1,\n    size_t __len_v2,\n    int32_t* restrict __ptr_v2,\n    uint64_t v3) {\n  Slice_i32 v0 = { __ptr_v0, __len_v0 };\n  Slice_i32 v1 = { __ptr_v1, __len_v1 };\n  Slice_i32 v2 = { __ptr_v2, __len_v2 };\n L0: ;\n  v4 = v0.len;\n  v5 = (v4 <= v3);\n  v6 = (v4 >= v3);\n  v7 = v1.len;\n  v8 = (v7 <= v3);\n  v9 = (v7 >= v3);\n  v10 = v2.len;\n  v11 = (v10 <= v3);\n  v12 = (v10 >= v3);\n  if (!(v5 & v6 & v8 & v9 & v11 & v12)) __builtin_unreachable();\n  v13 = &slot13;\n  v14 = 0;\n  *v13 = v14;\n  goto L1;\n L1: ;\n  v15 = *v13;\n  v16 = (v15 < v3);\n  if (v16) goto L2; else goto L3;\n L2: ;\n  v17 = *v13;\n  v18 = v0.data;\n  v19 = &v18[v17];\n  v20 = *v13;\n  v21 = v1.data;\n  v22 = &v21[v20];\n  v23 = *v22;\n  v24 = *v13;\n  v25 = v2.data;\n  v26 = &v25[v24];\n  v27 = *v26;\n  v28 = (int32_t)((uint32_t)v23 + (uint32_t)v27);\n  *v19 = v28;\n  v29 = *v13;\n  v30 = 1;\n  v31 = (v29 + v30);\n  *v13 = v31;\n  goto L1;\n L3: ;\n  return;\n}",
+           "note": "emitted C, local declarations left out, the first line wrapped"
+          }
+         ]
+        },
+        {
+         "label": "A raw pointer beside",
+         "file": "da_raw.ln",
+         "source": "func add(var out i32[n], a i32[n], b i32[n],\n         n usize, p *var i32) {\n    for i in 0..n {\n        out[i] = a[i] +% b[i]\n    }\n}",
+         "expect": "pass",
+         "verdict": {
+          "rc": 0,
+          "text": "",
+          "code": null,
+          "line": null
+         },
+         "modes": [
+          {
+           "id": "c",
+           "label": "C",
+           "text": "__attribute__((access(read_write, 2, 1)))\n__attribute__((access(read_only, 4, 3)))\n__attribute__((access(read_only, 6, 5)))\nvoid da_raw_add(size_t __len_v0,\n    int32_t* __ptr_v0,\n    size_t __len_v1,\n    int32_t* __ptr_v1,\n    size_t __len_v2,\n    int32_t* __ptr_v2,\n    uint64_t v3,\n    int32_t* v4) {\n  Slice_i32 v0 = { __ptr_v0, __len_v0 };\n  Slice_i32 v1 = { __ptr_v1, __len_v1 };\n  Slice_i32 v2 = { __ptr_v2, __len_v2 };\n L0: ;\n  v5 = v0.len;\n  v6 = (v5 <= v3);\n  v7 = (v5 >= v3);\n  v8 = v1.len;\n  v9 = (v8 <= v3);\n  v10 = (v8 >= v3);\n  v11 = v2.len;\n  v12 = (v11 <= v3);\n  v13 = (v11 >= v3);\n  if (!(v6 & v7 & v9 & v10 & v12 & v13)) __builtin_unreachable();\n  v14 = &slot14;\n  v15 = 0;\n  *v14 = v15;\n  goto L1;\n L1: ;\n  v16 = *v14;\n  v17 = (v16 < v3);\n  if (v17) goto L2; else goto L3;\n L2: ;\n  v18 = *v14;\n  v19 = v0.data;\n  v20 = &v19[v18];\n  v21 = *v14;\n  v22 = v1.data;\n  v23 = &v22[v21];\n  v24 = *v23;\n  v25 = *v14;\n  v26 = v2.data;\n  v27 = &v26[v25];\n  v28 = *v27;\n  v29 = (int32_t)((uint32_t)v24 + (uint32_t)v28);\n  *v20 = v29;\n  v30 = *v14;\n  v31 = 1;\n  v32 = (v30 + v31);\n  *v14 = v32;\n  goto L1;\n L3: ;\n  return;\n}",
+           "note": "emitted C, local declarations left out, the first line wrapped"
+          }
+         ],
+         "changes": [
+          {
+           "line": 2,
+           "spans": [
+            [
+             16,
+             28
+            ]
+           ]
+          }
+         ]
+        },
+        {
          "label": "No effects",
          "file": "get.ln",
          "source": "func get(a i32[n], n usize, i usize < n) i32 {\n    return a[i]\n}",
@@ -1847,10 +1898,62 @@
            "spans": null
           }
          ]
+        },
+        {
+         "label": "`sq`",
+         "file": "da_sq.ln",
+         "source": "func sq(x i32 >= 0 and <= 46340) i32 {\n    return x * x\n}",
+         "expect": "pass",
+         "verdict": {
+          "rc": 0,
+          "text": "",
+          "code": null,
+          "line": null
+         },
+         "modes": [
+          {
+           "id": "c",
+           "label": "C",
+           "text": "__attribute__((const))\nint32_t da_sq_sq(int32_t v0) {\n L0: ;\n  v1 = 0;\n  v2 = (v0 >= v1);\n  v3 = 46340;\n  v4 = (v0 <= v3);\n  if (!(v2 & v4)) __builtin_unreachable();\n  v5 = ((int64_t)v0 * (int64_t)v0);\n  return v5;\n}",
+           "note": "emitted C, local declarations left out, the first line wrapped"
+          }
+         ]
         }
        ],
        "prose": [
-        "Facts established by the compiler are passed to the C compiler as function attributes. Since `get` has no effects, it is declared `pure` in the generated C; the version with `effects io` is not. The declared length `n` of `a` becomes `access(read_only, 2, 1)`."
+        "The generated C declares each function with facts the compiler has established about it, written as GCC attributes and as the `restrict` qualifier. A C programmer writes these by hand and the C compiler takes them on trust, so a wrong one makes the behaviour of the program undefined. Here none is written by the programmer, and each follows from a check the program has passed.",
+        {
+         "h": "Array parameters"
+        },
+        "`add` stores the sums of two arrays in a third:",
+        {
+         "program": "da_add.ln",
+         "from": 1
+        },
+        "In the C each array parameter becomes two, a length followed by a pointer, and the declaration of `add` states three things about the pointers. They are `restrict`, because the borrow checker rejects every call in which `out` could share memory with `a` or `b` (Exclusive borrows). They are `nonnull`, because a borrow is never null. Each `access` attribute pairs a pointer with the parameter that holds its length, and says whether the function only reads the array, `read_only`, or may also write it, `read_write`; which arrays a function writes is computed from its body.",
+        "Compiled with -O3, gcc vectorizes the loop of `add` as it is. When `restrict` is removed from the same C, gcc reports that the loop is versioned for vectorization because of possible aliasing, and it emits a test of whether the arrays overlap, followed by a second loop for the case where they do.",
+        "A C program that calls `add` is checked against the same declaration. gcc warns when the caller states a length greater than the array it passes, passes one array as both `out` and `a`, or passes a null pointer, at -O0 as at -O2.",
+        {
+         "h": "Raw pointers"
+        },
+        "A raw pointer is not followed by the borrow checker, and it may point into any array, whatever its type. When a parameter is a raw pointer, or holds one, no parameter of the function is declared `restrict`, and the function is not declared `nonnull`. The second version of `add` takes a raw pointer `p` that it never uses, and its declaration has neither attribute.",
+        {
+         "h": "Pure and const functions"
+        },
+        "A function is declared `pure` when its effect row is empty and it writes nothing through its parameters. Its result then depends only on its arguments and on the memory they point to, and gcc may reuse the result of one call for a second call with the same arguments when no memory is written between them. `get` reads an element of an array and is `pure`; the version with `effects io` prints the element, and is declared with neither attribute.",
+        {
+         "program": "get.ln",
+         "from": 1
+        },
+        "A function that also takes no reference parameter is declared `const`, since its result depends on the values of its arguments alone; `sq` below is one. Within one C file gcc sees the body of every function and derives both facts itself, so these two attributes take effect where a function is called from another file.",
+        {
+         "h": "Refinements"
+        },
+        "A refinement on a parameter holds on entry, since every call has been checked against it. The C states it to gcc with `__builtin_unreachable`; in `sq` the path on which `x` lies outside 0 to 46340 is marked unreachable, and gcc may drop any test that the range decides. 46340 is the largest `i32` whose square is an `i32`.",
+        {
+         "program": "da_sq.ln",
+         "from": 1
+        }
        ]
       },
       {
@@ -1885,6 +1988,32 @@
            "label": "RUN",
            "text": "1",
            "note": "exit 0"
+          },
+          {
+           "id": "c",
+           "label": "C",
+           "text": "__attribute__((const))\n__U_u8_r0_199_NotFound_Denied niche_markers_look(int32_t v0) {\n L0: ;\n  v1 = 0;\n  v2 = (v0 < v1);\n  if (v2) goto L1; else goto L2;\n L1: ;\n  v3 = (__U_u8_r0_199_NotFound_Denied)201ll;\n  return v3;\n L2: ;\n  v4 = 9;\n  v5 = (v0 > v4);\n  if (v5) goto L3; else goto L4;\n L3: ;\n  v6 = (__U_u8_r0_199_NotFound_Denied)200ll;\n  return v6;\n L4: ;\n  v7 = &slot7;\n  v8 = 7;\n  *v7 = v8;\n  v9 = *v7;\n  v10 = (__U_u8_r0_199_NotFound_Denied)v9;\n  return v10;\n}",
+           "note": "emitted C, local declarations left out, the first line wrapped"
+          }
+         ]
+        },
+        {
+         "label": "Pointers and `bool`",
+         "file": "niche_sizes.ln",
+         "source": "import std.c.{printf}\n\nfunc main() i32 effects io {\n    p = @sizeof(*u8 | NotFound | Denied)\n    b = @sizeof(bool | Unknown)\n    printf(\"%zu %zu\\n\", p, b)\n    return 0\n}",
+         "expect": "pass",
+         "verdict": {
+          "rc": 0,
+          "text": "",
+          "code": null,
+          "line": null
+         },
+         "modes": [
+          {
+           "id": "run",
+           "label": "RUN",
+           "text": "8 1",
+           "note": "exit 0"
           }
          ]
         },
@@ -1900,10 +2029,119 @@
           "line": null
          },
          "modes": []
+        },
+        {
+         "label": "`Half | none`",
+         "file": "niche_half.ln",
+         "source": "import std.c.{printf}\n\ntype Half = u32 < 2147483648\n\nfunc half(n u32) Half | none {\n    if n % 2 != 0 { return none }\n    return n / 2\n}\n\nfunc main() i32 effects io {\n    h Half | none = half(4000000000)\n    if h { printf(\"%u\\n\", h) }\n    printf(\"%zu\\n\", @sizeof(Half | none))\n    return 0\n}",
+         "expect": "pass",
+         "verdict": {
+          "rc": 0,
+          "text": "",
+          "code": null,
+          "line": null
+         },
+         "modes": [
+          {
+           "id": "run",
+           "label": "RUN",
+           "text": "2000000000\n4",
+           "note": "exit 0"
+          },
+          {
+           "id": "c",
+           "label": "C",
+           "text": "int main(void) {\n L0: ;\n  v0 = &slot0;\n  v2 = 4000000000;\n  v1 = niche_half_half(v2);\n  *v0 = v1;\n  v3 = *v0;\n  v4 = (v3 == (uint32_t)2147483648ll) ? 1 : 0;\n  v5 = 1;\n  v6 = (v4 != v5);\n  if (v6) goto L1; else goto L2;\n L1: ;\n  v7 = *v0;\n  v8 = (uint32_t)v7;\n  v10 = (uint8_t*)\"%u\\n\";\n  v11 = 3;\n  v12 = (Slice_u8){ v10, v11 };\n  v13 = v12.data;\n  v9 = printf(v13, v8);\n  goto L2;\n L2: ;\n  v15 = (uint8_t*)\"%zu\\n\";\n  v16 = 4;\n  v17 = (Slice_u8){ v15, v16 };\n  v18 = v17.data;\n  _Static_assert(1 * sizeof(__U_u32_r0_2147483647_none) == 4, \"@sizeof: the size the analyses use is the C compiler's\");\n  v19 = (uint64_t)1 * sizeof(__U_u32_r0_2147483647_none);\n  v14 = printf(v18, v19);\n  v20 = 0;\n  return v20;\n}",
+           "note": "emitted C, local declarations left out, the first line wrapped"
+          }
+         ],
+         "changes": [
+          {
+           "line": 1,
+           "spans": null
+          },
+          {
+           "line": 2,
+           "spans": null
+          },
+          {
+           "line": 3,
+           "spans": null
+          },
+          {
+           "line": 4,
+           "spans": null
+          },
+          {
+           "line": 5,
+           "spans": [
+            [
+             17,
+             21
+            ]
+           ]
+          },
+          {
+           "line": 9,
+           "spans": null
+          },
+          {
+           "line": 10,
+           "spans": null
+          },
+          {
+           "line": 11,
+           "spans": null
+          },
+          {
+           "line": 12,
+           "spans": null
+          },
+          {
+           "line": 13,
+           "spans": null
+          },
+          {
+           "line": 14,
+           "spans": null
+          },
+          {
+           "line": 15,
+           "spans": null
+          }
+         ]
+        },
+        {
+         "label": "A marker with data",
+         "file": "niche_tag.ln",
+         "source": "import std.c.{printf}\n\ntype Small = u8 < 200\n\nfunc parse(c u8) Small | Bad(at i32) {\n    if c >= 200 { return Bad(c as i32) }\n    s Small = c\n    return s\n}\n\nfunc main() i32 effects io {\n    n = @sizeof(Small | Bad(at i32))\n    printf(\"%zu\\n\", n)\n    return 0\n}",
+         "expect": "pass",
+         "verdict": {
+          "rc": 0,
+          "text": "[W120] Warning: the union `u8 | ...` is not zero-cost: it carries a uint8_t tag (1 byte) beside its payloads.\n       It does because 2 of its variants carry a payload, and only a sum with ONE payload-carrying variant can store the others in the payload's spare values.",
+          "code": null,
+          "line": null
+         },
+         "modes": [
+          {
+           "id": "run",
+           "label": "RUN",
+           "text": "8",
+           "note": "exit 0"
+          }
+         ]
         }
        ],
        "prose": [
-        "A union of a value type and one or more markers needs no separate tag when the value type has unused bit patterns. `Small` is a `u8` restricted to values below 200, so the compiler represents `NotFound` as 200 and `Denied` as 201, and the union occupies one byte. A `u32` has no unused patterns, so `u32 | none` is rejected with E064.",
+        "A union holds either a value of its value type or one of its markers. When no marker carries data, the union occupies exactly the storage of the value type, with no tag, and each marker is stored as a bit pattern that no value of that type can have.",
+        {
+         "h": "A refined byte"
+        },
+        "`Small` is a `u8` below 200, so the patterns from 200 to 255 are never values of `Small`. The compiler stores `NotFound` as 200 and `Denied` as 201, and `Small | NotFound | Denied` occupies one byte:",
+        {
+         "program": "niche_markers.ln",
+         "from": 3
+        },
         {
          "figure": "niche",
          "caption": "The byte of `Small | NotFound | Denied`.",
@@ -1922,6 +2160,37 @@
            }
           ]
          }
+        },
+        "In the C, `look` returns a one-byte type whose name records the range of its values, and `return Denied` becomes the constant 201.",
+        {
+         "h": "Pointers and booleans"
+        },
+        "A pointer union stores its markers at addresses where no object is ever placed. In `*u8 | NotFound | Denied`, `NotFound` is 0 and `Denied` is 8, and the union is the size of a pointer, 8 bytes; the C convention of a null pointer for a missing result is the case of a single marker. A `bool` is stored as 0 or 1, so `bool | Unknown` stores `Unknown` as 2 and occupies one byte.",
+        {
+         "program": "niche_sizes.ln",
+         "from": 3
+        },
+        {
+         "h": "A value type with no spare pattern"
+        },
+        "Every pattern of a `u32` is a value, so `u32 | none` has nowhere to store `none`. Lain does not add a hidden tag; the union is rejected with E064, and the message proposes a refined alias:",
+        {
+         "program": "niche_full.ln",
+         "from": 1
+        },
+        "Half of a `u32` is below 2147483648, which leaves the upper half of the patterns unused. With the result type refined to say so, `none` is stored as 2147483648 and `Half | none` occupies four bytes:",
+        {
+         "program": "niche_half.ln",
+         "from": 3
+        },
+        "In the C, the test `if h` is a comparison of the value with 2147483648. A union without data markers costs no storage beyond its value type, and a test of it costs one comparison.",
+        {
+         "h": "Markers that carry data"
+        },
+        "A marker may carry data, as `Bad(at i32)` does. The union then holds either a `Small` or an `i32`, and the patterns of one cannot be told from those of the other. The compiler adds a one-byte tag, which with the alignment of the `i32` makes the union 8 bytes, and reports it with W120:",
+        {
+         "program": "niche_tag.ln",
+         "from": 3
         }
        ]
       },
@@ -1958,7 +2227,7 @@
          "expect": "E012",
          "verdict": {
           "rc": 1,
-          "text": "[W001] Warning Ln 23, Col 28: 'x' is never read.\n  --> window_cursor_broken.ln:23:28\n[W001] Warning Ln 22, Col 5: 'w' is never read.\n  --> window_cursor_broken.ln:22:5\n[E012] Error Ln 22, Col 13: a required precondition is not established here\n  --> window_cursor_broken.ln:22:13\n    |\n 22 |     var w = window(b, 3, 2)\n    |             ^",
+          "text": "[W001] Warning Ln 22, Col 5: 'w' is never read.\n  --> window_cursor_broken.ln:22:5\n[W001] Warning Ln 23, Col 28: 'x' is never read.\n  --> window_cursor_broken.ln:23:28\n[E012] Error Ln 22, Col 13: a required precondition is not established here\n  --> window_cursor_broken.ln:22:13\n    |\n 22 |     var w = window(b, 3, 2)\n    |             ^",
           "code": "E012",
           "line": 22
          },
@@ -1970,10 +2239,56 @@
            "note": "lain --check-contracts exited with 95"
           }
          ]
+        },
+        {
+         "label": "`assert s % 4 != 2`",
+         "file": "it_square.ln",
+         "source": "import std.c.{printf}\n\nfunc last2(a u16) u32 {\n    s = (a as u32) * (a as u32)\n    assert s % 4 != 2\n    return s % 4\n}\n\nfunc main() i32 effects io {\n    for a in 0..6 {\n        printf(\"%u \", last2(a))\n    }\n    printf(\"\\n\")\n    return 0\n}",
+         "expect": "E012",
+         "verdict": {
+          "rc": 1,
+          "text": "[E012] Error Ln 5, Col 5: this `assert` is not provably true here\n  --> it_square.ln:5:5\n   |\n 5 |     assert s % 4 != 2\n   |     ^",
+          "code": "E012",
+          "line": 5
+         },
+         "modes": [
+          {
+           "id": "check",
+           "label": "RUN ANYWAY",
+           "text": "lain --check-contracts: the program is refused (above); it runs anyway, every operation and every contract checked as it goes\n0 1 0 1 0 1 ",
+           "note": "lain --check-contracts exited with 0"
+          }
+         ]
         }
        ],
        "prose": [
-        "`lain --check-contracts` runs a program in the interpreter, including a program the compiler rejects, and checks every contract and bound during execution. It stops at the first violation and reports where it occurred."
+        "`lain --check-contracts` runs a program in the interpreter, whether or not the compiler accepts it. The interpreter executes the program one operation at a time, and checks during the run what the compiler checks by proof: each index against the length of its array, each arithmetic result against its type, each divisor, and each `requires`, `ensures`, loop invariant and `assert`. The compiler's refusals are printed first; the run then stops at the first check that fails, and reports where.",
+        {
+         "h": "A refused program, run"
+        },
+        "`find` reads one element past the end of its array, and is rejected with E085; the message gives a call that reaches the read, `find(haystack, 0)` with an empty array. The run of `main` searches `\"abc\"` for a byte it does not contain, and stops at the same read with `access at index 3 outside [0, 3)`.",
+        {
+         "program": "find_off_by_one_main.ln",
+         "from": 1
+        },
+        "A contract is checked where it applies. `window` requires `off + n <= a.len`, and the call `window(b, 3, 2)` asks for elements 3 and 4 of a 4-element array; the compiler rejects the call with E012, and the run stops at it with CONTRACT FAILED.",
+        {
+         "program": "window_cursor_broken.ln",
+         "from": 19
+        },
+        {
+         "h": "Programs the prover cannot follow"
+        },
+        "A refusal does not always mean that the program is wrong. The square of any integer leaves a remainder of 0 or 1 when divided by 4, so the `assert` in `last2` holds for every argument; the compiler cannot prove it, and rejects the `assert` with E012. The run checks it for each of the six arguments that `main` passes, and completes:",
+        {
+         "program": "it_square.ln",
+         "from": 3
+        },
+        "A run checks only the inputs it is given. When it stops, as with `find`, it confirms that the refusal is an error; when it completes, as here, it shows that those inputs are handled correctly and says nothing of the others.",
+        {
+         "h": "Accepted programs"
+        },
+        "`lain --interpret` runs an accepted program in the same way, without emitting C, and checks each fact the compiler proved at the point where the program uses it. A fact that fails there is an error in the compiler, not in the program, and the interpreter is used in this way to test the compiler's analyses."
        ]
       }
      ]
