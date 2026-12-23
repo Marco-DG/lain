@@ -2357,6 +2357,9 @@ ty=Slice_u8 scalar
 ### tests/trust/float_literal_forms_pass.ln
 rc=0
 out=
+### tests/trust/float_slot_constant_converts_pass.ln
+rc=0
+out=
 ### tests/trust/float_to_int_tiers_pass.ln
 rc=0
 out=32767 -32768 0 0

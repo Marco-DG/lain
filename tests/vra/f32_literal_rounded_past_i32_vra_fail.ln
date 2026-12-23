@@ -1,0 +1,11 @@
+// LAINFLAGS: --judge=vra
+// EXPECT: [E086]
+// Hole 43 under `--judge=vra`, where the range analysis decides: an f64 literal stored into an `f32`
+// cell is not the value the cell holds (2147483647.0 rounds to 2147483648.0, past i32), so
+// vra_float_const reads a cell's one store only at the load's own width, as gen.h's jg_fconst does
+// (tests/trust/f32_literal_rounded_past_i32_fail.ln). HEAD proved the conversion; the C's is UB.
+func main() i32 {
+    x f32 = 2147483647.0
+    k = x as i32
+    return k -% 2147483647
+}

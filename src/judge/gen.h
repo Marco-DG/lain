@@ -1720,7 +1720,9 @@ static bool jg_ftrunc(double c, __int128 *t, bool *integral) {
 }
 // F1: a float CONSTANT's value, at its IR type (interp.h's ii_fround: an f32 one rounds through
 // float): a literal, a negated one, or a float slot's one store of one where that store dominates
-// the load (c11's rule; the constant is one value whichever execution stored it).
+// the load (c11's rule; the constant is one value whichever execution stored it), of the LOAD's
+// width: hole 43's f64 literal stored into an f32 cell read 3.99999999 where C's cell holds 4.0f,
+// and proved t[3 - k*4] in bounds with k = (x as i32) - 3. A store of another width states nothing.
 static bool jg_fconst(JG *g, IrValue *v, double *c, int depth) {
     IrInstr *d = v && v->id >= 0 && v->id < g->nv ? g->def[v->id] : NULL;
     if (!d || depth > 4 || !v->type || v->type->kind != IRT_FLOAT) return false;
@@ -1729,6 +1731,8 @@ static bool jg_fconst(JG *g, IrValue *v, double *c, int depth) {
     if (d->op == IR_LOAD && d->n_operands >= 1 && d->operands[0] && g->one) {
         int32_t sl = d->operands[0]->id;
         if (sl < 0 || sl >= g->nv || !g->one[sl] || g->one[sl]->n_operands < 2) return false;
+        const IrValue *sv = g->one[sl]->operands[1];
+        if (!sv || !sv->type || sv->type->kind != IRT_FLOAT || sv->type->float_bits != v->type->float_bits) return false;
         int32_t sb = g->oneblk[sl], lb = g->defblk[v->id];
         bool dom = lb >= 0 && (sb == lb ? g->oneidx[sl] < g->defidx[v->id] : jg_dominates(g, sb, lb));
         return dom && jg_fconst(g, g->one[sl]->operands[1], c, depth + 1);

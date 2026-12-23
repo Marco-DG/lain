@@ -1780,7 +1780,10 @@ static bool vra_float_const(Vra *V, IrValue *v, double *out, int depth) {
         for (IrBlock *b = V->f->blocks; b; b = b->next)
             for (IrInstr *q = b->instrs; q; q = q->next)
                 if (q->op == IR_STORE && q->n_operands >= 2 && q->operands[0] && q->operands[0]->id == cell) { n++; only = q->operands[1]; }
-        return n == 1 && vra_float_const(V, only, out, depth + 1);
+        // ...of the LOAD's width (hole 43): an f64 literal stored into an f32 cell is no value
+        // the C's `float` cell holds (it rounds at the store), and `--judge=vra` decides with this
+        if (n != 1 || !only || !only->type || only->type->kind != IRT_FLOAT || only->type->float_bits != v->type->float_bits) return false;
+        return vra_float_const(V, only, out, depth + 1);
     }
     return false;
 }

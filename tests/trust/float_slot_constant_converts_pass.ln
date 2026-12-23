@@ -1,0 +1,9 @@
+// The control for f32_literal_rounded_past_i32_fail.ln: a float cell's one store of a constant of
+// the cell's own width is still read (gen.h's jg_fconst), so 3.75 as i32 is 3 and t[3] is proved.
+// Exit 0 (t[3] is 4).
+func main() i32 {
+    x f64 = 3.75
+    k = x as i32
+    t u8[4] = [1, 2, 3, 4]
+    return t[k] as i32 - 4
+}
