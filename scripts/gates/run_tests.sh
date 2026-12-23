@@ -7,7 +7,8 @@
 # If a _fail.ln file contains "// EXPECT: [EXXX]" in its contents,
 # stderr must contain that code.
 # A program that compiles may pin its WARNINGS: each "// EXPECT-WARNING: <text>" line must appear
-# in the output and no other [Wnnn] line may; "// EXPECT-NO-WARNING" requires none at all.
+# in the output, in the order the lines are written, and no other [Wnnn] line may;
+# "// EXPECT-NO-WARNING" requires none at all.
 #
 #   bash scripts/gates/run_tests.sh                     the whole suite
 #   bash scripts/gates/run_tests.sh tests/a.ln ...      only these tests (.ln or .sh), in this order
@@ -230,20 +231,31 @@ run_test() {
         fi
         # ★ A WARNING IS PINNED LIKE AN ERROR'S TEXT (wn1). A warning never changes the verdict, so
         # nothing above could see one. `// EXPECT-WARNING: <text>` lines must each appear in the
-        # output, and the program must print no OTHER warning: the count of `[Wnnn]` lines equals
-        # the count of EXPECT-WARNING lines. `// EXPECT-NO-WARNING` pins the silent side, where a
-        # warning would be wrong (a reference written through, an array a call fills). A test with
-        # neither tag is not checked for warnings: many corpus programs draw true W001/W002 that are
-        # not what they test.
-        local nwant nwarn etext
+        # output, in the order they are written (wn2: warnings print in source order, so a test
+        # lists them by line), and the program must print no OTHER warning: the count of
+        # `[Wnnn]` lines equals the count of EXPECT-WARNING lines. `// EXPECT-NO-WARNING` pins the
+        # silent side, where a warning would be wrong (a reference written through, an array a call
+        # fills). A test with neither tag is not checked for warnings: many corpus programs draw
+        # true W001/W002 that are not what they test.
+        local nwant nwarn etext wprev wat
         nwant=$(grep -cE '// EXPECT-WARNING: ' "$file")
         if (( nwant > 0 )) || grep -qE '// EXPECT-NO-WARNING' "$file"; then
+            wprev=0
             while IFS= read -r etext; do
-                if [[ -n "$etext" ]] && ! echo "$out" | grep -qF -- "$etext"; then
+                [[ -z "$etext" ]] && continue
+                if ! echo "$out" | grep -qF -- "$etext"; then
                     FAIL_COUNT=$((FAIL_COUNT + 1))
                     FAILED_TESTS+=("$file (expected the warning: $etext)")
                     return
                 fi
+                # the first output line that has it, after the previous tag's
+                wat=$(echo "$out" | grep -nF -- "$etext" | cut -d: -f1 | awk -v p="$wprev" '$1 > p { print; exit }')
+                if [[ -z "$wat" ]]; then
+                    FAIL_COUNT=$((FAIL_COUNT + 1))
+                    FAILED_TESTS+=("$file (the warning is printed before the one tagged above it: $etext)")
+                    return
+                fi
+                wprev=$wat
             done < <(grep -oE '// EXPECT-WARNING: .*' "$file" | sed 's|^// EXPECT-WARNING: ||')
             nwarn=$(echo "$out" | grep -cE '^\[W[0-9]+\]')
             if (( nwarn != nwant )); then

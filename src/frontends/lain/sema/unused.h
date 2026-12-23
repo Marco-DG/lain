@@ -21,6 +21,7 @@
 // change a copy). `var w = d` with `d` a `var` parameter is a COPY and stays an ordinary local.
 #include "../ast.h"
 #include <stdio.h>
+#include <stdlib.h>
 
 typedef enum { UN_LOCAL, UN_PARAM, UN_LOOP, UN_BINDING, UN_QUIET } UnKind;
 typedef struct {
@@ -39,6 +40,52 @@ static long un_seen[4096][3];
 static int un_seen_n = 0;
 // LAIN_WARN_ALL=1 also reports parameters, loop names and pattern bindings (measured, not on).
 static bool un_all = false;
+
+// REPORTS ARE PRINTED IN SOURCE ORDER (wn2). A scope reports its names when it closes, so a name in
+// an inner block was printed before an outer name declared above it (window_cursor_broken: Ln 23,
+// then Ln 22). Each report is kept, and the pass prints them sorted by line and column when it
+// ends. Names point into the AST, which outlives the pass.
+typedef struct {
+    int code; long line, col; int seq;
+    const char *name; int len;
+    const char *near; int near_len;   // W001's hint: the `var` it may have been meant to change
+    const char *what;                 // W001: "parameter ", "loop name ", "binding " or ""
+    bool param;                       // W002 on a parameter
+} UnReport;
+static UnReport un_rep[4096];
+static int un_rep_n = 0;
+static void un_print(const UnReport *r) {
+    if (r->code == 1 && r->near)
+        fprintf(stderr, "[W001] Warning Ln %li, Col %li: '%.*s' is never read: did you mean to change '%.*s'?\n",
+                r->line, r->col, r->len, r->name, r->near_len, r->near);
+    else if (r->code == 1)
+        fprintf(stderr, "[W001] Warning Ln %li, Col %li: %s'%.*s' is never read.\n",
+                r->line, r->col, r->what, r->len, r->name);
+    else if (r->param)
+        fprintf(stderr, "[W002] Warning Ln %li, Col %li: parameter '%.*s' is `var` but never changes: take it without `var`.\n",
+                r->line, r->col, r->len, r->name);
+    else
+        fprintf(stderr, "[W002] Warning Ln %li, Col %li: '%.*s' never changes: declare it without `var`.\n",
+                r->line, r->col, r->len, r->name);
+    if (un_file) fprintf(stderr, "  --> %s:%li:%li\n", un_file, r->line, r->col);
+}
+static void un_note(UnReport r) {
+    un_warned++;
+    if (un_rep_n < 4096) { r.seq = un_rep_n; un_rep[un_rep_n++] = r; }
+    else un_print(&r);                // past the store's size: printed at once, out of order, not lost
+}
+static int un_rep_cmp(const void *a, const void *b) {
+    const UnReport *x = a, *y = b;
+    if (x->line != y->line) return x->line < y->line ? -1 : 1;
+    if (x->col != y->col) return x->col < y->col ? -1 : 1;
+    if (x->code != y->code) return x->code - y->code;
+    return x->seq - y->seq;
+}
+static void un_flush(void) {
+    qsort(un_rep, (size_t)un_rep_n, sizeof un_rep[0], un_rep_cmp);
+    for (int i = 0; i < un_rep_n; i++) un_print(&un_rep[i]);
+    un_rep_n = 0;
+}
 
 static UnEntry *un_find(const char *name, int len) {
     for (int i = un_n - 1; i >= 0; i--)
@@ -91,27 +138,19 @@ static void un_pop(int mark) {
                 int k = un_edits(e->name, e->len, un_st[j].name, un_st[j].len);
                 if (k < best && 2 * k < e->len) { best = k; near = &un_st[j]; }
             }
-            const char *what = e->kind == UN_PARAM ? "parameter " : e->kind == UN_LOOP ? "loop name " :
-                               e->kind == UN_BINDING ? "binding " : "";
-            if (near && e->kind == UN_LOCAL)
-                fprintf(stderr, "[W001] Warning Ln %li, Col %li: '%.*s' is never read: did you mean to change '%.*s'?\n",
-                        e->line, e->col, e->len, e->name, near->len, near->name);
-            else
-                fprintf(stderr, "[W001] Warning Ln %li, Col %li: %s'%.*s' is never read.\n",
-                        e->line, e->col, what, e->len, e->name);
-            if (un_file) fprintf(stderr, "  --> %s:%li:%li\n", un_file, e->line, e->col);
-            un_warned++;
+            UnReport r = {0};
+            r.code = 1; r.line = e->line; r.col = e->col; r.name = e->name; r.len = e->len;
+            r.what = e->kind == UN_PARAM ? "parameter " : e->kind == UN_LOOP ? "loop name " :
+                     e->kind == UN_BINDING ? "binding " : "";
+            if (near && e->kind == UN_LOCAL) { r.near = near->name; r.near_len = near->len; }
+            un_note(r);
         }
         if (!w1 && e->is_var && e->has_init && !e->ref && !e->changed && (e->kind == UN_LOCAL || un_all) &&
             un_once(2, e->line, e->col)) {
-            if (e->kind == UN_PARAM)
-                fprintf(stderr, "[W002] Warning Ln %li, Col %li: parameter '%.*s' is `var` but never changes: take it without `var`.\n",
-                        e->line, e->col, e->len, e->name);
-            else
-                fprintf(stderr, "[W002] Warning Ln %li, Col %li: '%.*s' never changes: declare it without `var`.\n",
-                        e->line, e->col, e->len, e->name);
-            if (un_file) fprintf(stderr, "  --> %s:%li:%li\n", un_file, e->line, e->col);
-            un_warned++;
+            UnReport r = {0};
+            r.code = 2; r.line = e->line; r.col = e->col; r.name = e->name; r.len = e->len;
+            r.param = e->kind == UN_PARAM;
+            un_note(r);
         }
     }
     un_n = mark;
@@ -319,7 +358,7 @@ static void un_stmt_list(StmtList *l) { for (; l; l = l->next) un_stmt(l->stmt);
 
 // The program's own functions only: an imported module's warnings belong to its own compile.
 static void sema_warn_unused(DeclList *decls, const char *modname, const char *file) {
-    un_file = file; un_warned = 0; un_n = 0; un_seen_n = 0;
+    un_file = file; un_warned = 0; un_n = 0; un_seen_n = 0; un_rep_n = 0;
     const char *all = getenv("LAIN_WARN_ALL");
     un_all = all && all[0] == '1';
     for (DeclList *dl = decls; dl; dl = dl->next) {
@@ -356,6 +395,7 @@ static void sema_warn_unused(DeclList *decls, const char *modname, const char *f
         un_stmt_list(f->body);
         un_pop(m);
     }
+    un_flush();
 }
 
 #endif // LAIN_SEMA_UNUSED_H

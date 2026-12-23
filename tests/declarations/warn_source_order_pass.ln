@@ -1,0 +1,9 @@
+// Warnings print in source order (wn2). The `if` block's scope closes before the function's, so
+// `x` was reported first, though `w` is declared on the line above it.
+// EXPECT-WARNING: [W001] Warning Ln 6, Col 5: 'w' is never read.
+// EXPECT-WARNING: [W001] Warning Ln 7, Col 17: 'x' is never read.
+func f(k i32 >= 0 and <= 100) i32 {
+    w = k + 1
+    if k > 50 { x = k - 50 }
+    return k
+}

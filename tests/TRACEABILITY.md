@@ -16,7 +16,7 @@ mismatch, understand why, decide fix-compiler vs correct-spec, ask when intent i
   the person who hit it. Use it wherever the wording is the point — a message naming the fix, a
   message that must not regress to a generic one.
 - A test that compiles may pin its **warnings**: each `// EXPECT-WARNING: <text>` line must appear,
-  and no other `[Wnnn]` line may; `// EXPECT-NO-WARNING` pins a program on which a warning would be
+  in the order the lines are written (warnings print in source order), and no other `[Wnnn]` line may; `// EXPECT-NO-WARNING` pins a program on which a warning would be
   wrong. Without either tag a test's warnings are not checked (wn1: W001, W002).
 - No `char_` prefix — the directory names the feature.
 - **Exempt** (not pass/fail tests, names must stay stable): *fixtures* (imported helper

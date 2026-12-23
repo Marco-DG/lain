@@ -926,8 +926,8 @@ func sum(a u8[]) u32 {
 ```
 
 ```
-[W001] Warning Ln 4, Col 9: 'totl' is never read: did you mean to change 'total'?
 [W002] Warning Ln 2, Col 5: 'total' never changes: declare it without `var`.
+[W001] Warning Ln 4, Col 9: 'totl' is never read: did you mean to change 'total'?
 ```
 
 The program compiles, and `sum` returns 0. A name that begins with `_` is not reported, so a value
@@ -4229,8 +4229,9 @@ Tests live under `tests/`, one directory per topic (`ownership/`, `borrow/`, `vr
 - **`*_fail.ln`** must be **refused**. A `// EXPECT: [E010]` line requires that code in the output,
   a `// EXPECT-TEXT: …` line requires that text, and the first error must say where it is.
 - **`*_pass.ln`** must **compile**, and gcc must accept the C it emits. A `// EXPECT-WARNING: …`
-  line requires that warning, and then no other may be printed; `// EXPECT-NO-WARNING` requires
-  none. A test with neither is not checked for warnings.
+  line requires that warning, and then no other may be printed; several are required in the order
+  they are written, which is the order of their lines, since warnings print in source order.
+  `// EXPECT-NO-WARNING` requires none. A test with neither is not checked for warnings.
 - **Any other `.ln`** must compile.
 
 Beside a test that is not `_fail`, two more files may say what its program does:
