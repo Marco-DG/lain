@@ -1387,6 +1387,38 @@ at=const 2
 at=nonnull 2
 at=pure 2
 ty=Resource struct
+### tests/ownership/call_mode_mov_in_case_arms_pass.ln
+rc=3
+out=
+at=const 2
+ty=R struct
+### tests/ownership/call_mode_mov_into_array_literal_pass.ln
+rc=7
+out=
+ty=R struct
+### tests/ownership/call_mode_places_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+at=returns_nonnull 2
+ty=P struct
+### tests/ownership/call_mode_temporary_to_mov_param_pass.ln
+rc=0
+out=
+at=const 4
+ty=R struct
+### tests/ownership/call_mode_var_in_nested_positions_pass.ln
+rc=18
+out=
+at=nonnull 2
+### tests/ownership/call_mode_var_result_to_var_param_pass.ln
+rc=3
+out=
+at=nonnull 4
+at=pure 2
+at=returns_nonnull 2
+ty=Ctx struct
 ### tests/ownership/coarg_alias_disjoint_offset_pass.ln
 rc=34
 out=

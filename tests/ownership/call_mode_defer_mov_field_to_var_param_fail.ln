@@ -1,0 +1,18 @@
+// EXPECT: [E007]
+// EXPECT-TEXT: parameter 'x' of 'vw' is declared `var`
+// The annotation must equal the parameter's mode whatever the argument expression is: the old check
+// looked only at named places, so these passed with nothing (or the wrong mode) written (hole 35).
+type Small = i32 >= 0 and <= 3
+type S { v Small }
+func vw(var x Small) {
+    x = 1
+}
+func site(t i32[4]) i32 {
+    var s = S(2)
+    defer vw(mov s.v)
+    return t[2]
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    return site(t)
+}

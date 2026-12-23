@@ -1,0 +1,9 @@
+// EXPECT: [E017]
+// EXPECT-TEXT: only a place can be lent `var`, and this argument is a value
+// A `var` parameter's argument must be a PLACE lent `var`: a value was passed AS the address,
+// and the callee wrote there (hole 35: -O0 and -O2 SIGSEGV, an arbitrary write in safe code).
+func set(var x i32) { x = 7 }
+func main() i32 {
+    set(5)
+    return 0
+}

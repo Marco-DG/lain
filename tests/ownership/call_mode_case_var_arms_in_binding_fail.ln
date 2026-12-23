@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: `var a` in a case expression: a case expression yields a value, not a place
+// A case expression yields a value, never a place: a `var` arm was passed as the chosen VALUE to a
+// `var` parameter (a write through it segfaulted), or bound as a copy (hole 35).
+func main() i32 {
+    var a i32 = 1
+    var b i32 = 2
+    var r = case a == 1 {
+        true: var a
+        false: var b
+    }
+    r = 5
+    return a * 10 + b
+}

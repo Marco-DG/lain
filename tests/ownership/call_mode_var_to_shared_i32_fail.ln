@@ -1,0 +1,9 @@
+// EXPECT: [E017]
+// EXPECT-TEXT: lends a reference, but parameter 'x' of 'peek' is shared
+// `var e` lends a reference, and lowering passes e's ADDRESS. Written where nothing takes a
+// reference, the address was used as the value (hole 32).
+func peek(x i32) i32 { return x }
+func main() i32 {
+    var x i32 = 4
+    return peek(var x)
+}

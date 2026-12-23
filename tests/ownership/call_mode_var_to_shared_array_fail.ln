@@ -1,0 +1,9 @@
+// EXPECT: [E017]
+// `var e` lends a reference, and lowering passes e's ADDRESS. Written where nothing takes a
+// reference, the address was used as the value (hole 32).
+// An array parameter is passed by pointer anyway, but the modes must match all the same (spec 08).
+func peek(a i32[4]) i32 { return a[1] }
+func main() i32 {
+    var a i32[4] = [1, 2, 3, 4]
+    return peek(var a)
+}

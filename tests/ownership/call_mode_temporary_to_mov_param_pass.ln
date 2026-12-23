@@ -1,0 +1,14 @@
+// A temporary (a call result, a construction) has nothing to give up: it is accepted with or without `mov`.
+type R { id i32 }
+func mk() R {
+    return R(3)
+}
+func take(mov r R) i32 {
+    return r.id
+}
+func main() i32 {
+    var a = R(1)
+    if take(mk()) != 3 or take(R(2)) != 2 or take(mov a) != 1 { return 1 }
+    if take(mov mk()) != 3 or take(mov R(4)) != 4 { return 2 }
+    return 0
+}

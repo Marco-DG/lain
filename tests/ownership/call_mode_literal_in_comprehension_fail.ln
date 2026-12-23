@@ -1,0 +1,12 @@
+// EXPECT: [E017]
+// EXPECT-TEXT: only a place can be lent `var`, and this argument is a value
+// A call inside a comprehension is checked like any other (hole 42): the old call-site walk never visited it,
+// and the value was passed where `vw` writes through an address (-O0 and -O2 SIGSEGV).
+func vw(var x i32) i32 {
+    x = 9
+    return 0
+}
+func main() i32 {
+    a = [vw(5) for i in 0..1]
+    return a[0]
+}

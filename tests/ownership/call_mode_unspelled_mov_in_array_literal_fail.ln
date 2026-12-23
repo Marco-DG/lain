@@ -1,0 +1,19 @@
+// EXPECT: [E007]
+// EXPECT-TEXT: is declared `mov`, so it takes the value: give the place up with `mov`
+// A `mov` parameter's argument inside an array literal is spelled like any other (hole 42); `b` given up
+// without `mov` was refused only later, by linearity.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+func mk() mov Box effects io, alloc {
+    return Box(mov libc_malloc(8))
+}
+func rel(mov {p} Box) i32 effects io {
+    libc_free(mov p)
+    return 0
+}
+func main() i32 effects io, alloc {
+    b = mk()
+    a = [rel(b), 0]
+    return rel(mov b)
+}

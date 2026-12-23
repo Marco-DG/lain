@@ -1,0 +1,16 @@
+// `mov` in a case arm stays: moving out yields a value, and each arm consumes its own place.
+// It gives 3 on the interpreter, -O0 and -O2: tests/codegen/call_mode_every_leg.sh.
+type R { id i32 }
+func take(mov r R) i32 {
+    return r.id
+}
+func main() i32 {
+    var a = R(3)
+    var b = R(4)
+    var k i32 = 1
+    n = take(case k == 1 {
+        true: mov a
+        false: mov b
+    })
+    return n
+}

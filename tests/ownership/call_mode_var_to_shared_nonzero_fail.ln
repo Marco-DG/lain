@@ -1,0 +1,10 @@
+// EXPECT: [E017]
+// `var e` lends a reference, and lowering passes e's ADDRESS. Written where nothing takes a
+// reference, the address was used as the value (hole 32).
+func dv(d i32 != 0) i32 {
+    return 100 / d
+}
+func main() i32 {
+    var d i32 = 5
+    return dv(var d)
+}

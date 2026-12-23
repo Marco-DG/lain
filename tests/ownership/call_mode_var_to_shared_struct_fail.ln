@@ -1,0 +1,10 @@
+// EXPECT: [E017]
+// `var e` lends a reference, and lowering passes e's ADDRESS. Written where nothing takes a
+// reference, the address was used as the value (hole 32).
+// A struct parameter is passed by pointer anyway, but the modes must match all the same (spec 08).
+type P { a i32, b i32 }
+func peek(p P) i32 { return p.a }
+func main() i32 {
+    var p = P(4, 5)
+    return peek(var p)
+}

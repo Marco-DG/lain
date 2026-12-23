@@ -1,0 +1,10 @@
+// EXPECT: [E007]
+// EXPECT-TEXT: parameter 'x' of 'set' is declared `var`: write `var` to lend it
+func set(var x i32) {
+    x = 7
+}
+func main() i32 {
+    var a i32 = 1
+    set(mov a)
+    return a
+}

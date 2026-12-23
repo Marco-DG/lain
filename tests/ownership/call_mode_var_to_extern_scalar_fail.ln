@@ -1,0 +1,9 @@
+// EXPECT: [E017]
+// EXPECT-TEXT: parameter 'n' of 'abs' is shared
+// `var e` lends a reference, and lowering passes e's ADDRESS. Written where nothing takes a
+// reference, the address was used as the value (hole 32).
+extern func abs(n i32) i32
+func main() i32 effects io, diverge, raises, alloc {
+    var x i32 = -4
+    return abs(var x)
+}

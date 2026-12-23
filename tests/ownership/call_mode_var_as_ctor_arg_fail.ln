@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// `var e` lends a reference, and lowering passes e's ADDRESS. Written where nothing takes a
+// reference, the address was used as the value (hole 32).
+type Small = i32 >= 0 and <= 3
+type P { a Small }
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var x Small = 2
+    var p = P(var x)
+    return t[p.a]
+}

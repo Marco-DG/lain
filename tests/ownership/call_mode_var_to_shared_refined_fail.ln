@@ -1,0 +1,13 @@
+// EXPECT: [E017]
+// EXPECT-TEXT: parameter 'i' of 'pick' is shared
+// `var e` lends a reference, and lowering passes e's ADDRESS. Written where nothing takes a
+// reference, the address was used as the value (hole 32).
+// pick's refinement was checked against i = 2, and pick indexed with the address (-O0 SIGSEGV).
+func pick(t i32[4], i i32 >= 0 and <= 3) i32 {
+    return t[i]
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var i i32 = 2
+    return pick(t, var i)
+}

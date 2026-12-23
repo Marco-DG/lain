@@ -1,0 +1,12 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: lends a reference, but this position needs a value
+// `var e` lends a reference, and lowering passes e's ADDRESS. Written where nothing takes a
+// reference, the address was used as the value (hole 32).
+// A written type makes a value binding: only `var r = var x`, with no type, is a reference binding.
+type Small = i32 >= 0 and <= 3
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var x Small = 2
+    var y Small = var x
+    return t[y]
+}

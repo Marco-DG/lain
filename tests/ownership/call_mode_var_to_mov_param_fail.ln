@@ -1,0 +1,10 @@
+// EXPECT: [E017]
+// EXPECT-TEXT: parameter 'p' of 'take' is declared `mov`: write `mov` to give it the value
+type P { a i32 }
+func take(mov p P) i32 {
+    return p.a
+}
+func main() i32 {
+    var p = P(4)
+    return take(var p) -% 4
+}

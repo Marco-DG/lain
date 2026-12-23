@@ -1,0 +1,9 @@
+// `mov` into an array literal: each element initialises its slot, as a constructor's argument does.
+// It gives 7 on the interpreter, -O0 and -O2: tests/codegen/call_mode_every_leg.sh.
+type R { id i32 }
+func main() i32 {
+    a = R(3)
+    b = R(4)
+    t = [mov a, mov b]
+    return t[0].id +% t[1].id
+}

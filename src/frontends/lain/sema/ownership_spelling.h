@@ -193,30 +193,9 @@ static Decl *find_function_decl_by_mangled_or_raw(const char *mangled) {
     return hits == 1 ? hit : NULL;
 }
 
-/* ─────────────────────────────────────────────────────────────────────────────────────────
-   CALL-SITE SPELLING  —  [E007] `mov`, [E017] `var`
-
-   These two are not ownership analysis. They are surface rules: an owned parameter must be
-   handed its argument with `mov` written at the call site, and a mutable parameter with
-   `var`. The IR lowers `f(a)` and `f(mov a)` to the same instructions, so no IR analysis can
-   recover the distinction — which is exactly why the rule belongs to the front end and has to
-   keep running when the sovereign analyses take over ownership (`--engine=ir`).
-
-   The walk does NOTHING else: no tables, no state, no other diagnostic. Duplicating the two
-   checks is deliberate; sharing them with the pass above would mean running the pass above.
-   ───────────────────────────────────────────────────────────────────────────────────────── */
-
-static void spell_walk_expr(Expr *e);
-static void spell_walk_stmt(Stmt *s);
-
-static void spell_walk_stmt_list(StmtList *l) {
-    for (StmtList *sl = l; sl; sl = sl->next) spell_walk_stmt(sl->stmt);
-}
-
-/* The owner NAME behind an argument, or NULL when the argument is not a named place
-   (a literal, a call result, a temporary): those cannot be moved FROM, so the rule
-   does not apply to them. Mirrors the same unwrapping the linearity pass does. */
-static Id *spell_owner_of(Expr *arg) {
+/* The owner NAME behind a returned place, or NULL when it is not a named place (a literal, a
+   call result, a temporary): the return rule below names it in its fix. */
+static Id *mw_owner_of(Expr *arg) {
     if (!arg) return NULL;
     if (arg->kind == EXPR_IDENTIFIER) return arg->as.identifier_expr.id;
     if (arg->kind == EXPR_MEMBER) {
@@ -231,86 +210,6 @@ static Id *spell_owner_of(Expr *arg) {
     return NULL;
 }
 
-static void spell_check_call(Expr *e) {
-    Expr *callee = e->as.call_expr.callee;
-    Decl *fn = NULL;
-    // ★ AN EXTERN TAKES `mov` AND `var` LIKE A FUNCTION (I.112). Only DECL_FUNCTION was taken, and
-    // the check then returned for anything else, so `sink(p)` to `extern func sink(v mov *i32)`
-    // compiled with no `mov` written, against the lookup's own comment.
-    if (callee && callee->decl &&
-        (callee->decl->kind == DECL_FUNCTION || callee->decl->kind == DECL_EXTERN_FUNCTION))
-        fn = callee->decl;
-    // A callee bound to an enum is a variant's constructor: no function to look up (I.111).
-    if (callee && callee->decl && callee->decl->kind == DECL_ENUM) return;
-    if (!fn && callee && callee->kind == EXPR_IDENTIFIER && callee->as.identifier_expr.id) {
-        Id *cid = callee->as.identifier_expr.id;
-        char buf[256];
-        int  n = cid->length < 255 ? (int)cid->length : 255;
-        memcpy(buf, cid->name, (size_t)n); buf[n] = '\0';
-        fn = find_function_decl_by_mangled_or_raw(buf);
-    }
-    if (!fn || (fn->kind != DECL_FUNCTION && fn->kind != DECL_EXTERN_FUNCTION)) return;
-
-    DeclList *params = fn->as.function_decl.params;
-    ExprList *args   = e->as.call_expr.args;
-    for (; params && args; params = params->next, args = args->next) {
-        // NOT gated on DECL_VARIABLE: a DESTRUCTURING parameter (`mov {handle} File`) has
-        // no binding name, and gating on the kind skipped exactly the consuming functions
-        // this rule exists for.
-        if (!params->decl) continue;
-        Type *pty = params->decl->as.variable_decl.type;
-        Expr *arg = args->expr;
-        Id   *own = spell_owner_of(arg);
-        if (!pty || !arg || !own) continue;
-
-        if (pty->mode == MODE_OWNED && arg->kind != EXPR_MOVE) {
-            fprintf(stderr, "[E007] Error Ln %li, Col %li: moving linear variable '%.*s' "
-                    "requires explicit 'mov' at the call site.\n",
-                    (long)e->line, (long)e->col, (int)own->length, own->name);
-            diagnostic_show_line(e->line, e->col);
-            exit(1);
-        }
-        if (pty->mode == MODE_MUTABLE && arg->kind != EXPR_MUT) {
-            fprintf(stderr, "[E017] Error Ln %li, Col %li: passing '%.*s' to a mutable "
-                    "('var') parameter requires explicit 'var' at the call site.\n",
-                    (long)e->line, (long)e->col, (int)own->length, own->name);
-            diagnostic_show_line(e->line, e->col);
-            exit(1);
-        }
-    }
-}
-
-static void spell_walk_expr(Expr *e) {
-    if (!e) return;
-    switch (e->kind) {
-    case EXPR_CALL:
-        spell_check_call(e);
-        spell_walk_expr(e->as.call_expr.callee);
-        for (ExprList *a = e->as.call_expr.args; a; a = a->next) spell_walk_expr(a->expr);
-        break;
-    case EXPR_BINARY: spell_walk_expr(e->as.binary_expr.left);
-                      spell_walk_expr(e->as.binary_expr.right); break;
-    case EXPR_UNARY:  spell_walk_expr(e->as.unary_expr.right); break;
-    case EXPR_MEMBER: spell_walk_expr(e->as.member_expr.target); break;
-    case EXPR_INDEX:  spell_walk_expr(e->as.index_expr.target);
-                      spell_walk_expr(e->as.index_expr.index); break;
-    case EXPR_CAST:   spell_walk_expr(e->as.cast_expr.expr); break;
-    case EXPR_MOVE:   spell_walk_expr(e->as.move_expr.expr); break;
-    case EXPR_MUT:    spell_walk_expr(e->as.mut_expr.expr); break;
-    case EXPR_TRY:    spell_walk_expr(e->as.try_expr.operand); break;
-    case EXPR_ELSE:   spell_walk_expr(e->as.else_expr.operand);
-                      spell_walk_expr(e->as.else_expr.arm); break;
-    case EXPR_MATCH:
-        spell_walk_expr(e->as.match_expr.value);
-        // A pattern is a destructuring, not a call site: `Full(v):` is not a call (I.111).
-        for (ExprMatchCase *c = e->as.match_expr.cases; c; c = c->next) {
-            spell_walk_expr(c->body);
-        }
-        break;
-    default: break;
-    }
-}
-
 /* ★ THE RETURN IS THE CALL SITE'S DUAL. A function typed `var T` returns a BORROW, and for a
    copied T that is an address. Every documented and tested form spells it `return var p.x`,
    but nothing required the `var`: `func f(d var i32) var i32 { return d }` was accepted, the
@@ -322,16 +221,13 @@ static void spell_walk_expr(Expr *e) {
    Accepted: `return var <place>`, and a call that itself returns `var T` (passing a borrow on).
    A slice, array or pointer already travels as its data pointer, so `var` there is not an
    address-of and the rule does not apply. */
-static Type *spell_ret_type = NULL;
-
-static void spell_check_return(Stmt *s) {
-    Type *rt = spell_ret_type;
+static void mw_check_return(Stmt *s, Type *rt) {
     Expr *v  = s->as.return_stmt.value;
     if (!rt || rt->mode != MODE_MUTABLE || !v) return;
     if (rt->kind == TYPE_SLICE || rt->kind == TYPE_ARRAY || rt->kind == TYPE_POINTER) return;
     if (v->kind == EXPR_MUT) return;
     if (v->kind == EXPR_CALL && v->type && v->type->mode == MODE_MUTABLE) return;
-    Id *own = spell_owner_of(v);
+    Id *own = mw_owner_of(v);
     long ln = (long)(v->line ? v->line : s->line), cl = (long)(v->line ? v->col : s->col);
     if (own && v->kind == EXPR_IDENTIFIER)
         fprintf(stderr, "[E017] Error Ln %li, Col %li: returning '%.*s' from a function that "
@@ -351,38 +247,313 @@ static void spell_check_return(Stmt *s) {
     exit(1);
 }
 
-static void spell_walk_stmt(Stmt *s) {
+/* ★ A MODE IS WRITTEN WHERE IT IS TAKEN (cm1). `var e` lends a reference and `mov e` gives a value
+   away, and lowering emits `var e` as e's ADDRESS. These are rules about the source text, not ownership
+   analysis: the IR lowers `f(a)` and `f(mov a)` alike, so no IR analysis can recover what was written.
+   The call-site walk this one replaces asked for the annotation where a parameter needs it (E007,
+   E017), ended in `default: break`, so it never looked inside a comprehension, an `assert`, a
+   builtin's arguments, `&`, `*` or a `comptime if` branch (`[vw(x) for i in 0..1]` to `vw(var x i32)`
+   passed the value as the address, hole 42), and never refused an annotation where nothing takes it:
+   `pick(t, var i)` to a
+   shared `i i32 >= 0 and <= 3` passed &i as the index, which the judge had checked as 2 (-O0 SIGSEGV),
+   and `var y Small = var x`, `return var c.n` from a plain `Small` result, `P(var x)`, `(var x) +% 1`,
+   `case var x`, `[var x, 1]` all used an address as a value (hole 32). Spec 08 (call expressions):
+   "the mode annotation at the call site shall match the declared parameter mode".
+   Where each is taken:
+   - `var e`: the argument of a `var` parameter (a function's, an extern's, a function pointer's), the
+     initialiser of a reference binding (`var r = var e`, spec 11: no type written, so the binding has
+     e's `var` type), and `return var e` from a function declared `var T`;
+   - `mov e`: the argument of a `mov` parameter, an initialiser, the right side of an assignment, a
+     constructor's argument, and a returned value.
+   A `case` expression, a `try` and an `else` yield a VALUE, never a place: no `var` position reaches
+   their arms or operand (a `var` arm was passed as the chosen value, or bound as a copy), while `mov`
+   in an arm stays (moving out yields a value; each arm consumes its own place).
+   This walk visits every expression kind (no `default`: a new kind is a -Wswitch warning here). */
+typedef struct { Id *param; Id *callee; int pmode; int index; const char *value_of; bool fnptr; } MwArg;
+enum { MW_VALUE = 0, MW_VAR = 1, MW_MOV = 2 };
+static Type *mw_ret_type = NULL;
+static void mw_expr(Expr *e, int ok, const MwArg *at);
+static void mw_stmt(Stmt *s);
+static void mw_list(StmtList *l) { for (StmtList *sl = l; sl; sl = sl->next) mw_stmt(sl->stmt); }
+
+// A PLACE: storage a reference can name (hole 35). A local or a parameter, a field or element path
+// rooted in a place, anything reached through a pointer or a slice (its storage is elsewhere), and a
+// call that returns `var T` (a reference already). `set(5)`, `set(one())`, `set(mk().a)` named no
+// storage, and the value was passed where the callee writes through an address.
+static bool mw_is_place(Expr *e) {
+    if (!e) return false;
+    Type *bt = NULL;
+    switch (e->kind) {
+    case EXPR_IDENTIFIER:
+        return !(e->decl && (e->decl->kind == DECL_FUNCTION || e->decl->kind == DECL_EXTERN_FUNCTION ||
+                             e->decl->kind == DECL_STRUCT || e->decl->kind == DECL_ENUM));
+    case EXPR_MEMBER: bt = e->as.member_expr.target ? e->as.member_expr.target->type : NULL;
+        while (bt && bt->kind == TYPE_COMPTIME) bt = bt->element_type;
+        return (bt && bt->kind == TYPE_POINTER) || mw_is_place(e->as.member_expr.target);
+    case EXPR_INDEX: bt = e->as.index_expr.target ? e->as.index_expr.target->type : NULL;
+        while (bt && bt->kind == TYPE_COMPTIME) bt = bt->element_type;
+        return (bt && (bt->kind == TYPE_POINTER || bt->kind == TYPE_SLICE)) || mw_is_place(e->as.index_expr.target);
+    case EXPR_DEREF: return true;
+    case EXPR_CALL:  return e->type && e->type->mode == MODE_MUTABLE;
+    default: return false;
+    }
+}
+// The parameter a message is about: by name, or by position when it has none (a destructuring
+// parameter `mov {p} Box`, or a function pointer's).
+static void mw_param_text(const MwArg *at, char *pn, size_t cap) {
+    if (!at) snprintf(pn, cap, "this parameter");
+    else if (at->param && at->callee)
+        snprintf(pn, cap, "parameter '%.*s' of '%.*s'", (int)at->param->length, at->param->name,
+                 (int)at->callee->length, at->callee->name);
+    else if (at->callee)
+        snprintf(pn, cap, at->fnptr ? "parameter %d of the function pointer '%.*s'" : "parameter %d of '%.*s'",
+                 at->index + 1, (int)at->callee->length, at->callee->name);
+    else snprintf(pn, cap, "parameter %d of this call", at->index + 1);
+}
+static void mw_refuse_nonplace(Expr *e, bool missing_var, const MwArg *at) {
+    long ln = (long)e->line, cl = (long)e->col;
+    char pn[160]; mw_param_text(at, pn, sizeof pn);
+    if (missing_var && mw_is_place(e))
+        fprintf(stderr, "[E017] Error Ln %li, Col %li: %s is declared `var`, so it takes a reference: lend the place with "
+                "`var`\n", ln, cl, pn);
+    else if (!at)                                  // a reference binding's initialiser, or `return var e`
+        fprintf(stderr, "[E017] Error Ln %li, Col %li: only a place can be lent `var`, and this is a value: a reference "
+                "needs a variable, a field or an element to name\n", ln, cl);
+    else
+        fprintf(stderr, "[E017] Error Ln %li, Col %li: only a place can be lent `var`, and %s: %s is declared `var`, "
+                "so it needs a variable, a field or an element to write through\n", ln, cl,
+                missing_var ? "this argument is a value" : "this is a value", pn);
+    diagnostic_show_line(ln, cl);
+    exit(1);
+}
+static void mw_refuse(Expr *e, const MwArg *at) {
+    bool is_var = e->kind == EXPR_MUT;
+    Expr *in = is_var ? e->as.mut_expr.expr : e->as.move_expr.expr;
+    const char *kw = is_var ? "var" : "mov";
+    char what[160];
+    if (in && in->kind == EXPR_IDENTIFIER && in->as.identifier_expr.id && in->as.identifier_expr.id->length < 100)
+        snprintf(what, sizeof what, "`%s %.*s`", kw, (int)in->as.identifier_expr.id->length,
+                 in->as.identifier_expr.id->name);
+    else snprintf(what, sizeof what, "this `%s`", kw);
+    long ln = (long)e->line, cl = (long)e->col;
+    if (at && at->pmode >= 0) {
+        const char *declared = at->pmode == MODE_MUTABLE ? "declared `var`"
+                             : at->pmode == MODE_OWNED ? "declared `mov`" : "shared (declared without `var` or `mov`)";
+        char pn[160]; mw_param_text(at, pn, sizeof pn);
+        const char *fix = is_var ? (at->pmode == MODE_OWNED ? "write `mov` to give it the value" : "pass it without `var`")
+                                 : (at->pmode == MODE_MUTABLE ? "write `var` to lend it" : "pass it without `mov`: it is only borrowed");
+        fprintf(stderr, "[%s] Error Ln %li, Col %li: %s %s, but %s is %s: %s\n", is_var ? "E017" : "E007",
+                ln, cl, what, is_var ? "lends a reference" : "gives the value away", pn, declared, fix);
+    } else if (is_var && at && at->value_of)
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: %s in %s: %s yields a value, not a place; to lend one "
+                "of several places, call in each arm\n", ln, cl, what, at->value_of, at->value_of);
+    else if (is_var)
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: %s lends a reference, but this position needs a value: "
+                "write it without `var`\n", ln, cl, what);
+    else
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: %s gives a value away, but this position only reads "
+                "one: write it without `mov`\n", ln, cl, what);
+    diagnostic_show_line(ln, cl);
+    exit(1);
+}
+
+// A `var` parameter's argument: `var p` for a place p, or a call that returns `var T` (a borrow passed
+// on). A value there was passed AS the address (hole 35); a case, `try` or `else` is a value too.
+static void mw_var_arg(Expr *a, int pm, const MwArg *at) {
+    if (pm != MODE_MUTABLE || !a) return;
+    if (a->kind == EXPR_MUT || a->kind == EXPR_MOVE) return;   // checked at the EXPR_MUT / EXPR_MOVE
+    if (a->kind == EXPR_CALL && a->type && a->type->mode == MODE_MUTABLE) return;
+    mw_refuse_nonplace(a, true, at);
+}
+// `mov` marks a PLACE that is given up (and invalidated). A place passed to a `mov` parameter is
+// written `mov p`, whatever the place is: the check above (E007) looked only at named places, so
+// `take(a[1])` handed an element over with nothing written. A temporary (a call result, a
+// construction, a literal) has nothing to give up: it may be written with or without `mov`, and
+// neither is refused here. try/else pass their operand through.
+static bool mw_is_mov_place(Expr *e) { return e && e->kind != EXPR_CALL && mw_is_place(e); }
+static void mw_mov_arg(Expr *a, int pm, const MwArg *at) {
+    if (pm != MODE_OWNED || !a) return;
+    while (a && (a->kind == EXPR_TRY || a->kind == EXPR_ELSE))
+        a = a->kind == EXPR_TRY ? a->as.try_expr.operand : a->as.else_expr.operand;
+    if (!a || a->kind == EXPR_MOVE || a->kind == EXPR_MUT) return;   // checked at the EXPR_MOVE / EXPR_MUT
+    if (!mw_is_mov_place(a)) return;                                 // a temporary: nothing to give up
+    long ln = (long)a->line, cl = (long)a->col;
+    char pn[160]; mw_param_text(at, pn, sizeof pn);
+    fprintf(stderr, "[E007] Error Ln %li, Col %li: %s is declared `mov`, so it takes the value: give the place up with "
+            "`mov`\n", ln, cl, pn);
+    diagnostic_show_line(ln, cl);
+    exit(1);
+}
+static void mw_call(Expr *e) {
+    Expr *callee = e->as.call_expr.callee;
+    Decl *cd = callee ? callee->decl : NULL;
+    mw_expr(callee, MW_VALUE, NULL);
+    // A constructor (a struct's, or a variant's): its arguments initialise fields, which take `mov`.
+    // A field declared `var` takes `var` too, so that its own refusal (E126, a borrow in a field is
+    // not supported) is the one reported.
+    if (cd && (cd->kind == DECL_STRUCT || cd->kind == DECL_ENUM)) {
+        DeclList *fl = cd->kind == DECL_STRUCT ? cd->as.struct_decl.fields : NULL;
+        for (ExprList *a = e->as.call_expr.args; a; a = a->next) {
+            while (fl && (!fl->decl || fl->decl->kind != DECL_VARIABLE)) fl = fl->next;
+            Type *ft = fl ? fl->decl->as.variable_decl.type : NULL;
+            mw_expr(a->expr, MW_MOV | (ft && ft->mode == MODE_MUTABLE ? MW_VAR : 0), NULL);
+            if (fl) fl = fl->next;
+        }
+        return;
+    }
+    Decl *fn = (cd && (cd->kind == DECL_FUNCTION || cd->kind == DECL_EXTERN_FUNCTION)) ? cd : NULL;
+    if (!fn && callee && callee->kind == EXPR_IDENTIFIER && callee->as.identifier_expr.id &&
+        !(callee->type && callee->type->kind == TYPE_FUNC)) {
+        Id *cid = callee->as.identifier_expr.id;
+        char buf[256]; int n = cid->length < 255 ? (int)cid->length : 255;
+        memcpy(buf, cid->name, (size_t)n); buf[n] = '\0';
+        fn = find_function_decl_by_mangled_or_raw(buf);
+        if (fn && fn->kind != DECL_FUNCTION && fn->kind != DECL_EXTERN_FUNCTION) fn = NULL;
+    }
+    Id *cname = callee && callee->kind == EXPR_IDENTIFIER ? callee->as.identifier_expr.id : NULL;
+    if (fn) {
+        DeclList *p = fn->as.function_decl.params;
+        int k = 0;
+        for (ExprList *a = e->as.call_expr.args; a; a = a->next, k++) {
+            Type *pt = !p || !p->decl ? NULL : p->decl->kind == DECL_DESTRUCT ? p->decl->as.destruct_decl.type
+                                                                          : p->decl->as.variable_decl.type;
+            if (!p) { mw_expr(a->expr, MW_VALUE, NULL); continue; }      // a C variadic's extra argument
+            int pm = pt ? (int)pt->mode : (int)MODE_SHARED;
+            Id *pname = p->decl && p->decl->kind == DECL_VARIABLE ? p->decl->as.variable_decl.name : NULL;
+            MwArg at = { pname, fn->as.function_decl.name ? fn->as.function_decl.name : cname, pm, k, NULL, false };
+            mw_var_arg(a->expr, pm, &at);
+            mw_mov_arg(a->expr, pm, &at);
+            mw_expr(a->expr, pm == MODE_MUTABLE ? MW_VAR : pm == MODE_OWNED ? MW_MOV : MW_VALUE, &at);
+            p = p->next;
+        }
+        return;
+    }
+    Type *ft = callee ? callee->type : NULL;
+    while (ft && ft->kind == TYPE_COMPTIME) ft = ft->element_type;
+    if (ft && ft->kind == TYPE_FUNC) {                       // through a function pointer: its modes (fp2)
+        TypeList *p = ft->func_params;
+        int k = 0;
+        for (ExprList *a = e->as.call_expr.args; a; a = a->next, k++) {
+            if (!p) { mw_expr(a->expr, MW_VALUE, NULL); continue; }
+            int pm = p->type ? (int)p->type->mode : (int)MODE_SHARED;
+            MwArg at = { NULL, cname, pm, k, NULL, true };
+            mw_var_arg(a->expr, pm, &at);
+            mw_mov_arg(a->expr, pm, &at);
+            mw_expr(a->expr, pm == MODE_MUTABLE ? MW_VAR : pm == MODE_OWNED ? MW_MOV : MW_VALUE, &at);
+            p = p->next;
+        }
+        return;
+    }
+    // No declaration to read modes from: every argument is a value.
+    int k = 0;
+    for (ExprList *a = e->as.call_expr.args; a; a = a->next, k++) {
+        MwArg at = { NULL, cname, -1, k, NULL, false };
+        mw_expr(a->expr, MW_VALUE, &at);
+    }
+}
+
+static void mw_expr(Expr *e, int ok, const MwArg *at) {
+    if (!e) return;
+    switch (e->kind) {
+    case EXPR_MUT:
+        if (!(ok & MW_VAR)) mw_refuse(e, at);
+        if (!mw_is_place(e->as.mut_expr.expr)) mw_refuse_nonplace(e, false, at);
+        mw_expr(e->as.mut_expr.expr, MW_VALUE, NULL); break;
+    case EXPR_MOVE:
+        if (!(ok & MW_MOV)) mw_refuse(e, at);
+        mw_expr(e->as.move_expr.expr, MW_VALUE, NULL); break;
+    case EXPR_CALL: mw_call(e); break;
+    case EXPR_BINARY: mw_expr(e->as.binary_expr.left, MW_VALUE, NULL);
+                      mw_expr(e->as.binary_expr.right, MW_VALUE, NULL); break;
+    case EXPR_UNARY:  mw_expr(e->as.unary_expr.right, MW_VALUE, NULL); break;
+    case EXPR_MEMBER: mw_expr(e->as.member_expr.target, MW_VALUE, NULL); break;
+    case EXPR_INDEX:  mw_expr(e->as.index_expr.target, MW_VALUE, NULL);
+                      mw_expr(e->as.index_expr.index, MW_VALUE, NULL); break;
+    case EXPR_RANGE:  mw_expr(e->as.range_expr.start, MW_VALUE, NULL);
+                      mw_expr(e->as.range_expr.end, MW_VALUE, NULL); break;
+    // A cast keeps a `mov`: `libc_free(mov ptr as *void)` gives ptr up and converts it (std.mem).
+    case EXPR_CAST:   mw_expr(e->as.cast_expr.expr, ok & MW_MOV, NULL); break;
+    case EXPR_ADDR:   mw_expr(e->as.addr_expr.expr, MW_VALUE, NULL); break;
+    case EXPR_DEREF:  mw_expr(e->as.deref_expr.expr, MW_VALUE, NULL); break;
+    case EXPR_TRY: {  MwArg v = { NULL, NULL, -1, 0, "a `try`", false };
+                      mw_expr(e->as.try_expr.operand, ok & ~MW_VAR, &v); break; }
+    case EXPR_ELSE: { MwArg v = { NULL, NULL, -1, 0, "an `else`", false };
+                      mw_expr(e->as.else_expr.operand, ok & ~MW_VAR, &v);
+                      mw_expr(e->as.else_expr.arm, ok & ~MW_VAR, &v); break; }
+    case EXPR_BUILTIN:
+        mw_expr(e->as.builtin_expr.arg, MW_VALUE, NULL);
+        mw_expr(e->as.builtin_expr.arg2, MW_VALUE, NULL);
+        mw_expr(e->as.builtin_expr.arg3, MW_VALUE, NULL); break;
+    // An element initialises its slot, as a constructor's argument does: it takes `mov` (`[mov x]`).
+    case EXPR_ARRAY_LITERAL:
+        for (ExprList *el = e->as.array_literal_expr.elements; el; el = el->next) mw_expr(el->expr, MW_MOV, NULL);
+        break;
+    case EXPR_ARRAY_COMPREHENSION:
+        mw_expr(e->as.array_comprehension_expr.range, MW_VALUE, NULL);
+        mw_expr(e->as.array_comprehension_expr.body, MW_MOV, NULL); break;
+    case EXPR_FORALL:
+        mw_expr(e->as.forall_expr.range, MW_VALUE, NULL);
+        mw_expr(e->as.forall_expr.body, MW_VALUE, NULL); break;
+    case EXPR_ANON_STRUCT:                                 // a construction: its fields take `mov`
+        for (DeclList *f = e->as.anon_struct_expr.fields; f; f = f->next)
+            if (f->decl && f->decl->kind == DECL_VARIABLE) mw_expr(f->decl->as.variable_decl.init, MW_MOV, NULL);
+        break;
+    case EXPR_MATCH:
+        mw_expr(e->as.match_expr.value, MW_VALUE, NULL);
+        { MwArg v = { NULL, NULL, -1, 0, "a case expression", false };
+          for (ExprMatchCase *c = e->as.match_expr.cases; c; c = c->next) mw_expr(c->body, ok & ~MW_VAR, &v); }
+        break;
+    case EXPR_IDENTIFIER: case EXPR_LITERAL: case EXPR_STRING: case EXPR_CHAR: case EXPR_FLOAT_LITERAL:
+    case EXPR_TYPE: case EXPR_ANON_ENUM:
+        break;
+    }
+}
+
+static void mw_stmt(Stmt *s) {
     if (!s) return;
     switch (s->kind) {
-    case STMT_VAR:    spell_walk_expr(s->as.var_stmt.expr); break;
-    case STMT_ASSIGN: spell_walk_expr(s->as.assign_stmt.target);
-                      spell_walk_expr(s->as.assign_stmt.expr); break;
-    case STMT_EXPR:   spell_walk_expr(s->as.expr_stmt.expr); break;
-    case STMT_RETURN: spell_check_return(s); spell_walk_expr(s->as.return_stmt.value); break;
-    case STMT_IF:     spell_walk_expr(s->as.if_stmt.cond);
-                      spell_walk_stmt_list(s->as.if_stmt.then_body);
-                      spell_walk_stmt_list(s->as.if_stmt.else_branch); break;
-    case STMT_FOR:    spell_walk_expr(s->as.for_stmt.iterable);
-                      spell_walk_stmt_list(s->as.for_stmt.body); break;
-    case STMT_WHILE:  spell_walk_expr(s->as.while_stmt.cond);
-                      spell_walk_stmt_list(s->as.while_stmt.body); break;
-    case STMT_MATCH:
-        spell_walk_expr(s->as.match_stmt.value);
-        for (StmtMatchCase *c = s->as.match_stmt.cases; c; c = c->next) {   // patterns: not calls
-            spell_walk_stmt_list(c->body);
-        }
+    case STMT_VAR: {
+        Type *bt = s->as.var_stmt.type;
+        mw_expr(s->as.var_stmt.expr, MW_MOV | (bt && bt->mode == MODE_MUTABLE ? MW_VAR : 0), NULL);
+        mw_expr(s->as.var_stmt.in_expr, MW_VALUE, NULL);
         break;
-    case STMT_UNSAFE: spell_walk_stmt_list(s->as.unsafe_stmt.body); break;
-    case STMT_DEFER:  spell_walk_stmt(s->as.defer_stmt.stmt); break;
-    default: break;
+    }
+    case STMT_ASSIGN: mw_expr(s->as.assign_stmt.target, MW_VALUE, NULL);
+                      mw_expr(s->as.assign_stmt.expr, MW_MOV, NULL); break;
+    case STMT_EXPR:   mw_expr(s->as.expr_stmt.expr, MW_VALUE, NULL); break;
+    case STMT_RETURN:
+        mw_expr(s->as.return_stmt.value, MW_MOV | (mw_ret_type && mw_ret_type->mode == MODE_MUTABLE ? MW_VAR : 0), NULL);
+        mw_check_return(s, mw_ret_type);
+        break;
+    case STMT_IF:     mw_expr(s->as.if_stmt.cond, MW_VALUE, NULL);
+                      mw_list(s->as.if_stmt.then_body); mw_list(s->as.if_stmt.else_branch); break;
+    case STMT_FOR:    mw_expr(s->as.for_stmt.iterable, MW_VALUE, NULL);
+                      for (ExprList *i = s->as.for_stmt.invariants; i; i = i->next) mw_expr(i->expr, MW_VALUE, NULL);
+                      mw_list(s->as.for_stmt.body); break;
+    case STMT_WHILE:  mw_expr(s->as.while_stmt.cond, MW_VALUE, NULL);
+                      for (ExprList *i = s->as.while_stmt.invariants; i; i = i->next) mw_expr(i->expr, MW_VALUE, NULL);
+                      mw_list(s->as.while_stmt.body); break;
+    case STMT_MATCH:
+        mw_expr(s->as.match_stmt.value, MW_VALUE, NULL);
+        for (StmtMatchCase *c = s->as.match_stmt.cases; c; c = c->next) mw_list(c->body);
+        break;
+    case STMT_UNSAFE: mw_list(s->as.unsafe_stmt.body); break;
+    case STMT_DEFER:  mw_stmt(s->as.defer_stmt.stmt); break;
+    case STMT_ASSERT: mw_expr(s->as.assert_stmt.cond, MW_VALUE, NULL); break;
+    case STMT_COMPTIME_IF:                                   // only the branch that was taken is code
+        if (!s->as.comptime_if_stmt.evaluated || s->as.comptime_if_stmt.is_taken) mw_list(s->as.comptime_if_stmt.then_body);
+        if (!s->as.comptime_if_stmt.evaluated || !s->as.comptime_if_stmt.is_taken) mw_list(s->as.comptime_if_stmt.else_branch);
+        break;
+    case STMT_CONTINUE: case STMT_BREAK: case STMT_MATCH_CASE: case STMT_USE:
+        break;
     }
 }
 
 static void sema_check_call_spelling(Decl *d) {
     if (!d || (d->kind != DECL_FUNCTION)) return;
-    spell_ret_type = d->as.function_decl.return_type;
-    spell_walk_stmt_list(d->as.function_decl.body);
-    spell_ret_type = NULL;
+    mw_ret_type = d->as.function_decl.return_type;
+    mw_list(d->as.function_decl.body);
+    mw_ret_type = NULL;
 }
 
 

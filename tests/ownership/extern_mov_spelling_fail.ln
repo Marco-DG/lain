@@ -1,5 +1,5 @@
 // EXPECT: [E007]
-// EXPECT-TEXT: moving linear variable 'p' requires explicit 'mov' at the call site
+// EXPECT-TEXT: parameter 'v' of 'sink' is declared `mov`, so it takes the value: give the place up with `mov`
 // I.112 (Handwriting): the call-site spelling rule skipped every extern, so this compiled with no
 // `mov` written. Ownership was still tracked (a second `sink(p)` is E001); the transfer was simply not
 // written where it happens.

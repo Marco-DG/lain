@@ -1,0 +1,9 @@
+// EXPECT: [E017]
+// EXPECT-TEXT: only a place can be lent `var`, and this is a value
+func set(var x i32) {
+    x = 7
+}
+func main() i32 {
+    set(var 5)
+    return 0
+}

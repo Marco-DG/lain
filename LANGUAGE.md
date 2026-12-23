@@ -1215,7 +1215,7 @@ func implicit(mov h Handle) {
 ```
 
 ```
-[E007] Error Ln 7, Col 5: moving linear variable 'h' requires explicit 'mov' at the call site.
+[E007] Error Ln 7, Col 14: parameter 1 of 'close_it' is declared `mov`, so it takes the value: give the place up with `mov`
 ```
 
 ### 4.4 Borrowing Rules (Read-Write Lock)
@@ -1360,6 +1360,37 @@ func main() i32 {
     return 0
 }
 ```
+
+The annotation is the parameter's mode, whatever the argument is, and a `var` argument is a place
+the callee can write: a variable, a field or an element. A value has no place, and `var` where a
+value is taken would hand over its address:
+
+```lain
+func bump(var n i32) {
+    n = n +% 1
+}
+
+func twice(n i32) i32 {
+    return n *% 2
+}
+
+func demo() i32 {
+    var a i32 = 3
+    bump(var a)
+    bump(5)                  // ERROR [E017]
+    return twice(a)
+}
+```
+
+```
+[E017] Error Ln 12, Col 10: only a place can be lent `var`, and this argument is a value: parameter 'n' of 'bump' is declared `var`, so it needs a variable, a field or an element to write through
+    |
+ 12 |     bump(5)                  // ERROR [E017]
+    |          ^
+```
+
+`twice(var a)` is `[E017]` as well (`twice` takes a value), and `var a` anywhere but an argument, a
+reference binding (`var r = var a`) or `return var` is `[E012]`.
 
 ### 4.7 Destructuring in Parameters
 

@@ -1,0 +1,12 @@
+// EXPECT: [E017]
+// EXPECT-TEXT: is declared `var`, so it takes a reference: lend the place with `var`
+// The annotation must equal the parameter's mode whatever the argument expression is: the old check
+// looked only at named places, so these passed with nothing (or the wrong mode) written (hole 35).
+func set(var x i32) {
+    x = 7
+}
+func main() i32 {
+    var a i32[2] = [2, 2]
+    set(a[1])
+    return a[1]
+}

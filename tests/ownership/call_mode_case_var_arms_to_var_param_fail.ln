@@ -1,0 +1,16 @@
+// EXPECT: [E017]
+// EXPECT-TEXT: only a place can be lent `var`, and this argument is a value
+// A case expression yields a value, never a place: a `var` arm was passed as the chosen VALUE to a
+// `var` parameter (a write through it segfaulted), or bound as a copy (hole 35).
+func set(var x i32) {
+    x = 9
+}
+func main() i32 {
+    var a i32 = 1
+    var b i32 = 2
+    set(case a == 0 {
+        true: var a
+        false: var b
+    })
+    return a *% 10 +% b
+}

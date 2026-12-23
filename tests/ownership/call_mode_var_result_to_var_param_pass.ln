@@ -1,0 +1,12 @@
+// A call that returns `var T` is a reference already: passing it on to a `var` parameter is legal.
+type Small = i32 >= 0 and <= 3
+type Ctx { counter Small }
+func get(var c Ctx) var Small {
+    return var c.counter
+}
+func bump(var x Small) { x = 3 }
+func main() i32 {
+    var c = Ctx(1)
+    bump(get(var c))
+    return c.counter
+}

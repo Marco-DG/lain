@@ -1,0 +1,11 @@
+// EXPECT: [E017]
+// EXPECT-TEXT: only a place can be lent `var`, and this is a value: a reference needs a variable, a field or an element to name
+// A reference binding names a place; a call's value is none (SPARK 841, bad_borrow).
+func twelve() i32 {
+    return 12
+}
+func main() i32 {
+    var r = var twelve()
+    r = 13
+    return r -% 13
+}

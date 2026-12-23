@@ -1,0 +1,12 @@
+// EXPECT: [E007]
+// EXPECT-TEXT: parameter 'r' of 'take' is declared `mov`, so it takes the value: give the place up with `mov`
+// The annotation must equal the parameter's mode whatever the argument expression is: the old check
+// looked only at named places, so these passed with nothing (or the wrong mode) written (hole 35).
+type R { id i32 }
+func take(mov r R) i32 {
+    return r.id
+}
+func main() i32 {
+    var a = [R(1), R(2)]
+    return take(a[1]) -% 2
+}

@@ -711,7 +711,24 @@ Argument ownership modes shall be given explicitly at the call site:
 
 \begin{constraint}
   The mode annotation at the call site shall match the declared parameter
-  mode.  A mismatch is \illformed{}.
+  mode, whatever the argument is.  A \lain{var} parameter's argument is \lain{var p} for a
+  place \lain{p} (a variable, a field or element path rooted in one, or storage reached
+  through a pointer or a slice), or a call that returns \lain{var T}; a \lain{mov}
+  parameter's argument is written \lain{mov p} for a place \lain{p}, and a temporary (a call
+  result, a construction, a literal) is written with or without \lain{mov}; a shared
+  parameter's argument is written with neither.  A missing or wrong \lain{var} is \illformed{}~(\diagcode{E017}), and so is a
+  missing or wrong \lain{mov}~(\diagcode{E007}).  This holds for an \lain{extern} and for a
+  call through a function pointer, whose parameter types carry the modes.
+\end{constraint}
+
+\begin{constraint}
+  Outside an argument, \lain{var e} lends a reference only where one is taken: as the
+  initialiser of a reference binding (\S\,\ref{sec:own.refbind}) and in \lain{return var e}
+  from a function declared \lain{var T}.  \lain{mov e} is written as an initialiser, on the
+  right of an assignment, as a constructor's argument or an array's element, and in a
+  \lain{return}; a cast keeps it (\lain{mov p as *void}).  Anywhere else
+  either is \illformed{}~(\diagcode{E012}): a value is needed there, and \lain{var e} would
+  give its address.
 \end{constraint}
 
 \begin{constraint}

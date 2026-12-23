@@ -1,0 +1,18 @@
+// EXPECT: [E017]
+// EXPECT-TEXT: only a place can be lent `var`
+// A case expression yields a value, never a place: a `var` arm was passed as the chosen VALUE to a
+// `var` parameter (a write through it segfaulted), or bound as a copy (hole 35).
+type Small = i32 >= 0 and <= 3
+func vw(var x i32) {
+    x = 1
+}
+func site(t i32[4]) i32 {
+    var x i32 = 2
+    var z i32 = 2
+    vw(case x == 2 { true: x  false: z })
+    return t[x]
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    return site(t)
+}

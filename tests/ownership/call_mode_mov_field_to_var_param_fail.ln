@@ -1,0 +1,13 @@
+// EXPECT: [E007]
+// EXPECT-TEXT: gives the value away, but parameter 'x' of 'set' is declared `var`
+// The annotation must equal the parameter's mode whatever the argument expression is: the old check
+// looked only at named places, so these passed with nothing (or the wrong mode) written (hole 35).
+type S { v i32 }
+func set(var x i32) {
+    x = 7
+}
+func main() i32 {
+    var s = S(2)
+    set(mov s.v)
+    return 0
+}
