@@ -448,6 +448,12 @@ and transfers the value of \textit{expr} (if present) to the
 caller.
 
 \begin{constraint}
+  A \lain{return} has an expression exactly when the function declares a result: a
+  \lain{return x} in a function with no result, and a bare \lain{return} in a function with
+  one (a \lain{mov} or \lain{var} result included), are \illformed{}~(\diagcode{E012}).
+\end{constraint}
+
+\begin{constraint}
   At the point of a \lain{return}, all linear variables in scope shall
   have been consumed.  A live (Unconsumed) linear variable at \lain{return}
   is \illformed{}~(\diagcode{E003}).

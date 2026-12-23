@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: 'g' returns i32, so this `return` needs a value
+// A bare `return` in a function with a result was accepted, and the C returned nothing from a
+// function with a result (hole 31).
+func g() i32 {
+    return
+}
+func main() i32 {
+    return g()
+}

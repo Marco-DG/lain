@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: 'g' returns i32, so this `return` needs a value
+// A bare `return` in a function with a result was accepted, and the C returned nothing from a
+// function with a result (hole 31).
+// A bare `return` on one path of a refined function: the legs gave 98, 2 and 1.
+func g(x i32) i32 >= 0 and <= 3 {
+    if x > 5 { return }
+    return 1
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    return t[g(9)]
+}

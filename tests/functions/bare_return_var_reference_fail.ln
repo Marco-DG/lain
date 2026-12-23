@@ -1,0 +1,16 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: 'get_ref' returns var i32, so this `return` needs a value
+// A bare `return` in a function with a result was accepted, and the C returned nothing from a
+// function with a result (hole 31).
+// The caller wrote 77 through an indeterminate `var i32` reference (ASan: WRITE at 0x1).
+type Ctx { counter i32 }
+func get_ref(var c Ctx, n i32) var i32 {
+    if n > 5 { return }
+    return var c.counter
+}
+func main() i32 {
+    var c = Ctx(1)
+    var r = get_ref(var c, 9)
+    r = 77
+    return c.counter
+}

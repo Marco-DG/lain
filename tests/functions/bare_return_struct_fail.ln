@@ -1,0 +1,12 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: 'g' returns P, so this `return` needs a value
+// A bare `return` in a function with a result was accepted, and the C returned nothing from a
+// function with a result (hole 31).
+type P { x i32 }
+func g() P {
+    return
+}
+func main() i32 {
+    var p = g()
+    return p.x
+}

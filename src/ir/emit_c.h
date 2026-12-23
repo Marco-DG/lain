@@ -1479,7 +1479,16 @@ static void ir_emit_func_body_c(IrFunc *f, IrFunc *mod, FILE *o, Arena *a) {
                 // A narrowing return inside `unsafe` is a modular CAST before it (I.69): the value
                 // is already of the return type.
                 if (b->term.cond) fprintf(o, "  return v%d;\n", b->term.cond->id);
-                else fputs(is_main ? "  return 0;\n" : "  return;\n", o);
+                else if (is_main) fputs("  return 0;\n", o);
+                else if (f->ret_type && f->ret_type->kind != IRT_UNIT && f->ret_type->kind != IRT_NEVER) {
+                    // br1: `return;` in a C function with a result is a C99 constraint violation that gcc
+                    // only warns about, and the caller reads an indeterminate value. The front end
+                    // refuses the bare `return` (E012); if one gets past it, stop here, not in gcc.
+                    fprintf(stderr, "internal error: a return with no value in '%.*s', which returns a value\n",
+                            (int)f->name->length, f->name->name);
+                    exit(70);
+                }
+                else fputs("  return;\n", o);
                 break;
             }
             case IR_TERM_UNREACHABLE:

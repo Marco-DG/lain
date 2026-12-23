@@ -1,0 +1,16 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: 'mk' returns mov *void, so this `return` needs a value
+// A bare `return` in a function with a result was accepted, and the C returned nothing from a
+// function with a result (hole 31).
+// The caller freed an indeterminate `mov *void` (ASan SEGV in free), with no `unsafe`.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+func mk(n i32) mov *void effects io, alloc {
+    if n > 5 { return }
+    return libc_malloc(8)
+}
+func main() i32 effects io, alloc {
+    var p = mk(9)
+    libc_free(mov p)
+    return 0
+}
