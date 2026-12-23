@@ -1033,25 +1033,44 @@ storage is undefined behaviour, which is what makes the spare values usable in t
 
 ## What the C compiler is told
 
-Here is a nine-line sliding-window sum over a runtime length. Its Lain source carries no
-annotations at all. This is the declaration it produces:
+Here is a loop that adds two arrays into a third, in a file `vec.ln`. Its Lain source carries no
+annotations at all:
 
-```c
-__attribute__((access(read_only, 1, 2)))
-__attribute__((pure))
-__attribute__((nonnull))
-int32_t window(const int32_t * restrict a, size_t n);
+```lain
+func add(var out i32[n], a i32[n], b i32[n], n usize) {
+    for i in 0..n {
+        out[i] = a[i] +% b[i]
+    }
+}
 ```
 
-Five separate facts about the function, none of them written by the programmer:
+This is the declaration it produces. Each array crosses the boundary as a length followed by a
+pointer:
+
+```c
+__attribute__((nonnull))
+__attribute__((access(read_write, 2, 1)))
+__attribute__((access(read_only, 4, 3)))
+__attribute__((access(read_only, 6, 5)))
+void vec_add(size_t, int32_t* restrict, size_t, int32_t* restrict,
+             size_t, int32_t* restrict, uint64_t);
+```
+
+None of these facts was written by the programmer:
 
 | C annotation | Derived from | What it is in C |
 |:---|:---|:---|
-| `restrict` | The borrow checker rejects any program where two reference parameters could name the same object | A claim the C compiler trusts. **UB if wrong** |
-| `access(read_write, n, m)` | The declared length: parameter *n* holds *m* elements | A claim the C compiler trusts |
-| `const T *` | The set of things the function writes, computed from its body | Not checked across the call |
-| `pure` / `const` | An empty effect set: no writes, no I/O, no allocation, **no panic** | A claim the C compiler trusts. If it is wrong, calls that had to happen get deleted |
+| `restrict` | The borrow checker rejects any program where two reference parameters could name the same object. A raw pointer among the parameters takes it away from all of them | A claim the C compiler trusts. **UB if wrong** |
+| `access(read_only, p, n)`, `access(read_write, p, n)` | The declared length: parameter *n* holds the length of the array at *p*. Whether the function writes the array is computed from its body | A claim the C compiler trusts, and checks C callers against |
+| `pure` / `const` | An empty effect set and no write through a parameter: no I/O, no allocation, **no panic**. `const` when there is also no reference parameter | A claim the C compiler trusts. If it is wrong, calls that had to happen get deleted |
 | `nonnull` | A borrow can never be null | A claim the C compiler trusts |
+| `if (!c) __builtin_unreachable();` on entry | A refinement on a parameter, checked at every call | A claim the C compiler trusts |
+
+At -O3 gcc vectorizes the loop of `add` as it is; with `restrict` removed from the same C, it
+versions the loop for possible aliasing, adding a run-time overlap test and a second loop. A C
+program that calls `vec_add` is checked against the declaration, and gcc warns, at -O0 as at -O2,
+when it passes an array shorter than the length it states (`-Wstringop-overread`), the same array as
+`out` and `a` (`-Wrestrict`), or a null pointer (`-Wnonnull`).
 
 ## Targets
 
