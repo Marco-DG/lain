@@ -2493,6 +2493,9 @@ static IrValue *ir_lower_addr(LowerCtx *c, Expr *e) {
         IrType *sty0 = ir_lower_type(c, tgt->type);
         IrType *sty  = ir_struct_of(sty0);
         bool    thru = (sty != sty0);          // through a pointer: the value IS the address
+        // rv1: so is a call that returns `var T`: `getp(var c).a` is a field of the referent (it
+        // was stored as a P into a temporary, C that gcc refused, and a write went nowhere).
+        if (tgt && tgt->kind == EXPR_CALL && !tgt->load_ref && tgt->type && tgt->type->mode == MODE_MUTABLE) thru = true;
         IrType *fty  = NULL;
         int idx = ir_field_index(sty, e->as.member_expr.member, &fty);
         if (idx >= 0) {
@@ -2770,6 +2773,9 @@ static IrValue *ir_lower_expr(LowerCtx *c, Expr *e) {
     // the caller's position on the way out, so the add is at its operator.
     isize sv_line = ir_cur_line, sv_col = ir_cur_col;
     IrValue *v = ir_lower_expr_raw(c, e);
+    // rv1: a `var T` call result where a T value is taken (sema marked it): read through it.
+    if (e && e->kind == EXPR_CALL && e->load_ref && v && v->type && v->type->kind == IRT_PTR && v->type->elem)
+        v = ir_load(c->f, c->cur, v, v->type->elem);
     ir_cur_line = sv_line; ir_cur_col = sv_col;
     // Never a WIDE value (Phase 7): the guard's `n - 1` in `while i < n - 1 decreasing n - 1 - i` is
     // exact, a comparison operand, and the measure's is a usize, owed; one spelling, two values.

@@ -71,6 +71,67 @@ rc=0
 out=
 at=nonnull 6
 at=pure 2
+### tests/codegen/var_result_as_ctor_field_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=S struct
+### tests/codegen/var_result_as_index_pass.ln
+rc=3
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=Ctx struct
+### tests/codegen/var_result_as_operand_pass.ln
+rc=7
+out=
+at=nonnull 6
+at=pure 4
+at=returns_nonnull 4
+ty=Ctx struct
+ty=P struct
+### tests/codegen/var_result_as_shared_arg_pass.ln
+rc=3
+out=
+at=const 2
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=Ctx struct
+### tests/codegen/var_result_field_read_pass.ln
+rc=4
+out=
+at=nonnull 6
+at=pure 4
+at=returns_nonnull 4
+ty=Ctx struct
+ty=P struct
+### tests/codegen/var_result_field_write_pass.ln
+rc=9
+out=
+at=nonnull 6
+at=pure 4
+at=returns_nonnull 4
+ty=Ctx struct
+ty=P struct
+### tests/codegen/var_result_into_typed_local_pass.ln
+rc=3
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=Ctx struct
+### tests/codegen/var_result_into_typed_struct_pass.ln
+rc=5
+out=
+at=nonnull 6
+at=pure 4
+at=returns_nonnull 4
+ty=Ctx struct
+ty=P struct
 ### tests/codegen/wrapping_precedence_pass.ln
 rc=0
 out=5 3 4 5

@@ -1,0 +1,14 @@
+// `var y Small = get(var c)` stored the ADDRESS in y, and t[y] read out of bounds (SIGSEGV at -O0 and -O2).
+// A call returning `var T` used as a T value is read through (hole 34); every leg gives 3:
+// tests/codegen/var_result_every_leg.sh.
+type Small = i32 >= 0 and <= 3
+type Ctx { counter Small }
+func get(var c Ctx) var Small {
+    return var c.counter
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var c = Ctx(2)
+    var y Small = get(var c)
+    return t[y]
+}

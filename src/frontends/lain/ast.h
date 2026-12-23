@@ -791,6 +791,8 @@ typedef struct Expr {
     bool  is_global; // True if this refers to a global symbol
     bool  ro_root;    // a call argument whose storage is an IMMUTABLE binding's (an immutable
                       // local array, a module constant): the callee must not write it
+    bool  load_ref;   // rv1: a call returning `var T`, used where a T VALUE is taken: lowering
+                      // reads through the reference (ownership_spelling.h decides the position)
     int8_t local_writable; // resolve: an identifier naming a LOCAL binding, 1 writable (a `var`
                       // binding or a `var` parameter), 2 not; 0 = not a local (or not resolved)
     bool  checked_ok; // Q1: a checked op (`+?`/`as?`) that IS handled by an

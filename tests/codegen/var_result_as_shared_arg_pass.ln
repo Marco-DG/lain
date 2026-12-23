@@ -1,0 +1,14 @@
+// `peek(get(var c))` passed the address as the value (SIGSEGV).
+// A call returning `var T` used as a T value is read through (hole 34); every leg gives 3:
+// tests/codegen/var_result_every_leg.sh.
+type Small = i32 >= 0 and <= 3
+type Ctx { counter Small }
+func get(var c Ctx) var Small {
+    return var c.counter
+}
+func peek(x Small) Small { return x }
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var c = Ctx(2)
+    return t[peek(get(var c))]
+}

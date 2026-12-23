@@ -272,7 +272,11 @@ element, or a \lain{var} parameter), or \lain{var r = f(...)} where \lain{f} ret
 \lain{var T}, binds \lain{r} to a \textbf{mutable borrow} of that place.  Reading \lain{r}
 yields the value at the place; assigning to \lain{r} (or to a field of it) writes the place;
 \lain{var r} passes the borrow on.  \lain{var r2 = var r} is a \textit{reborrow}: uses of
-\lain{r2} are uses of \lain{r}'s loan.
+\lain{r2} are uses of \lain{r}'s loan.  A call that returns \lain{var T} is used the same
+way without a binding: it stays a borrow as a reference binding's initialiser, as the argument
+of a \lain{var} parameter, in a \lain{return} from a function declared \lain{var T}, and as the
+base of a field or an element (\lain{get(var c).x = 1} writes the place); anywhere else a value
+of \lain{T} is taken, and it is the value at the place.
 
 \pnum
 A slice already carries its data pointer, so \lain{var r = var s} for a slice \lain{s} lends

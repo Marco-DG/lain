@@ -1,0 +1,17 @@
+// A constructor field `S(8, id(var x2))` stored the address in b (the port returned 1, interpreter included).
+// A call returning `var T` used as a T value is read through (hole 34); every leg gives 0:
+// tests/codegen/var_result_every_leg.sh.
+// ported from vx-lang/Vx tests/borrow_check_vs_rust/struct_field_read_through_a_reference.vx at 937567f (Apache-2.0 WITH LLVM-exception)
+// original: rustc accepts.
+type S { a i64, b i64 }
+func id(var a i64) var i64 {
+    return var a
+}
+func main() i32 {
+    var x2 i64 = 6
+    var s3 = S(8, id(var x2))
+    var m5 = var x2
+    m5 = 1
+    if s3.b != 6 { return 1 }
+    return 0
+}

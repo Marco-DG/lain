@@ -1,0 +1,19 @@
+// `getp(var c).a = 9` writes c.p.a through the reference (gcc refused the C).
+// A call returning `var T` used as a T value is read through (hole 34); every leg gives 9:
+// tests/codegen/var_result_every_leg.sh.
+type P { a i32, b i32 }
+type Ctx { p P, n i32 }
+func getp(var c Ctx) var P {
+    return var c.p
+}
+func getn(var c Ctx) var i32 {
+    return var c.n
+}
+func bump(var x i32) {
+    x = x +% 1
+}
+func main() i32 {
+    var c = Ctx(P(4, 5), 6)
+    getp(var c).a = 9
+    return c.p.a
+}

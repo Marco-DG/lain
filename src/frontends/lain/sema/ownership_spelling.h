@@ -270,7 +270,9 @@ static void mw_check_return(Stmt *s, Type *rt) {
    in an arm stays (moving out yields a value; each arm consumes its own place).
    This walk visits every expression kind (no `default`: a new kind is a -Wswitch warning here). */
 typedef struct { Id *param; Id *callee; int pmode; int index; const char *value_of; bool fnptr; } MwArg;
-enum { MW_VALUE = 0, MW_VAR = 1, MW_MOV = 2 };
+// MW_REF: a position that addresses through a reference without taking one (a member's or an
+// element's base): a `var T` call result stays the reference there, and no annotation is allowed.
+enum { MW_VALUE = 0, MW_VAR = 1, MW_MOV = 2, MW_REF = 4 };
 static Type *mw_ret_type = NULL;
 static void mw_expr(Expr *e, int ok, const MwArg *at);
 static void mw_stmt(Stmt *s);
@@ -462,12 +464,28 @@ static void mw_expr(Expr *e, int ok, const MwArg *at) {
     case EXPR_MOVE:
         if (!(ok & MW_MOV)) mw_refuse(e, at);
         mw_expr(e->as.move_expr.expr, MW_VALUE, NULL); break;
-    case EXPR_CALL: mw_call(e); break;
+    case EXPR_CALL: {
+        // ★ A `var T` RESULT USED AS A VALUE IS READ THROUGH (rv1). Such a call yields the
+        // ADDRESS, and only a reference position keeps it (a `var` argument, a reference binding,
+        // `return` from a `var T` function, a member's or element's base). Anywhere else the
+        // conversion to T was silent (types_compatible matches across modes) and the address was
+        // used as the value: `var y Small = get(var c)` then `t[y]`, `peek(get(var c))`,
+        // `get(var c) +% 1` (hole 34). Marked here, the one place that knows the position, and
+        // loaded by lowering (ir_lower_expr). A slice, array or pointer travels as its data
+        // pointer already, so there is nothing to read through.
+        Type *rt = e->type;
+        while (rt && rt->kind == TYPE_COMPTIME) rt = rt->element_type;
+        if (rt && rt->mode == MODE_MUTABLE && !(ok & (MW_VAR | MW_REF)) &&
+            rt->kind != TYPE_SLICE && rt->kind != TYPE_ARRAY && rt->kind != TYPE_POINTER)
+            e->load_ref = true;
+        mw_call(e);
+        break;
+    }
     case EXPR_BINARY: mw_expr(e->as.binary_expr.left, MW_VALUE, NULL);
                       mw_expr(e->as.binary_expr.right, MW_VALUE, NULL); break;
     case EXPR_UNARY:  mw_expr(e->as.unary_expr.right, MW_VALUE, NULL); break;
-    case EXPR_MEMBER: mw_expr(e->as.member_expr.target, MW_VALUE, NULL); break;
-    case EXPR_INDEX:  mw_expr(e->as.index_expr.target, MW_VALUE, NULL);
+    case EXPR_MEMBER: mw_expr(e->as.member_expr.target, MW_REF, NULL); break;
+    case EXPR_INDEX:  mw_expr(e->as.index_expr.target, MW_REF, NULL);
                       mw_expr(e->as.index_expr.index, MW_VALUE, NULL); break;
     case EXPR_RANGE:  mw_expr(e->as.range_expr.start, MW_VALUE, NULL);
                       mw_expr(e->as.range_expr.end, MW_VALUE, NULL); break;
