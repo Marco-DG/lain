@@ -4854,6 +4854,17 @@ void sema_infer_expr(Expr *e) {
         // ★ @movemask READS BYTES. Its lane test is a byte's top bit, and on `u32x4 == 2` it
         // read the first four BYTES (lane 0 alone): [1,2,3,4] == 2 gave 0, not 0b0010, silently.
         // A u8x64 would need 64 bits in a u32. So: 8-bit lanes, at most 32 of them.
+        if (bk != BUILTIN_MOVEMASK) {
+            Type *vt = sema_unwrap_type(e->as.builtin_expr.arg->type);
+            if (vt && vt->kind == TYPE_VECTOR) {
+                const char *nm = bk == BUILTIN_CTZ ? "ctz" : bk == BUILTIN_CLZ ? "clz" : "popcount";
+                fprintf(stderr, "[E012] Error Ln %li, Col %li: @%s takes an integer; a vector's lanes are "
+                        "counted one by one: per-lane bit counts are not supported yet\n",
+                        (long)e->line, (long)e->col, nm);
+                diagnostic_show_line(e->line, e->col);
+                exit(1);
+            }
+        }
         if (bk == BUILTIN_MOVEMASK) {
             Type *mt = sema_unwrap_type(e->as.builtin_expr.arg->type);
             int mb = 0; bool ms = false;

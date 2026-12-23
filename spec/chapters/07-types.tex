@@ -885,7 +885,8 @@ mask, the lanes where the comparison held.
 \pnum
 \lain{@popcount(x)}, \lain{@ctz(x)} and \lain{@clz(x)} take an integer and give a \lain{u32}:
 the number of bits of \lain{x} that are set, the number of zero bits below its lowest set bit,
-and the number above its highest, counted in \lain{x}'s width. With \lain{@movemask} they scan a
+and the number above its highest, counted in \lain{x}'s width; a signed \lain{x} is counted by its
+bits, so \lain{@popcount} of an \lain{i8} $-1$ is 8. With \lain{@movemask} they scan a
 mask: \lain{@ctz} of a mask is its first matching lane.
 
 \begin{constraint}

@@ -1,0 +1,8 @@
+// @popcount of i8 -1: the C said 32.
+// Every leg gives 8: tests/codegen/bit_widths_every_leg.sh (hole 36).
+func f(x i8) i32 {
+    return @popcount(x) as i32
+}
+func main() i32 {
+    return f(-1)
+}

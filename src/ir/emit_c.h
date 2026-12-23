@@ -613,12 +613,29 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
             ir_ctype(qt, o); fputs(");\n", o);
             break;
         }
-        case IR_CTZ: case IR_CLZ: case IR_POPCOUNT:
-            fprintf(o, "  v%d = (uint32_t)%s((unsigned)(v%d));\n", i->result->id,
-                    i->op==IR_CTZ ? "__builtin_ctz" : i->op==IR_CLZ ? "__builtin_clz"
-                                                                    : "__builtin_popcount",
-                    i->operands[0]->id);
+        case IR_CTZ: case IR_CLZ: case IR_POPCOUNT: {
+            // ★ AT THE OPERAND'S WIDTH (bi1). `__builtin_clz((unsigned)x)` counted at 32 bits for every
+            // operand: a u8 or u16 was PROMOTED (@clz of u8 1 was 31, @popcount of i8 -1 counted the
+            // sign extension, 32) and a u64 was TRUNCATED (@ctz of 1 << 40 was ctz(0), undefined),
+            // while the interpreter and the analyses count at the real width (interp.h): `t[@clz(x)]`
+            // on a u8 was proved in [0, 7] and read t[31] (hole 36). Now the value's own w bits,
+            // zero-extended to 64 (a signed operand read as its unsigned pattern), go to the 64-bit
+            // builtins, and @clz subtracts the 64 - w leading zeros the extension adds.
+            const IrType *ot = i->operands[0]->type;
+            int w = (ot && ot->kind == IRT_INT && ot->bits > 0) ? ot->bits : 32;
+            if (w > 64) {
+                fprintf(stderr, "internal error: @%s of a %d-bit operand reached the C backend\n",
+                        i->op == IR_CTZ ? "ctz" : i->op == IR_CLZ ? "clz" : "popcount", w);
+                exit(70);
+            }
+            unsigned long long mask = w >= 64 ? ~0ULL : ((1ULL << w) - 1);
+            fprintf(o, "  v%d = (uint32_t)(%s((uint64_t)v%d & 0x%llxULL)", i->result->id,
+                    i->op==IR_CTZ ? "__builtin_ctzll" : i->op==IR_CLZ ? "__builtin_clzll" : "__builtin_popcountll",
+                    i->operands[0]->id, mask);
+            if (i->op == IR_CLZ && w < 64) fprintf(o, " - %d", 64 - w);
+            fputs(");\n", o);
             break;
+        }
         case IR_SHAPE: case IR_INIT:
         case IR_BORROW: case IR_BORROW_END: break;   // FACTS about a place; no runtime effect
         case IR_OPAQUE:
@@ -871,7 +888,17 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
                 break;
             }
             fprintf(o, "  v%d = -v%d;\n", i->result->id, i->operands[0]->id); break;
-        case IR_BNOT:   fprintf(o, "  v%d = ~v%d;\n", i->result->id, i->operands[0]->id); break;
+        case IR_BNOT:
+            // bi1: at an odd UNSIGNED width the C container is wider than the type, and `~` set its
+            // spare high bits: `~x` of a u4 1 was 254, not 14, outside the type's range that every
+            // proof about it assumes. Mask to the type's bits (a signed odd width stays sign-extended).
+            if (i->result->type && ir_c_odd_int(i->result->type) && !i->result->type->is_signed) {
+                fprintf(o, "  v%d = (", i->result->id); ir_ctype(i->result->type, o);
+                fprintf(o, ")(~(uint64_t)v%d & 0x%llxULL);\n", i->operands[0]->id,
+                        (1ULL << i->result->type->bits) - 1);
+                break;
+            }
+            fprintf(o, "  v%d = ~v%d;\n", i->result->id, i->operands[0]->id); break;
         case IR_CAST:   if (i->wrap == IR_WRAP_SATURATE && i->n_operands == 1 && i->operands[0]->type &&
                             i->operands[0]->type->kind == IRT_FLOAT && i->result->type &&
                             i->result->type->kind == IRT_INT && i->result->type->bits >= 1 &&
@@ -962,7 +989,8 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
             // and converted back, the bits are -12 exactly, whatever the wrap mode.
             if (i->n_operands == 2 && i->result &&
                 (((i->wrap == IR_WRAP_MODULAR || (i->wrap == IR_WRAP_CHECK && i->unchecked && ir_c_odd_int(i->result->type)))
-                  && (i->op == IR_ADD || i->op == IR_SUB || i->op == IR_MUL)) ||
+                  && (i->op == IR_ADD || i->op == IR_SUB || i->op == IR_MUL ||
+                      (i->op == IR_SHL && ir_c_odd_int(i->result->type)))) ||   // bi1: `<<%` of a u4 kept 18
                  (i->op == IR_SHL && i->result->type && i->result->type->is_signed)) &&
                 i->result->type && i->result->type->kind == IRT_INT) {
                 ir_emit_modular(i, o);

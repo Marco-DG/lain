@@ -1,0 +1,7 @@
+// `x <<% 1` of a u4 9 wraps to 2; the C kept 18 (ASan overflow).
+// Every leg gives 5: tests/codegen/bit_widths_every_leg.sh (hole 36).
+func main() i32 {
+    var t u8[16] = [5 for i in 0..16]
+    var x u4 = 9
+    return t[x <<% 1] as i32
+}

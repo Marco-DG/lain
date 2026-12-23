@@ -1,0 +1,9 @@
+// @clz of u8 1: the C said 31.
+// Every leg gives 7: tests/codegen/bit_widths_every_leg.sh (hole 36).
+func f(x u8) i32 {
+    if x == 0 { return 99 }
+    return @clz(x) as i32
+}
+func main() i32 {
+    return f(1)
+}

@@ -1,0 +1,10 @@
+// @ctz of u64 1 << 40 is 40; the C truncated it to 32 bits and asked ctz(0), undefined (UBSan).
+// Every leg gives 40: tests/codegen/bit_widths_every_leg.sh (hole 36).
+func f(x u64) i32 {
+    if x == 0 { return 99 }
+    return @ctz(x) as i32
+}
+func main() i32 {
+    var big u64 = 1
+    return f(big << 40)
+}

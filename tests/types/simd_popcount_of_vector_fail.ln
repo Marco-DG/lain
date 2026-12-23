@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: @popcount takes an integer; a vector's lanes are counted one by one
+// The vector form compiled, and its C cast the vector to `unsigned` (gcc refused it); the
+// interpreter had no model of it, and no lane had an E015 obligation. Refused until per-lane
+// counts exist.
+func main() i32 {
+    v = @splat(u32x4, 8)
+    n = @popcount(v)
+    if n == 0 { return 1 }
+    return 0
+}

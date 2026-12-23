@@ -11,6 +11,46 @@ at=nonnull 2
 at=pure 2
 at=returns_nonnull 2
 ty=Data struct
+### tests/codegen/bit_width_bnot_u4_as_index_pass.ln
+rc=5
+out=
+### tests/codegen/bit_width_clz_u16_value_pass.ln
+rc=15
+out=
+at=const 2
+### tests/codegen/bit_width_clz_u64_value_pass.ln
+rc=63
+out=
+at=const 2
+### tests/codegen/bit_width_clz_u8_as_index_pass.ln
+rc=5
+out=
+at=nonnull 2
+at=pure 2
+### tests/codegen/bit_width_clz_u8_value_pass.ln
+rc=7
+out=
+at=const 2
+### tests/codegen/bit_width_ctz_u64_high_bit_pass.ln
+rc=40
+out=
+at=const 2
+### tests/codegen/bit_width_popcount_i8_value_pass.ln
+rc=8
+out=
+at=const 2
+### tests/codegen/bit_width_popcount_negative_i8_as_index_pass.ln
+rc=5
+out=
+at=nonnull 2
+at=pure 2
+### tests/codegen/bit_width_popcount_u64_high_bits_pass.ln
+rc=8
+out=
+at=const 2
+### tests/codegen/bit_width_shl_wrap_u4_as_index_pass.ln
+rc=5
+out=
 ### tests/codegen/branch_hint_pass.ln
 rc=0
 out=24 0 1 0 1
