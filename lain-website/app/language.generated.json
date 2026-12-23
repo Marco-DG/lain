@@ -1,5 +1,5 @@
 {
- "compiler": "282fa50",
+ "compiler": "9ccf6174",
  "keywords": [
   "and",
   "as",
@@ -375,7 +375,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((nonnull))\nvoid bor_add_first_add_first(int32_t* restrict v0,\n    int32_t* restrict v1) {\n L0: ;\n  v2 = &slot2;\n  v3 = 0;\n  *v2 = v3;\n  goto L1;\n L1: ;\n  v4 = *v2;\n  v5 = 4;\n  v6 = (v4 < v5);\n  if (v6) goto L2; else goto L3;\n L2: ;\n  v7 = *v2;\n  v8 = &v0[v7];\n  v9 = *v2;\n  v10 = &v0[v9];\n  v11 = *v10;\n  v12 = 0;\n  v13 = &v1[v12];\n  v14 = *v13;\n  v15 = (int32_t)((uint32_t)v11 + (uint32_t)v14);\n  *v8 = v15;\n  v16 = *v2;\n  v17 = 1;\n  v18 = (v16 + v17);\n  *v2 = v18;\n  goto L1;\n L3: ;\n  return;\n}",
+           "text": "__attribute__((nonnull))\nvoid bor_add_first_add_first(int32_t* restrict v0,\n    int32_t* restrict v1) {\n L0: ;\n  v2 = &slot2;\n  v3 = 0;\n  *v2 = v3;\n  v4 = 4;\n  goto L1;\n L1: ;\n  v5 = *v2;\n  v6 = (v5 < v4);\n  if (v6) goto L2; else goto L3;\n L2: ;\n  v7 = *v2;\n  v8 = &v0[v7];\n  v9 = *v2;\n  v10 = &v0[v9];\n  v11 = *v10;\n  v12 = 0;\n  v13 = &v1[v12];\n  v14 = *v13;\n  v15 = (int32_t)((uint32_t)v11 + (uint32_t)v14);\n  *v8 = v15;\n  v16 = *v2;\n  v17 = 1;\n  v18 = (v16 + v17);\n  *v2 = v18;\n  goto L1;\n L3: ;\n  return;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -1025,7 +1025,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "int main(void) {\n  uint64_t slot0[4];\n L0: ;\n  v0 = slot0;\n  v1 = &slot1;\n  v2 = 0;\n  *v1 = v2;\n  goto L1;\n L1: ;\n  v3 = *v1;\n  v4 = 4;\n  v5 = (v3 < v4);\n  if (v5) goto L2; else goto L3;\n L2: ;\n  v6 = *v1;\n  v7 = &v0[v6];\n  v8 = *v1;\n  v9 = *v1;\n  v10 = ((int64_t)v8 * (int64_t)v9);\n  *v7 = v10;\n  v11 = *v1;\n  v12 = 1;\n  v13 = (v11 + v12);\n  *v1 = v13;\n  goto L1;\n L3: ;\n  v15 = (uint8_t*)\"%lu\\n\";\n  v16 = 4;\n  v17 = (Slice_u8){ v15, v16 };\n  v18 = v17.data;\n  v19 = 3;\n  v20 = &v0[v19];\n  v21 = *v20;\n  v14 = printf(v18, v21);\n  v22 = 0;\n  return v22;\n}",
+           "text": "int main(void) {\n  uint64_t slot0[4];\n L0: ;\n  v0 = slot0;\n  v1 = &slot1;\n  v2 = 0;\n  *v1 = v2;\n  v3 = 4;\n  goto L1;\n L1: ;\n  v4 = *v1;\n  v5 = (v4 < v3);\n  if (v5) goto L2; else goto L3;\n L2: ;\n  v6 = *v1;\n  v7 = &v0[v6];\n  v8 = *v1;\n  v9 = *v1;\n  v10 = ((int64_t)v8 * (int64_t)v9);\n  *v7 = v10;\n  v11 = *v1;\n  v12 = 1;\n  v13 = (v11 + v12);\n  *v1 = v13;\n  goto L1;\n L3: ;\n  v15 = (uint8_t*)\"%lu\\n\";\n  v16 = 4;\n  v17 = (Slice_u8){ v15, v16 };\n  v18 = v17.data;\n  v19 = 3;\n  v20 = &v0[v19];\n  v21 = *v20;\n  v14 = printf(v18, v21);\n  v22 = 0;\n  return v22;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -5344,7 +5344,7 @@
          "expect": "E017",
          "verdict": {
           "rc": 1,
-          "text": "[E017] Error Ln 10, Col 5: passing 'data' to a mutable ('var') parameter requires explicit 'var' at the call site.\n  --> own_callsite_bad.ln:10:5\n    |\n 10 |     set(data)\n    |     ^",
+          "text": "[E017] Error Ln 10, Col 9: parameter 'd' of 'set' is declared `var`, so it takes a reference: lend the place with `var`\n  --> own_callsite_bad.ln:10:9\n    |\n 10 |     set(data)\n    |         ^",
           "code": "E017",
           "line": 10
          },
@@ -6893,7 +6893,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint64_t bi_likely_count(size_t __len_v0,\n    uint8_t* restrict __ptr_v0) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v1 = &slot1;\n  v2 = 0;\n  *v1 = v2;\n  v3 = &slot3;\n  v4 = 0;\n  *v3 = v4;\n  goto L1;\n L1: ;\n  v5 = *v3;\n  v6 = v0.len;\n  v7 = (v5 < v6);\n  if (v7) goto L2; else goto L3;\n L2: ;\n  v8 = *v3;\n  v9 = v0.data;\n  v10 = &v9[v8];\n  v11 = *v10;\n  v12 = 0;\n  v13 = (v11 == v12);\n  if (__builtin_expect(!!(v13), 0)) goto L4; else goto L5;\n L3: ;\n  v21 = *v1;\n  return v21;\n L4: ;\n  v14 = *v1;\n  return v14;\n L5: ;\n  v15 = *v1;\n  v16 = 1;\n  v17 = (v15 + (uint64_t)v16);\n  *v1 = v17;\n  v18 = *v3;\n  v19 = 1;\n  v20 = (v18 + v19);\n  *v3 = v20;\n  goto L1;\n}\n\n__attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint8_t bi_likely_first(size_t __len_v0,\n    uint8_t* restrict __ptr_v0) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v1 = v0.len;\n  v2 = 0;\n  v3 = ((uint64_t)v1 > (uint64_t)v2);\n  if (__builtin_expect(!!(v3), 1)) goto L1; else goto L2;\n L1: ;\n  v4 = 0;\n  v5 = v0.data;\n  v6 = &v5[v4];\n  v7 = *v6;\n  return v7;\n L2: ;\n  v8 = 0;\n  return v8;\n}",
+           "text": "__attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint64_t bi_likely_count(size_t __len_v0,\n    uint8_t* restrict __ptr_v0) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v1 = &slot1;\n  v2 = 0;\n  *v1 = v2;\n  v3 = &slot3;\n  v4 = 0;\n  *v3 = v4;\n  v5 = v0.len;\n  goto L1;\n L1: ;\n  v6 = *v3;\n  v7 = (v6 < v5);\n  if (v7) goto L2; else goto L3;\n L2: ;\n  v8 = *v3;\n  v9 = v0.data;\n  v10 = &v9[v8];\n  v11 = *v10;\n  v12 = 0;\n  v13 = (v11 == v12);\n  if (__builtin_expect(!!(v13), 0)) goto L4; else goto L5;\n L3: ;\n  v21 = *v1;\n  return v21;\n L4: ;\n  v14 = *v1;\n  return v14;\n L5: ;\n  v15 = *v1;\n  v16 = 1;\n  v17 = (v15 + (uint64_t)v16);\n  *v1 = v17;\n  v18 = *v3;\n  v19 = 1;\n  v20 = (v18 + v19);\n  *v3 = v20;\n  goto L1;\n}\n\n__attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint8_t bi_likely_first(size_t __len_v0,\n    uint8_t* restrict __ptr_v0) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v1 = v0.len;\n  v2 = 0;\n  v3 = ((uint64_t)v1 > (uint64_t)v2);\n  if (__builtin_expect(!!(v3), 1)) goto L1; else goto L2;\n L1: ;\n  v4 = 0;\n  v5 = v0.data;\n  v6 = &v5[v4];\n  v7 = *v6;\n  return v7;\n L2: ;\n  v8 = 0;\n  return v8;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
