@@ -1,0 +1,14 @@
+// EXPECT: [E002]
+// A pointer adopted with `as mov` inside `unsafe` is released once: the second release moves it
+// again.
+extern func malloc(size usize) *void effects io, alloc
+extern func free(ptr mov *void) effects io
+func main() i32 effects io, alloc {
+    raw = malloc(16)
+    unsafe {
+        var p = raw as mov *u8
+        free(mov p as *void)
+        free(mov p as *void)
+    }
+    return 0
+}

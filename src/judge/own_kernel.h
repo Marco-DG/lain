@@ -329,10 +329,27 @@ static bool ok_dyn_elem(OkK *K, IrValue *v, OkPlace *base, IrValue **ix) {
 }
 // Where a linear value comes from: an OWNER root (itself), a VIEW of the place it was loaded from,
 // or nothing known. Casts are transparent: `libc_free(mov p as *void)` hands over p.
+static bool ok_arith(IrOp op) {
+    switch (op) {
+        case IR_ADD: case IR_SUB: case IR_MUL: case IR_SDIV: case IR_UDIV: case IR_SREM: case IR_UREM:
+        case IR_AND: case IR_OR: case IR_XOR: case IR_SHL: case IR_LSHR: case IR_ASHR:
+        case IR_NEG: case IR_BNOT: return true;
+        default: return false;
+    }
+}
 static int ok_vsrc(OkK *K, IrValue *v, OkPlace *pl, int d) {
     memset(pl, 0, sizeof *pl); pl->k = OKP_FOREIGN; pl->root = -1;
     if (!v || v->id < 0 || v->id >= K->nv || d > 64) return OKV_UNKNOWN;
     IrInstr *x = K->def[v->id];
+    // ARITHMETIC ON VALUES THAT OWE NOTHING OWES NOTHING: `y = mov v +% 0` with v a plain i32
+    // payload is typed linear by the `mov` (an operand mode the type checker keeps), but the sum is a
+    // new number and no resource. With a linear operand (a scalar handle) it stays unknown: an
+    // obligation must not vanish through arithmetic.
+    if (x && ok_arith(x->op) && K->root[v->id].kind != OKR_OWNER) {
+        bool plain = true;
+        for (int k = 0; k < x->n_operands; k++) plain &= x->operands[k] && !ok_lin(x->operands[k]->type);
+        if (plain) return OKV_NOTLIN;
+    }
     if (x && x->op == IR_CAST && x->n_operands >= 1 && K->root[v->id].kind != OKR_OWNER) {
         int k = ok_vsrc(K, x->operands[0], pl, d + 1);
         if (k != OKV_NOTLIN || !ok_lin(v->type)) return k;
@@ -753,6 +770,13 @@ static bool ok_setup(OkK *K, const IrFunc *f, const IrFunc *mod, JMem *m, uint64
                                  ba.root == bb.root && ba.lo == bb.lo && ba.n == bb.n && ok_same_index(K, ia, ib));
                     if (same && !ok_root(K, r, x->result->type, OKR_OWNER, true, false)) return false;
                 }
+            } else if (x->op == IR_CAST && x->unchecked && x->n_operands >= 1 && x->operands[0] &&
+                       ok_lin(x->result->type) && !ok_lin(x->operands[0]->type)) {
+                // `p as mov *T` inside `unsafe`: the unsafe code asserts it owns the pointer, as an
+                // extern's `mov` result does, so the cast MAKES a resource (an owner, released like
+                // any other). Outside `unsafe` a value cast into ownership has no owner the kernel
+                // knows (R-ESCAPE): forging is the type checker's to refuse (pv1, hole 15).
+                if (!ok_root(K, r, x->result->type, OKR_OWNER, true, false)) return false;
             } else if (x->op == IR_SUM_PAYLOAD && x->n_operands >= 1 && ok_res(x->result->type, 0)) {
                 OkPlace p; int k = ok_vsrc(K, x->operands[0], &p, 0);    // a payload of an OWNED sum is owned
                 bool owned = p.k == OKP_LOCAL && (k == OKV_OWNER || (k == OKV_VIEW && K->leaf[p.lo].owned));

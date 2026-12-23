@@ -1,0 +1,20 @@
+// An allocation returned as a raw pointer is adopted inside `unsafe` with `as mov`: from there it
+// is an owned value that must be released once. The ownership kernel had no owner for a value cast
+// into ownership and refused this program as past an implementation limit (E100).
+extern func malloc(size usize) *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Buf { mov p *u8, n i64 }
+func adopt(raw *void, n i64) Buf {
+    unsafe { return Buf(raw as mov *u8, n) }
+}
+func release(mov {p, n} Buf) effects io {
+    unsafe { free(mov p as *void) }
+}
+func main() i32 effects io, alloc {
+    raw = malloc(16)
+    b = adopt(raw, 16)
+    libc_printf("adopted %d bytes\n", b.n)
+    release(mov b)
+    return 0
+}

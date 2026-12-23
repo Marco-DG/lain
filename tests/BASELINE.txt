@@ -3725,6 +3725,12 @@ rc=0
 out=
 at=nonnull 2
 ty=H struct
+### tests/unsafe/cast_to_owner_pass.ln
+rc=0
+out=adopted 16 bytes
+at=pure 2
+ty=Buf struct
+ty=Slice_u8 scalar
 ### tests/unsafe/loop_written_measure_pass.ln
 rc=0
 out=3 9 0

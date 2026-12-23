@@ -1,0 +1,34 @@
+// KERNEL: rel accepts
+// KERNEL: adopt accepts
+// KERNEL: leak_cast refuses R-LEAK
+// KERNEL: twice_cast refuses R-MOVE
+// KERNEL: main accepts
+// oc1: `p as mov *T` inside `unsafe` makes an owner, as an extern's `mov` result does: the unsafe
+// code asserts it owns the pointer, and from there the value owes its release like any other. The
+// kernel had no owner for a value cast into ownership and refused every such function as past a
+// limit (R-ESCAPE, E100), the correct ones included. Safe code cannot write the cast (E012).
+extern func libc_free(ptr mov *void) effects io
+type Res { mov h *i32, v i64 }
+func rel(mov {h, v} Res) effects io {
+    unsafe { libc_free(mov h as *void) }
+}
+func adopt(v i64) Res {
+    var n *i32 = 0
+    unsafe { return Res(n as mov *i32, v) }
+}
+func leak_cast() {
+    var n *i32 = 0
+    unsafe { var r = n as mov *i32 }
+}
+func twice_cast() effects io {
+    var n *i32 = 0
+    unsafe {
+        var r = n as mov *i32
+        libc_free(mov r as *void)
+        libc_free(mov r as *void)
+    }
+}
+func main() i32 effects io {
+    rel(adopt(1))
+    return 0
+}
