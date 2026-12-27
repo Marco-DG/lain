@@ -1,0 +1,17 @@
+// EXPECT: [E002]
+// A field `mov h T` is `mov` in every instance. At T = *u8 it became a plain pointer, so this copy
+// and the double free compiled in safe code (hole 37).
+extern func libc_malloc(size usize) mov *u8 effects io, alloc
+extern func libc_free(ptr mov *u8) effects io
+type Bx(T type) { mov h T }
+type BP = Bx(*u8)
+func rel(mov {h} BP) effects io {
+    libc_free(mov h)
+}
+func main() i32 effects io, alloc {
+    var a = BP(mov libc_malloc(8))
+    var b = a
+    rel(mov a)
+    rel(mov b)
+    return 0
+}

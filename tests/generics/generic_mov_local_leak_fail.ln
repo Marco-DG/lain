@@ -1,0 +1,9 @@
+// EXPECT: [E003]
+// A local `mov x T` of a generic function's body is `mov` in every instance (hole 37).
+func f(T type, v T) i32 {
+    mov x T = v
+    return 0
+}
+func main() i32 {
+    return f(i32, 3)
+}

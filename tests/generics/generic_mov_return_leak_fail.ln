@@ -1,0 +1,9 @@
+// EXPECT: [E003]
+// A generic function's `mov T` result carries its obligation in every instance.
+func open(T type, v T) mov T {
+    return v
+}
+func main() i32 {
+    x = open(i32, 3)
+    return 0
+}

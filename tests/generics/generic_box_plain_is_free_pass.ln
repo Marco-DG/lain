@@ -1,8 +1,8 @@
-// PARAMETRIC LINEARITY, the other instantiation: `Box(i32)` is NOT linear even though the
-// field is declared `mov v T` — the mode is the field's, the obligation is T's. It may be copied
-// and dropped.
+// PARAMETRIC LINEARITY, the other instantiation: with the field declared `v T`, `Box(T)` is linear
+// exactly when T is, so `Box(i32)` may be copied and dropped. (`mov v T` makes every instance
+// linear: generic_mov_field_scalar_twice_fail.)
 type Box(T type) {
-    mov v T
+    v T
 }
 func main() i32 {
     var b = Box(i32, 5)

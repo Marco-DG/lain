@@ -129,6 +129,27 @@ annotations and variable declarations. A variant of an instance is constructed a
 takes its type argument first, as a value parameter does: \lain{Box(i32, 7)} for
 \lain{type Box(T type) \{ v T \}}, or \lain{Box(x)}, which infers \lain{T} from the field.
 
+\pnum
+\label{par:gen.mode}
+A mode written with a type parameter belongs to that use and is kept in every instance, whatever
+the argument is: a field \lain{mov v T}, a parameter \lain{mov x T}, a result \lain{mov T} and a
+local \lain{mov x T} are owned at \lain{T = i32} as they are at a linear \lain{T}.  A generic type
+with a field \lain{mov v T} is therefore linear in every instance.  A field \lain{v T}, with no
+mode, takes its argument's linearity: \lain{Box(T)} is linear exactly when \lain{T} is.  Such a
+field is exempt from the annotation rule of \S\,\ref{sec:types.struct}~(\diagcode{E083}), since
+its declared type, \lain{T}, is not linear by itself.
+
+\begin{laincode}
+type Res { mov fd i32 }
+type Box(T type) { v T }         // linear exactly when T is
+type Owner(T type) { mov v T }   // linear for every T
+func copies() i32 {
+    var a = Box(i32, 4)
+    var b = a                    // Box(i32) is not linear
+    return a.v +% b.v
+}
+\end{laincode}
+
 \begin{laincode}
 type Option(T type) {
     Some { value T }

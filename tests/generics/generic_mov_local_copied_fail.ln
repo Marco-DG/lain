@@ -1,0 +1,10 @@
+// EXPECT: [E003]
+// The same local, moved into a copy that nothing consumes (hole 37).
+func f(T type, v T) i32 {
+    mov x T = v
+    var y = x
+    return 0
+}
+func main() i32 {
+    return f(i32, 3)
+}

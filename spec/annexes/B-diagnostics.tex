@@ -344,7 +344,8 @@ Diagnostic codes are divided into the following ranges:
   & \S\,\ref{sec:types.struct}
   & \textit{linear field '\texttt{f}' missing \texttt{mov} annotation} ---
     Issued when a struct or enum variant field has a linear type but lacks
-    the \lain{mov} keyword.  (Q-008 transitivity rule.)
+    the \lain{mov} keyword.  (Q-008 transitivity rule.)  A field typed by a type parameter,
+    \lain{v T}, is exempt (\S\,\ref{sec:gen.type-value}).
     \\[4pt]
 
 \diagcode{E085}

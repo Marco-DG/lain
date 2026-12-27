@@ -1126,6 +1126,9 @@ type Outer { inner Inner, n i32 }     // ERROR [E083]
 [E083] Error Ln 2, Col 14: field 'inner' in struct 'Outer' has linear type but is missing `mov` annotation. Write it `mov inner Inner`.
 ```
 
+In a generic type, `mov v T` makes every instance linear, and `v T` (which needs no annotation)
+makes an instance linear exactly when its `T` is (§20.2).
+
 **What consumes a linear value is destructuring it.** A function that takes `mov` and does nothing
 with it has not consumed it — it has moved the leak one level up, and is itself `[E003]`. So the
 consumer is the one that takes the value apart:
@@ -5033,6 +5036,21 @@ func main() i32 {
 ```
 
 The standard library provides `std/option.ln` (`Option(T)`) and `std/result.ln` (`Result(T, E)`) built on this mechanism.
+
+A mode belongs to the use it is written at, and every instance keeps it. A field `mov v T` is owned
+whatever `T` is, so the type is linear in every instance. A field `v T` takes its argument's
+linearity:
+
+```lain
+type Box(T type) { v T }         // linear exactly when T is
+type Owner(T type) { mov v T }   // linear for every T
+
+func main() i32 {
+    var a = Box(i32, 4)
+    var b = a                    // Box(i32) copies freely
+    return a.v +% b.v
+}
+```
 
 A type argument may be any type, including an array type or an alias of one. The length is part
 of the instance, so `G(u8[4])` and `G(u8[8])` are two instances rather than one:

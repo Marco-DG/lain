@@ -1,0 +1,10 @@
+// EXPECT: [E003]
+// A variant's `mov v T` is `mov` in every instance too (hole 37).
+type Opt(T type) {
+    Some { mov v T }
+    None
+}
+func main() i32 {
+    var o = Opt(i32).Some(3)
+    return 0
+}

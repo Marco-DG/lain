@@ -62,6 +62,13 @@ static MonoInst *mono_find_inst(Id *name) {
 // the concrete type; composite types are rewritten in place (the clone is
 // freshly allocated, so mutating its element/param slots is safe — interned
 // TYPE_SIMPLE leaves are never mutated, only replaced when matched).
+//
+// ★ THE MODE WRITTEN AT THE USE IS KEPT, WHEREVER THE USE IS (mg1a, hole 37). `mov x T`, `x var T`
+// and `mov h T` are a type parameter carrying a mode, and the argument has its own (shared) one.
+// Returning the argument as it was dropped the use's: a parameter became a borrow and a return lost
+// its `var` (fixed first, for those two only), and a field `mov h T`, a variant's `mov v T` and a
+// local `mov x T` stopped being linear at a T that is not, so `Bx(*u8)` was copied and freed twice
+// in safe code. A field `v T`, with no `mov`, is linear exactly when T is.
 static Type *mono_subst_type(Type *t, SubstCtx *ctx) {
     if (!t) return t;
     // A const-generic parameter in a LENGTH: `data u8[N]` in `Buf(4)` is `data u8[4]`, and a
@@ -80,7 +87,8 @@ static Type *mono_subst_type(Type *t, SubstCtx *ctx) {
     if (t->kind == TYPE_SIMPLE && t->base_type) {
         for (int i = 0; i < ctx->n; i++)
             if (mono_id_eq(t->base_type, ctx->names[i]))
-                return ctx->concretes[i];
+                return t->mode == MODE_SHARED ? ctx->concretes[i]
+                                              : type_with_mode(sema_arena, ctx->concretes[i], t->mode);
         // Type-application `Option(T)` → substitute within the type arguments
         // (leaves e.g. `Option(i32)`, which the caller then resolves to Option_i32).
         for (TypeList *ta = t->type_args; ta; ta = ta->next)
@@ -681,28 +689,6 @@ static bool mono_describe_renamed(Id *name, char *buf, size_t cap) {
     return false;
 }
 
-// ★ A PARAMETER'S OR RETURN'S MODE BELONGS TO THE USE, NOT TO THE TYPE ARGUMENT. `mov x T` is a
-// type parameter carrying MODE_OWNED; substituting returned the concrete type as-is, at the
-// default mode, so the instance's parameter became a SHARED borrow. The caller's
-// `sink(Resource, mov r)` then built a temporary to lend, the instance never owned what it
-// consumed, and a correct program was refused with E003 — in the CALLER. `x var T` lost its
-// write-back the same way (refused with E009), and a `var T` return its borrow.
-//
-// Deliberately NOT applied to struct FIELDS: there the obligation is T's own (`Box(T)` is linear
-// iff T is), and a `mov v T` field is what permits a box to HOLD a linear T — not a request that
-// `Box(i32)` be linear.
-static Type *mono_subst_keep_mode(Type *t, SubstCtx *ctx) {
-    if (!t) return t;
-    OwnershipMode m0 = t->mode;
-    Type *r = mono_subst_type(t, ctx);
-    if (r && m0 != MODE_SHARED && r->mode != m0) {
-        Type *m = arena_push_aligned(sema_arena, Type);
-        *m = *r; m->mode = m0;
-        return m;
-    }
-    return r;
-}
-
 // ★ A PARAMETER'S TYPE LIVES IN ONE OF TWO PLACES. A destructuring parameter (`mov {v} Box(T)`)
 // is a DECL_DESTRUCT, not a DECL_VARIABLE, and every loop in this file asked for the variable
 // kind alone. So its type was never resolved (`func open(mov {v} Box(i32))` kept the GENERIC `Box`
@@ -728,13 +714,13 @@ static Decl *mono_instantiate_function(Decl *tmpl, SubstCtx *ctx, Id *inst_id) {
         if (!slot) continue;
         Type *pt = *slot;
         if (pt && pt->kind == TYPE_META) continue;            // drop the type parameter
-        *slot = mono_subst_keep_mode(pt, ctx);
+        *slot = mono_subst_type(pt, ctx);
         DeclList *node = decl_list(sema_arena, p->decl);
         if (!newp) newp = node; else nt->next = node;
         nt = node;
     }
     inst->as.function_decl.params = newp;
-    inst->as.function_decl.return_type = mono_subst_keep_mode(inst->as.function_decl.return_type, ctx);
+    inst->as.function_decl.return_type = mono_subst_type(inst->as.function_decl.return_type, ctx);
     for (StmtList *b = inst->as.function_decl.body; b; b = b->next) mono_subst_stmt(b->stmt, ctx);
     mono_subst_expr(inst->as.function_decl.decreasing_measure, ctx);
     return inst;

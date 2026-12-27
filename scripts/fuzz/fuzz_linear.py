@@ -43,6 +43,7 @@ func tfree(mov {a, b} Two) effects io {
     }
 }
 type Box(T type) { mov v T }
+type PBox(T type) { v T }
 type Pair2(T type) { mov a T, mov b T }
 func unbox(T type, mov {v} Box(T)) T { return mov v }
 func gpass(T type, mov x T) T { return mov x }
@@ -55,7 +56,7 @@ func gdup(T type, mov x T) Pair2(T) { return Pair2(T, x, x) }
 func gforget(T type, mov x T) { }"""
 # ★ GENERIC INSTANTIATION (added 2026-09-27, the gate for parametric linearity, plan 7C.1). The
 # templates above are checked only where they are instantiated — monomorphisation — so the same
-# `Box(T)` must be linear at `Res` and free at `u8`, and a generic body that duplicates or
+# `PBox(T)` must be linear at `Res` and free at `u8`, and a generic body that duplicates or
 # forgets its argument must be refused exactly at the linear instantiation. Before this, the
 # generator could not reach a single generic program, and three holes lived there: a `mov x T`
 # parameter lost its mode in the instance (a correct program refused in the CALLER), a
@@ -167,10 +168,10 @@ class Gen:
             self.emit(f"{x} = rmake()")
             self.emit(f"rfree(mov {x})")
 
-    # ...and at a NON-linear type the same templates copy freely: `Box(u8)` is not linear.
+    # ...and at a NON-linear type the same templates copy freely: `PBox(u8)` (field `v T`) is not linear.
     def generic_plain(self):
         a, b = f"bu{self.u()}", f"bv{self.u()}"
-        self.emit(f"var {a} = Box(u8, {self.rng.randint(0, 9)})")
+        self.emit(f"var {a} = PBox(u8, {self.rng.randint(0, 9)})")
         self.emit(f"var {b} = {a}")
         self.emit(f"var t{self.u()} = {a}.v +% {b}.v")
 

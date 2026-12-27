@@ -1,0 +1,9 @@
+// EXPECT: [E003]
+// The control of generic_mov_local_leak_fail: the same body with i32 written out.
+func f(v i32) i32 {
+    mov x i32 = v
+    return 0
+}
+func main() i32 {
+    return f(3)
+}
