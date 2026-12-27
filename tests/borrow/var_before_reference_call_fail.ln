@@ -1,0 +1,11 @@
+// EXPECT: [E017]
+// EXPECT-TEXT: this call returns a `var` reference already: write it without `var`
+type P { a i32, b i32 }
+func at(var p P) var i32 { return var p.a }
+func bump(var x i32) { x = x +% 1 }
+func main() i32 {
+    var p = P(1, 2)
+    var r = var at(var p)
+    r = 9
+    return p.a
+}

@@ -1,0 +1,19 @@
+// Each of these is a place, and the write reaches it. Exits 44.
+type P { a i32, b i32 }
+func mk() P { return P(1, 2) }
+func at(var p P) var i32 { return var p.a }
+func bump(var x i32) { x = x +% 1 }
+func main() i32 {
+    var p = P(1, 2)
+    var a = [10, 20, 30]
+    bump(var p.b)
+    bump(var a[1])
+    bump(at(var p))
+    var c = mk().a
+    c = 5
+    var r = at(var p)
+    r = r +% 10
+    var s = var a[0..2]
+    s[0] = 3
+    return p.a +% p.b +% a[0] +% a[1] +% c
+}

@@ -460,6 +460,12 @@ static void mw_expr(Expr *e, int ok, const MwArg *at) {
     case EXPR_MUT:
         if (!(ok & MW_VAR)) mw_refuse(e, at);
         if (!mw_is_place(e->as.mut_expr.expr)) mw_refuse_nonplace(e, false, at);
+        if (e->as.mut_expr.expr->kind == EXPR_CALL) {         // `var at(var p)`: E100 from lowering before (vb1)
+            fprintf(stderr, "[E017] Error Ln %li, Col %li: this call returns a `var` reference already: write it "
+                    "without `var`\n", (long)e->line, (long)e->col);
+            diagnostic_show_line(e->line, e->col);
+            exit(1);
+        }
         mw_expr(e->as.mut_expr.expr, MW_VALUE, NULL); break;
     case EXPR_MOVE:
         if (!(ok & MW_MOV)) mw_refuse(e, at);

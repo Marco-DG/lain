@@ -16,6 +16,15 @@ at=nonnull 2
 at=pure 2
 at=returns_nonnull 2
 ty=Data struct
+### tests/borrow/var_of_places_pass.ln
+rc=44
+out=
+at=const 2
+at=nonnull 4
+at=pure 2
+at=returns_nonnull 2
+ty=P struct
+ty=Slice_i32 scalar
 ### tests/codegen/bit_width_bnot_u4_as_index_pass.ln
 rc=5
 out=
