@@ -543,6 +543,13 @@ static Id *ir_variant_name_of(Expr *e) {
     return NULL;
 }
 
+// The integer type t is, through an alias, when its width is known; else NULL.
+static Type *ir_sized_int(Type *t) {
+    int bits; bool sgn;
+    t = resolve_type_alias(t);
+    return t && t->kind == TYPE_SIMPLE && parse_iN_uN(t, &bits, &sgn) ? t : NULL;
+}
+
 // A type alias `type Name = <base> [refinement…]` by (bare) name.
 static Decl *ir_find_type_alias(LowerCtx *c, Id *name) {
     if (!name) return NULL;
@@ -3829,11 +3836,12 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             // a lane that is negative natively. The lane type is the operand's type here.
             Type *lane_l = (L->type && L->type->kind==TYPE_VECTOR) ? L->type->element_type : NULL;
             Type *lane_r = (R->type && R->type->kind==TYPE_VECTOR) ? R->type->element_type : NULL;
-            Type *sty = (lane_l && lane_l->kind==TYPE_SIMPLE && lane_l->int_width_cache>0) ? lane_l
-                      : (lane_r && lane_r->kind==TYPE_SIMPLE && lane_r->int_width_cache>0) ? lane_r
-                      : (L->type && L->type->kind==TYPE_SIMPLE && L->type->int_width_cache>0) ? L->type
-                      : (R->type && R->type->kind==TYPE_SIMPLE && R->type->int_width_cache>0) ? R->type
-                      : e->type;
+            // Each is asked through its alias (ra1): `x >> 1` on an alias of u64 took the literal's signedness.
+            Type *sty = ir_sized_int(lane_l);
+            if (!sty) sty = ir_sized_int(lane_r);
+            if (!sty) sty = ir_sized_int(L->type);
+            if (!sty) sty = ir_sized_int(R->type);
+            if (!sty) sty = ir_sized_int(e->type);
             // An operator with an overflow policy computes in ITS type, which a literal on the left
             // takes from the other operand (I.56): `100 /% x` on a u64 is an unsigned division.
             {
@@ -3842,9 +3850,9 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                               po == TOKEN_SLASH_PERCENT || po == TOKEN_PLUS_PIPE || po == TOKEN_MINUS_PIPE ||
                               po == TOKEN_ASTERISK_PIPE || po == TOKEN_SLASH_PIPE || po == TOKEN_PLUS_QUESTION ||
                               po == TOKEN_MINUS_QUESTION || po == TOKEN_ASTERISK_QUESTION;
-                if (policy && e->type && e->type->kind==TYPE_SIMPLE && e->type->int_width_cache>0) sty = e->type;
+                if (policy && ir_sized_int(e->type)) sty = ir_sized_int(e->type);
             }
-            bool sgn = !(sty && sty->kind==TYPE_SIMPLE && sty->int_width_cache>0 && !sty->int_signed_cache);
+            bool sgn = !(sty && !sty->int_signed_cache);
             // An ARRAY LITERAL beside a vector (`a - [1, 1, 1, 1]`) is that vector: it types as
             // an array, so it was materialised as one and its BASE POINTER met the vector —
             // C that gcc refuses (`vector - pointer`), or, once a scalar operand was cast to the

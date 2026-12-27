@@ -1,0 +1,8 @@
+// EXPECT: [E085]
+// The bounds of an alias are the operand's, not the result's: `7 *? x` reaches 70.
+type P = i32 >= 0 and <= 10
+func f(x P, t i32[11]) i32 {
+    y = 7 *? x else 3
+    return t[y]
+}
+func main() i32 { return 0 }

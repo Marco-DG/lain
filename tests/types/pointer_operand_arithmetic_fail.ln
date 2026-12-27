@@ -1,0 +1,7 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: `*` takes numbers, and this operand is '*u8'
+// A pointer has no product. The result was typed i32, a guess that cut the address.
+func f(p *u8) i32 {
+    unsafe { return p * 2 }
+}
+func main() i32 { return 0 }

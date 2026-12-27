@@ -101,7 +101,15 @@ Type *get_builtin_u8_type(void) {
 
 // Q-002 helpers: parse iN / uN. Returns 0 if not an iN/uN type.
 // On success, *out_bits is the N (1..64), *out_signed is true for iN.
+//
+// ★ AN ALIAS IS ITS BASE TO EVERY TYPE TEST (ra1). parse_iN_uN, is_integer_type, is_float_type, is_bool_type,
+// type_integer_range and integer_rank look through a type alias themselves. Each caller had to resolve it first,
+// and the binary operators did not: an i64 alias was "not an integer", the result fell to the default i32,
+// `x >> 1` was truncated, and an index computed from it read out of bounds in safe code.
+static Type *resolve_type_alias(Type *t);
+static bool is_float_type(Type *t);
 static int parse_iN_uN(Type *t, int *out_bits, bool *out_signed) {
+    t = resolve_type_alias(t);
     if (!t || t->kind != TYPE_SIMPLE || !t->base_type) return 0;
     // P2/Stage0: width is authoritative — set eagerly in type_simple. The lazy
     // branch remains only as a fallback for any Type built without the
@@ -117,6 +125,7 @@ static int parse_iN_uN(Type *t, int *out_bits, bool *out_signed) {
 }
 
 static bool is_integer_type(Type *t) {
+    t = resolve_type_alias(t);
     if (!t || t->kind != TYPE_SIMPLE || !t->base_type) return false;
     const char *n = t->base_type->name;
     isize len = t->base_type->length;
@@ -142,6 +151,15 @@ static bool sema_int_shape(Type *t, int *bits, bool *sgn) {
     *bits = 32; *sgn = true;                                    // `int`
     return true;
 }
+// ★ THE TYPE AN OPERATOR COMPUTES IN (ra1): an alias's base, never the alias. A refinement alias states bounds of
+// the OPERAND, and a result typed as the alias claimed them for itself: with `type P = i32 >= 0 and <= 10`,
+// `~x`, `5 +% x`, `5 -| x` and `7 *? x else 3` were taken to lie in 0..10, and `t[~x]` read t[-11].
+static Type *sema_operand_type(Type *t) {
+    Type *b = t;
+    while (b && b->kind == TYPE_COMPTIME) b = b->element_type;
+    b = resolve_type_alias(b);
+    return b && b->kind == TYPE_SIMPLE && (is_integer_type(b) || is_float_type(b)) ? b : t;
+}
 // An integer literal, negated or not: it has no type of its own to insist on.
 static bool sema_int_literal_operand(Expr *x) {
     if (x && x->kind == EXPR_UNARY && x->as.unary_expr.op == TOKEN_MINUS) x = x->as.unary_expr.right;
@@ -162,6 +180,7 @@ static bool sema_int_shape_holds(int ab, bool as, int bb, bool bs) {
 
 static bool is_bool_type(Type *t) {
     while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    t = resolve_type_alias(t);
     if (!t || t->kind != TYPE_SIMPLE || !t->base_type) return false;
     return t->base_type->length == 4 && memcmp(t->base_type->name, "bool", 4) == 0;
 }
@@ -201,6 +220,7 @@ static void sema_float_literal_operand(Expr *l, Expr *r) {
     if (is_float_type(t)) sema_float_literal_as(al ? l : r, t);
 }
 static bool is_float_type(Type *t) {
+    t = resolve_type_alias(t);
     if (!t || t->kind != TYPE_SIMPLE || !t->base_type) return false;
     if (t->base_type->length == 5 && memcmp(t->base_type->name, "float", 5) == 0) return true;
     return t->base_type->length == 3 &&
@@ -251,6 +271,7 @@ static Refinement type_refine_interval(Type *t) {
 // Handles iN/uN with N ∈ [1, 64] plus legacy `int` (treated as i32).
 // Non-static so ranges.h (included earlier) can forward-declare it.
 int type_integer_range(Type *t, long long *out_lo, long long *out_hi) {
+    t = resolve_type_alias(t);
     if (!t || t->kind != TYPE_SIMPLE || !t->base_type) return 0;
     int bits; bool sgn;
     if (parse_iN_uN(t, &bits, &sgn)) {
@@ -333,6 +354,7 @@ static bool int_type_subsumes(Type *from, Type *to) {
 //   int → 3         (default i32 monomorphization)
 int integer_rank(Type *t);
 int integer_rank(Type *t) {
+    t = resolve_type_alias(t);
     if (!t || t->kind != TYPE_SIMPLE || !t->base_type) return 0;
     int bits; bool sgn;
     if (parse_iN_uN(t, &bits, &sgn)) {
@@ -4044,8 +4066,8 @@ void sema_infer_expr(Expr *e) {
                 exit(1);
             }
         } else {
-            Type *lt = e->as.binary_expr.left->type;
-            Type *rt = e->as.binary_expr.right->type;
+            Type *lat = e->as.binary_expr.left->type, *rat = e->as.binary_expr.right->type;   // as written: with bounds
+            Type *lt = sema_operand_type(lat), *rt = sema_operand_type(rat);
             // spec 08: bitwise operators take integers, and `%` is defined on integers only. On
             // an f64 both were accepted: `a & a` emitted C that gcc rejects, and `a % b` was
             // refused only as a division whose divisor might be zero (E015), not for what it is.
@@ -4128,10 +4150,6 @@ void sema_infer_expr(Expr *e) {
                     diagnostic_show_line(e->line, e->col);
                     exit(1);
                 }
-            } else if (aop == TOKEN_SLASH && lt && rt && is_integer_type(resolve_type_alias(lt)) &&
-                       is_integer_type(resolve_type_alias(rt))) {
-                // a division by an alias of an integer widens like one (path_f_result_type)
-                e->type = path_f_result_type(lt, rt, aop);
             } else if (lt && rt && is_integer_type(lt) && is_integer_type(rt)) {
                 // F3.5 Path-F: +,-,* widen to a type that holds the result (no
                 // op-level overflow); other ops (/, %, &, |, ^, <<, >>) keep the
@@ -4151,7 +4169,7 @@ void sema_infer_expr(Expr *e) {
                     // `y * 0` wrote the interval [0, 0] on every u64 of the program (mg1).
                     // Not for a WIDE result (Phase 7): Range is int64 and saturates, so `u64 * u64`
                     // would be stated as at most i64::MAX, a false bound on its u128.
-                    Refinement li = type_interval(lt), ri = type_interval(rt);
+                    Refinement li = type_interval(lat), ri = type_interval(rat);
                     if (li.known && ri.known && e->type && !e->type->refine.known && !sema_is_wide(e->type)) {
                         Range a = range_make(li.lo, li.hi), b = range_make(ri.lo, ri.hi);
                         Range res = (aop == TOKEN_PLUS)  ? range_add(a, b)
@@ -4235,6 +4253,18 @@ void sema_infer_expr(Expr *e) {
                 } else if (l_flt || r_flt) {
                     e->type = l_flt ? lt : rt;
                 } else {
+                    // An operand that is no number has no arithmetic. `1 + p` on a pointer was typed i32 here, a
+                    // guess that cut the value, and `g + 1` on a function was one too.
+                    Type *no = lt && !l_int ? lat : rt && !r_int ? rat : NULL;
+                    if (no) {
+                        Expr *oe = no == lat ? e->as.binary_expr.left : e->as.binary_expr.right;
+                        char tb[128]; type_describe(no, tb, sizeof tb);
+                        fprintf(stderr, "[E012] Error Ln %li, Col %li: `%s` takes numbers, and this operand is '%s'.\n",
+                                (long)(oe->line ? oe->line : e->line), (long)(oe->line ? oe->col : e->col),
+                                token_kind_to_str(aop), tb);
+                        diagnostic_show_line(oe->line ? oe->line : e->line, oe->line ? oe->col : e->col);
+                        exit(1);
+                    }
                     e->type = l_int ? lt : (r_int ? rt : get_builtin_i32_type());
                 }
             }
@@ -4376,7 +4406,7 @@ void sema_infer_expr(Expr *e) {
             while (ot && ot->kind == TYPE_COMPTIME) ot = ot->element_type;
             Type *rt = resolve_type_alias(ot), *el = rt && rt->kind == TYPE_VECTOR ? rt->element_type : rt;
             if (ot) {
-                if (is_integer_type(el) || (!tilde && is_float_type(el))) e->type = ot;
+                if (is_integer_type(el) || (!tilde && is_float_type(el))) e->type = sema_operand_type(ot);   // `~x` is not in x's bounds
                 else {
                     char tb[128]; type_describe(e->as.unary_expr.right->type, tb, sizeof tb);
                     fprintf(stderr, "[E012] Error Ln %li, Col %li: %s, and its operand is '%s'.\n",

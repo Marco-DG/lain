@@ -176,6 +176,11 @@ type NonZero = int != 0
 \end{laincode}
 
 \pnum
+An operand whose type is an alias is an operand of the underlying type: the result of an operator is
+of a type the underlying type gives, and never of the alias.  With \lain{type P = i32 >= 0 and <= 10}
+and a \lain{x P}, \texttt{\textasciitilde{}x} is an \lain{i32}, and the bounds of \lain{P} do not hold for it.
+
+\pnum
 Variables declared with a refinement type alias inherit its constraint.
 Assignments whose source value range violates the alias constraint are
 \illformed{}~(\diagcode{E086}).

@@ -1,0 +1,30 @@
+// An operand of an alias type is its base to every operator: an i64 alias computes in i64, a u64
+// alias shifts and divides unsigned. Each result was an i32 once, and the C cut the value. Exits 7.
+type C = i64 >= 0 and <= 274877906944
+type A = i64
+type W = u64
+type F = f64
+type B = bool
+type S { v C }
+func half(x C) i64 { return x >> 1 }
+func either(x C, y C) i64 { return x | y }
+func lit_left(x C) i64 { return 1 | x }
+func neg(x C) i64 { return -x }
+func plain(x A) i64 { return x ^ 1 }
+func top(x W) u64 { return x >> 1 }
+func rest(x W) u64 { return x % 10 }
+func area(x F, y F) f64 { return x * y }
+func both(x B, y B) bool { return x and y }
+func main() i32 {
+    if half(274877906944) != 137438953472 { return 1 }
+    if either(274877906944, 1) != 274877906945 { return 2 }
+    if lit_left(274877906944) != 274877906945 { return 3 }
+    if neg(274877906944) != -274877906944 { return 4 }
+    if plain(274877906944) != 274877906945 { return 5 }
+    if top(18446744073709551614) != 9223372036854775807 { return 6 }
+    if rest(18446744073709551615) != 5 { return 8 }
+    if area(1.5, 3.0) != 4.5 or !both(true, true) { return 9 }
+    s = S(274877906944)
+    if s.v >> 1 != 137438953472 { return 10 }
+    return 7
+}

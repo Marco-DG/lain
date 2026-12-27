@@ -3731,6 +3731,11 @@ out=
 at=const 2
 ty=P struct
 ty=S struct
+### tests/types/alias_operand_width_pass.ln
+rc=7
+out=
+at=const 18
+ty=S struct
 ### tests/types/array_decay_pass.ln
 rc=104
 out=
