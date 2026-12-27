@@ -1,0 +1,12 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: a slice ('u8[]') does not convert to the fixed array 'u8[3]'
+// A slice's length is not in its type, and a field owes no obligation for it: this was C that gcc refuses.
+type B { a u8[3] }
+func f(s u8[]) u8 {
+    b = B(s)
+    return b.a[2]
+}
+func main() i32 {
+    d u8[2] = [1, 2]
+    return f(d) as i32
+}

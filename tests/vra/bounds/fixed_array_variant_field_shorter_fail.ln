@@ -1,0 +1,15 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: 'i32[2]' has fewer elements than 'i32[4]'
+// A variant constructor copied 16 bytes from an 8-byte array (ASan).
+type O {
+    Some { d i32[4] }
+    None
+}
+func main() i32 {
+    var b i32[2] = [5, 6]
+    var o = O.Some(b)
+    case o {
+        Some(d): return d[3]
+        None: return 0
+    }
+}

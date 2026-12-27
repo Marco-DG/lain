@@ -1657,6 +1657,45 @@ static void sema_retype_wrap_tree(Expr *e, Type *t) {
     e->type = bt;
 }
 
+// ★ A FIXED ARRAY SHORTER THAN ITS DESTINATION IS REFUSED WHERE THE TYPES MEET (fa1). Only a direct
+// call's argument was checked, after lowering, by its length obligation. A call through a pointer,
+// a struct constructor and a variant constructor owed nothing: `f(b)` with `b i32[1]` and
+// `f *func(i32[8]) i32`, `Box(b)` and `O.Some(b)` with a field `d i32[4]` and `b i32[2]` read past b.
+// An argument keeps the code its obligation had, E087; a field is E012.
+// (An array literal never reaches this: check_conversion checks its length itself.)
+static void reject_shorter_fixed_array(Type *from, Type *to, isize line, isize col,
+                                       const char *ctx, const char *label) {
+    Type *f = from, *t = to;
+    while (f && f->kind == TYPE_COMPTIME) f = f->element_type;
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    f = resolve_type_alias(f); t = resolve_type_alias(t);
+    if (!f || !t || (f->kind != TYPE_ARRAY && f->kind != TYPE_SLICE) || t->kind != TYPE_ARRAY || t->array_len < 0) return;
+    bool arg = ctx && strstr(ctx, "argument");
+    bool field = ctx && strstr(ctx, "field");
+    // A slice's length is not in its type. An argument's is proven by the analyses (E087); a field has
+    // no such obligation, and its constructor was C that gcc refuses.
+    if (f->kind == TYPE_SLICE || f->array_len < 0) {
+        if (!field) return;
+        char sb[128], ab[128];
+        type_describe(f, sb, sizeof sb); type_describe(t, ab, sizeof ab);
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: %s '%s' has incompatible type: a slice ('%s') does "
+                "not convert to the fixed array '%s'.\n", (long)line, (long)col, ctx, label ? label : "", sb, ab);
+        diagnostic_show_line(line, col);
+        exit(1);
+    }
+    if (f->array_len >= t->array_len) return;
+    if (!arg && !field) return;            // a declaration or an assignment is E085, in the analyses
+    char fb[128], tb[128];
+    type_describe(f, fb, sizeof fb); type_describe(t, tb, sizeof tb);
+    if (arg) fprintf(stderr, "[E087] Error Ln %li, Col %li: argument does not satisfy the parameter's "
+                     "sized-slice constraint: it is '%s', and the parameter is '%s'\n",
+                     (long)line, (long)col, fb, tb);
+    else fprintf(stderr, "[E012] Error Ln %li, Col %li: %s '%s' has incompatible type: '%s' has fewer "
+                 "elements than '%s'.\n", (long)line, (long)col, ctx, label ? label : "", fb, tb);
+    diagnostic_show_line(line, col);
+    exit(1);
+}
+
 static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
                              isize line, isize col,
                              const char *ctx, const char *label) {
@@ -1819,6 +1858,7 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
         }
     }
     reject_incompatible_conversion(from, to, src_expr, line, col, ctx, label);
+    reject_shorter_fixed_array(from, to, line, col, ctx, label);
     reject_sentinel_fabrication(from, to, src_expr, line, col, ctx);
     reject_fixed_string_length_mismatch(from, to, line, col);
     // (A refinement ALIAS's own constraint is the IR's obligation: the alias lowers to a refined

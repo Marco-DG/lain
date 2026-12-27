@@ -1,0 +1,18 @@
+// An array of the destination's own length goes through a function pointer, a struct field and a
+// variant field. Exits 15.
+type Box { d i32[4] }
+type O {
+    Some { d i32[4] }
+    None
+}
+func last(a i32[4]) i32 { return a[3] }
+func main() i32 {
+    var b i32[4] = [2, 3, 4, 5]
+    var f *func(i32[4]) i32 = last
+    c = Box(b)
+    var o = O.Some(b)
+    case o {
+        Some(d): return f(b) +% c.d[3] +% d[3]
+        None: return 0
+    }
+}

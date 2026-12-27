@@ -1,0 +1,9 @@
+// EXPECT: [E087]
+// EXPECT-TEXT: it is 'i32[1]', and the parameter is 'i32[8]'
+// The same through a pointer whose parameter is `mov`.
+func last(mov a i32[8]) i32 { return a[7] }
+func main() i32 {
+    var b i32[1] = [5]
+    var f *func(mov i32[8]) i32 = last
+    return f(mov b)
+}

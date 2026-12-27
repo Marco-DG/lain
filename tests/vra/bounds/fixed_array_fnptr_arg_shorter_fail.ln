@@ -1,0 +1,9 @@
+// EXPECT: [E087]
+// EXPECT-TEXT: it is 'i32[1]', and the parameter is 'i32[8]'
+// A call through a function pointer owed nothing for an array's length: `last` read past `b` (ASan).
+func last(a i32[8]) i32 { return a[7] }
+func main() i32 {
+    var f *func(i32[8]) i32 = last
+    var b i32[1] = [5]
+    return f(b)
+}

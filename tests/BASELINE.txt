@@ -4027,6 +4027,13 @@ out=
 at=nonnull 4
 at=pure 4
 ty=Box struct
+### tests/vra/bounds/fixed_array_same_length_boundaries_pass.ln
+rc=15
+out=
+at=nonnull 2
+at=pure 2
+ty=Box struct
+ty=O struct
 ### tests/vra/bounds/fixed_len_named_const_pass.ln
 rc=0
 out=

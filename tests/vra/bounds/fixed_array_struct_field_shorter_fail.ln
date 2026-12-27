@@ -1,0 +1,9 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: struct field 'd' has incompatible type: 'i32[2]' has fewer elements than 'i32[4]'
+// A struct constructor copied 16 bytes from an 8-byte array (ASan).
+type Box { d i32[4] }
+func main() i32 {
+    var b i32[2] = [5, 6]
+    c = Box(b)
+    return c.d[3]
+}
