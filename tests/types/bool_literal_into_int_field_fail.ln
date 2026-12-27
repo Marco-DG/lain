@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: cannot implicitly convert 'bool' to 'u8'
+// A constructor let every literal argument through unchecked, `true` included.
+type S { f u8 }
+func main() i32 {
+    s = S(true)
+    return s.f as i32
+}

@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: cannot implicitly convert 'W' to 'u8'
+// This was C that gcc refuses.
+type W { v i32 }
+func main() i32 {
+    a u8[2] = [W(3) for i in 0..2]
+    return a[1] as i32
+}

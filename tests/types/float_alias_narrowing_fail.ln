@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// An f64 into a `float` rounds, so it is written `as f32`, as into an f32.
+func main() i32 {
+    d = 1.1
+    x float = d
+    if x > 1.0 { return 1 }
+    return 0
+}

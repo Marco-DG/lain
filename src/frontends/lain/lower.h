@@ -1005,6 +1005,14 @@ static IrValue *ir_lower_vec_literal(LowerCtx *c, Expr *lit, IrType *vt) {
 }
 static IrValue *ir_coerce_repr(LowerCtx *c, IrValue *v, IrType *want, Expr *src) {
     if (!v || !v->type || !want) return v;
+    // An f32 in an f64 slot is converted (exactly): the slot's value is an f64 in the IR too (sv1).
+    // The other way is written `as f32`, or is a literal, which sema types f32 (check_conversion).
+    if (want->kind==IRT_FLOAT && v->type->kind==IRT_FLOAT && want->float_bits > v->type->float_bits) {
+        IrInstr *cv = ir_instr(c->f, IR_CAST, want, 1);
+        cv->operands[0] = v; cv->aux.cast_kind = IR_CAST_BITCAST;      // as `x as f64` lowers
+        ir_emit(c->cur, cv);
+        return cv->result;
+    }
     // A vector comparison's MASK has signed lanes of the operands' width (ir_icmp: the ISA's
     // convention); Lain types it as the operands' vector. Where the two met — `var m u8x16 =
     // a == 7`, an argument, a field, a return — the C was `Vec_16_u8 = Vec_16_i8`, which gcc
@@ -3460,7 +3468,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                          el; el = el->next, k++) {
                         IrValue *idx = ir_const_int(c->f, c->cur, k, ir_type_int(c->a,64,false));
                         IrValue *p   = ir_elem_ptr(c->f, c->cur, agg, idx, ty->elem);
-                        ir_store(c->f, c->cur, p, ir_lower_expr(c, el->expr));
+                        ir_store(c->f, c->cur, p, ir_coerce_repr(c, ir_lower_expr(c, el->expr), p->type->elem, el->expr));
                     }
                     c->const_depth--;
                     ir_init_fact(c->f, c->cur, agg);      // every element is written
@@ -3825,7 +3833,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 for (ExprList *el = e->as.array_literal_expr.elements; el; el = el->next, k++) {
                     IrValue *idx = ir_const_int(c->f, c->cur, k, ir_type_int(c->a,64,false));
                     IrValue *p   = ir_elem_ptr(c->f, c->cur, agg, idx, ty->elem);
-                    ir_store(c->f, c->cur, p, ir_lower_expr(c, el->expr));
+                    ir_store(c->f, c->cur, p, ir_coerce_repr(c, ir_lower_expr(c, el->expr), p->type->elem, el->expr));
                 }
                 ir_init_fact(c->f, c->cur, agg);
                 return agg;
@@ -4761,7 +4769,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                     for (ExprList *el = init->as.array_literal_expr.elements; el; el = el->next, k++) {
                         IrValue *idx = ir_const_int(c->f, c->cur, k, ir_type_int(c->a,64,false));
                         IrValue *p   = ir_elem_ptr(c->f, c->cur, agg, idx, slot_ty->elem);
-                        ir_store(c->f, c->cur, p, ir_lower_expr(c, el->expr));
+                        ir_store(c->f, c->cur, p, ir_coerce_repr(c, ir_lower_expr(c, el->expr), p->type->elem, el->expr));
                     }
                 } else if (init && init->kind == EXPR_ARRAY_COMPREHENSION && slot_ty->kind==IRT_ARRAY) {
                     // [ body for i in range ] ⇒ i=lo; while i<hi { agg[i]=body; i+=1 }
@@ -4786,7 +4794,8 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                     // the finder bounds an element filled so far by `each(a) below a counter`,
                     // which `agg[x - lo]` never fit (inc[0] had no bound after the fill).
                     IrValue *pos=ir_load(c->f,bb,pcell,ity);
-                    ir_store(c->f,bb, ir_elem_ptr(c->f,bb,agg,pos,slot_ty->elem), ir_lower_expr(c,bod));
+                    IrValue *bv = ir_coerce_repr(c, ir_lower_expr(c,bod), slot_ty->elem, bod);
+                    ir_store(c->f,bb, ir_elem_ptr(c->f,bb,agg,pos,slot_ty->elem), bv);
                     IrValue *ci=ir_load(c->f,c->cur,icell,ity);
                     ir_store(c->f,c->cur,icell, ir_binop(c->f,c->cur,IR_ADD,ci,ir_const_int(c->f,c->cur,1,ity),ity));
                     IrValue *cp=ir_load(c->f,c->cur,pcell,ity);

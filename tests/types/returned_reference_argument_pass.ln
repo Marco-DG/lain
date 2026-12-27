@@ -1,0 +1,16 @@
+// A call's `var` result: a `var` parameter takes the reference, a plain one the value. Exits 53.
+type P { a i32, b i32 }
+func at(var p P) var i32 { return var p.a }
+func whole(var p P) var P { return var p }
+func bump(var x i32) { x = x +% 1 }
+func set(var p P) { p.b = 5 }
+func same(x i32) i32 { return x }
+func second(p P) i32 { return p.b }
+func main() i32 {
+    var p = P(41, 2)
+    bump(at(var p))
+    set(whole(var p))
+    n = same(at(var p))
+    m = second(whole(var p))
+    return n +% m +% p.a -% 36
+}

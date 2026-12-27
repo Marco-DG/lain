@@ -1,0 +1,7 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: implicit conversion between float and integer
+// 2.75 was stored in a u8 with no `as`.
+func main() i32 {
+    a u8[2] = [2.75 for i in 0..2]
+    return a[1] as i32
+}

@@ -1,0 +1,9 @@
+// EXPECT: [E085]
+// `x` is the f32 nearest 3.99999999, which is 4. The constant stayed an f64 in the IR, so the index was
+// proved from 3.99999999 while the C read t[-1] (ASan).
+func main() i32 {
+    t u8[4] = [1, 2, 3, 4]
+    x f32 = 3.99999999
+    k = (x as i32) - 3
+    return t[3 - k * 4] as i32
+}

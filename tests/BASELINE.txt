@@ -3691,6 +3691,13 @@ ty=Token struct
 ty=TokenKind scalar
 ty=TokenNarrowFirst struct
 ty=TokenOrdered struct
+### tests/types/f32_literal_rounds_everywhere_pass.ln
+rc=4
+out=
+at=const 4
+at=vector_size 1
+ty=P struct
+ty=U struct
 ### tests/types/float_int_literal_promote_pass.ln
 rc=0
 out=
@@ -3788,6 +3795,14 @@ out=
 ### tests/types/refinement_type_alias_pass.ln
 rc=0
 out=
+### tests/types/returned_reference_argument_pass.ln
+rc=53
+out=
+at=const 2
+at=nonnull 10
+at=pure 6
+at=returns_nonnull 4
+ty=P struct
 ### tests/types/sentinel_scan_pass.ln
 rc=0
 out=

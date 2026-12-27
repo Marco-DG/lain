@@ -165,7 +165,7 @@ static IrType *ir_type_float(Arena *a, int bits) {
 }
 IrValue *ir_const_float(IrFunc *f, IrBlock *b, double v, IrType *t) {
     IrInstr *ins = ir_instr(f, IR_CONST, t, 0);
-    ins->aux.fimm = v;
+    ins->aux.fimm = t && t->kind == IRT_FLOAT && t->float_bits == 32 ? (double)(float)v : v;
     ir_emit(b, ins);
     return ins->result;
 }

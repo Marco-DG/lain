@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: cannot implicitly convert '*i32' to 'u64'
+// A comprehension's body is every element: the address of x was stored as an integer.
+func main() i32 {
+    x i32 = 7
+    a u64[2] = [&x for i in 0..2]
+    return (a[1] & 255) as i32
+}

@@ -1,0 +1,9 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: rounds the value: write `as f32`
+// An f64 was rounded into every f32 element, unwritten.
+func main() i32 {
+    d = 3.99999999
+    a f32[2] = [d for i in 0..2]
+    if a[0] == 4.0 { return 1 }
+    return 0
+}

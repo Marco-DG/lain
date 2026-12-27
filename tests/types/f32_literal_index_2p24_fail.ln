@@ -1,0 +1,8 @@
+// EXPECT: [E085]
+// 16777217 is no f32: x is 16777216, and k is -1.
+func main() i32 {
+    t u8[4] = [1, 2, 3, 4]
+    var x f32 = 16777217.0
+    k = (x as i32) - 16777217
+    return t[k] as i32
+}

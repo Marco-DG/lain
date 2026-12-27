@@ -1,0 +1,27 @@
+// A float literal that meets an f32 is the f32 nearest it, wherever it stands: a local, an assignment,
+// a store, an argument, a return, a field, a payload, an element, a comprehension, a comparison,
+// arithmetic, a vector's lane. The interpreter and the C agree. Exits 4.
+type P { x f32, n i32 }
+type U { A { v f32 }, Z }
+K f32 = 3.99999999
+func ret() f32 { return 3.99999999 }
+func arg(x f32) bool { return x == 4.0 }
+func main() i32 {
+    x f32 = 3.99999999
+    var y f32 = 0.0
+    y = 3.99999999
+    p = P(3.99999999, 1)
+    u = U.A(3.99999999)
+    a f32[2] = [3.99999999, 1.0]
+    b f32[2] = [3.99999999 for i in 0..2]
+    v f32x4 = [3.99999999, 1.0, 1.0, 1.0]
+    huge f32 = 1.0e300
+    one f32 = 1.0
+    r = case u { A(w): w
+        Z: 0.0 }
+    if y != 4.0 or p.x != 4.0 or r != 4.0 { return 101 }
+    if a[0] != 4.0 or b[1] != 4.0 or v[0] != 4.0 { return 102 }
+    if K != 4.0 or ret() != 4.0 or !arg(3.99999999) { return 103 }
+    if one * 3.99999999 != 4.0 or x != 3.99999999 or huge < 3.0e38 { return 104 }
+    return x as i32
+}

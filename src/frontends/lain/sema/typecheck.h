@@ -170,14 +170,39 @@ static bool is_float_type(Type *t);
 // A float literal, negated or not, takes the float type `t` (I.161): the literal node and every
 // `-` above it, so the constant is lowered, and rounds, in that type.
 static void sema_float_literal_as(Expr *x, Type *t) {
+    Expr *leaf = x;
+    while (leaf && leaf->kind == EXPR_UNARY && leaf->as.unary_expr.op == TOKEN_MINUS) leaf = leaf->as.unary_expr.right;
+    if (!leaf || leaf->kind != EXPR_FLOAT_LITERAL) return;
     for (Expr *q = x; q; q = (q->kind == EXPR_UNARY && q->as.unary_expr.op == TOKEN_MINUS) ? q->as.unary_expr.right : NULL) {
         if (q->kind != EXPR_UNARY && q->kind != EXPR_FLOAT_LITERAL) return;
         q->type = t;
         if (q->kind == EXPR_FLOAT_LITERAL) return;
     }
 }
+// One of the two is a bool and the other a number: no implicit conversion joins them (spec 7).
+static bool sema_bool_is_one_side(Type *a, Type *b) {
+    while (a && a->kind == TYPE_COMPTIME) a = a->element_type;
+    while (b && b->kind == TYPE_COMPTIME) b = b->element_type;
+    a = resolve_type_alias(a); b = resolve_type_alias(b);
+    bool ab = is_bool_type(a), bb = is_bool_type(b);
+    return (ab && (is_integer_type(b) || is_float_type(b))) || (bb && (is_integer_type(a) || is_float_type(a)));
+}
+// The one float literal of a comparison takes the other side's type (spec 7: `x == 0.1` on an f32
+// asks whether x is the f32 nearest 0.1). Two literals compare in f64.
+static void sema_float_literal_operand(Expr *l, Expr *r) {
+    Expr *a = l, *b = r;
+    while (a && a->kind == EXPR_UNARY && a->as.unary_expr.op == TOKEN_MINUS) a = a->as.unary_expr.right;
+    while (b && b->kind == EXPR_UNARY && b->as.unary_expr.op == TOKEN_MINUS) b = b->as.unary_expr.right;
+    bool al = a && a->kind == EXPR_FLOAT_LITERAL, bl = b && b->kind == EXPR_FLOAT_LITERAL;
+    if (al == bl) return;
+    Type *t = al ? r->type : l->type;
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    t = resolve_type_alias(t);
+    if (is_float_type(t)) sema_float_literal_as(al ? l : r, t);
+}
 static bool is_float_type(Type *t) {
     if (!t || t->kind != TYPE_SIMPLE || !t->base_type) return false;
+    if (t->base_type->length == 5 && memcmp(t->base_type->name, "float", 5) == 0) return true;
     return t->base_type->length == 3 &&
            (memcmp(t->base_type->name, "f32", 3) == 0 ||
             memcmp(t->base_type->name, "f64", 3) == 0);
@@ -687,6 +712,11 @@ static Type *resolve_type_alias(Type *t) {
     extern Symbol *sema_lookup(const char *name);
     for (int guard = 0; guard < 8; guard++) {
         if (!t || t->kind != TYPE_SIMPLE || !t->base_type) return t;
+        if (t->base_type->length == 5 && memcmp(t->base_type->name, "float", 5) == 0) {
+            static Type *f32_ty = NULL;
+            if (!f32_ty) f32_ty = type_simple(sema_arena, id(sema_arena, 3, "f32"));
+            return f32_ty;
+        }
         if ((size_t)t->base_type->length >= 128) return t;
         char buf[128];
         memcpy(buf, t->base_type->name, t->base_type->length);
@@ -984,18 +1014,15 @@ static void reject_incompatible_conversion(Type *from, Type *to, Expr *src_expr,
         // one — so the sequence rule is asked only against a scalar or a nominal type.)
         bool f_scal = is_castable_scalar(f) || is_nominal_aggregate(f);
         bool t_scal = is_castable_scalar(t) || is_nominal_aggregate(t);
-        if ((is_bool_type(f) && is_integer_type(t)) || (is_integer_type(f) && is_bool_type(t))) {
+        if (sema_bool_is_one_side(f, t)) {
             ok = false;
         } else if ((f_seq && (t_seq || t_scal)) || (t_seq && (f_seq || f_scal))) {
             // a sequence flows only into a sequence of the SAME element type: an array decays
             // to a slice, a `u8[:0]` is a `u8[]` (the sentinel is dropped, never gained — see
             // reject_sentinel_fabrication), and an element type never converts.
-            // An array LITERAL (or comprehension) is exempt from the element rule: its
-            // elements are literals typed by default (`[1, 2]` is `i32[2]`) and each one is
-            // checked against the element type where the literal is declared.
-            bool lit = src_expr && (src_expr->kind == EXPR_ARRAY_LITERAL ||
-                                    src_expr->kind == EXPR_ARRAY_COMPREHENSION);
-            ok = f_seq && t_seq && (lit || types_equal_refined(f->element_type, t->element_type));
+            // An array literal and a comprehension have the destination's element type by now: each
+            // element was converted to it (check_conversion).
+            ok = f_seq && t_seq && types_equal_refined(f->element_type, t->element_type);
         } else {
             if (!is_nominal_aggregate(f) && !is_nominal_aggregate(t)) return;
             ok = types_compatible(f, t);   // same struct/enum name (mode-agnostic) is fine
@@ -1728,6 +1755,26 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
             exit(1);
         }
     }
+    // ★ A COMPREHENSION'S BODY IS EVERY ELEMENT (hole 45): it converts to the destination's element
+    // type as a written element does. It was exempt from the element rule and checked nowhere, so an
+    // address went into a u64, a bool or a float into a u8, and an f64 into an f32 cell unrounded.
+    if (src_expr && src_expr->kind == EXPR_ARRAY_COMPREHENSION && to) {
+        Type *tt = to;
+        while (tt && tt->kind == TYPE_COMPTIME) tt = tt->element_type;
+        tt = tt ? resolve_type_alias(tt) : NULL;
+        Expr *body = src_expr->as.array_comprehension_expr.body;
+        if (tt && (tt->kind == TYPE_ARRAY || tt->kind == TYPE_SLICE) && tt->element_type && body && body->type) {
+            check_conversion(body->type, tt->element_type,
+                             sema_ranges ? sema_eval_range(body, sema_ranges) : range_unknown(),
+                             body, body->line, body->col, "array element", label);
+            if (src_expr->type && src_expr->type->kind == TYPE_ARRAY) {
+                Type *nt = arena_push_aligned(sema_arena, Type);
+                *nt = *src_expr->type;
+                nt->element_type = tt->element_type;
+                src_expr->type = from = nt;
+            }
+        }
+    }
     // ★ AN ARRAY LITERAL TAKES THE DESTINATION'S ELEMENT TYPE. `[1, 2, 3, 4]` types as i32[4]
     // (its elements are literals), and outside a declaration nothing retyped it: lowering then
     // materialised an int32_t[4], and a `u8[4]` parameter, a `u8[]` slice or a struct's `u8[4]`
@@ -1739,6 +1786,9 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
         Type *tt = to;
         while (tt && tt->kind == TYPE_COMPTIME) tt = tt->element_type;
         tt = tt ? resolve_type_alias(tt) : NULL;
+        if (tt && tt->kind == TYPE_VECTOR && tt->element_type && is_float_type(tt->element_type))
+            for (ExprList *el = src_expr->as.array_literal_expr.elements; el; el = el->next)
+                sema_float_literal_as(el->expr, tt->element_type);      // a literal lane has the lane type
         if (tt && (tt->kind == TYPE_ARRAY || tt->kind == TYPE_SLICE) && tt->element_type) {
             int n = 0;
             for (ExprList *el = src_expr->as.array_literal_expr.elements; el; el = el->next, n++) {
@@ -1822,6 +1872,10 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
     // `value_fits` and only discharge the disequality residual (`!= k`, not an
     // interval). Behavior-preserving: a false verdict (non-integer, unknown/unfitting
     // range) falls through to the full checks below.
+    if (sema_bool_is_one_side(from, to)) {
+        reject_incompatible_conversion(from, to, src_expr, line, col, ctx, label);
+        return;
+    }
     if (value_fits(from, r, to)) return;
 
     reject_float_int_mismatch(from, to, line, col, ctx, label);
@@ -1835,8 +1889,13 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
         fu = resolve_type_alias(fu); tu = resolve_type_alias(tu);
         Expr *lit = src_expr;
         while (lit && lit->kind == EXPR_UNARY && lit->as.unary_expr.op == TOKEN_MINUS) lit = lit->as.unary_expr.right;
-        if (fu && tu && is_float_type(fu) && is_float_type(tu) && memcmp(fu->base_type->name, "f64", 3) == 0 &&
-            memcmp(tu->base_type->name, "f32", 3) == 0 && !(lit && lit->kind == EXPR_FLOAT_LITERAL)) {
+        bool narrows = fu && tu && is_float_type(fu) && is_float_type(tu) &&
+                       memcmp(fu->base_type->name, "f64", 3) == 0 && memcmp(tu->base_type->name, "f32", 3) == 0;
+        // ★ THE LITERAL IS RETYPED, NOT ONLY LET THROUGH (hole 43). It stayed an f64 constant, stored
+        // into the f32 cell with no conversion: C rounded 3.99999999 to 4 and every reader of the IR
+        // believed 3.99999999, so an index was proved from a value the program never has.
+        if (narrows && lit && lit->kind == EXPR_FLOAT_LITERAL) sema_float_literal_as(src_expr, tu);
+        else if (narrows) {
             fprintf(stderr, "[E012] Error Ln %li, Col %li: implicit conversion from 'f64' to 'f32' in %s '%s' "
                     "rounds the value: write `as f32`.\n", (long)line, (long)col,
                     ctx ? ctx : "this conversion", label ? label : "");
@@ -1965,8 +2024,8 @@ static void check_comparison_operands(Type *lt, Type *rt, Expr *le, Expr *re,
     bool bad = false;
     if ((is_float_type(l) && is_integer_type(r)) || (is_integer_type(l) && is_float_type(r))) {
         bad = true;                                          // float vs int
-    } else if ((is_bool_type(l) && is_integer_type(r)) || (is_integer_type(l) && is_bool_type(r))) {
-        bad = true;                                          // bool vs int: `flag == 1`
+    } else if (sema_bool_is_one_side(l, r)) {
+        bad = true;                                          // bool vs a number: `flag == 1`
     } else if (l_ptr || r_ptr) {
         if (l_ptr && r_ptr) {
             if (types_equal_exact(l->element_type, r->element_type)) return;  // same pointee
@@ -3570,23 +3629,7 @@ void sema_infer_expr(Expr *e) {
             if (f->decl && f->decl->kind == DECL_VARIABLE && a->expr) {
                 Type *field_ty = f->decl->as.variable_decl.type;
                 Type *arg_ty = a->expr->type;
-                // Integer literals are polymorphic across integer types:
-                // skip the widen check when the arg is a literal assigned to
-                // an integer field (the literal value is trusted to fit).
-                bool literal_to_int =
-                    a->expr->kind == EXPR_LITERAL &&
-                    field_ty && is_integer_type(field_ty);
-                if (literal_to_int) {
-                    // P2/S3: a literal assigned to an integer field must fit the
-                    // field's type. Previously skipped entirely — a real overflow
-                    // gap (e.g. S(300) with a u8 field compiled silently).
-                    Id *fn2 = f->decl->as.variable_decl.name;
-                    char lbuf[160];
-                    int ln2 = fn2 ? (int)fn2->length : 0;
-                    if (ln2 > 159) ln2 = 159;
-                    if (ln2) memcpy(lbuf, fn2->name, ln2);
-                    lbuf[ln2] = '\0';
-                } else if (field_ty && arg_ty && sema_walk_phase) {
+                if (field_ty && arg_ty && sema_walk_phase) {
                     // THE BOUNDARY RELATION every other boundary uses (check_conversion). A
                     // private `types_compatible` test here refused `Lexer(text, 0)` for a
                     // `u8[:0]` text and a `u8[]` field — a conversion every argument, declaration
@@ -3829,6 +3872,8 @@ void sema_infer_expr(Expr *e) {
             Type *vt = (ltv && ltv->kind == TYPE_VECTOR) ? ltv
                      : (rtv && rtv->kind == TYPE_VECTOR) ? rtv : NULL;
             if (vt) {
+                if (vt->element_type && is_float_type(vt->element_type))     // `v * 2.0`, `v < 2.5`
+                    sema_float_literal_as(vt == ltv ? e->as.binary_expr.right : e->as.binary_expr.left, vt->element_type);
                 // A comparison of FLOAT lanes is a mask of INTEGER lanes of the same width
                 // (an f32x4 comparison is an i32x4, all ones where it held): a float with every
                 // bit set is a NaN, not a mask. Typed as the float vector, the mask's slot was
@@ -3954,6 +3999,7 @@ void sema_infer_expr(Expr *e) {
         if (is_cmp) {
             sema_exact_operand(e->as.binary_expr.left);      // Phase 7: the operands are exact
             sema_exact_operand(e->as.binary_expr.right);
+            sema_float_literal_operand(e->as.binary_expr.left, e->as.binary_expr.right);
             check_comparison_operands(e->as.binary_expr.left->type,
                 e->as.binary_expr.right->type, e->as.binary_expr.left,
                 e->as.binary_expr.right, token_kind_to_str(bop), e->line, e->col);

@@ -460,7 +460,9 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
     switch (i->op) {
         case IR_CONST:
             if (i->result->type && i->result->type->kind==IRT_FLOAT)
-                 fprintf(o, "  v%d = %.17g;\n", i->result->id, i->aux.fimm);
+                 if (i->aux.fimm > 1.7976931348623157e308 || i->aux.fimm < -1.7976931348623157e308)
+                     fprintf(o, "  v%d = %s__builtin_inf();\n", i->result->id, i->aux.fimm < 0 ? "-" : "");
+                 else fprintf(o, "  v%d = %.17g;\n", i->result->id, i->aux.fimm);
             // INT64_MIN has no C literal: `-9223372036854775808` negates an UNSIGNED constant
             // (gcc: "integer constant is so large that it is unsigned"), and reaches an int64_t
             // only through an implementation-defined conversion (I.119: the bit pattern of

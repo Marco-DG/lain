@@ -2438,27 +2438,6 @@ static void walk_stmt(Stmt *s) {
                             exit(1);
                         }
                     }
-                    // P2/S3: an array literal's literal elements must fit the target
-                    // array's element type (was a gap: u8[3] = [1,2,300] compiled).
-                    if (s->as.var_stmt.type->kind == TYPE_ARRAY
-                        && s->as.var_stmt.type->element_type
-                        && is_integer_type(s->as.var_stmt.type->element_type)
-                        && s->as.var_stmt.expr->kind == EXPR_ARRAY_LITERAL) {
-                        Type *et = s->as.var_stmt.type->element_type;
-                        for (ExprList *el = s->as.var_stmt.expr->as.array_literal_expr.elements;
-                             el; el = el->next) {
-                            if (el->expr) {
-                                // Literal → exact point range; otherwise the VRA range
-                                // (unknown → check skips, conservative).
-                                Range er = (el->expr->kind == EXPR_LITERAL)
-                                    ? (Range){ el->expr->as.literal_expr.value,
-                                               el->expr->as.literal_expr.value, true }
-                                    : sema_eval_range(el->expr, sema_ranges);
-                                check_conversion(el->expr->type, et, er, el->expr,
-                                    el->expr->line, el->expr->col, "array element", vname_buf);
-                            }
-                        }
-                    }
                 }
                 // S2 (VRA L1 auto-sizing): intersect source range with the
                 // declared type's range. If the source range is unknown or
