@@ -1864,7 +1864,8 @@ carry is a **contract**, written after the effect row:
 A contract is a `bool` over the parameters, their fields and `.len`, with exact `+`, `-` and `*`
 (they never narrow, so they never overflow). It may convert between integer types and name `@sizeof` and
 `@alignof`, but it calls no function (`[E141]`). `x as T` stands for `x` itself, which must be
-proved to fit `T` where the contract is written (`[E086]`); `as%` wraps and `as|` clamps. A
+proved to fit `T` where the contract is written (`[E086]`); `as%` wraps and `as|` clamps, but not
+to a refined type (`[E141]`): compare the value with the type's bounds instead. A
 contract costs nothing at run time: the emitted C is the program's without its contracts, byte for
 byte. A loop's `invariant`, an `assert` and an `assume` (§6.8) are written in the same language,
 over every name in scope. `requires`, `ensures` and `old` are not
@@ -2968,6 +2969,86 @@ var n = 'A' as int        // char to int: 65
   its `else` arm for a NaN or a value out of range, and `as%` does not take a float ([E012]).
 - Pointer casts (`*int as *void`) require an `unsafe` block.
 - Non-numeric casts (e.g., struct to int) are not allowed.
+- Into a refined type, the tiers keep its range. `as` owes that the value satisfies the
+  refinement ([E086]), and `as|` clamps to the refinement's ends:
+
+```lain
+// VERIFY: exit 0
+type Small = u8 <= 3
+type Digit = i32 >= 1 and <= 9
+
+func small(x u8) Small { return x as| Small }
+func digit(x i32) Digit { return x as| Digit }
+
+func main() i32 {
+    if small(6) != 3 { return 1 }      // clamped to the refinement's top
+    if digit(-5) != 1 { return 2 }     // and to its bottom
+    if digit(7) != 7 { return 3 }      // a value inside is kept
+    return 0
+}
+```
+
+`as%` wraps modulo a width, which a refinement does not follow, so into a refined type it is refused
+and the compiler says how to write it:
+
+```lain
+type Small = u8 <= 3
+
+func get(x u8) Small {
+    return x as% Small          // ERROR [E012]
+}
+```
+
+```
+[E012] Error Ln 4, Col 12: `as%` wraps to a width, and 'Small' is a refined type: wrap into the base type, then convert: `(x as% u8) as Small`, which owes the fit.
+```
+
+```lain
+// VERIFY: exit 0
+type Small = u8 <= 3
+
+func get(x u16) Small {
+    b = x as% u8                // wraps at u8: 258 gives 2
+    if b <= 3 { return b as Small }
+    return 0
+}
+
+func main() i32 {
+    if get(258) != 2 { return 1 }
+    return 0
+}
+```
+
+A refinement that excludes a value inside its range has no single nearest end for that value, so
+`as|` into it is refused:
+
+```lain
+type NonZero = i32 != 0
+
+func get(x i32) NonZero {
+    return x as| NonZero        // ERROR [E012]
+}
+```
+
+```
+[E012] Error Ln 4, Col 12: `as|` clamps to the ends of a range, and 'NonZero' excludes 0 inside it: write `as` (proven to fit) or `as?` with `else`.
+```
+
+A contract has no branches to clamp with, so it cannot clamp to a refined type either (§5.7):
+
+```lain
+type Digit = i32 >= 1 and <= 9
+
+func f(x i32, y i32) i32
+    requires x as| Digit == y   // ERROR [E141]
+{
+    return y
+}
+```
+
+```
+[E141] Error Ln 4, Col 14: a contract cannot clamp to a refined type: compare the value with its bounds instead
+```
 
 ### 7.7 Operator Precedence
 

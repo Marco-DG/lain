@@ -416,7 +416,9 @@ obligation, because a contract is never narrowed into a type.  Division truncate
 as \lain{/} does elsewhere.  A conversion
 \lain{x as T} denotes \lain{x} itself, and that \lain{x} fits \lain{T} is owed where the contract
 is written~(\diagcode{E086}), under the guards to its left, as for an index below; \lain{as\%}
-wraps and \lain{as|} clamps, as they do at run time.  A conversion to or from a floating type is
+wraps and \lain{as|} clamps, as they do at run time, but a clamp to a refined type is ill-formed in
+a contract~(\diagcode{E141}): the contract compares the value with the refinement's bounds
+instead.  A conversion to or from a floating type is
 ill-formed in a contract~(\diagcode{E141}).  An element of a module constant array at a constant
 index denotes that element.
 

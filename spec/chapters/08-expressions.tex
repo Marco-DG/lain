@@ -361,6 +361,33 @@ saturating & \lain{as|} & clamp to the minimum or maximum of \lain{T} \\
 \end{longtable}
 
 \pnum
+Into a refined type (\S\,\ref{sec:types.alias-refinement}), the minimum and maximum are the ends
+of the refinement's range: with \lain{type Small = u8 <= 3}, \lain{x as| Small} is 3 for an
+\lain{x} of 6, and \lain{x as Small} owes that \lain{x} satisfies the
+refinement~(\diagcode{E086}).
+
+\begin{constraint}
+  A cast \lain{x as| T} is \illformed{}~(\diagcode{E012}) where the refinement of \lain{T}
+  excludes a value between its ends, as \lain{type NonZero = i32 != 0} excludes 0: for the
+  excluded value there is no single nearest one.
+\end{constraint}
+
+\begin{constraint}
+  A cast \lain{x as\% T} into a refined type that excludes a value of its base type is
+  \illformed{}~(\diagcode{E012}): \lain{as\%} wraps modulo the base type's width, which the
+  refinement does not follow.  The wrap is written into the base type and converted after it,
+  \lain{(x as\% u8) as Small}, where the \lain{as} owes the fit~(\diagcode{E086}).
+\end{constraint}
+
+\begin{laincode}
+type Small = u8 <= 3
+
+func get(x u8) Small {
+    return x as% Small          // ERROR [E012]: wrap into u8, then convert with `as`
+}
+\end{laincode}
+
+\pnum
 The following casts are permitted:
 
 \begin{longtable}{@{}lll@{}}
