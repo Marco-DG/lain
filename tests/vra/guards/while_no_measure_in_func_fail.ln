@@ -18,6 +18,6 @@ func bad_loop(n i32) i32 {
 }
 
 func main() i32 {
-    var _ = bad_loop(5)
+    _ = bad_loop(5)
     return 0
 }

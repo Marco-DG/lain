@@ -1,0 +1,28 @@
+// `_` binds nothing: any number of times in one scope, in an inner one, with a type, as a parameter
+// (a generic's and an extern's too), as a loop's name and in a pattern. Each value is computed. Exits 20.
+extern func libc_abs(_ i32) i32
+type O { S { v i32, w i32 }, N }
+func step(var n i32) i32 {
+    n = n +% 1
+    return n
+}
+func four(_ i32, _ u8) i32 { return 4 }
+func five(T type, _ T, _ T) i32 { return 5 }
+func main() i32 {
+    var n i32 = 0
+    _ = step(var n)
+    _ = step(var n)
+    _ i32 = step(var n)
+    _ = step(var n)
+    if n == 4 { _ = step(var n) }
+    for _ in 0..2 {
+        for _ in 0..2 { n = n +% 1 }
+    }
+    o = O.S(1, 2)
+    case o {
+        S(_, _): n = n +% four(1, 2)
+        N: n = 0
+    }
+    k = case o { S(_, w): w, N: 0 }
+    return n +% five(i32, 1, 2) +% k
+}

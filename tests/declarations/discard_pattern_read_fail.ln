@@ -1,0 +1,10 @@
+// EXPECT: [E106]
+// EXPECT-TEXT: `_` is not a name: it discards a value
+type O { S { v i32, w i32 }, N }
+func main() i32 {
+    o = O.S(1, 2)
+    case o {
+        S(_, w): return _ +% w
+        N: return 0
+    }
+}

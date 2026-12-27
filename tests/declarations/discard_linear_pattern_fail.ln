@@ -1,0 +1,10 @@
+// EXPECT: [E003]
+type R { mov h i32 }
+type O { S { mov r R, w i32 }, N }
+func f(mov o O) i32 {
+    case o {
+        S(_, _): return 3
+        N: return 0
+    }
+}
+func main() i32 { return 0 }

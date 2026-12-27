@@ -930,8 +930,27 @@ func sum(a u8[]) u32 {
 [W001] Warning Ln 4, Col 9: 'totl' is never read: did you mean to change 'total'?
 ```
 
-The program compiles, and `sum` returns 0. A name that begins with `_` is not reported, so a value
-computed only for its effect can be named: `_first = getchar()` reads a character and drops it.
+The program compiles, and `sum` returns 0. A name that begins with `_` is not reported.
+
+`_` alone is not a name. `_ = e` computes `e` and binds nothing, as often as needed in one scope:
+
+```lain
+func step(var n i32) i32 {
+    n = n +% 1
+    return n
+}
+
+func main() i32 {
+    var n = 0
+    _ = step(var n)
+    _ = step(var n)
+    return n                 // 2
+}
+```
+
+A parameter, a loop variable or a payload in a `case` pattern may be `_` too. Reading `_` is an error
+(`[E106]`), and `var _ = e` is refused (`[E100]`). Discarding is not releasing: `_ = mov r` with `r`
+linear is still `[E003]`.
 
 ### 3.6 Lexical Block Scoping
 

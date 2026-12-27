@@ -1327,7 +1327,7 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
                 if (is_mut) ptype = type_mut(arena, ptype);
                 if (is_move) ptype = type_prefix_move(arena, ptype);
 
-                pdecl = decl_variable(arena, pname, ptype);
+                pdecl = decl_variable(arena, id_bound(arena, pname), ptype);
                 pdecl->line = param_line;
                 pdecl->col = param_col;
                 pdecl->as.variable_decl.is_parameter = true;
@@ -1628,7 +1628,7 @@ Decl *parse_extern_func_decl_impl(Arena *arena, Parser *parser) {
             // parameter type
             Type *ptype = parse_moded_type(arena, parser);
 
-            Decl *pdecl = decl_variable(arena, pname, ptype);
+            Decl *pdecl = decl_variable(arena, id_bound(arena, pname), ptype);
             pdecl->line = param_line;
             pdecl->col = param_col;
             pdecl->as.variable_decl.is_parameter = true;

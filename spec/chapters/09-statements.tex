@@ -91,6 +91,15 @@ func main() i32 {
   warning does not change whether a program is accepted (\S\,\ref{sec:conformance.impl}).
 \end{note}
 
+\begin{constraint}
+  \lain{\_} is not a name.  Where a name is bound --- an immutable declaration, a parameter, a
+  \lain{for} loop's variable, a payload of a variant pattern --- \lain{\_} binds nothing, and may be
+  written any number of times in one scope.  In \lain{\_ = e}, \lain{e} is evaluated and its value
+  discarded.  Reading \lain{\_} is \illformed{}~(\diagcode{E106}), and so is \lain{var \_ = e}
+  (\diagcode{E100}).  Discarding a linear value does not consume it: it is
+  \illformed{}~(\diagcode{E003}), as for any linear value left unconsumed.
+\end{constraint}
+
 \section{Mutable variable declaration}
 \label{sec:stmt.var}
 \index{variable declaration}

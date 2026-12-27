@@ -188,7 +188,7 @@ static Expr *parse_unary_expr_inner(Arena* arena, Parser* parser)
         if (nm.kind == TOKEN_IDENTIFIER && kw.kind == TOKEN_KEYWORD_IN) {
             isize fl = parser->line, fc = parser->column;
             parser_advance();                                   // forall
-            Id *var = id(arena, parser->token.length, parser->token.start);
+            Id *var = id_bound(arena, id(arena, parser->token.length, parser->token.start));
             parser_advance();                                   // the name
             parser_advance();                                   // in
             Expr *lo = parse_expr(arena, parser);

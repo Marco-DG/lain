@@ -3,6 +3,6 @@
 // (was a gap: u8[3] = [1, 2, 300] compiled silently).
 func main() i32 {
     var a u8[3] = [1, 2, 300]
-    var _ = a[0]
+    _ = a[0]
     return 0
 }

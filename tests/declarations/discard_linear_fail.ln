@@ -1,0 +1,8 @@
+// EXPECT: [E003]
+// Discarding is not disposing: the value is still owed.
+type R { mov h i32 }
+func main() i32 {
+    r = R(1)
+    _ = mov r
+    return 0
+}

@@ -805,6 +805,34 @@ Id *id(Arena *arena, isize length, const char* name) {
     return id;
 }
 
+// ★ `_` DISCARDS (ds1). It is no name: `_ = e` evaluates e and binds nothing, any number of times in a
+// scope, and in a parameter list. It was an ordinary immutable binding, so a second `_ = e` was E009, a
+// second `_` parameter E013, and `return _` read it. Where a name is BOUND each `_` becomes a name of
+// its own that no program can write, so every rule about a local holds of it (a linear value in it is
+// not consumed: E003) and none can meet another's. Any `_` left in an expression is a read, refused in
+// sema_resolve_expr. The `_` first keeps it out of W001 (unused.h).
+static bool id_is_discard(const Id *n) { return n && n->length == 1 && n->name[0] == '_'; }
+static Id *id_bound(Arena *arena, Id *n) {
+    static int k = 0;
+    if (!id_is_discard(n)) return n;
+    char *b = arena_push_many_aligned(arena, char, 16);
+    int l = snprintf(b, 16, "_$%d", ++k);
+    return id(arena, l, b);
+}
+// The payloads a variant pattern binds: `S(_, x)`, nested ones included.
+static ExprList *patterns_bound(Arena *arena, ExprList *ps) {
+    for (ExprList *p = ps; p; p = p->next)
+        if (p->expr && p->expr->kind == EXPR_CALL)
+            for (ExprList *a = p->expr->as.call_expr.args; a; a = a->next) {
+                if (a->expr && a->expr->kind == EXPR_IDENTIFIER) a->expr->as.identifier_expr.id = id_bound(arena, a->expr->as.identifier_expr.id);
+                else if (a->expr && a->expr->kind == EXPR_CALL) {
+                    ExprList one = { a->expr, NULL };
+                    patterns_bound(arena, &one);
+                }
+            }
+    return ps;
+}
+
 /*──────────────────────────────────────────────────────────────────╗
 │ TYPE CONSTRUCTORS                                               │
 ╚──────────────────────────────────────────────────────────────────*/
@@ -1268,8 +1296,8 @@ Stmt *stmt_for(Arena *arena, Id *index_name, Id *value_name, Expr *iterable, Stm
 {
     Stmt *s = arena_push(arena, Stmt);
     s->kind = STMT_FOR;
-    s->as.for_stmt.index_name = index_name;
-    s->as.for_stmt.value_name = value_name;
+    s->as.for_stmt.index_name = id_bound(arena, index_name);
+    s->as.for_stmt.value_name = id_bound(arena, value_name);
     s->as.for_stmt.iterable   = iterable;
     s->as.for_stmt.body       = body;
     s->as.for_stmt.invariants = NULL;
@@ -1301,7 +1329,7 @@ Stmt *stmt_break(Arena *arena) {
 
 StmtMatchCase *stmt_match_case(Arena *arena, ExprList *patterns, StmtList *body) {
     StmtMatchCase *node = arena_push_aligned(arena, StmtMatchCase);
-    node->patterns = patterns; // NULL means `else`
+    node->patterns = patterns_bound(arena, patterns); // NULL means `else`
     node->body    = body;
     node->next    = NULL;
     return node;
@@ -1559,7 +1587,7 @@ Expr *expr_cast(Arena *arena, Expr *expr, Type *target_type) {
 
 ExprMatchCase *expr_match_case(Arena *arena, ExprList *patterns, Expr *body) {
     ExprMatchCase *node = arena_push_aligned(arena, ExprMatchCase);
-    node->patterns = patterns;
+    node->patterns = patterns_bound(arena, patterns);
     node->body = body;
     node->next = NULL;
     return node;

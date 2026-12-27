@@ -1,0 +1,4 @@
+// EXPECT: [E003]
+type R { mov h i32 }
+func f(mov _ R) i32 { return 1 }
+func main() i32 { return f(R(1)) }

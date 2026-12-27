@@ -12,6 +12,6 @@ func double(d NonZeroI32) i32 {
 
 func main() i32 {
     var d NonZeroI32 = 5
-    var _ = double(d)
+    _ = double(d)
     return 0
 }

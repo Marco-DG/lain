@@ -1,0 +1,6 @@
+// EXPECT: [E106]
+// EXPECT-TEXT: `_` is not a name: it discards a value
+func main() i32 {
+    _ = 3
+    return _
+}

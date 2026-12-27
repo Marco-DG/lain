@@ -1722,6 +1722,12 @@ void sema_resolve_expr(Expr *e) {
     return;
   switch (e->kind) {
   case EXPR_IDENTIFIER: {
+    if (id_is_discard(e->as.identifier_expr.id) && !sema_resolving_pattern) {   // ds1; a `_:` arm has its own message
+      fprintf(stderr, "[E106] Error Ln %li, Col %li: `_` is not a name: it discards a value, so there is nothing "
+              "to read. Give the value a name to use it.\n", (long)e->line, (long)e->col);
+      diagnostic_show_line(e->line, e->col);
+      exit(1);
+    }
     // 1) get the raw text from the AST node
     char raw[256];
     int L = e->as.identifier_expr.id->length;

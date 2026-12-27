@@ -300,6 +300,12 @@ out=
 rc=0
 out=MASK=3 FLAGS[2]=3
 ty=Slice_u8 scalar
+### tests/declarations/discard_positions_pass.ln
+rc=20
+out=
+at=const 4
+at=nonnull 2
+ty=O struct
 ### tests/declarations/extern_declared_twice_pass.ln
 rc=0
 out=ok

@@ -2,7 +2,7 @@
 // P2/S3: a literal argument overflowing the parameter type must be rejected
 // (was a gap: call-arg boundary skipped the range check for literals).
 func take(x u8) {
-    var _ = x
+    _ = x
 }
 func main() i32 {
     take(300)

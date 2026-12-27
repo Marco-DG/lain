@@ -1,0 +1,6 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: a discard binds nothing; write `_ = e`
+func main() i32 {
+    var _ = 3
+    return 0
+}

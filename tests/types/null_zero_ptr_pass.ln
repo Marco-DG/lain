@@ -2,6 +2,6 @@
 // pointer-safety boundary check must not defeat null-pointer initialization.
 func main() i32 {
     var p *i32 = 0
-    var _ = p
+    _ = p
     return 0
 }

@@ -68,7 +68,7 @@ Stmt *parse_decl_stmt(Arena *arena, Parser *parser) {
                      "Use `var name T` for an uninitialized mutable variable.");
     }
 
-    return stmt_var(arena, var_name, type_annotation, assigned_expr);
+    return stmt_var(arena, id_bound(arena, var_name), type_annotation, assigned_expr);
 }
 
 // ★ `name *T = expr` IS A DECLARATION (I.189). An immutable declaration is recognised AFTER its
@@ -273,7 +273,7 @@ Stmt *parse_stmt(Arena* arena, Parser* parser)
         }
         parser_advance();
         Expr *init = parse_expr(arena, parser);
-        result = stmt_var(arena, name, type_annotation, init);
+        result = stmt_var(arena, id_bound(arena, name), type_annotation, init);
     } else {
 
     // Check for assignment operator
@@ -302,6 +302,8 @@ Stmt *parse_stmt(Arena* arena, Parser* parser)
         parser_advance(); // consume operator
         Expr *rhs = parse_expr(arena, parser);
 
+        if (op == TOKEN_EQUAL && lhs->kind == EXPR_IDENTIFIER)         // `_ = e` (ds1)
+            lhs->as.identifier_expr.id = id_bound(arena, lhs->as.identifier_expr.id);
         // desugar compound-assign
         if (op != TOKEN_EQUAL) {
             TokenKind binop;
@@ -426,6 +428,7 @@ Stmt *parse_var_stmt(Arena* arena, Parser* parser)
 {
     parser_expect(TOKEN_IDENTIFIER, "Expected variable name after 'var'");
     Id* var_name = id(arena, parser->token.length, parser->token.start);
+    if (id_is_discard(var_name)) parser_error("a discard binds nothing; write `_ = e`");
     parser_advance();
 
     // optional type annotation

@@ -145,7 +145,8 @@ static void un_pop(int mark) {
             if (near && e->kind == UN_LOCAL) { r.near = near->name; r.near_len = near->len; }
             un_note(r);
         }
-        if (!w1 && e->is_var && e->has_init && !e->ref && !e->changed && (e->kind == UN_LOCAL || un_all) &&
+        bool discard = e->len >= 2 && e->name[0] == '_' && e->name[1] == '$';      // a `var _ T` parameter (ds1)
+        if (!w1 && !discard && e->is_var && e->has_init && !e->ref && !e->changed && (e->kind == UN_LOCAL || un_all) &&
             un_once(2, e->line, e->col)) {
             UnReport r = {0};
             r.code = 2; r.line = e->line; r.col = e->col; r.name = e->name; r.len = e->len;

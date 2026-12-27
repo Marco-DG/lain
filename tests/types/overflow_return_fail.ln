@@ -8,6 +8,6 @@ func widen(x u8) u8 {
 }
 
 func main() i32 {
-    var _ = widen(255)
+    _ = widen(255)
     return 0
 }

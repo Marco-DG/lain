@@ -6,6 +6,6 @@ func small_add(x i32 >= 0 and <= 100, y i32 >= 0 and <= 100) u8 {
 }
 
 func main() i32 {
-    var _ = small_add(50, 30)
+    _ = small_add(50, 30)
     return 0
 }

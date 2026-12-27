@@ -8,6 +8,6 @@ func add(a SmallA, b SmallB) i32 {
 }
 
 func main() i32 {
-    var _ = add(80, 10)
+    _ = add(80, 10)
     return 0
 }

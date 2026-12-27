@@ -10,6 +10,6 @@ func quad(n i32) i32 {
 }
 
 func main() i32 {
-    var _ = quad(3)
+    _ = quad(3)
     return 0
 }

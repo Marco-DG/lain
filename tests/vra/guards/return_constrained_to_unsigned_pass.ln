@@ -11,6 +11,6 @@ func diff(a NonNeg, b NonNeg) u32 {
 }
 
 func main() i32 {
-    var _ = diff(10, 3)
+    _ = diff(10, 3)
     return 0
 }
