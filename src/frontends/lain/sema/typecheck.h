@@ -906,19 +906,6 @@ static void sema_check_case_scrutinee(Expr *val, isize line, isize col) {
     diagnostic_show_line(line, col);
     exit(1);
 }
-// spec 15: the arms of a `case` EXPRESSION have compatible types; spec 7: no implicit conversion
-// between `bool` and an integer, or an integer and a float. Nothing compared the arms: the
-// result took the FIRST arm's type, so `1: 5  else: true` was an i32 whose `true` arm became 1.
-// Aggregates, strings and unions are checked where the value is used; an arm with no type of its
-// own (a `panic`) has nothing to compare.
-static bool sema_arm_types_agree(Type *a, Type *b) {
-    a = resolve_type_alias(a); b = resolve_type_alias(b);
-    if (!a || !b) return true;
-    if (is_bool_type(a) || is_bool_type(b))       return is_bool_type(a) && is_bool_type(b);
-    if (is_integer_type(a) || is_integer_type(b)) return is_integer_type(a) && is_integer_type(b);
-    if (is_float_type(a) || is_float_type(b))     return is_float_type(a) && is_float_type(b);
-    return true;
-}
 static void sema_check_case_pattern_kinds(Expr *val, ExprList *patterns) {
     bool str = val && sema_is_u8_string(val->type);
     for (ExprList *p = patterns; p; p = p->next) {
@@ -2523,15 +2510,13 @@ static bool sema_body_writes_id(StmtList *body, Id *pn) {
 // result type (the payload T, or a checked op's value type). A `panic` arm
 // aborts and an `else return` arm targets the enclosing return type, so both are
 // exempt — they're validated elsewhere.
+static void sema_join(Type **joined, Expr *x, const char *ctx, const char *label);   // below
 static void check_else_arm(Expr *e, Type *result_ty) {
     if (!sema_walk_phase) return;
     if (e->as.else_expr.is_panic || e->as.else_expr.arm_is_return) return;
     Expr *arm = e->as.else_expr.arm;
     if (!arm || !arm->type || !result_ty) return;
-    Range r = (arm->kind == EXPR_LITERAL)
-              ? (Range){ arm->as.literal_expr.value, arm->as.literal_expr.value, true }
-              : (sema_ranges ? sema_eval_range(arm, sema_ranges) : range_unknown());
-    check_conversion(arm->type, result_ty, r, arm, arm->line, arm->col, "else fallback value", "else");
+    sema_join(&result_ty, arm, "else fallback value", "else");
 }
 
 // ── Recursion-measure INFERENCE ─────────────────────────────────────────────
@@ -2815,6 +2800,74 @@ static void tc_dotted_path(Expr *e, char *buf, size_t cap) {
     }
     tmp[n] = '\0';
     if (n < cap) memcpy(buf, tmp, n + 1);
+}
+
+// An expression that never yields: a `panic(...)`, or a call of a [noreturn] function. It has no
+// value to compare with another branch's (its type is a placeholder).
+static bool sema_never_yields(Expr *x) {
+    if (!x || x->kind != EXPR_CALL || !x->as.call_expr.callee) return false;
+    Expr *cal = x->as.call_expr.callee;
+    if (cal->decl) return (cal->decl->kind == DECL_FUNCTION || cal->decl->kind == DECL_EXTERN_FUNCTION) &&
+                          cal->decl->as.function_decl.is_noreturn;
+    Id *n = cal->kind == EXPR_IDENTIFIER ? cal->as.identifier_expr.id : NULL;
+    return n && n->length == 5 && memcmp(n->name, "panic", 5) == 0;
+}
+// ★ WHERE BRANCHES MEET THERE IS ONE RELATION, THE INITIALISER'S (ca1, hole 40). The value of a
+// `case` expression has its first arm's type, and an array literal its first element's. The arms
+// were compared by a function of their own, which knew bool, integer and float and answered "they
+// agree" for every other pair: `case c { true: b  false: a }` with `b u8[8]` and `a u8[2]` was a
+// u8[8] and s[7] read past a; two enums, two structs, two pointees and two functions (an `effects
+// io` one called from a function with no row) met the same way. `*joined` is the type so far, and
+// each later branch converts to it as an initialiser written with that type would.
+//
+// A branch that must be released meets only one that must be too: joined with a borrow, either the
+// borrow was released or the owned one never was. (`0` is no pointer at all, and meets both.)
+static bool sema_type_is_linear(Type *t);   // ownership_spelling.h
+static void sema_join(Type **joined, Expr *x, const char *ctx, const char *label) {
+    if (!x || !x->type || sema_never_yields(x)) return;
+    if (!*joined) {
+        // a literal's own value is not the type of the whole
+        Type *t = x->type;
+        if (t->refine.known) {
+            t = arena_push_aligned(sema_arena, Type);
+            *t = *x->type; t->refine.known = false;
+        }
+        *joined = t;
+        return;
+    }
+    Type *j = *joined, *t = x->type;
+    while (j && j->kind == TYPE_COMPTIME) j = j->element_type;
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    j = resolve_type_alias(j); t = resolve_type_alias(t);
+    // `"abcd"` and `"a"` are both `u8[:0]`; a literal's own length is not the type of the whole
+    if (j && t && j->kind == TYPE_SLICE && t->kind == TYPE_SLICE && j->has_sentinel && j->array_len > 0 &&
+        j->array_len != t->array_len) {
+        Type *g = arena_push_aligned(sema_arena, Type);
+        *g = *j; g->array_len = 0;
+        *joined = j = g;
+    }
+    if (!sema_walk_phase && current_function_decl) return;     // the ranges are built in the walk
+    Range r = (x->kind == EXPR_LITERAL)
+              ? (Range){ x->as.literal_expr.value, x->as.literal_expr.value, true }
+              : (sema_ranges ? sema_eval_range(x, sema_ranges) : range_unknown());
+    check_conversion(x->type, *joined, r, x, x->line, x->col, ctx, label);
+    if (j && t && t->kind == TYPE_POINTER && j->kind == TYPE_POINTER &&
+        sema_type_is_linear(t) != sema_type_is_linear(j)) {
+        bool own = sema_type_is_linear(t);
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: %s '%s' is %s, and the value it joins is %s: a value "
+                "must be released on every path or on none.\n", (long)x->line, (long)x->col, ctx, label,
+                own ? "owned (`mov`)" : "borrowed", own ? "borrowed" : "owned (`mov`)");
+        diagnostic_show_line(x->line, x->col);
+        exit(1);
+    }
+    if (j && t && j->kind == TYPE_ARRAY && j->array_len >= 0 &&
+        (t->kind == TYPE_SLICE || (t->kind == TYPE_ARRAY && t->array_len != j->array_len))) {
+        char tb[128], jb[128]; type_describe(t, tb, sizeof tb); type_describe(j, jb, sizeof jb);
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: %s '%s' has incompatible type: '%s' is not '%s', and "
+                "every branch gives one type.\n", (long)x->line, (long)x->col, ctx, label, tb, jb);
+        diagnostic_show_line(x->line, x->col);
+        exit(1);
+    }
 }
 
 void sema_infer_expr(Expr *e) {
@@ -4315,9 +4368,8 @@ void sema_infer_expr(Expr *e) {
     isize count = 0;
     for (ExprList *el = elems; el; el = el->next) {
         sema_infer_expr(el->expr);
-        if (!elem_type) {
-            elem_type = el->expr->type;
-        }
+        char nel[24]; snprintf(nel, sizeof nel, "%ld", (long)count + 1);
+        sema_join(&elem_type, el->expr, "array element", nel);
         count++;
     }
     e->type = type_array(sema_arena, elem_type, count);
@@ -4498,6 +4550,7 @@ void sema_infer_expr(Expr *e) {
     sema_infer_expr(e->as.match_expr.value);
     sema_check_case_scrutinee(e->as.match_expr.value, e->line, e->col);
     Type *inferred_type = NULL;
+    int n_arm = 0;
     // A union scrutinee's `else` arm holds its value when every marker has an arm, as in a case
     // statement (I.129: here it did not narrow, so `else: r` was a union among integer arms).
     bool else_narrows = union_else_covers_payload_expr(e->as.match_expr.value, e->as.match_expr.cases);
@@ -4524,34 +4577,24 @@ void sema_infer_expr(Expr *e) {
             Type *pt = union_payload_type(c->body->type);
             if (pt) c->body->type = pt;
         }
-        sema_narrows = old_narrows;
-        sema_pop_scope();
-        
-        if (!inferred_type && c->body->type) {
-            inferred_type = c->body->type;
-        } else if (inferred_type && c->body && c->body->type &&
-                   !sema_arm_types_agree(inferred_type, c->body->type)) {
-            // The `else` arm yields the scrutinee while a marker is left to it (I.129): say that,
-            // not that the arms disagree.
-            if (c->patterns == NULL && type_is_union(c->body->type) &&
-                expr_struct_equal(c->body, e->as.match_expr.value)) {
-                fprintf(stderr, "[E063] Error Ln %li, Col %li: the `else` arm yields '%.*s', which may "
-                        "still be a marker here: an `else` arm holds the value only when every marker "
-                        "has an arm of its own.\n", (long)c->body->line, (long)c->body->col,
-                        c->body->kind == EXPR_IDENTIFIER ? (int)c->body->as.identifier_expr.id->length : 1,
-                        c->body->kind == EXPR_IDENTIFIER ? c->body->as.identifier_expr.id->name : "?");
-                diagnostic_show_line(c->body->line, c->body->col);
-                exit(1);
-            }
-            char ta[128], tb[128];
-            type_describe(inferred_type, ta, sizeof ta); type_describe(c->body->type, tb, sizeof tb);
-            fprintf(stderr, "[E012] Error Ln %li, Col %li: the arms of a `case` have incompatible "
-                    "types: '%s' and '%s' (spec 15).\n", (long)c->body->line, (long)c->body->col, ta, tb);
+        // The `else` arm yields the scrutinee while a marker is left to it (I.129): say that, not
+        // that the arms disagree.
+        if (inferred_type && c->body && c->patterns == NULL && type_is_union(c->body->type) &&
+            !type_is_union(inferred_type) && expr_struct_equal(c->body, e->as.match_expr.value)) {
+            fprintf(stderr, "[E063] Error Ln %li, Col %li: the `else` arm yields '%.*s', which may "
+                    "still be a marker here: an `else` arm holds the value only when every marker "
+                    "has an arm of its own.\n", (long)c->body->line, (long)c->body->col,
+                    c->body->kind == EXPR_IDENTIFIER ? (int)c->body->as.identifier_expr.id->length : 1,
+                    c->body->kind == EXPR_IDENTIFIER ? c->body->as.identifier_expr.id->name : "?");
             diagnostic_show_line(c->body->line, c->body->col);
             exit(1);
         }
+        char narm[24]; snprintf(narm, sizeof narm, "%d", ++n_arm);
+        sema_join(&inferred_type, c->body, "case arm", narm);
+        sema_narrows = old_narrows;
+        sema_pop_scope();
     }
-    
+
     { ExprList *arms[256]; int n = 0;
       for (ExprMatchCase *c = e->as.match_expr.cases; c && n < 256; c = c->next) arms[n++] = c->patterns;
       sema_check_arms_once(arms, n, e->line, e->col); }

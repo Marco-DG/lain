@@ -1,0 +1,18 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: cannot implicitly convert '*u8' to '*i64'
+// The arms of a `case` expression were compared only for bool, integer and float (hole 40).
+// A read of 8 bytes from a u8 (ASan).
+func pick(c bool) i64 {
+    var small u8 = 5
+    var big i64 = 7
+    p = case c {
+        true: &big
+        false: &small
+    }
+    var r i64 = 0
+    unsafe { r = *p }
+    return r
+}
+func main() i32 {
+    return pick(false) as% i32
+}

@@ -3146,6 +3146,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                     }
                 }
                 if (cs->body) { IrValue *av = ir_lower_expr(c, cs->body);
+                                av = ir_coerce_repr(c, av, rty, cs->body);   // ca1: an array arm of a slice
                                 if (av) ir_store(c->f, c->cur, cell, av); }
                 c->locals = saved;
                 if (!ir_is_set_term(c->cur)) ir_set_br(c->cur, join);
@@ -3166,6 +3167,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 }
                 IrValue *av = ir_lower_expr(c, elsec->body);
                 c->locals = esaved;
+                av = ir_coerce_repr(c, av, rty, elsec->body);
                 if (av) ir_store(c->f, c->cur, cell, av);
                 if (!ir_is_set_term(c->cur)) ir_set_br(c->cur, join);
             } else if (!ir_is_set_term(c->cur)) {

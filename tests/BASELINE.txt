@@ -1187,6 +1187,17 @@ at=const 4
 rc=1
 out=
 at=const 2
+### tests/match/case_arms_first_literal_pass.ln
+rc=9
+out=
+at=const 2
+### tests/match/case_arms_slice_then_array_pass.ln
+rc=9
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
 ### tests/match/match_advanced_pass.ln
 rc=0
 out=Kind is: 1

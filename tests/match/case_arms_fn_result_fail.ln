@@ -1,0 +1,20 @@
+// EXPECT: [E122]
+// The arms of a `case` expression were compared only for bool, integer and float (hole 40).
+// The call wrote a 32-byte struct through a garbage result slot.
+type Big { a i64, b i64, c i64, d i64 }
+func big(x i32) Big {
+    return Big(1, 2, 3, 4)
+}
+func small(x i32) i32 {
+    return x
+}
+func pick(c bool) i32 {
+    f = case c {
+        true: small
+        false: big
+    }
+    return f(5)
+}
+func main() i32 {
+    return pick(false)
+}

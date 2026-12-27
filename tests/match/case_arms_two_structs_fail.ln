@@ -1,0 +1,16 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: cannot implicitly convert 'B' to 'A'
+// The arms of a `case` expression were compared only for bool, integer and float (hole 40).
+// The C did not compile.
+type A { x i32 }
+type B { x i64, y i64, z i64 }
+func pick(c bool) i32 {
+    v = case c {
+        true: A(1)
+        false: B(2, 3, 4)
+    }
+    return v.x
+}
+func main() i32 {
+    return pick(false)
+}

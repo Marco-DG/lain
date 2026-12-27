@@ -1,0 +1,15 @@
+// EXPECT: [E089]
+// The arms of a `case` expression were compared only for bool, integer and float (hole 40).
+// strlen read past an array with no terminator (ASan).
+extern func strlen(s u8[:0]) usize
+func f(c bool) usize effects io, diverge, raises, alloc {
+    var a u8[4] = [65, 66, 67, 68]
+    var s = case c {
+        true: "lit"
+        false: a[0..4]
+    }
+    return strlen(var s)
+}
+func main() i32 effects io, diverge, raises, alloc {
+    return f(false) as% i32
+}

@@ -1,0 +1,21 @@
+// EXPECT: [E122]
+// The arms of a `case` expression were compared only for bool, integer and float (hole 40).
+// An i32 was passed to an i64 parameter: 7 and 9 on different legs.
+func wide(x i64) i32 {
+    if x < 0 { return 7 }
+    return 9
+}
+func narrow(x i32) i32 {
+    if x < 0 { return 7 }
+    return 9
+}
+func pick(c bool, v i32) i32 {
+    f = case c {
+        true: narrow
+        false: wide
+    }
+    return f(v)
+}
+func main() i32 {
+    return pick(false, -1)
+}

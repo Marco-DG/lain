@@ -1,5 +1,5 @@
 // EXPECT: [E012]
-// EXPECT-TEXT: the arms of a `case` have incompatible types
+// EXPECT-TEXT: case arm '2' has incompatible type
 // spec: §15 — the arms of a `case` expression have compatible types, and §7 forbids an implicit
 // conversion between `bool` and an integer. The result took the FIRST arm's type, so this was an
 // i32 whose `true` arm became 1, and it ran.

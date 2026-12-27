@@ -1,0 +1,13 @@
+// A fixed-array arm of a slice value converts to the slice, as an initialiser does (the C did not
+// compile). Exits 9.
+func pick(c bool, s u8[]) u8 {
+    b u8[3] = [7, 8, 9]
+    t = case c { true: s
+        false: b }
+    if t.len > 2 { return t[2] }
+    return 1
+}
+func main() i32 {
+    d u8[2] = [1, 2]
+    return pick(false, d) as i32
+}

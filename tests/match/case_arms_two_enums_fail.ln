@@ -1,0 +1,19 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: cannot implicitly convert 'E2' to 'E1'
+// The arms of a `case` expression were compared only for bool, integer and float (hole 40).
+// An exhaustive match on the value fell off its end (SIGABRT).
+type E1 { P, Q }
+type E2 { R, S, T, U, V }
+func pick(c bool) i32 {
+    e = case c {
+        true: E1.Q
+        false: E2.V
+    }
+    return case e {
+        P: 1
+        Q: 2
+    }
+}
+func main() i32 {
+    return pick(false)
+}

@@ -1,0 +1,21 @@
+// EXPECT: [E122]
+// The arms of a `case` expression were compared only for bool, integer and float (hole 40).
+// A function with no effect row printed.
+extern func libc_putchar(c i32) i32 effects io
+func say(x i32) i32 effects io {
+    libc_putchar(73)
+    return x
+}
+func quiet(x i32) i32 {
+    return x
+}
+func pure_pick(c bool) i32 {
+    f = case c {
+        true: quiet
+        false: say
+    }
+    return f(1)
+}
+func main() i32 effects io {
+    return pure_pick(false)
+}

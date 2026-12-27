@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: 'u8[]' is not 'u8[3]'
+// A slice arm of a fixed-array value was C that gcc refuses.
+func pick(c bool, s u8[]) u8 {
+    b u8[3] = [7, 8, 9]
+    t = case c { true: b
+        false: s }
+    return t[2]
+}
+func main() i32 {
+    d u8[2] = [1, 2]
+    return pick(false, d) as i32
+}

@@ -1,0 +1,7 @@
+// The first arm's literal is not the range of the whole. Exits 9.
+func pick(c bool, n i32) i32 {
+    x = case c { true: 5
+        false: n }
+    return x
+}
+func main() i32 { return pick(false, 9) }

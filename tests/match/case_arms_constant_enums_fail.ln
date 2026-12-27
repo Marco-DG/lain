@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: cannot implicitly convert 'E2' to 'E1'
+// The arms of a module constant are joined by the same relation.
+type E1 { P, Q }
+type E2 { R, S, T, U, V }
+K = case true { true: E1.Q
+    false: E2.V }
+func main() i32 { return 0 }

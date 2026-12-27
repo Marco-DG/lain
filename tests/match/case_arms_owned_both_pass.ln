@@ -1,0 +1,12 @@
+// Two owned arms: the value is owned, and released once. Exits 0.
+extern func libc_malloc(size usize) mov *u8 effects io, alloc
+extern func libc_free(ptr mov *u8) effects io
+func f(c bool) effects io, alloc {
+    p = case c { true: libc_malloc(8)
+        false: libc_malloc(4) }
+    libc_free(mov p)
+}
+func main() i32 effects io, alloc {
+    f(false)
+    return 0
+}
