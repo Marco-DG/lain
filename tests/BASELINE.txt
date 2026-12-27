@@ -1680,6 +1680,14 @@ ty=Slice_u8 scalar
 ### tests/ownership/match_borrow_pass.ln
 rc=43
 out=
+### tests/ownership/mode_positions_pass.ln
+rc=9
+out=
+at=const 4
+at=nonnull 6
+at=pure 2
+at=returns_nonnull 2
+ty=H struct
 ### tests/ownership/mod_index_pass.ln
 rc=10
 out=

@@ -1,0 +1,8 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: `mov` is a passing mode, not part of a type
+// The binding form is `mov y i32 = x`.
+func main() i32 {
+    var x i32 = 5
+    y mov i32 = x
+    return 0
+}

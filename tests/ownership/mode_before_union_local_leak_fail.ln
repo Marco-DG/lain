@@ -1,0 +1,8 @@
+// EXPECT: [E003]
+// The prefix marked the union and not the pointer in it, and this leak was accepted.
+extern func acquire() mov *u8 | none effects io, alloc
+extern func release(p mov *u8) effects io
+func main() i32 effects io, alloc {
+    mov q *u8 | none = acquire()
+    return 0
+}

@@ -77,7 +77,14 @@ Expr *parse_binary_expr(Arena *arena, Parser *parser, int precedence) {
         if      (parser_match(TOKEN_QUESTION)) { ck = CAST_CHECKED;    parser_advance(); }
         else if (parser_match(TOKEN_PERCENT))  { ck = CAST_WRAPPING;   parser_advance(); }
         else if (parser_match(TOKEN_PIPE))     { ck = CAST_SATURATING; parser_advance(); }
+        bool owned = parser_match(TOKEN_KEYWORD_MOV);
+        if (owned) parser_advance();
         Type *target = parse_type(arena, parser);
+        if (owned) {
+            if (target->kind != TYPE_POINTER && target->kind != TYPE_SIMPLE)
+                parser_error("`as mov` makes an owned value of a raw pointer (`p as mov *T`) or of a scalar");
+            target = type_move(arena, target);
+        }
         Expr *operand = left;
         left = expr_cast(arena, left, target);
         left->as.cast_expr.kind = ck;

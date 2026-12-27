@@ -448,7 +448,7 @@ the \S\,\ref{annex:B-diagnostics} reconciliation pass.
 \diagcode{E088} & a function returns a fixed-size array by value --- return a slice or write through a \lain{var} parameter \\[2pt]
 \diagcode{E089} & a non-terminated value used where a sentinel-terminated type is required \\[2pt]
 \diagcode{E090} & assignment between fixed-length strings of different lengths \\[2pt]
-\diagcode{E126} & a mutable borrow (\lain{var}) stored in a struct field --- a field would outlive any loan the borrow checker can bound (a \emph{local} binding, \lain{var r = var p.x}, is admitted and held until its last use) \\[2pt]
+\diagcode{E126} & a mutable borrow (\lain{var}) stored in a field of a struct or of a variant --- a field would outlive any loan the borrow checker can bound (a \emph{local} binding, \lain{var r = var p.x}, is admitted and held until its last use) \\[2pt]
 \diagcode{E127} & call to an undeclared function \\[2pt]
 \diagcode{E128} & the receiver has no such member, and no function of that name is in scope for UFCS \\[2pt]
 \diagcode{E129} & \lain{assume} outside an \lain{unsafe} block --- use \lain{assert} to have the fact proven \\[2pt]

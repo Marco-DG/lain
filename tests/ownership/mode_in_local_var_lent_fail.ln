@@ -1,0 +1,8 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: `var` is a passing mode, not part of a type
+// A reference is bound with no type: `var y = var x`.
+func main() i32 {
+    var x i32 = 5
+    y var i32 = var x
+    return y
+}

@@ -295,7 +295,17 @@ not proven distinct are assumed to overlap.
 A reference to storage owned by the function shall not be returned, nor stored where the
 caller can reach it [E010] (\S\,\ref{sec:mem.storage}).  A function whose
 return type is \lain{var T} shall return \lain{var P} or a call that itself returns
-\lain{var T} [E017].  A struct field shall not hold a mutable borrow [E126].
+\lain{var T} [E017].  A field of a struct or of a variant shall not hold a mutable borrow [E126].
+
+\pnum
+\lain{var} and \lain{mov} are passing \emph{modes}, and no type contains one.  A mode is written
+on a parameter, on a function's result, and on a binding, before its name: \lain{var r = var P},
+with no type, and \lain{mov x T = e}.  A \lain{mov} field is likewise written \lain{mov f T}.  In any other
+position a type stands in (a local's annotation, an element, a type argument, the operand of
+\lain{@sizeof}) a mode is \illformed{} [E100].  A cast makes a value, as a result does, and its
+target may be \lain{mov}, for a raw pointer or a scalar: \lain{p as mov *T} is owned.  An owned
+local declared without a value, \lain{mov x T}, is assigned one before it is read [E005].  The \lain{var} of a raw
+pointer type \lain{*var T} is not a mode: it says that the pointer may write.
 
 \pnum
 A borrow --- a reference binding, or a \lain{var} or shared parameter --- lends a place; it

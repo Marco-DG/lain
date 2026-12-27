@@ -553,10 +553,12 @@ DeclList* parse_type_fields(Arena *arena, struct Parser *parser, bool *is_enum, 
             }
             
             /* Struct field: parse its type */
+            if (parser_match(TOKEN_KEYWORD_MOV)) parser_refuse_named_mode(parser, name, false);
+            if (!is_mut && !is_move && parser_match(TOKEN_KEYWORD_VAR)) { parser_advance(); is_mut = true; }
             Type *field_type = parse_type(arena, parser);
 
             if (is_mut) field_type = type_mut(arena, field_type);
-            if (is_move) field_type = type_move(arena, field_type);
+            if (is_move) field_type = type_prefix_move(arena, field_type);
 
             /* Create the Decl for this field */
             Decl *var_decl = decl_variable(arena, name, field_type);
@@ -658,9 +660,7 @@ DeclList* parse_type_fields(Arena *arena, struct Parser *parser, bool *is_enum, 
                     parser_skip_eol();
                     if (parser_match(TOKEN_R_BRACE)) break;
                     
-                    // `mov h H`, the prefix spelling a struct field takes (`h mov H` is the type's
-                    // own `mov`). A variant refused it ("Expected variant field name") while E083
-                    // told the user to add `mov` to the field, so the advice did not compile.
+                    // `mov h H`, the spelling a struct field takes.
                     bool vmov = false;
                     if (parser_match(TOKEN_KEYWORD_MOV)) { vmov = true; parser_advance(); }
                     parser_expect(TOKEN_IDENTIFIER, "Expected variant field name");
@@ -668,8 +668,16 @@ DeclList* parse_type_fields(Arena *arena, struct Parser *parser, bool *is_enum, 
                     long fname_line = parser->line, fname_col = parser->column;
                     parser_advance();
                     
+                    if (parser_match(TOKEN_KEYWORD_MOV)) parser_refuse_named_mode(parser, fname, false);
+                    if (parser_match(TOKEN_KEYWORD_VAR)) {
+                        fprintf(stderr, "[E126] Error Ln %li, Col %li: field '%.*s' of a variant is a mutable "
+                                "borrow (`var`): a value cannot hold a reference to a place.\n",
+                                fname_line, fname_col, (int)fname->length, fname->name);
+                        parser_show_line(fname_line, fname_col);
+                        exit(1);
+                    }
                     Type *ftype = parse_type(arena, parser);
-                    if (vmov) ftype = type_move(arena, ftype);
+                    if (vmov) ftype = type_prefix_move(arena, ftype);
                     Decl *fdecl = decl_variable(arena, fname, ftype);
                     fdecl->line = fname_line;
                     fdecl->col = fname_col;
@@ -1295,10 +1303,9 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
                 parser_advance();
 
                 // parameter type
-                Type *ptype = parse_type(arena, parser);
+                Type *ptype = is_move ? parse_type(arena, parser) : parse_moded_type(arena, parser);
                 
-                if (is_mut) ptype = type_mut(arena, ptype);
-                if (is_move) ptype = type_move(arena, ptype);
+                if (is_move) ptype = type_prefix_move(arena, ptype);
                 
                 pdecl = decl_destruct(arena, names, ptype);
                 pdecl->line = d_line; pdecl->col = d_col;
@@ -1315,10 +1322,10 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
                 parser_advance();
 
                 // parameter type
-                Type *ptype = parse_type(arena, parser);
+                Type *ptype = is_mut || is_move ? parse_type(arena, parser) : parse_moded_type(arena, parser);
                 
                 if (is_mut) ptype = type_mut(arena, ptype);
-                if (is_move) ptype = type_move(arena, ptype);
+                if (is_move) ptype = type_prefix_move(arena, ptype);
 
                 pdecl = decl_variable(arena, pname, ptype);
                 pdecl->line = param_line;
@@ -1466,7 +1473,7 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
     if (sig_type_follows(parser)) parser_skip_eol();
     Type *ret_type = NULL;
     if (parser_match(TOKEN_IDENTIFIER) || parser_match(TOKEN_KEYWORD_MOV) || parser_match(TOKEN_KEYWORD_VAR) || parser_match(TOKEN_ASTERISK) || parser_match(TOKEN_QUESTION)) {
-        ret_type = parse_type(arena, parser);
+        ret_type = parse_moded_type(arena, parser);
     }
 
     // --- F1: `in <param>` — which parameter the RETURNED reference borrows. Reuses the `in`
@@ -1619,7 +1626,7 @@ Decl *parse_extern_func_decl_impl(Arena *arena, Parser *parser) {
             parser_advance();
 
             // parameter type
-            Type *ptype = parse_type(arena, parser);
+            Type *ptype = parse_moded_type(arena, parser);
 
             Decl *pdecl = decl_variable(arena, pname, ptype);
             pdecl->line = param_line;
@@ -1642,7 +1649,7 @@ Decl *parse_extern_func_decl_impl(Arena *arena, Parser *parser) {
     // return type
     Type *ret_type = NULL;
     if (parser_match(TOKEN_IDENTIFIER) || parser_match(TOKEN_KEYWORD_MOV) || parser_match(TOKEN_KEYWORD_VAR) || parser_match(TOKEN_ASTERISK)) {
-        ret_type = parse_type(arena, parser);
+        ret_type = parse_moded_type(arena, parser);
     }
 
     // F1: `in <param>` on an extern is where the annotation actually earns its keep — there

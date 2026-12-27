@@ -1338,8 +1338,15 @@ func main() i32 {
 ```
 
 A binding to a local may not outlive the function (`E010`), and a function returning `var T`
-hands a binding back as `return var r` (`E017` without the `var`). A struct field cannot hold one
+hands a binding back as `return var r` (`E017` without the `var`). A field cannot hold one
 (`E126`).
+
+`var` and `mov` are passing modes, not parts of a type. A parameter has one, a result has one, and
+a binding has one, before its name: `var r = var x`, with no type, and `mov f File = open()`.
+Anywhere else a type is written, a mode is refused (`E100`): `y var i32 = x`, `f mov File = open()`,
+`Box(var i32)`, `n as var i32`. A cast makes a value, so its target may be `mov`, for a raw pointer
+or a scalar (`p as mov *T`). `mov f File` with no value is assigned one before it is read (`E005`). The `var` of a raw pointer, `*var T`, is not a mode: it makes the
+pointer writable.
 
 ### 4.6 Caller-Site Annotations
 
@@ -5289,7 +5296,7 @@ func scan_until(src u8[:0], delim u8) usize {
 | `T \| M1 \| M2` | A value or a marker (§14) | `*u8 \| none`, `i32 \| ParseErr(line i32)` |
 | `type N = T < k` | Refined alias | `type Small = u8 < 200` |
 | `T type` | Type parameter (§20) | `func id(T type, x T) T` |
-| `var T` | Mutable borrow / mutable param | `var int`, `var Point` |
+| `var T` | Mutable borrow (in params/returns) | `var int`, `var Point` |
 | `mov T` | Owned type (in params/returns) | `mov File` |
 | `type` | Meta-type (a type as a value) | `T type` in a parameter list |
 | `*void` | Opaque pointer (like C's `void*`) | `malloc` return |

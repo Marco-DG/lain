@@ -189,18 +189,20 @@ attribute-name        ::= "private" | "packed" | "ordered"
 type             ::= core-type { "|" marker }       % a union: T | none, T | A | B
 marker           ::= identifier
                      [ "(" marker-field { ( "," | newline ) marker-field } ")" ]
-marker-field     ::= identifier type
+marker-field     ::= [ "mov" ] identifier type
 
 core-type        ::=
     named-type { array-suffix }
   | "Vec" "(" integer-literal "," core-type ")"     % a SIMD vector of N lanes
   | "*" [ "volatile" ] [ "var" ] core-type          % raw pointer; *var T is writable,
                                                     % *volatile T keeps every access
-  | "*" "func" "(" [ core-type { "," core-type } ] ")" [ core-type ]
+  | "*" "func" "(" [ moded-core { "," moded-core } ] ")" [ moded-core ]
     [ effects-clause ]                              % function pointer
-  | "mov" core-type                                 % owned
-  | "var" core-type                                 % mutable borrow
   | "type"                                          % the type of a type parameter
+
+% A passing mode is not part of a type: only a parameter and a result take one.
+moded-type       ::= [ "var" | "mov" ] type
+moded-core       ::= [ "var" | "mov" ] core-type
 
 % The pointee of * is not an array or slice type (E100): an array or a slice is
 % already passed by reference.
@@ -376,7 +378,8 @@ block                ::= "{" { end } [ statement { end { end } statement } ] { e
 binding-declaration  ::= identifier [ type ] "=" expression             % immutable
 variable-declaration ::= ( "var" | "mov" ) identifier [ type ]
                          [ "in" expression ] [ "=" expression ]
-                         % var: mutable; mov: owned. Without "=", the type is required.
+                         % var: mutable; mov: owned. Without "=", the type is
+                         % required, and the variable is assigned before it is read.
 
 assignment-statement ::= assignable assignment-operator expression
 assignable           ::= postfix-expression | "*" unary-expression
@@ -425,12 +428,13 @@ contract-clause      ::= "requires" expression | "ensures" expression
                          % `requires`, `ensures` and `old` are contextual words, not keywords
 
 parameter            ::= [ "var" | "mov" ] identifier type [ refinement ]
+                       | identifier moded-type [ refinement ]
                        | [ "mov" ] "{" identifier { "," identifier } "}" type
-                         % the second form destructures the argument into its fields;
+                         % the last form destructures the argument into its fields;
                          % a `var` parameter is not destructured (E100)
 
-return-type          ::= type [ "in" identifier ] [ comparison-list ]
-                       | type range-refinement [ "and" comparison-list ]
+return-type          ::= moded-type [ "in" identifier ] [ comparison-list ]
+                       | moded-type range-refinement [ "and" comparison-list ]
                          % in p, a name with no range after it: the returned reference
                          % borrows parameter p. In a function with a body, the return
                          % type may start the line after the ")".
@@ -439,9 +443,9 @@ effects-clause       ::= "effects" [ effect-name { "," effect-name } ]
 effect-name          ::= "io" | "diverge" | "raises" | "alloc"           % identifiers
 
 extern-declaration   ::= "extern" "func" identifier "(" [ extern-parameters ] ")"
-                         [ type [ "in" identifier ] ] [ effects-clause ]
+                         [ moded-type [ "in" identifier ] ] [ effects-clause ]
                        | "extern" "type" identifier               % an opaque C type
-extern-parameters    ::= identifier type { "," identifier type } [ "," "..." ]
+extern-parameters    ::= identifier moded-type { "," identifier moded-type } [ "," "..." ]
                        | "..."
 \end{grammar}
 
@@ -466,8 +470,7 @@ variant-list         ::= { end } variant { ( "," | end ) { end } variant }
                          [ "," ] { end }
 variant              ::= identifier
                          [ "{" variant-field { ( "," | end ) variant-field } "}" ]
-variant-field        ::= identifier type [ comparison-list ]
-                         % a linear field is h mov H: here mov belongs to the type
+variant-field        ::= [ "mov" ] identifier type [ comparison-list ]
 backing-width        ::= "u8" | "u16" | "u32" | "u64"          % a plain enum only
 
 type-parameters      ::= "(" identifier type { "," identifier type } ")"

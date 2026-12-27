@@ -1,0 +1,10 @@
+// EXPECT: [E126]
+// EXPECT-TEXT: of a variant is a mutable borrow
+// The payload held the ADDRESS of x: only a struct field was checked.
+type O { Some { v var i32 }, No }
+func main() i32 {
+    var x i32 = 5
+    o = O.Some(var x)
+    return case o { Some(v): v
+        No: 0 }
+}

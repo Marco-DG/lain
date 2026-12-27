@@ -1,0 +1,9 @@
+// EXPECT: [E003]
+// Assigned and never released.
+extern func acquire() mov *u8 effects io, alloc
+extern func release(p mov *u8) effects io
+func f() effects io, alloc {
+    mov y *u8
+    y = acquire()
+}
+func main() i32 { return 0 }

@@ -1,0 +1,9 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: `var` is a passing mode, not part of a type
+// The union held the ADDRESS of x.
+type Small = i32 >= 0 and <= 100
+func main() i32 {
+    var x Small = 5
+    u var Small | none = var x
+    return 0
+}

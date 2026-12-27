@@ -4665,6 +4665,11 @@ void sema_infer_expr(Expr *e) {
 
   case EXPR_MUT:
     sema_infer_expr(e->as.mut_expr.expr);
+    if (!e->as.mut_expr.expr->type) {
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: `var` lends a place, but its operand "
+                "has no value type.\n", (long)e->line, (long)e->col);
+        diagnostic_show_line(e->line, e->col); exit(1);
+    }
     e->type = type_mut(sema_arena, e->as.mut_expr.expr->type);
     if (sema_walk_phase) sema_check_place_writable(e->as.mut_expr.expr, e->line, e->col, "lend as `var`");
     // A `var` reference is written and read as plain memory by whoever holds it.

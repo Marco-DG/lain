@@ -53,7 +53,8 @@ Stmt *parse_decl_stmt(Arena *arena, Parser *parser) {
 
     // optional type annotation: expect an IDENT (type name) or 'mov' prefix
     Type *type_annotation = NULL;
-    if (parser_match(TOKEN_IDENTIFIER) || parser_match(TOKEN_KEYWORD_MOV) || parser_match(TOKEN_KEYWORD_COMPTIME) || parser_match(TOKEN_ASTERISK) || parser_match(TOKEN_QUESTION)) {
+    parser_refuse_named_mode(parser, var_name, true);
+    if (parser_match(TOKEN_IDENTIFIER) || parser_match(TOKEN_KEYWORD_COMPTIME) || parser_match(TOKEN_ASTERISK) || parser_match(TOKEN_QUESTION)) {
         type_annotation = parse_type(arena, parser);
     }
 
@@ -199,9 +200,10 @@ Stmt *parse_stmt(Arena* arena, Parser* parser)
         parser_advance(); // consume 'mov'
         result = parse_var_stmt(arena, parser);
         if (result && result->kind == STMT_VAR) {
-            result->as.var_stmt.is_mutable = false;
+            // ...unless it has no value yet: `mov y T`, then `y = acquire()` on each path
+            result->as.var_stmt.is_mutable = result->as.var_stmt.expr == NULL;
             if (result->as.var_stmt.type)
-                result->as.var_stmt.type = type_move(arena, result->as.var_stmt.type);
+                result->as.var_stmt.type = type_prefix_move(arena, result->as.var_stmt.type);
         }
     }
     else if (parser_match(TOKEN_KEYWORD_IF)) {
@@ -264,6 +266,7 @@ Stmt *parse_stmt(Arena* arena, Parser* parser)
         && !parser_match(TOKEN_EOL) && !parser_match(TOKEN_EOF)
         && !parser_match(TOKEN_R_BRACE) && !parser_match(TOKEN_SEMICOLON)) {
         Id *name = lhs->as.identifier_expr.id;
+        parser_refuse_named_mode(parser, name, true);
         Type *type_annotation = parse_type(arena, parser);
         if (!parser_match(TOKEN_EQUAL)) {
             parser_error("Expected '=' in immutable declaration. Use 'var' for uninitialized mutable variables.");
@@ -389,9 +392,10 @@ Stmt *parse_comptime_stmt(Arena* arena, Parser* parser)
     Id* var_name = id(arena, parser->token.length, parser->token.start);
     parser_advance(); // consume the name
 
-    // optional type annotation (allow 'mov' or an identifier or nested 'comptime' if parse_type handles it)
+    // optional type annotation (an identifier or nested 'comptime' if parse_type handles it)
     Type *type_annotation = NULL;
-    if (parser_match(TOKEN_KEYWORD_MOV) || parser_match(TOKEN_IDENTIFIER) || parser_match(TOKEN_KEYWORD_COMPTIME) || parser_match(TOKEN_ASTERISK) || parser_match(TOKEN_QUESTION)) {
+    parser_refuse_named_mode(parser, var_name, true);
+    if (parser_match(TOKEN_IDENTIFIER) || parser_match(TOKEN_KEYWORD_COMPTIME) || parser_match(TOKEN_ASTERISK) || parser_match(TOKEN_QUESTION)) {
         type_annotation = parse_type(arena, parser);
         // wrap with comptime type so later passes know it's compile-time
         if (type_annotation) {
@@ -426,7 +430,8 @@ Stmt *parse_var_stmt(Arena* arena, Parser* parser)
 
     // optional type annotation
     Type *type_annotation = NULL;
-    if (parser_match(TOKEN_IDENTIFIER) || parser_match(TOKEN_KEYWORD_MOV) ||
+    parser_refuse_named_mode(parser, var_name, true);
+    if (parser_match(TOKEN_IDENTIFIER) ||
         parser_match(TOKEN_ASTERISK) || parser_match(TOKEN_QUESTION)) {
         type_annotation = parse_type(arena, parser);
     }

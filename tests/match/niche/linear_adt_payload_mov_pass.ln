@@ -15,7 +15,7 @@
 import std.mem.{mem_free}
 type Box {
     Full {
-        ptr mov *u8
+        mov ptr *u8
     }
     Empty
 }

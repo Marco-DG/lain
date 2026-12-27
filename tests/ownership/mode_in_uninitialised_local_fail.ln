@@ -1,0 +1,7 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: `mov` is a passing mode, not part of a type
+// The same in a `var` declaration.
+func main() i32 {
+    var y mov *u8
+    return 0
+}

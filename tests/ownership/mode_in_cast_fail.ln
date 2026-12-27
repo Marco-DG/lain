@@ -1,0 +1,8 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: `var` is a passing mode, not part of a type
+// The cast dropped it.
+func main() i32 {
+    var x i32 = 5
+    y = x as var i32
+    return y
+}

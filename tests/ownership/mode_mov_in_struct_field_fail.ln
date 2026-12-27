@@ -1,0 +1,6 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: `mov` is a passing mode, not part of a type
+// A `mov` field is written `mov h H`.
+type H { mov p *u8 }
+type R { h mov H }
+func main() i32 { return 0 }

@@ -1,0 +1,8 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: `var` is a passing mode, not part of a type
+// 5 was used as the address of y.
+func main() i32 {
+    var x i32 = 5
+    y var i32 = x
+    return y
+}

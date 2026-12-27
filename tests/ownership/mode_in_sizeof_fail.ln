@@ -1,0 +1,6 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: `var` is a passing mode, not part of a type
+// @sizeof dropped it.
+func main() i32 {
+    return @sizeof(var i32) as i32
+}

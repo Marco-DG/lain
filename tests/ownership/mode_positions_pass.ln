@@ -1,0 +1,31 @@
+// Where a mode is written: a parameter, in either spelling; a result, a union's too; a function
+// pointer's parameter and result; a binding; a field. `*var T` is no mode. Exits 9.
+type H { mov n i32 }
+type R { Open { mov h H }, Closed }
+func a(var x i32) { x = x +% 1 }
+func b(x var i32) { x = x +% 1 }
+func c(mov {n} H) { }
+func d(h mov H) i32 {
+    c(mov h)
+    return 2
+}
+func mk(n i32) mov H { return H(n) }
+extern func acquire() mov *u8 | none effects io, alloc
+func same(var x i32) var i32 { return var x }
+func main() i32 {
+    var x i32 = 1
+    a(var x)
+    b(var x)
+    var r = same(var x)
+    r = r +% 1
+    f *func(mov H) i32 = d
+    mov h H = mk(2)
+    s = d(mov h)
+    var k = 0
+    k = k +% 3
+    unsafe {
+        p *var i32 = &x as *var i32
+        *p = *p +% 0
+    }
+    return x +% s +% k
+}

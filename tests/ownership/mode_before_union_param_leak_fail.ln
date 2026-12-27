@@ -1,0 +1,8 @@
+// EXPECT: [E003]
+// The same of a parameter; `q mov *u8 | none` was refused.
+extern func acquire() mov *u8 | none effects io, alloc
+extern func release(p mov *u8) effects io
+func f(mov q *u8 | none) i32 effects io {
+    return 0
+}
+func main() i32 { return 0 }

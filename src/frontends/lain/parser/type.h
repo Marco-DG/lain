@@ -71,12 +71,58 @@ static Type *try_parse_vector_sugar(Arena *arena, const char *name, isize len) {
     return type_vector(arena, (isize)lanes, type_simple(arena, eid));
 }
 
+// `var` and `mov` are passing MODES: how a parameter is taken, a result given, a binding held. They
+// are not part of a type. Read as one, `v var i32` in a variant and `u var T | none` held an ADDRESS
+// where the value was expected, `y var i32 = x` used 5 as a pointer, and a cast or @sizeof dropped the
+// mode. So a mode is read only by parse_moded_type, which the parameters and results call, and a type
+// anywhere else refuses it, at any depth. `help` is the spelling that is meant.
+static void parser_refuse_mode(Parser *parser, const char *help) {
+  bool mv = parser_match(TOKEN_KEYWORD_MOV);
+  fprintf(stderr, "[E100] Error Ln %li, Col %li: `%s` is a passing mode, not part of a type: a parameter, "
+          "a result or a binding has one, and a type does not.\n", (long)parser->line, (long)parser->column,
+          mv ? "mov" : "var");
+  parser_show_line((long)parser->line, (long)parser->column);
+  if (help) fprintf(stderr, "   = help: %s\n", help);
+  exit(1);
+}
+// `name var T` / `name mov T` where only the prefix form is a declaration
+static void parser_refuse_named_mode(Parser *parser, const Id *name, bool binding) {
+  char h[256];
+  int n = (int)(name->length > 60 ? 60 : name->length);
+  if (parser_match(TOKEN_KEYWORD_VAR))
+    snprintf(h, sizeof h, "a reference to a place is bound with no type: `var %.*s = var place`", n, name->name);
+  else if (parser_match(TOKEN_KEYWORD_MOV))
+    snprintf(h, sizeof h, binding ? "the mode goes before the name: `mov %.*s T = value`"
+                                  : "the mode goes before the name: `mov %.*s T`", n, name->name);
+  else return;
+  parser_refuse_mode(parser, h);
+}
+static Type *parse_union_tail(Arena *arena, Parser *parser, Type *t);
+// `mov name T`: T owned. A union owns its value, as a result `mov T | none` does.
+static Type *type_prefix_move(Arena *arena, Type *t) {
+  if (!t || t->kind != TYPE_UNION || !t->element_type) return type_move(arena, t);
+  t->element_type = type_move(arena, t->element_type);     // t was just parsed: no other use has it
+  return type_move(arena, t);
+}
+static Type *parse_moded_core(Arena *arena, Parser *parser) {
+  bool mv = parser_match(TOKEN_KEYWORD_MOV), vr = parser_match(TOKEN_KEYWORD_VAR);
+  if (mv || vr) parser_advance();
+  Type *t = parse_type_core(arena, parser);
+  return mv ? type_move(arena, t) : vr ? type_mut(arena, t) : t;
+}
+// A parameter's or a result's type, with the mode that may stand before it: `mov *u8 | none`.
+Type *parse_moded_type(Arena *arena, Parser *parser) {
+  return parse_union_tail(arena, parser, parse_moded_core(arena, parser));
+}
+
 // A type is a core type optionally followed by union markers: `T | m1 | m2`.
 // `|` binds looser than every prefix/suffix, so `*File | none` = `(*File) | none`
 // and `T[] | A` = `(T[]) | A`. This is the one construct for optionality
 // (`T | none`) and errors (`T | NotFound | Denied`).
 Type *parse_type(Arena *arena, Parser *parser) {
-  Type *t = parse_type_core(arena, parser);
+  return parse_union_tail(arena, parser, parse_type_core(arena, parser));
+}
+static Type *parse_union_tail(Arena *arena, Parser *parser, Type *t) {
   if (parser_match(TOKEN_PIPE)) {
     IdList *markers = NULL, **mt = &markers;
     while (parser_match(TOKEN_PIPE)) {
@@ -95,10 +141,14 @@ Type *parse_type(Arena *arena, Parser *parser) {
         while (!parser_match(TOKEN_R_PAREN) && !parser_match(TOKEN_EOF)) {
           parser_skip_eol();
           if (parser_match(TOKEN_R_PAREN)) break;
+          bool fmov = parser_match(TOKEN_KEYWORD_MOV);   // `mov h T`, as a variant's field
+          if (fmov) parser_advance();
           parser_expect(TOKEN_IDENTIFIER, "Expected marker field name");
           Id *fname = id(arena, parser->token.length, parser->token.start);
           parser_advance();
+          if (parser_match(TOKEN_KEYWORD_MOV)) parser_refuse_named_mode(parser, fname, false);
           Type *ftype = parse_type(arena, parser);
+          if (fmov) ftype = type_prefix_move(arena, ftype);
           *ft = decl_list(arena, decl_variable(arena, fname, ftype));
           ft = &(*ft)->next;
           if (parser_match(TOKEN_COMMA)) parser_advance();
@@ -167,7 +217,7 @@ static Type *parse_type_core(Arena *arena, Parser *parser) {
       TypeList *params = NULL, *tail = NULL;
       if (!parser_match(TOKEN_R_PAREN)) {
         for (;;) {
-          Type *pt = parse_type_core(arena, parser);
+          Type *pt = parse_moded_core(arena, parser);
           TypeList *node = type_list(arena, pt);
           if (!params) params = node; else tail->next = node;
           tail = node;
@@ -182,7 +232,7 @@ static Type *parse_type_core(Arena *arena, Parser *parser) {
       if (parser_match(TOKEN_IDENTIFIER) || parser_match(TOKEN_ASTERISK) ||
           parser_match(TOKEN_KEYWORD_MOV) || parser_match(TOKEN_KEYWORD_VAR) ||
           parser_match(TOKEN_QUESTION)) {
-        ret = parse_type_core(arena, parser);
+        ret = parse_moded_core(arena, parser);
       }
       EffectSet row = 0; (void)parse_effects_clause(parser, &row);
       return type_func(arena, params, ret, row);
@@ -208,17 +258,7 @@ static Type *parse_type_core(Arena *arena, Parser *parser) {
     }
   }
   
-  if (parser_match(TOKEN_KEYWORD_MOV)) {
-    parser_advance();
-    Type *inner = parse_type_core(arena, parser);
-    return type_move(arena, inner);
-  }
-
-  if (parser_match(TOKEN_KEYWORD_VAR)) {
-    parser_advance();
-    Type *inner = parse_type_core(arena, parser);
-    return type_mut(arena, inner);
-  }
+  if (parser_match(TOKEN_KEYWORD_MOV) || parser_match(TOKEN_KEYWORD_VAR)) parser_refuse_mode(parser, NULL);
 
   // `?T` is retired: there is one construct, `T | markers`. Write `T | none`.
   if (parser_match(TOKEN_QUESTION)) {

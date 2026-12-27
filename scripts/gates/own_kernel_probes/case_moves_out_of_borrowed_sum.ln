@@ -14,7 +14,7 @@ extern func libc_malloc(size usize) mov *void effects io, alloc
 extern func libc_free(ptr mov *void) effects io
 type Opt {
     Full {
-        p mov *void
+        mov p *void
     }
     Empty
 }
