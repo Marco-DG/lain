@@ -1,0 +1,7 @@
+// EXPECT: [E141]
+// EXPECT-TEXT: a contract converts one integer type to another
+func main() i32 {
+    x f64 = 1.5
+    assert (x as i32) == 1
+    return 0
+}

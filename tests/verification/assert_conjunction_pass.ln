@@ -1,0 +1,17 @@
+// Each fact of `P and Q` is proved, or trusted, on its own, and a later one may rest on an earlier: the
+// conjunction was one computed bool, which no proof could relate to its parts. Exits 5 + 3 = 8.
+func g(b i32 >= 1 and <= 10) i32 {
+    assert b >= 1 and b <= 10
+    return b
+}
+func h(t i32[], x usize) i32 {
+    unsafe { assume x < t.len and t[x] >= 0 }
+    return t[x]
+}
+func main() i32 {
+    x = 5
+    assert x >= 0 and x <= 9
+    t i32[3] = [1, 2, 3]
+    assert t.len == 3 and t[2] == 3
+    return g(x) +% h(t[0..3], 2)
+}

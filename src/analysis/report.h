@@ -215,12 +215,17 @@ static int ir_report_check(const char *file, Vra *V, VraCheck *c) {
                 ir_diag(file, c->line, c->col, "E148",
                         "this contract is not well-defined here: the index is not provably within its array or slice. "
                         "A guard to its left counts (`i >= a.len or a[i] > 0`), as do the parameters' types and the `requires` before it");
+            else if (c->diag == 186)
+                ir_diag(file, c->line, c->col, "E086",
+                        "this `as` may lose the value: it is not provably within the range of its target type; "
+                        "`as%` wraps, `as|` clamps");
             else if (c->diag == 135)
                 ir_diag(file, c->line, c->col, "E135",
                         "a [noreturn] function can return here — every path must end in a panic, a call that does not return, or a loop that does not end (with `effects diverge`)");
-            else if (c->diag == 0 && ir_diag_excerpt && ir_diag_assert_loop && ir_diag_assert_loop(c->line, c->col) >= 0) {
+            else if (c->diag == 112) {            // an `assert`'s own predicate; 12 is a call's `requires`
                 ir_diag(file, c->line, c->col, "E012", "this `assert` is not provably true here");
-                ir_diag_note_loop = ir_diag_assert_loop(c->line, c->col);   // printed after the finding's own lines
+                if (ir_diag_excerpt && ir_diag_assert_loop && ir_diag_assert_loop(c->line, c->col) >= 0)
+                    ir_diag_note_loop = ir_diag_assert_loop(c->line, c->col);   // printed after the finding's own lines
             } else
                 ir_diag(file, c->line, c->col, "E012", "a required precondition is not established here");
             n++; break;

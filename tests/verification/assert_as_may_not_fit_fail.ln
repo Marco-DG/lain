@@ -1,0 +1,8 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: this `as` may lose the value
+// `as` keeps the value in a contract too, and owes that it fits.
+func f(x i32) i32 {
+    assert (x as u8) >= 0
+    return x
+}
+func main() i32 { return f(3) }

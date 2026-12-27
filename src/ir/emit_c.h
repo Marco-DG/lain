@@ -2197,7 +2197,10 @@ void ir_emit_module_c(IrFunc *funcs, FILE *o, Arena *a) {
     }
     if (ir_static_asserts) fputc('\n', o);
     // Module constant tables: ONE read-only object each (ir_data_for_global), in .rodata.
+    bool any_data = false;
     for (IrData *d = ir_data_objects; d; d = d->next) {
+        if (!d->read) continue;                            // only a contract reads it
+        any_data = true;
         fputs("static const ", o); ir_ctype(d->type->elem, o);
         fprintf(o, " %.*s[%d] = {", (int)d->name->length, d->name->name, d->n);
         bool sgn = d->type->elem->kind == IRT_INT && d->type->elem->is_signed;
@@ -2210,7 +2213,7 @@ void ir_emit_module_c(IrFunc *funcs, FILE *o, Arena *a) {
         }
         fputs("\n};\n", o);
     }
-    if (ir_data_objects) fputc('\n', o);
+    if (any_data) fputc('\n', o);
     // `panic` is a declless builtin — it has no Lain declaration, so nothing declares it in
     // the generated C either and every `else panic(...)` failed to LINK. The old backend
     // inlines fprintf+abort at the site; emit one helper instead, and only when it is used,

@@ -1,0 +1,6 @@
+// EXPECT: [E015]
+func f(a i32, b i32) i32 {
+    assert a / b == a / b
+    return 1
+}
+func main() i32 { return f(4, 0) }

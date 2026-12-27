@@ -1,7 +1,7 @@
-// EXPECT: [E011]
-// EXPECT-TEXT: Error Ln 11, Col 12: `func` 'p' has an unacknowledged effect (io)
-// The walker that decided the row did not visit this position, so the call had no effect
-// (hole 41). The row is the IR's, and the error is at the call.
+// EXPECT: [E141]
+// EXPECT-TEXT: Error Ln 11, Col 12: an `assert` is never run, so its predicate cannot call a function
+// The call ran, and its effect went into the row (hole 41). An assert's predicate is a contract now:
+// it calls nothing, so it has no effect to acknowledge.
 extern func libc_putchar(c i32) i32 effects io
 func say(x i32) i32 effects io {
     libc_putchar(73)

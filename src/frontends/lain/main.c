@@ -424,7 +424,9 @@ int main(int argc, char **argv) {
                 dl->decl->as.function_decl.post_contracts = NULL;
             }
         static Arena ar2; ar2 = arena_new(memory_alloc, MEMORY_PAGE_MINIMUM_SIZE*4096);
+        ir_no_asserts = true;
         IrFunc *m2 = ir_lower_module(program, &ar2);
+        ir_no_asserts = false;
         ir_mark_imported(m2, modname);  // as the first lowering was: an imported function's #line
         ir_erase_lemma_calls(m2);
         ir_strip_ghost(m2);

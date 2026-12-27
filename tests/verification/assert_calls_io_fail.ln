@@ -1,0 +1,12 @@
+// EXPECT: [E141]
+// EXPECT-TEXT: is never run, so its predicate cannot call a function
+// The call ran: this printed, against `an assert costs nothing at run time`.
+extern func libc_putchar(c i32) i32 effects io
+func say(n i32) i32 effects io {
+    libc_putchar(73)
+    return n
+}
+func main() i32 effects io {
+    assert say(1) == 1
+    return 0
+}

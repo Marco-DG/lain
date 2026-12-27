@@ -1,0 +1,12 @@
+// EXPECT: [E141]
+// EXPECT-TEXT: is never run, so its predicate cannot call a function
+// The call wrote x.
+func set(var x i32) i32 {
+    x = 9
+    return 0
+}
+func main() i32 {
+    var x = 1
+    assert set(var x) == 0
+    return x
+}

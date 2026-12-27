@@ -1,0 +1,18 @@
+// LAINFLAGS: --check-erasure
+// What a predicate is built from: names, a module table's elements, `as`, `as%`, bits, shifts,
+// a divisor proved nonzero. The C is the program's without its asserts. Exits 7.
+T i32[3] = [1, 2, 4]
+func f(x i32 >= 0, d u32 != 0, b bool) i32 {
+    assert (x as i64) >= 0 and (x as u32) >= 0
+    assert x as u32 % d < d
+    if b { assert b }
+    return x
+}
+func main() i32 {
+    v i64 = 4294967296
+    y u32 = 5
+    assert (v as% i32) == 0
+    assert T[1] == 2
+    assert ~y == 4294967290 and (y << 2) == 20 and (y >> 1) == 2
+    return f(3, 2, true) +% T[2]
+}

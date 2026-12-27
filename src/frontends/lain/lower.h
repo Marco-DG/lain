@@ -278,8 +278,16 @@ static int ir_param_index_by_name(Decl *fn, Id *nm) {
 static Decl   *ir_data_decl[IR_DATA_MAX];
 static IrData *ir_data_obj[IR_DATA_MAX];
 static int     ir_data_n = 0;
+static IrData *ir_data_read(IrData *d) {
+    if (d->read || ir_ghost_mode > 0) return d;
+    d->read = true;                    // its place is that of its first read by the program
+    IrData **at = &ir_data_objects;
+    while (*at != d) at = &(*at)->next;
+    *at = d->next; d->next = ir_data_objects; ir_data_objects = d;
+    return d;
+}
 static IrData *ir_data_for_global(LowerCtx *c, Decl *g, IrType *ty) {
-    for (int k = 0; k < ir_data_n; k++) if (ir_data_decl[k] == g) return ir_data_obj[k];
+    for (int k = 0; k < ir_data_n; k++) if (ir_data_decl[k] == g) return ir_data_read(ir_data_obj[k]);
     if (ir_data_n >= IR_DATA_MAX || !ty || ty->kind != IRT_ARRAY || ty->array_len <= 0 || !ty->elem ||
         (ty->elem->kind != IRT_INT && ty->elem->kind != IRT_BOOL)) return NULL;
     Expr *init = g->as.variable_decl.init;
@@ -307,7 +315,7 @@ static IrData *ir_data_for_global(LowerCtx *c, Decl *g, IrType *ty) {
     for (int j = 1; j < n; j++) { if (vals[j] < d->lo) d->lo = vals[j]; if (vals[j] > d->hi) d->hi = vals[j]; }
     d->next = ir_data_objects; ir_data_objects = d;
     ir_data_decl[ir_data_n] = g; ir_data_obj[ir_data_n] = d; ir_data_n++;
-    return d;
+    return ir_data_read(d);
 }
 static Decl *ir_find_global_const(LowerCtx *c, Id *name) {
     if (!name) return NULL;
@@ -1275,6 +1283,7 @@ static void ir_assert_unresolvable(LowerCtx *c) {
 // CALLEE side reads a name or a field through ir_lower_expr (every kind of parameter, as the body
 // sees it); the CALLER side substitutes the call's arguments for the parameters. A shape either
 // side cannot state is refused (E141), never skipped: a fact nobody checked is not a fact.
+static bool ir_no_asserts = false;     // --check-erasure's second lowering: the program without its asserts
 #define IR_CT_MAXQ 16
 #define IR_CT_MAXH 64
 typedef struct {
@@ -1358,7 +1367,10 @@ static IrValue *ir_ct_leaf(LowerCtx *c, IrCtEnv *E, Expr *e) {
 static bool ir_ct_base(LowerCtx *c, IrCtEnv *E, Expr *e, IrValue **data, IrValue **len) {
     Expr *te = e->as.index_expr.target;
     for (int k = E->nh - 1; k >= 0; k--) if (E->ht[k] == te) { *data = E->hd[k]; *len = E->hl[k]; return true; }
+    Expr *saved_tr = c->table_read;
+    c->table_read = te;
     IrValue *bv = E->call ? ir_ct_caller_place(c, E, te) : ir_ct_leaf(c, E, te);
+    c->table_read = saved_tr;
     if (!bv || !bv->type) return false;
     IrType *u64t = ir_type_int(c->a, 64, false), *elem = ir_lower_type(c, e->type);
     if (!elem) return false;
@@ -1460,9 +1472,54 @@ static IrValue *ir_ct_qclose(LowerCtx *c, IrCtEnv *E, IrCtQ *Q, IrValue *p) {
     ir_emit(c->cur, fi);
     return fi->result;
 }
+// `T[k]`, T a module constant's table and k a constant within it: the element. NULL otherwise.
+static IrValue *ir_ct_table_elem(LowerCtx *c, IrCtEnv *E, Expr *e) {
+    Expr *te = e->as.index_expr.target, *ie = e->as.index_expr.index;
+    if (!te || te->kind != EXPR_IDENTIFIER || !ie || ie->kind != EXPR_LITERAL || ie->as.literal_expr.is_bool) return NULL;
+    Id *nm = te->as.identifier_expr.id;
+    if (ir_ct_param_index(E->fn, nm) >= 0 || ir_env_find(c, nm)) return NULL;       // a name nearer than the module's
+    Decl *g = (te->is_global && te->decl && te->decl->kind == DECL_VARIABLE &&
+               te->decl->as.variable_decl.init && !te->decl->as.variable_decl.is_mutable)
+              ? te->decl : ir_find_global_const(c, nm);
+    if (!g || !g->as.variable_decl.init || g->as.variable_decl.init->kind != EXPR_ARRAY_LITERAL) return NULL;
+    IrType *ty = ir_lower_type(c, te->type);
+    IrData *d = ir_data_for_global(c, g, ty);
+    int64_t k = ie->as.literal_expr.value;
+    return d && k >= 0 && k < d->n ? ir_const_int(c->f, c->cur, d->vals[k], ty->elem) : NULL;
+}
+// A predicate's part as the PROGRAM computes it, at its own type: its overflow is owed as anywhere.
+static IrValue *ir_ct_program(LowerCtx *c, IrCtEnv *E, Expr *e) {
+    (void)E;
+    IrBlock *at = c->cur;
+    IrValue *v = ir_lower_expr(c, e);
+    return c->cur == at ? v : NULL;                          // a read that branches is not a contract
+}
+// The operators that compute at a type, which only an `assert`'s or an `assume`'s predicate has.
+static bool ir_ct_at_type(const Expr *e) {
+    if (e->kind == EXPR_UNARY) return e->as.unary_expr.op == TOKEN_TILDE;
+    if (e->kind != EXPR_BINARY) return false;
+    TokenKind op = e->as.binary_expr.op;
+    const Expr *d = e->as.binary_expr.right;                 // a divisor that is not a nonzero literal: E015 is owed
+    if (op == TOKEN_SLASH || op == TOKEN_PERCENT) return !d || d->kind != EXPR_LITERAL || d->as.literal_expr.value == 0;
+    return op == TOKEN_AMPERSAND || op == TOKEN_PIPE || op == TOKEN_CARET || op == TOKEN_SHIFT_LEFT ||
+           op == TOKEN_SHIFT_RIGHT || op == TOKEN_SHIFT_LEFT_PERCENT || op == TOKEN_PLUS_PERCENT ||
+           op == TOKEN_MINUS_PERCENT || op == TOKEN_ASTERISK_PERCENT;
+}
+// A value OF A TYPE, for `as%` and `as|`: a name, a field or an element has one; arithmetic is
+// computed at its own in the body. At a call, and over a `forall`'s variable, arithmetic has none.
+static IrValue *ir_ct_typed(LowerCtx *c, IrCtEnv *E, Expr *e) {
+    bool arith = e && (e->kind == EXPR_BINARY || e->kind == EXPR_UNARY || e->kind == EXPR_LITERAL || e->kind == EXPR_CAST);
+    IrValue *v = arith && !E->call && E->nq == 0 ? ir_ct_program(c, E, e) : ir_ct_lower(c, E, e);
+    return v && v->type && v->type->kind == IRT_INT ? v : NULL;
+}
 static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e) {
     if (!e) return NULL;
     IrValue *r = NULL;
+    if (ir_ct_at_type(e)) {
+        if (!E->call && E->nq == 0) r = ir_ct_program(c, E, e);
+        if (!r && !E->fail_at) E->fail_at = e;
+        return r;
+    }
     switch (e->kind) {
         case EXPR_LITERAL:
             if (e->as.literal_expr.is_bool) { r = ir_const_int(c->f, c->cur, e->as.literal_expr.value ? 1 : 0, ir_type_bool(c->a)); break; }
@@ -1473,10 +1530,24 @@ static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e) {
             r = ir_ct_zconst(c, e->as.literal_expr.value); break;
         case EXPR_CHAR:
             r = ir_ct_zconst(c, (int64_t)(uint8_t)e->as.char_expr.value); break;
-        case EXPR_CAST:                                     // the literal sema typed: its value, exactly
-            if (e->as.cast_expr.expr && e->as.cast_expr.expr->kind == EXPR_LITERAL)
-                r = ir_ct_lower(c, E, e->as.cast_expr.expr);
+        case EXPR_CAST: {
+            Expr *ce = e->as.cast_expr.expr;
+            // `as` keeps the value (that it fits is owed apart, ir_ct_wd), a literal's included
+            if (e->as.cast_expr.kind != CAST_WRAPPING && e->as.cast_expr.kind != CAST_SATURATING) { r = ir_ct_lower(c, E, ce); break; }
+            // `as%` and `as|` compute at a type, as they do at run time, from a value of one
+            IrType *dt = ir_lower_type(c, e->as.cast_expr.target_type);
+            IrValue *x = ir_ct_typed(c, E, ce);
+            if (!x || !dt || dt->kind != IRT_INT) break;
+            IrInstr *cv = ir_instr(c->f, IR_CAST, dt, 1);
+            cv->operands[0] = x;
+            cv->aux.cast_kind = x->type->bits > dt->bits ? IR_CAST_TRUNC
+                              : x->type->bits < dt->bits ? (x->type->is_signed ? IR_CAST_SEXT : IR_CAST_ZEXT) : IR_CAST_BITCAST;
+            cv->wrap = e->as.cast_expr.kind == CAST_WRAPPING ? IR_WRAP_MODULAR : IR_WRAP_SATURATE;
+            ir_emit(c->cur, cv);
+            r = cv->result;
             break;
+        }
+        case EXPR_BUILTIN: r = ir_ct_program(c, E, e); break;   // @sizeof, @alignof
         case EXPR_IDENTIFIER: case EXPR_MEMBER:
             if (e->kind == EXPR_IDENTIFIER)                 // a `forall`'s variable: its QVAR
                 for (int k = E->nq - 1; k >= 0 && !r; k--)
@@ -1493,6 +1564,7 @@ static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e) {
         }
         case EXPR_INDEX: {                                  // one element; its bounds are E148's (ir_ct_wd)
             IrValue *len, *iv;
+            if ((r = ir_ct_table_elem(c, E, e))) break;
             IrValue *p = ir_ct_elem(c, E, e, &len, &iv);
             if (p) r = ir_load(c->f, c->cur, p, ir_lower_type(c, e->type));
             break;
@@ -1632,6 +1704,22 @@ static IrValue *ir_ct_not(LowerCtx *c, IrCtEnv *E, Expr *e) {
 // types and the `requires` before it, which the caller establishes first.
 typedef struct { Expr *e; bool holds; } IrCtGuard;           // e is true (holds) or false (!holds)
 #define IR_CT_MAXG 64
+// `ok` owed at e under its guards, closed over the `forall`s opened for it.
+static void ir_ct_owe(LowerCtx *c, IrCtEnv *E, IrValue *ok, IrCtGuard *gd, int ng, IrCtQ *Q, int nopen, Expr *e, int code) {
+    IrType *bt = ir_type_bool(c->a);
+    IrValue *dis = NULL;                                       // !guard1 or ... or ok
+    for (int k = 0; k < ng; k++) {
+        IrValue *t = gd[k].holds ? ir_ct_not(c, E, gd[k].e) : ir_ct_lower(c, E, gd[k].e);
+        if (!t) return;                                        // ir_ct_bool reports it
+        dis = dis ? ir_binop(c->f, c->cur, IR_OR, dis, t, bt) : t;
+    }
+    ok = dis ? ir_binop(c->f, c->cur, IR_OR, dis, ok, bt) : ok;
+    while (nopen-- > 0) ok = ir_ct_qclose(c, E, &Q[nopen], ok);   // `forall k in lo..hi: ...`
+    isize sl = ir_cur_line, sc = ir_cur_col;
+    if (e->line) { ir_cur_line = e->line; ir_cur_col = e->col; }
+    ir_assert_coded(c->f, c->cur, ok, code);
+    ir_cur_line = sl; ir_cur_col = sc;
+}
 static void ir_ct_wd(LowerCtx *c, IrCtEnv *E, Expr *e, IrCtGuard *gd, int ng) {
     if (!e) return;
     IrType *bt = ir_type_bool(c->a);
@@ -1643,7 +1731,38 @@ static void ir_ct_wd(LowerCtx *c, IrCtEnv *E, Expr *e, IrCtGuard *gd, int ng) {
         case EXPR_MEMBER:
             ir_ct_wd(c, E, e->as.member_expr.target, gd, ng);
             return;
+        case EXPR_CAST: {
+            // `x as T` is x, and that x is a T is owed (E086), under the guards, as an index's bounds
+            Expr *ce = e->as.cast_expr.expr;
+            ir_ct_wd(c, E, ce, gd, ng);
+            IrType *dt = ir_lower_type(c, e->as.cast_expr.target_type);
+            int64_t lo, hi;
+            if (e->as.cast_expr.kind == CAST_WRAPPING || e->as.cast_expr.kind == CAST_SATURATING || !dt || dt->kind != IRT_INT ||
+                (ce && ce->kind == EXPR_LITERAL && (ce->as.literal_expr.value < 0 || ir_int_const_fits(ce->as.literal_expr.value, dt)))) return;
+            // a value read at a type the target holds: nothing to owe (arithmetic is exact, so it has none)
+            bool read = ce && (ce->kind == EXPR_MEMBER || ce->kind == EXPR_INDEX || (ce->kind == EXPR_IDENTIFIER && E->nwq == 0));
+            IrType *st = read ? ir_lower_type(c, ce->type) : NULL;
+            bool u64 = !dt->is_signed && dt->bits == 64, have = st && st->kind == IRT_INT;
+            if (u64) { lo = 0; hi = 0; } else if (!irtype_int_range(dt, &lo, &hi)) return;
+            // each end apart, and only one the value's own type leaves open
+            for (int top = 0; top < 2; top++) {
+                if (have && (top ? st->bits - st->is_signed <= dt->bits - dt->is_signed
+                                 : !st->is_signed || (dt->is_signed && st->bits <= dt->bits))) continue;
+                IrCtQ Q[IR_CT_MAXQ];
+                int nopen = 0;
+                for (; nopen < E->nwq; nopen++) if (!ir_ct_qopen(c, E, E->wq[nopen], e, &Q[nopen])) break;
+                if (nopen < E->nwq) { while (nopen-- > 0) { E->nq--; E->nh = Q[nopen].nh0; } return; }
+                IrValue *x = ir_ct_lower(c, E, ce), *z = x ? ir_ct_exact(c, x) : NULL;
+                if (!z) return;                                        // ir_ct_bool reports it
+                IrValue *end = !top ? ir_ct_zconst(c, lo)
+                             : u64 ? ir_ct_exact(c, ir_const_int(c->f, c->cur, -1, dt)) : ir_ct_zconst(c, hi);
+                IrValue *ok = ir_icmp(c->f, c->cur, top ? IR_CMP_SLE : IR_CMP_SGE, z, end);
+                ir_ct_owe(c, E, ok, gd, ng, Q, nopen, e, 186);
+            }
+            return;
+        }
         case EXPR_BINARY: {
+            if (ir_ct_at_type(e)) return;                               // owed as the program computes it
             TokenKind op = e->as.binary_expr.op;
             ir_ct_wd(c, E, e->as.binary_expr.left, gd, ng);
             if ((op == TOKEN_KEYWORD_AND || op == TOKEN_KEYWORD_OR) && ng < IR_CT_MAXG) {
@@ -1686,18 +1805,7 @@ static void ir_ct_wd(LowerCtx *c, IrCtEnv *E, Expr *e, IrCtGuard *gd, int ng) {
                 ok = ir_binop(c->f, c->cur, IR_AND, ir_icmp(c->f, c->cur, IR_CMP_SGE, zi, ir_ct_zconst(c, 0)),
                               ir_icmp(c->f, c->cur, IR_CMP_SLT, zi, zl), bt);
             }
-            IrValue *dis = NULL;                                       // !guard1 or ... or ok
-            for (int k = 0; k < ng; k++) {
-                IrValue *t = gd[k].holds ? ir_ct_not(c, E, gd[k].e) : ir_ct_lower(c, E, gd[k].e);
-                if (!t) return;                                        // ir_ct_bool reports it
-                dis = dis ? ir_binop(c->f, c->cur, IR_OR, dis, t, bt) : t;
-            }
-            ok = dis ? ir_binop(c->f, c->cur, IR_OR, dis, ok, bt) : ok;
-            while (nopen-- > 0) ok = ir_ct_qclose(c, E, &Q[nopen], ok);   // `forall k in lo..hi: ...`
-            isize sl = ir_cur_line, sc = ir_cur_col;
-            if (e->line) { ir_cur_line = e->line; ir_cur_col = e->col; }
-            ir_assert_coded(c->f, c->cur, ok, 148);
-            ir_cur_line = sl; ir_cur_col = sc;
+            ir_ct_owe(c, E, ok, gd, ng, Q, nopen, e, 148);
             return;
         }
         default: return;
@@ -1735,7 +1843,9 @@ static void ir_ct_state(LowerCtx *c, IrCtEnv *E, Expr *e, int code, bool owe_wd)
         }
         IrValue *v = ir_ct_bool(c, E, cj[j]);
         ir_ghost_mode++;
-        if (code) ir_assert_coded(c->f, c->cur, v, code); else ir_assume(c->f, c->cur, v);
+        if (code > 0) ir_assert_coded(c->f, c->cur, v, code);
+        else if (code < 0) ir_assume_trusted(c->f, c->cur, v);          // the programmer's `assume`
+        else ir_assume(c->f, c->cur, v);
         ir_ghost_mode--;
         gd[j].e = cj[j]; gd[j].holds = true;
     }
@@ -5367,16 +5477,12 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             // The two IR primitives the language could not previously reach. An `assert` is an
             // OBLIGATION the numeric analysis must discharge (and reports if it cannot); an
             // `assume` is a GIVEN it may use. Same node, opposite directions.
-            if (!s->as.assert_stmt.is_assume && sema_has_forall(s->as.assert_stmt.cond)) {
-                // `assert forall ...` (spec 12): a quantified fact is a contract, stated as ghost
-                // code and owed like one, its reads first (E148), then the fact (E012)
-                IrCtEnv E; memset(&E, 0, sizeof E); E.fn = c->fdecl;
-                ir_ct_state(c, &E, s->as.assert_stmt.cond, 12, true);
-                break;
-            }
-            IrValue *cv = ir_lower_expr(c, s->as.assert_stmt.cond);
-            if (cv) { if (s->as.assert_stmt.is_assume) ir_assume_trusted(c->f, c->cur, cv);
-                      else                             ir_assert(c->f, c->cur, cv); }
+            // ★ Its predicate is a CONTRACT, stated as ghost code: proved or trusted, never run (ap1).
+            // It was lowered as an expression of the program, so `assert say(1) == 1` printed and
+            // `assert set(var x) == 0` changed x, against spec 6.8 ("costs nothing at run time").
+            if (ir_no_asserts) break;
+            IrCtEnv E; memset(&E, 0, sizeof E); E.fn = c->fdecl;
+            ir_ct_state(c, &E, s->as.assert_stmt.cond, s->as.assert_stmt.is_assume ? -1 : 112, true);
             break;
         }
         case STMT_UNSAFE: {

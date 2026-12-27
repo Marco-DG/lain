@@ -1,0 +1,8 @@
+// EXPECT: [E141]
+// EXPECT-TEXT: is never run, so its predicate cannot call a function
+// A pure function too: a contract names no function.
+func sq(x i32 in 0..100) i32 { return x * x }
+func main() i32 {
+    assert sq(3) >= 0
+    return 0
+}

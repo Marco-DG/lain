@@ -406,9 +406,24 @@ A \textbf{contract} is an expression of type \lain{bool} built from literals, mo
 constants, the function's parameters, fields of parameters and of their fields, \lain{.len},
 elements \lain{a[i]} of an array or slice that is a parameter or a field of one, unary
 \lain{-} and \lain{!}, \lain{+}, \lain{-}, \lain{*}, \lain{/} and \lain{\%} by a nonzero
-literal, comparisons, \lain{and} and \lain{or}; anything else is ill-formed~(\diagcode{E141}).  Its integer arithmetic is \emph{exact}: it denotes the
+literal, conversions between integer types (\lain{as}, \lain{as\%}, \lain{as|}), \lain{@sizeof}
+and \lain{@alignof}, comparisons, \lain{and} and \lain{or}; anything else, a call to a function
+among them, is ill-formed~(\diagcode{E141}).  Its integer arithmetic is \emph{exact}: it denotes the
 mathematical value, and carries no overflow obligation, because a contract is never narrowed
-into a type.  Division truncates toward zero, as \lain{/} does elsewhere.
+into a type.  Division truncates toward zero, as \lain{/} does elsewhere.  A conversion
+\lain{x as T} denotes \lain{x} itself, and that \lain{x} fits \lain{T} is owed where the contract
+is written~(\diagcode{E086}), under the guards to its left, as for an index below; \lain{as\%}
+wraps and \lain{as|} clamps, as they do at run time.  A conversion to or from a floating type is
+ill-formed in a contract~(\diagcode{E141}).  An element of a module constant array at a constant
+index denotes that element.
+
+\pnum
+The same language states a loop's invariant (\S\,\ref{sec:stmt.invariant}) and the predicate of an
+\lain{assert} or an \lain{assume} (\S\,\ref{sec:stmt.assert}), read there over the names in scope
+where it is written, locals included, in place of the parameters.  Outside a \lain{forall}, the
+predicate of an \lain{assert} or an \lain{assume} may also use the bitwise operators, the shifts,
+the wrapping operators and a divisor that is not a literal, which is owed to be
+nonzero~(\diagcode{E015}); a \lain{requires}, an \lain{ensures} and an invariant may not.
 
 \pnum
 \textbf{Quantifiers.}  \lain{forall k in lo..hi: P}, or \lain{lo..=hi}, states that P holds for
@@ -436,7 +451,8 @@ array denotes some value of the element type, and evaluating the contract never 
 each index lies within its array is a separate obligation, owed where the contract is
 written~(\diagcode{E148}): at the function's entry for a \lain{requires}, from the parameters'
 types and the \lain{requires} before it; at each return for an \lain{ensures}; on each edge
-into a loop's test for an invariant (\S\,\ref{sec:stmt.invariant}).  An index is owed only
+into a loop's test for an invariant (\S\,\ref{sec:stmt.invariant}); where it stands for an
+\lain{assert} or an \lain{assume}.  An index is owed only
 where it is read: in \lain{p and q} the reads of \lain{q} are owed under \lain{p}, in
 \lain{p or q} under \lain{!p}, and inside \lain{forall k in lo..hi: P} for every \lain{k} in
 the range.  So \lain{i >= a.len or a[i] > 0} is well-defined for every
@@ -466,8 +482,9 @@ function-pointer value~(\diagcode{E122}).
 
 \pnum
 Contracts are \emph{erased}: they compute nothing at run time, and a program's emitted C is
-byte-identical to that of the same program with its contracts removed (\texttt{--check-erasure}
-checks it).
+byte-identical to that of the same program with its contracts removed, its \lain{assert} and
+\lain{assume} statements included (\texttt{--check-erasure} checks it).  A module constant that
+only contracts read is not emitted.
 
 \pnum
 A \emph{lemma} is a function with no result, an empty effect row

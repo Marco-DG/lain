@@ -1,0 +1,8 @@
+// EXPECT: [E141]
+// EXPECT-TEXT: is never run, so its predicate cannot call a function
+// `assume` has the same predicate as `assert`.
+func one() i32 { return 1 }
+func main() i32 {
+    unsafe { assume one() == 1 }
+    return 0
+}

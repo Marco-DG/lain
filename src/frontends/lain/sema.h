@@ -2078,16 +2078,6 @@ static bool sema_contract_mentions(Expr *e, Id *nm) {
         default:              return true;   // conservative: not a one-parameter comparison
     }
 }
-// Does an expression contain a `forall` (one an `assert` lowers as a contract, lower.h)?
-static bool sema_has_forall(Expr *e) {
-    if (!e) return false;
-    switch (e->kind) {
-        case EXPR_FORALL: return true;
-        case EXPR_UNARY:  return sema_has_forall(e->as.unary_expr.right);
-        case EXPR_BINARY: return sema_has_forall(e->as.binary_expr.left) || sema_has_forall(e->as.binary_expr.right);
-        default: return false;
-    }
-}
 // `old e` is read at entry, before any `forall`'s variable exists: inside a `forall`, e may not
 // mention it (version 1; `old a[k]` would need a snapshot of the array).
 static void sema_contract_old_free(Expr *e, Id *v) {
@@ -2105,6 +2095,12 @@ static void sema_contract_old_free(Expr *e, Id *v) {
         default: return;
     }
 }
+// "assert" or "assume" while the predicate of one is checked, NULL in a contract clause. Such a
+// predicate is a contract too (ap1): proved or trusted, never run. It also takes the operators that
+// compute at a type (bits, shifts, wrapping), outside a `forall`: they are read in the body, where
+// the program's own lowering states them, while a clause is also stated at a call, over its arguments.
+static const char *sema_ct_stmt = NULL;
+static bool sema_ct_quant = false;         // inside a `forall`'s body
 static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old) {
     if (!e) return;
     switch (e->kind) {
@@ -2112,6 +2108,25 @@ static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old)
         case EXPR_CAST:                                    // a literal sema typed (a u64 past INT64_MAX)
             if (e->as.cast_expr.expr && e->as.cast_expr.expr->kind == EXPR_LITERAL &&
                 !e->as.cast_expr.expr->as.literal_expr.is_bool) return;
+            {   // a conversion between integer types (ap1): `as` keeps the value and owes that it fits
+                Type *ft = e->as.cast_expr.expr ? resolve_type_alias(sema_unwrap_type(e->as.cast_expr.expr->type)) : NULL;
+                Type *dt = resolve_type_alias(sema_unwrap_type(e->as.cast_expr.target_type));
+                if (!ft || !dt || !is_integer_type(ft) || !is_integer_type(dt))
+                    sema_contract_refuse(e, "E141", "a contract converts one integer type to another: this conversion is not between two integer types");
+            }
+            sema_contract_shape(fn, e->as.cast_expr.expr, in_ensures, in_old);
+            return;
+        case EXPR_BUILTIN:                                 // a constant of the type, known at compile time
+            if (e->as.builtin_expr.builtin_kind == BUILTIN_SIZEOF || e->as.builtin_expr.builtin_kind == BUILTIN_ALIGNOF) return;
+            break;
+        case EXPR_CALL:
+            if (sema_ct_stmt) {
+                char msg[320];
+                snprintf(msg, sizeof msg, "an `%s` is never run, so its predicate cannot call a function: it is built from "
+                         "literals, names, fields, `.len`, elements `a[i]`, arithmetic, conversions, comparisons, `and`, `or`, "
+                         "`!` and `forall`", sema_ct_stmt);
+                sema_contract_refuse(e, "E141", msg);
+            }
             break;
         case EXPR_IDENTIFIER: return;                      // resolve.h has checked it names something
         case EXPR_MEMBER:
@@ -2131,7 +2146,9 @@ static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old)
             if (!bt || !is_bool_type(bt))
                 sema_contract_refuse(body ? body : e, "E141", "a `forall`'s body is a `bool`: the fact that holds for every value in the range");
             sema_contract_old_free(body, e->as.forall_expr.var);
-            sema_contract_shape(fn, body, in_ensures, in_old);
+            { const char *st = sema_ct_stmt; bool q = sema_ct_quant; sema_ct_quant = true;
+              sema_contract_shape(fn, body, in_ensures, in_old);
+              sema_ct_stmt = st; sema_ct_quant = q; }
             return;
         }
         case EXPR_INDEX: {
@@ -2156,7 +2173,8 @@ static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old)
                     sema_contract_refuse(e, "E142", "`old e` takes an integer or a bool: a whole struct or slice is not copied at entry");
                 return;
             }
-            if (e->as.unary_expr.op == TOKEN_MINUS || e->as.unary_expr.op == TOKEN_BANG) {
+            if (e->as.unary_expr.op == TOKEN_MINUS || e->as.unary_expr.op == TOKEN_BANG ||
+                (e->as.unary_expr.op == TOKEN_TILDE && sema_ct_stmt && !sema_ct_quant)) {
                 sema_contract_shape(fn, e->as.unary_expr.right, in_ensures, in_old);
                 return;
             }
@@ -2173,19 +2191,33 @@ static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old)
                     return;
                 case TOKEN_SLASH: case TOKEN_PERCENT: {
                     Expr *r = e->as.binary_expr.right;
-                    if (!r || r->kind != EXPR_LITERAL || r->as.literal_expr.value == 0)
+                    if (sema_ct_stmt && !sema_ct_quant) sema_contract_shape(fn, r, in_ensures, in_old);
+                    else if (!r || r->kind != EXPR_LITERAL || r->as.literal_expr.value == 0)
                         sema_contract_refuse(e, "E141", "a contract divides only by a nonzero literal in this version");
                     sema_contract_shape(fn, e->as.binary_expr.left, in_ensures, in_old);
                     return;
                 }
+                case TOKEN_AMPERSAND: case TOKEN_PIPE: case TOKEN_CARET:
+                case TOKEN_SHIFT_LEFT: case TOKEN_SHIFT_RIGHT: case TOKEN_SHIFT_LEFT_PERCENT:
+                case TOKEN_PLUS_PERCENT: case TOKEN_MINUS_PERCENT: case TOKEN_ASTERISK_PERCENT:
+                    if (!sema_ct_stmt || sema_ct_quant) break;
+                    sema_contract_shape(fn, e->as.binary_expr.left, in_ensures, in_old);
+                    sema_contract_shape(fn, e->as.binary_expr.right, in_ensures, in_old);
+                    return;
                 default: break;
             }
             break;
         }
         default: break;
     }
+    if (sema_ct_stmt) {
+        char msg[320];
+        snprintf(msg, sizeof msg, "this is not allowed in an `%s`: its predicate is a contract, never run, built from literals, "
+                 "names, fields, `.len`, elements `a[i]`, arithmetic, conversions, comparisons, `and`, `or`, `!` and `forall`", sema_ct_stmt);
+        sema_contract_refuse(e, "E141", msg);
+    }
     sema_contract_refuse(e, "E141", "this is not yet allowed in a contract: a contract is built from literals, "
-                         "parameters, fields, `.len`, elements `a[i]`, arithmetic, comparisons, `and`, `or`, `!`, `forall` and, in `ensures`, `old`");
+                         "parameters, fields, `.len`, elements `a[i]`, arithmetic, conversions, comparisons, `and`, `or`, `!`, `forall` and, in `ensures`, `old`");
 }
 // R3 (one fact, one home): a `requires` conjunct comparing ONE read-only parameter, or its
 // `.len`, with an expression that does not mention it is a refinement, written on the parameter.
@@ -2306,8 +2338,9 @@ static void walk_stmt(Stmt *s) {
             // very analysis it exists to inform. `assert(pred)` is an OBLIGATION, not a given:
             // it teaches the table nothing (the new engine discharges it; see IR_ASSERT).
             sema_infer_expr(s->as.assert_stmt.cond);
-            if (sema_has_forall(s->as.assert_stmt.cond))      // lowered as a contract (lower.h)
-                sema_contract_shape(current_function_decl, s->as.assert_stmt.cond, false, false);
+            sema_ct_stmt = s->as.assert_stmt.is_assume ? "assume" : "assert";      // a contract (lower.h)
+            sema_contract_shape(current_function_decl, s->as.assert_stmt.cond, false, false);
+            sema_ct_stmt = NULL;
             if (s->as.assert_stmt.is_assume && sema_ranges)
                 sema_apply_constraint(s->as.assert_stmt.cond, sema_ranges);
             break;

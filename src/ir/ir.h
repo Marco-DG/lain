@@ -722,6 +722,7 @@ typedef struct IrData {
     int32_t  n;
     int64_t  lo, hi;        // the least and greatest element: what a read of it can be
     void    *interp_obj;    // the interpreter's object for it, made on first use
+    bool     read;          // the PROGRAM reads it: the C has it. One only a contract reads is not emitted
     struct IrData *next;
 } IrData;
 static IrData *ir_data_objects = NULL;              // set by ir_lower_module, read by the emitter

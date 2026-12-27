@@ -1833,8 +1833,12 @@ carry is a **contract**, written after the effect row:
   learns it after the call. Inside it, `old e` is the value `e` had on entry.
 
 A contract is a `bool` over the parameters, their fields and `.len`, with exact arithmetic (it
-never narrows, so it never overflows). It costs nothing at run time: the emitted C is the
-program's without its contracts, byte for byte. `requires`, `ensures` and `old` are not
+never narrows, so it never overflows). It may convert between integer types and name `@sizeof` and
+`@alignof`, but it calls no function (`[E141]`). `x as T` stands for `x` itself, which must be
+proved to fit `T` where the contract is written (`[E086]`); `as%` wraps and `as|` clamps. A
+contract costs nothing at run time: the emitted C is the program's without its contracts, byte for
+byte. A loop's `invariant`, an `assert` and an `assume` (§6.8) are written in the same language,
+over every name in scope. `requires`, `ensures` and `old` are not
 reserved words.
 
 ```lain
@@ -2631,9 +2635,9 @@ func f() i32 {
 
 ### 6.8 `assert` and `assume`
 
-`assert P` states a fact the compiler must **prove** where it is written. It costs nothing at run
-time, and a predicate the analysis cannot discharge is `[E012]`. Its practical use is to say where
-a lost fact should be reported, instead of at whatever later line first needs it:
+`assert P` states a fact the compiler must **prove** where it is written, and a predicate the
+analysis cannot discharge is `[E012]`. Its practical use is to say where a lost fact should be
+reported, instead of at whatever later line first needs it:
 
 ```lain
 // VERIFY: exit 0
@@ -2653,8 +2657,36 @@ func main() i32 {
 }
 ```
 
+The predicate is a contract (§5.7) over the names in scope, and the program never evaluates it:
+an `assert` costs nothing at run time, and removing one changes nothing the program does. So the
+predicate calls no function. A call could print, or change a variable through a `var` argument,
+and the program would then depend on a line that is only meant to be proved:
+
+```lain
+import std.c.{printf}
+
+func say(x i32) i32 effects io {
+    printf("I\n")
+    return x
+}
+
+func main() i32 effects io {
+    assert say(1) == 1          // ERROR [E141]
+    return 0
+}
+```
+
+```
+[E141] Error Ln 9, Col 12: an `assert` is never run, so its predicate cannot call a function: it is built from literals, names, fields, `.len`, elements `a[i]`, arithmetic, conversions, comparisons, `and`, `or`, `!` and `forall`
+```
+
+Outside a `forall`, the predicate may also use the bit operators, shifts, the wrapping operators and
+a divisor that is not a literal, which must be proved nonzero (`[E015]`); `requires`, `ensures` and
+`invariant` may not.
+
 `assume P` is the opposite: a fact the compiler **takes without proof**. Every proof after it
-depends on it being true, so it is allowed only inside `unsafe` (`[E129]` outside):
+depends on it being true, so it is allowed only inside `unsafe` (`[E129]` outside). Its predicate
+is a contract in the same way, and is never evaluated either:
 
 ```lain
 func ratio(x i32) i32 {

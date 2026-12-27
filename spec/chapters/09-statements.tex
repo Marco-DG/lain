@@ -536,12 +536,13 @@ It creates a scope in which certain static checks are relaxed.
 \index{assert statement}
 
 \pnum
-\lain{assert P} states a fact the compiler shall prove where it is written: its
-predicate \lain{P}, an expression of type \lain{bool}, is a proof obligation, and a
-predicate the analyses cannot discharge makes the program
-\illformed{}~(\diagcode{E012}).  An \lain{assert} costs nothing at run time.
+\lain{assert P} states a fact the compiler shall prove where it is written, and a
+predicate the analyses cannot discharge makes the program \illformed{}~(\diagcode{E012}).
 \lain{assume P} states a fact the compiler takes without proof, and is allowed only
-inside an \lain{unsafe} block~(\diagcode{E129}).  Parentheses around the predicate
+inside an \lain{unsafe} block~(\diagcode{E129}).  In both, \lain{P} is a contract
+(\S\,\ref{sec:fn.contracts}) over the names in scope where it is written: it calls no
+function and lends nothing~(\diagcode{E141}).  The program never evaluates it, so
+neither statement changes what the program does, and neither costs anything at run time.  Parentheses around the predicate
 are optional, as for a module-scope \lain{assert}
 (\S\,\ref{sec:decl.static-assert}).
 

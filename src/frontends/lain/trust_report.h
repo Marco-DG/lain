@@ -105,9 +105,11 @@ static void ir_trust_report(IrFunc *mod, const char *file, long long proved, FIL
     }
     for (IrFunc *f = mod; f; f = f->next) {
         if (f->is_extern) continue;
+        isize ll = 0, lc = 0;                       // the last one listed: `assume P and Q` states two facts
         for (IrBlock *b = f->blocks; b; b = b->next)
             for (IrInstr *i = b->instrs; i; i = i->next) {
-                if (i->op != IR_ASSUME || i->aux.imm != 1 || i->ghost) continue;
+                if (i->op != IR_ASSUME || i->aux.imm != 1 || (i->line == ll && i->col == lc)) continue;
+                ll = i->line; lc = i->col;
                 char src[200];
                 const char *path = f->src_file ? f->src_file : file;
                 tr_source_line(path, i->line, src, sizeof src);

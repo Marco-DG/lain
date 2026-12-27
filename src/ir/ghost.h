@@ -26,12 +26,16 @@ static bool ir_ghost_op_ok(const IrInstr *i) {
         case IR_CONST: case IR_CAST: case IR_ADD: case IR_SUB: case IR_MUL: case IR_SDIV: case IR_UDIV:
         case IR_SREM: case IR_UREM: case IR_NEG: case IR_AND: case IR_OR: case IR_XOR: case IR_ICMP:
         case IR_LOAD: case IR_FIELD_PTR: case IR_SLICE_LEN: case IR_ASSUME: case IR_ASSERT:
+        case IR_SIZEOF: case IR_ALIGNOF:        // a constant of the type
+        case IR_BNOT: case IR_SHL: case IR_LSHR: case IR_ASHR:   // an assert's operators that compute at a type
             return true;
         case IR_SLICE_DATA:                     // the base of a slice a contract indexes
         case IR_QVAR: case IR_FORALL:           // a contract's quantifier (ir_ghost_verify_quant)
             return true;
         case IR_ELEM_PTR:                       // a contract's index: never checked here (E148 owes it)
             return i->unchecked;
+        case IR_ALLOCA:                         // a module constant's table: read-only static data
+            return i->data != NULL;
         default:
             return false;
     }
@@ -44,9 +48,12 @@ static bool ir_ghost_fail(const IrFunc *f, const IrInstr *i, const char *why) {
 // True (and a message) where a promise is broken: a compiler bug, exit 70 for the caller.
 static bool ir_ghost_verify(const IrFunc *f) {
     for (const IrBlock *b = f->blocks; b; b = b->next) {
-        for (const IrInstr *i = b->instrs; i; i = i->next) {
+        const IrInstr *before = NULL;
+        for (const IrInstr *i = b->instrs; i; before = i, i = i->next) {
             if (i->ghost) {
-                if (!ir_ghost_op_ok(i)) return ir_ghost_fail(f, i, "a ghost instruction that writes, allocates or calls");
+                bool table_init = i->op == IR_INIT && before && before->ghost && before->op == IR_ALLOCA && before->data &&
+                                  i->n_operands >= 1 && i->operands[0] == before->result;
+                if (!table_init && !ir_ghost_op_ok(i)) return ir_ghost_fail(f, i, "a ghost instruction that writes, allocates or calls");
                 if (i->result && !i->result->ghost) return ir_ghost_fail(f, i, "a ghost instruction with a real result");
                 continue;
             }
@@ -156,7 +163,7 @@ static void ir_ghost_renumber(const IrFunc *f, IrValue *v) {
 }
 static void ir_strip_ghost(IrFunc *mod) {
     for (IrFunc *f = mod; f; f = f->next) {
-        if (f->is_extern || f->n_ghost_ids == 0) continue;
+        if (f->is_extern) continue;
         for (IrBlock *b = f->blocks; b; b = b->next) {
             IrInstr **pp = &b->instrs, *last = NULL;
             while (*pp) {

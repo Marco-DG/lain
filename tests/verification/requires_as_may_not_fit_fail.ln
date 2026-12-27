@@ -1,0 +1,4 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: this `as` may lose the value
+func f(x i64) i32 requires (x as i32) >= 0 { return 1 }
+func main() i32 { return f(5) }

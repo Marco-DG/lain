@@ -57,6 +57,18 @@ want "$D/t.out" 'unsafe at Ln 21 in nested: 1 arithmetic'
 lack "$D/t.out" 'believed  nothing'
 [ -s "$D/t.c" ] || { echo "no C emitted with --trust-report"; bad=1; }
 
+cat > "$D/a.ln" <<'LN'
+func f(a i32[], i usize) i32 {
+    unsafe {
+        assume i < a.len and a[i] >= 0
+    }
+    return a[i]
+}
+func main() i32 { return 0 }
+LN
+"$LAIN" "$D/a.ln" -o "$D/a.c" --trust-report > "$D/a.out" 2> "$D/a.err" || { echo "a.ln refused"; cat "$D/a.err"; bad=1; }
+[ "$(grep -c 'in f: assume i < a.len and a\[i\] >= 0' "$D/a.out")" = 1 ] || { echo "an assume of two facts is not listed once"; bad=1; }
+
 printf 'func main() i32 { return 0 }\n' > "$D/p.ln"
 "$LAIN" "$D/p.ln" -o "$D/p.c" --trust-report > "$D/p.out" 2>&1
 want "$D/p.out" 'believed  nothing'
