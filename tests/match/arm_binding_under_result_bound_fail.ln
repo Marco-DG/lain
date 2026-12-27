@@ -1,0 +1,16 @@
+// EXPECT: [E086]
+// The same program with a name of its own: the bound is the parameter's.
+type O {
+    Some { v usize }
+    Nothing
+}
+func f(v usize < 4, o O) usize <= v {
+    case o {
+        Some(w): return w
+        Nothing: return v
+    }
+}
+func main() i32 {
+    t i32[4] = [1, 2, 3, 4]
+    return t[f(1, O.Some(4))]
+}

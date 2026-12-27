@@ -1,0 +1,20 @@
+// Arms are separate scopes and the patterns of one arm are alternatives, so each may bind v; a variant's
+// name in a payload tests it and binds nothing. Exits 5 + 7 + 9 = 21.
+type K { Red, Blue }
+type E {
+    A { v i32 }
+    B { v i32 }
+    C { v i32 }
+    D { k K }
+}
+func one(e E) i32 {
+    case e {
+        A(v), B(v): return v
+        C(v): return v
+        D(Red): return 9
+        D(Blue): return 0
+    }
+}
+func main() i32 {
+    return one(E.B(5)) +% one(E.C(7)) +% one(E.D(K.Red))
+}

@@ -1,0 +1,14 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: 'v' is already a function
+type O {
+    Some { v usize }
+    Nothing
+}
+func v() i32 { return 1 }
+func f(o O) i32 {
+    case o {
+        Some(v): return 2
+        Nothing: return v()
+    }
+}
+func main() i32 { return f(O.Nothing) }

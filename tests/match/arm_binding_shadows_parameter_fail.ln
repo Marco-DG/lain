@@ -1,0 +1,18 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: 'v' is already a local of this function
+// The result bound `<= v` was read as the arm's v, so f(1, O.Some(4)) returned 4 where its caller
+// believed <= 1, and `t[..]` read past t.
+type O {
+    Some { v usize }
+    Nothing
+}
+func f(v usize < 4, o O) usize <= v {
+    case o {
+        Some(v): return v
+        Nothing: return v
+    }
+}
+func main() i32 {
+    t i32[4] = [1, 2, 3, 4]
+    return t[f(1, O.Some(4))]
+}

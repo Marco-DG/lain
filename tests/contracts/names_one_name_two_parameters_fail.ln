@@ -1,0 +1,14 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: duplicate parameter name 'off'.
+// The caller proved the bound of the first `off`, 0, and the function assumed it of the second, 4.
+type P { off usize, v usize }
+func f(a i32[], off usize, n usize, {off, v} P) i32
+    requires off + n <= a.len
+{
+    if n == 0 { return 0 }
+    return a[off + n - 1]
+}
+func main() i32 {
+    t i32[4] = [1, 2, 3, 4]
+    return f(t[0..4], 0, 1, P(4, 9))
+}

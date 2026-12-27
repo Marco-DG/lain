@@ -4389,6 +4389,7 @@ static void sema_resolve_module(DeclList *decls, const char *module_path,
                     int L = n->id->length < (int)sizeof(raw_field) - 1 ? n->id->length : (int)sizeof(raw_field) - 1;
                     memcpy(raw_field, n->id->name, L);
                     raw_field[L] = '\0';
+                    sema_param_name_fresh(raw_field, p->decl);
                     
                     sema_insert_local(raw_field, raw_field, field_type, NULL, false); // Destructured fields don't have a Decl
                 }
@@ -4411,6 +4412,7 @@ static void sema_resolve_module(DeclList *decls, const char *module_path,
                     exit(1);
                 }
 
+                sema_param_name_fresh(rawp, p->decl);
                 sema_insert_local(rawp, rawp, pty, p->decl, false);
 
                 // Seed the VRA range of every fixed-width integer parameter with

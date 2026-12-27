@@ -167,6 +167,60 @@ static void sema_loop_var_fresh(const char *raw, Stmt *s) {
     if (o && !o->is_global) sema_report_shadow(raw, o, s->line, s->col);
 }
 
+// A parameter's name, a destructured field's included, is given once in the list (E013).
+static void sema_param_name_fresh(const char *raw, const Decl *at) {
+    Symbol *o = sema_lookup(raw);
+    if (!o || o->is_global) return;
+    fprintf(stderr, "[E013] Error Ln %li, Col %li: duplicate parameter name '%s'.\n", (long)at->line, (long)at->col, raw);
+    diagnostic_show_line(at->line, at->col);
+    exit(1);
+}
+
+// The names a variant pattern binds are locals of its arm: each is new (spec 6, E013). A name that is
+// a variant of the payload's own type tests the payload and binds nothing, as lowering reads it
+// (ir_nested_variant_index). The arm's patterns are alternatives, so `A(v), B(v)` binds v once.
+static void sema_pattern_names_fresh(Type *scrut, ExprList *patterns) {
+    Decl *ed = scrut ? find_enum_decl(scrut) : NULL;
+    if (!ed) return;
+    for (ExprList *p = patterns; p; p = p->next) {
+        Expr *pe = p->expr;
+        Expr *cal = pe && pe->kind == EXPR_CALL ? pe->as.call_expr.callee : NULL;
+        Id *vn = !cal ? NULL : cal->kind == EXPR_MEMBER ? cal->as.member_expr.member
+               : cal->kind == EXPR_IDENTIFIER ? cal->as.identifier_expr.id : NULL;
+        Variant *v = vn ? ed->as.enum_decl.variants : NULL;
+        while (v && !(v->name && id_bytes_equal(v->name, vn))) v = v->next;
+        if (!v) continue;
+        DeclList *fl = v->fields;
+        for (ExprList *a = pe->as.call_expr.args; a && fl; a = a->next, fl = fl->next) {
+            if (!a->expr || !fl->decl || fl->decl->kind != DECL_VARIABLE) continue;
+            Type *fty = fl->decl->as.variable_decl.type;
+            if (a->expr->kind == EXPR_CALL) {
+                ExprList one = { a->expr, NULL };
+                sema_pattern_names_fresh(fty, &one);
+                continue;
+            }
+            Id *bn = a->expr->kind == EXPR_IDENTIFIER ? a->expr->as.identifier_expr.id : NULL;
+            if (!bn) continue;
+            Decl *fe = find_enum_decl(fty);
+            Variant *t = fe ? fe->as.enum_decl.variants : NULL;
+            while (t && !(t->name && id_bytes_equal(t->name, bn))) t = t->next;
+            if (t) continue;
+            char raw[256]; int n = bn->length < 255 ? (int)bn->length : 255;
+            memcpy(raw, bn->name, (size_t)n); raw[n] = 0;
+            for (ExprList *b = pe->as.call_expr.args; b != a; b = b->next)
+                if (b->expr && b->expr->kind == EXPR_IDENTIFIER && b->expr->as.identifier_expr.id &&
+                    id_bytes_equal(b->expr->as.identifier_expr.id, bn)) {
+                    fprintf(stderr, "[E013] Error Ln %li, Col %li: this pattern binds '%s' twice: give each payload "
+                            "its own name\n", (long)a->expr->line, (long)a->expr->col, raw);
+                    diagnostic_show_line(a->expr->line, a->expr->col);
+                    exit(1);
+                }
+            Symbol *o = sema_lookup(raw);
+            if (o) sema_report_shadow(raw, o, a->expr->line, a->expr->col);
+        }
+    }
+}
+
 /*
     helpers
 */
@@ -1565,6 +1619,7 @@ void sema_resolve_stmt(Stmt *s) {
     Decl *marm_enum = s->as.match_stmt.value
                     ? find_enum_decl(s->as.match_stmt.value->type) : NULL;
     for (StmtMatchCase *c = s->as.match_stmt.cases; c; c = c->next) {
+      sema_pattern_names_fresh(s->as.match_stmt.value ? s->as.match_stmt.value->type : NULL, c->patterns);
       sema_push_scope();
       // A variant pattern BINDS its payload: `Pt(p)` introduces `p` with the variant field's
       // type. Those bindings were never declared, so they were UNTYPED — which happens to
@@ -2103,7 +2158,9 @@ void sema_resolve_expr(Expr *e) {
 
   case EXPR_MATCH:
     sema_resolve_expr(e->as.match_expr.value);
+    if (e->as.match_expr.value && !e->as.match_expr.value->type) sema_infer_expr(e->as.match_expr.value);
     for (ExprMatchCase *c = e->as.match_expr.cases; c; c = c->next) {
+        sema_pattern_names_fresh(e->as.match_expr.value ? e->as.match_expr.value->type : NULL, c->patterns);
         sema_resolving_pattern++;
         for (ExprList *p = c->patterns; p; p = p->next) {
             sema_resolve_expr(p->expr);
@@ -2136,6 +2193,8 @@ void sema_resolve_expr(Expr *e) {
                     "cannot be used as a comprehension variable.\n", e->line, e->col, raw);
             exit(1);
         }
+        { Symbol *o = sema_lookup(raw);
+          if (o) sema_report_shadow(raw, o, e->line, e->col); }
         sema_insert_local(raw, raw, get_builtin_i32_type(), NULL, false);
     }
     sema_resolve_expr(e->as.array_comprehension_expr.body);

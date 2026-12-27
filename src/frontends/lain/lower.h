@@ -25,6 +25,8 @@ typedef struct IrLocal {
                           // element-base pointer for an aggregate local
     IrValue *param;       // param value (read directly; NULL if it's a slot local)
     bool     aggregate;   // array/slice/struct: `slot` is the base, read it directly
+    int      param_at;    // the parameter this is (0-based), -1 for any other local...
+    Id      *param_field; // ...and the field of it, for a name a destructuring parameter gives
     struct IrLocal *next;
 } IrLocal;
 
@@ -34,6 +36,7 @@ typedef struct {
     Arena    *a;
     Decl     *fdecl;       // the function being lowered (for its own return ensures)
     IrLocal  *locals;
+    IrLocal  *params;      // `locals` as it was at the function's entry: its parameters, and nothing else
     bool      unsafe;      // inside an `unsafe` block (elem_ptr etc. become unchecked)
     // innermost loop targets, for break/continue
     IrBlock  *loop_head, *loop_exit;
@@ -65,6 +68,7 @@ typedef struct {
     // double free that no analysis could see because the function was never analysed. It
     // grows from the arena: a fixed 64 ran only the first 64 of 65.
     Stmt    **defers;
+    IrLocal **defer_env;   // `locals` where each was written: its names at every exit
     int       ndefers, defers_cap;
     bool      in_defer;    // replaying a deferred statement: control cannot leave it (E138)
     // ── D-49: THE GUARD'S VALUES, SO THE MEASURE CAN REUSE THEM ─────────────────────────
@@ -234,6 +238,7 @@ static void ir_env_add(LowerCtx *c, Id *name, IrValue *slot, IrValue *param) {
     if (slot && name && !slot->src_name) slot->src_name = ir_intern(c->a, name->name, name->length);
     IrLocal *l = arena_push_aligned(c->a, IrLocal);
     l->name = name; l->slot = slot; l->param = param; l->aggregate = false;
+    l->param_at = -1; l->param_field = NULL;
     l->next = c->locals; c->locals = l;
 }
 // A module-level immutable constant `NAME T = expr` (scalar) referenced by name.
@@ -260,16 +265,37 @@ static bool ir_mod_prefix(const char *mod, const Id *name, size_t *out_ml) {
 }
 
 // F1: index of the parameter `nm` names in this declaration, or −1.
-static int ir_param_index_by_name(Decl *fn, Id *nm) {
+// ★ WHAT A NAME IN A FUNCTION'S CONTRACT IS: the parameter's position, and the field of it for a name a
+// destructuring parameter gives. The ONE resolution, for both sides of a contract: a caller reads the
+// argument at that position (ir_ct_caller_place, ir_resolve_contract_rhs), the function reads the
+// local bound to it (ir_param_local). They used to look the name up apart, a caller the first parameter
+// of that name and the body the last, or a case arm's binding: each proved a different statement (hole 53).
+static int ir_param_resolve(Decl *fn, Id *nm, Decl **pd, Id **field) {
+    if (pd) *pd = NULL;
+    if (field) *field = NULL;
     if (!fn || !nm) return -1;
     int i = 0;
     for (DeclList *p = fn->as.function_decl.params; p; p = p->next, i++) {
-        if (!p->decl || p->decl->kind != DECL_VARIABLE) continue;
-        Id *pn = p->decl->as.variable_decl.name;
-        if (pn && pn->length == nm->length && strncmp(pn->name, nm->name, (size_t)nm->length)==0)
-            return i;
+        if (!p->decl) continue;
+        if (p->decl->kind == DECL_VARIABLE && p->decl->as.variable_decl.name &&
+            id_bytes_equal(p->decl->as.variable_decl.name, nm)) { if (pd) *pd = p->decl; return i; }
+        if (p->decl->kind == DECL_DESTRUCT)
+            for (IdList *n = p->decl->as.destruct_decl.names; n; n = n->next)
+                if (n->id && id_bytes_equal(n->id, nm)) { if (pd) *pd = p->decl; if (field) *field = n->id; return i; }
     }
     return -1;
+}
+// The local of the function being lowered that a contract's name denotes, or NULL.
+static IrLocal *ir_param_local(LowerCtx *c, Id *nm) {
+    Id *field; int k = ir_param_resolve(c->fdecl, nm, NULL, &field);
+    for (IrLocal *l = k >= 0 ? c->params : NULL; l; l = l->next)
+        if (l->param_at == k && (field ? l->param_field && id_bytes_equal(l->param_field, field) : !l->param_field)) return l;
+    return NULL;
+}
+// A whole parameter by name (a destructured field is not one).
+static int ir_param_index_by_name(Decl *fn, Id *nm) {
+    Id *field; int k = ir_param_resolve(fn, nm, NULL, &field);
+    return field ? -1 : k;
 }
 // The read-only static object for a module constant table (see the materialisation in
 // ir_lower_expr), made once per declaration. NULL when the table is not one: an element that
@@ -1210,6 +1236,7 @@ static IrValue *ir_field_rel_rhs_at(LowerCtx *c, IrValue *base, IrType *sty, IrF
 // Lower a refinement RHS robustly — the refinement/size exprs are NOT type-checked by
 // sema (they come through untyped), so a literal gets the fallback type and `x.len` is
 // resolved by the LOWERED value's IR kind, never the (missing) AST type.
+static IrValue *ir_lower_refinement_rhs_at(LowerCtx *c, Expr *rhs);
 static IrValue *ir_lower_refinement_rhs(LowerCtx *c, Expr *rhs, IrType *fallback_ty) {
     if (!rhs) return NULL;
     // (The literal special-case that used to live here was the workaround for D-13: refinement
@@ -1218,6 +1245,19 @@ static IrValue *ir_lower_refinement_rhs(LowerCtx *c, Expr *rhs, IrType *fallback
     // them, and the bounds survey is IDENTICAL with and without the workaround — 802/815 both
     // ways — so it is dead and its removal is the statement that the defect is closed.)
     (void)fallback_ty;
+    // the parameter it names, by position, as the caller resolves it (ir_param_resolve)
+    { Expr *r = rhs->kind == EXPR_MEMBER ? rhs->as.member_expr.target : rhs;
+      IrLocal *l = r && r->kind == EXPR_IDENTIFIER ? ir_param_local(c, r->as.identifier_expr.id) : NULL;
+      if (l && ir_env_find(c, r->as.identifier_expr.id) != l) {
+          IrLocal *live = c->locals, bound = *l;
+          bound.next = c->params; c->locals = &bound;
+          IrValue *v = ir_lower_refinement_rhs_at(c, rhs);
+          c->locals = live;
+          return v;
+      } }
+    return ir_lower_refinement_rhs_at(c, rhs);
+}
+static IrValue *ir_lower_refinement_rhs_at(LowerCtx *c, Expr *rhs) {
     if (rhs->kind==EXPR_MEMBER && rhs->as.member_expr.member && rhs->as.member_expr.member->length==3
         && strncmp(rhs->as.member_expr.member->name,"len",3)==0) {
         // ★ `.len` of a FIXED array is its constant length. Only a slice's was resolved, so
@@ -1267,7 +1307,7 @@ static int ir_collect_extents(LowerCtx *c, Expr *e, IrValue **out, int cap) {
         return n+m;
     }
     if (e->kind == EXPR_IDENTIFIER) {
-        IrLocal *l = ir_env_find(c, e->as.identifier_expr.id);
+        IrLocal *l = ir_param_local(c, e->as.identifier_expr.id);
         IrValue *v = l ? (l->param ? l->param : l->slot) : NULL;
         if (!v || !v->type || v->type->kind != IRT_INT) return -1;
         out[0] = v; return 1;
@@ -1331,6 +1371,7 @@ typedef struct {
     // the `forall`s around a read whose well-definedness is owed (ir_ct_wd), innermost last
     Expr     *wq[IR_CT_MAXQ]; int nwq;
     bool      assumed;     // stated where another place proved it: its operators owe nothing here (ap2)
+    bool      own;         // a contract of the function being lowered: its names are its parameters
     bool      at_call;     // ...but the contract itself is proved here: a `requires` at its call
 } IrCtEnv;
 static IrValue *ir_ct_zconst(LowerCtx *c, int64_t v) {
@@ -1347,20 +1388,24 @@ static IrValue *ir_ct_exact(LowerCtx *c, IrValue *x) {        // a real integer,
     ir_emit(c->cur, k);
     return k->result;
 }
-static int ir_ct_param_index(Decl *fn, Id *nm) {
-    int k = 0;
-    for (DeclList *p = fn->as.function_decl.params; p; p = p->next, k++)
-        if (p->decl && p->decl->kind == DECL_VARIABLE && p->decl->as.variable_decl.name &&
-            id_bytes_equal(p->decl->as.variable_decl.name, nm)) return k;
-    return -1;
+// Field `m` of the struct at `base`, read as the body reads it.
+static IrValue *ir_ct_field(LowerCtx *c, IrValue *base, Id *m) {
+    IrType *st = base && base->type && base->type->kind == IRT_PTR ? base->type->elem : NULL;
+    if (!st || st->kind != IRT_STRUCT) return NULL;
+    IrType *ft = NULL;
+    int fi = ir_field_index(st, m, &ft);
+    if (fi < 0) return NULL;
+    IrValue *fp = ir_field_ptr(c->f, c->cur, base, fi, ft);
+    if (ft && (ft->kind == IRT_STRUCT || ft->kind == IRT_ARRAY)) return fp;       // its address, as the body reads it
+    return ir_load(c->f, c->cur, fp, ft);
 }
 // The CALLER side of a name or a field chain: the argument for the parameter, then each field
 // read through the argument's address (a struct is passed by reference), `.len` of a slice.
 static IrValue *ir_ct_caller_place(LowerCtx *c, IrCtEnv *E, Expr *e) {
     if (e->kind == EXPR_IDENTIFIER) {
-        int k = ir_ct_param_index(E->fn, e->as.identifier_expr.id);
+        Id *field; int k = ir_param_resolve(E->fn, e->as.identifier_expr.id, NULL, &field);
         if (k < 0 || k >= E->call->n_operands) return NULL;
-        return E->call->operands[k];
+        return field ? ir_ct_field(c, E->call->operands[k], field) : E->call->operands[k];
     }
     if (e->kind != EXPR_MEMBER || !e->as.member_expr.member) return NULL;
     IrValue *base = ir_ct_caller_place(c, E, e->as.member_expr.target);
@@ -1368,28 +1413,26 @@ static IrValue *ir_ct_caller_place(LowerCtx *c, IrCtEnv *E, Expr *e) {
     Id *m = e->as.member_expr.member;
     if (base->type->kind == IRT_SLICE && m->length == 3 && strncmp(m->name, "len", 3) == 0)
         return ir_slice_len(c->f, c->cur, base);
-    IrType *st = base->type->kind == IRT_PTR ? base->type->elem : NULL;
-    if (!st || st->kind != IRT_STRUCT) return NULL;
-    for (int fi = 0; fi < st->n_fields; fi++) {
-        IrName *fnm = st->field_names ? st->field_names[fi] : NULL;
-        if (!fnm || fnm->length != m->length || strncmp(fnm->name, m->name, (size_t)m->length) != 0) continue;
-        IrType *ft = st->fields[fi];
-        IrValue *fp = ir_field_ptr(c->f, c->cur, base, fi, ft);
-        if (ft && (ft->kind == IRT_STRUCT || ft->kind == IRT_ARRAY)) return fp;   // its address, as the body reads it
-        return ir_load(c->f, c->cur, fp, ft);
-    }
-    return NULL;
+    return ir_ct_field(c, base, m);
 }
 static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e);
 static IrValue *ir_ct_not(LowerCtx *c, IrCtEnv *E, Expr *e);
 static IrValue *ir_ct_leaf(LowerCtx *c, IrCtEnv *E, Expr *e) {
     int64_t kv;
-    if (e->kind == EXPR_IDENTIFIER && ir_ct_param_index(E->fn, e->as.identifier_expr.id) < 0 &&
+    if (e->kind == EXPR_IDENTIFIER && ir_param_resolve(E->fn, e->as.identifier_expr.id, NULL, NULL) < 0 &&
         ir_contract_const(e, &kv))
         return ir_ct_zconst(c, kv);                          // a module constant
     if (E->call) return ir_ct_caller_place(c, E, e);
     IrBlock *at = c->cur;
+    IrLocal *live = c->locals, bound;
+    if (E->own) {                                            // the parameter it names, by position
+        Expr *r = e;
+        while (r && r->kind == EXPR_MEMBER) r = r->as.member_expr.target;
+        IrLocal *l = r && r->kind == EXPR_IDENTIFIER ? ir_param_local(c, r->as.identifier_expr.id) : NULL;
+        if (l) { bound = *l; bound.next = c->params; c->locals = &bound; }
+    }
     IrValue *v = ir_lower_expr(c, e);                        // the callee reads it as its body does
+    c->locals = live;
     return c->cur == at ? v : NULL;                          // a read that branches is not a contract
 }
 // The address of a contract's element `a[i]`, with the length of `a` and the index: an UNCHECKED
@@ -1512,7 +1555,7 @@ static IrValue *ir_ct_table_elem(LowerCtx *c, IrCtEnv *E, Expr *e) {
     Expr *te = e->as.index_expr.target, *ie = e->as.index_expr.index;
     if (!te || te->kind != EXPR_IDENTIFIER || !ie || ie->kind != EXPR_LITERAL || ie->as.literal_expr.is_bool) return NULL;
     Id *nm = te->as.identifier_expr.id;
-    if (ir_ct_param_index(E->fn, nm) >= 0 || ir_env_find(c, nm)) return NULL;       // a name nearer than the module's
+    if (ir_param_resolve(E->fn, nm, NULL, NULL) >= 0 || ir_env_find(c, nm)) return NULL;       // a name nearer than the module's
     Decl *g = (te->is_global && te->decl && te->decl->kind == DECL_VARIABLE &&
                te->decl->as.variable_decl.init && !te->decl->as.variable_decl.is_mutable)
               ? te->decl : ir_find_global_const(c, nm);
@@ -2055,7 +2098,7 @@ static int ir_ct_olds(LowerCtx *c, IrCtEnv *E, Decl *fn, Expr ***oe, IrValue ***
 }
 // Callee entry: assume each `requires`; read each `old e` of the ensures.
 static void ir_ct_entry(LowerCtx *c, Decl *fn) {
-    IrCtEnv E; memset(&E, 0, sizeof E); E.fn = fn;
+    IrCtEnv E; memset(&E, 0, sizeof E); E.fn = fn; E.own = true;
     for (ExprList *q = fn->as.function_decl.pre_contracts; q; q = q->next) ir_ct_state(c, &E, q->expr, 0, true);
     c->ens_n_old = ir_ct_olds(c, &E, fn, &c->ens_old_e, &c->ens_old_v);
 }
@@ -2063,9 +2106,12 @@ static void ir_ct_entry(LowerCtx *c, Decl *fn) {
 static void ir_ct_return(LowerCtx *c) {
     Decl *fn = c->fdecl;
     if (!fn || fn->kind != DECL_FUNCTION) return;
-    IrCtEnv E; memset(&E, 0, sizeof E); E.fn = fn;
+    IrCtEnv E; memset(&E, 0, sizeof E); E.fn = fn; E.own = true;
     E.old_e = c->ens_old_e; E.old_v = c->ens_old_v; E.n_old = c->ens_n_old;
+    IrLocal *live = c->locals;
+    c->locals = c->params;                                   // the contract's names, not the return's (hole 53)
     for (ExprList *q = fn->as.function_decl.post_contracts; q; q = q->next) ir_ct_state(c, &E, q->expr, 144, true);
+    c->locals = live;
 }
 // A call, before it is emitted: owe each `requires` over the arguments (E012); read each `old e`.
 static int ir_ct_call_pre(LowerCtx *c, Decl *callee, IrInstr *call, Expr ***oe, IrValue ***ov) {
@@ -2167,7 +2213,7 @@ static IrValue *ir_contract_rhs_in_callee(LowerCtx *c, Expr *rhs, IrType *ty) {
         nm = rhs->as.member_expr.target->as.identifier_expr.id; is_len = true;
     }
     if (!nm) return NULL;
-    IrLocal *l = ir_env_find(c, nm);
+    IrLocal *l = ir_param_local(c, nm);
     IrValue *pv = (l && l->param) ? l->param : NULL;         // a parameter, as at the call site
     if (!pv) return NULL;
     if (is_len) {
@@ -2194,6 +2240,11 @@ static void ir_lower_return_ensures_assert(LowerCtx *c, IrValue *v) {
     // (the call result's type): a returned literal is lowered at i32, and `return 0` from an i64
     // function typed `-1000000000000` as an i32 constant, an internal error.
     IrType *rt = c->f->ret_type && c->f->ret_type->kind==IRT_INT ? c->f->ret_type : v->type;
+    // ★ THE BOUND NAMES A PARAMETER, WHATEVER IS BOUND AT THE RETURN (hole 53). Its name was looked up
+    // here, among the names live at the `return`: with a case arm `Some(v): return v`, `usize <= v`
+    // compared the payload with itself, while each caller assumed the result <= its argument.
+    IrLocal *live = c->locals;
+    c->locals = c->params;
     for (ExprList *rc = fn->as.function_decl.return_constraints; rc; rc = rc->next) {
         Expr *con = rc->expr;
         if (!con || con->kind!=EXPR_BINARY) continue;
@@ -2209,6 +2260,7 @@ static void ir_lower_return_ensures_assert(LowerCtx *c, IrValue *v) {
             // site resolves nothing for it either, so no caller assumes it.
             ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur, IR_CMP_NE, v, v), 86);
     }
+    c->locals = live;
 }
 
 // Resolve a contract RHS at a call site, substituting a callee param name for the
@@ -2239,26 +2291,18 @@ static IrValue *ir_resolve_contract_rhs(LowerCtx *c, Decl *callee, IrInstr *call
         nm=rhs->as.member_expr.target->as.identifier_expr.id; is_len=true;
     }
     if (!nm) return NULL;
-    int idx=0;
-    for (DeclList *p=callee->as.function_decl.params; p; p=p->next, idx++) {
-        if (!p->decl || p->decl->kind!=DECL_VARIABLE) continue;
-        Id *pn=p->decl->as.variable_decl.name;
-        if (pn && pn->length==nm->length && strncmp(pn->name,nm->name,(size_t)pn->length)==0) {
-            if (idx >= call->n_operands) return NULL;
-            IrValue *av = call->operands[idx];
-            if (is_len) {
-                // A fixed-array parameter's length is in its declared type (the argument was
-                // checked against it), the same constant the callee resolves.
-                Type *pt = p->decl->as.variable_decl.type;
-                while (pt && pt->kind == TYPE_COMPTIME) pt = pt->element_type;
-                if (pt && pt->kind == TYPE_ARRAY && pt->array_len >= 0)
-                    return ir_const_int(c->f, c->cur, pt->array_len, ir_type_int(c->a,64,false));
-                return (av && av->type && av->type->kind==IRT_SLICE) ? ir_slice_len(c->f,c->cur,av) : NULL;
-            }
-            return av;
-        }
-    }
-    return NULL;
+    Decl *pd; Id *field;
+    int idx = ir_param_resolve(callee, nm, &pd, &field);
+    if (idx < 0 || field || idx >= call->n_operands) return NULL;   // a field: refused, as in the function
+    IrValue *av = call->operands[idx];
+    if (!is_len) return av;
+    // A fixed-array parameter's length is in its declared type (the argument was checked against it),
+    // the same constant the callee resolves.
+    Type *pt = pd->as.variable_decl.type;
+    while (pt && pt->kind == TYPE_COMPTIME) pt = pt->element_type;
+    if (pt && pt->kind == TYPE_ARRAY && pt->array_len >= 0)
+        return ir_const_int(c->f, c->cur, pt->array_len, ir_type_int(c->a,64,false));
+    return (av && av->type && av->type->kind==IRT_SLICE) ? ir_slice_len(c->f,c->cur,av) : NULL;
 }
 // B2 (requires): a callee's param refinements become call-site `assert`s the CALLER
 // must discharge — closing the contract soundly (the callee's entry `assume` is then
@@ -4872,12 +4916,17 @@ static void ir_lower_for_step(LowerCtx *c, IrBlock *head) {
 // of any block, and a block inside it replays its own (ir_lower_stmts). Both used to be DROPPED:
 // registration was simply skipped while replaying. Control cannot leave a deferred statement
 // (spec 9, E138 in the front end), so a replay never meets a `return`.
-static void ir_lower_deferred(LowerCtx *c, Stmt *s) {
+// ★ ITS NAMES ARE THOSE OF THE PLACE IT IS WRITTEN (hole 53). Replayed among the names live at the exit,
+// `defer show(p)` before `if p { return p }` passed the narrowed payload as the union it was typed to be.
+static void ir_lower_deferred(LowerCtx *c, int at) {
     int mark = c->ndefers; bool o = c->in_defer;
+    IrLocal *live = c->locals;
     c->in_defer = true;
-    ir_lower_stmt(c, s);
-    for (int i = c->ndefers - 1; i >= mark; i--) ir_lower_deferred(c, c->defers[i]);
+    c->locals = c->defer_env[at];
+    ir_lower_stmt(c, c->defers[at]);
+    for (int i = c->ndefers - 1; i >= mark; i--) ir_lower_deferred(c, i);
     c->ndefers = mark;
+    c->locals = live;
     c->in_defer = o;
 }
 // Replay the deferred statements registered at or above `from`, newest first, without popping
@@ -4885,7 +4934,7 @@ static void ir_lower_deferred(LowerCtx *c, Stmt *s) {
 // dynamic execution reaches exactly one exit, so replaying at each is faithful, and it is what
 // makes `defer drop(mov r); drop(mov r)` visible as the double consume it is.
 static void ir_lower_replay_defers(LowerCtx *c, int from) {
-    for (int i = c->ndefers - 1; i >= from; i--) ir_lower_deferred(c, c->defers[i]);
+    for (int i = c->ndefers - 1; i >= from; i--) ir_lower_deferred(c, i);
 }
 // A `return` (or a `try` that propagates) leaves every scope at once.
 static void ir_lower_flush_defers(LowerCtx *c) {
@@ -5280,9 +5329,12 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             if (c->ndefers == c->defers_cap) {
                 int nc = c->defers_cap ? 2 * c->defers_cap : 16;
                 Stmt **nd = arena_push_many_aligned(c->a, Stmt *, nc);
+                IrLocal **ne = arena_push_many_aligned(c->a, IrLocal *, nc);
                 if (c->ndefers) memcpy(nd, c->defers, (size_t)c->ndefers * sizeof *nd);
-                c->defers = nd; c->defers_cap = nc;
+                if (c->ndefers) memcpy(ne, c->defer_env, (size_t)c->ndefers * sizeof *ne);
+                c->defers = nd; c->defer_env = ne; c->defers_cap = nc;
             }
+            c->defer_env[c->ndefers] = c->locals;
             c->defers[c->ndefers++] = s->as.defer_stmt.stmt;
             break;
         case STMT_RETURN: {
@@ -5944,7 +5996,9 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
     // and each parameter's own declaration is where an obligation on it originates.
     if (fn->line) { ir_cur_line = fn->line; ir_cur_col = fn->col; }
     f->ret_type = ir_lower_borrow_binding_type(&cc, fn->as.function_decl.return_type);
+    int at = -1;
     for (DeclList *p = fn->as.function_decl.params; p; p = p->next) {
+        at++;
         if (!p->decl) continue;
         if (p->decl->line) { ir_cur_line = p->decl->line; ir_cur_col = p->decl->col; }
         // A DESTRUCTURING parameter — `close_file(mov {handle} File)` — is one parameter that
@@ -5971,7 +6025,7 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
                     IrType *fty = NULL;
                     int idx = ir_field_index(dt, nm->id, &fty);
                     if (idx < 0) { ir_incomplete(&cc, "destructure-field"); continue; }
-                    ir_env_add(&cc, nm->id, ir_field_ptr(f, cc.cur, bp, idx, fty), NULL);
+                    ir_env_add(&cc, nm->id, ir_field_ptr(f, cc.cur, bp, idx, fty), NULL); cc.locals->param_at = at; cc.locals->param_field = nm->id;
                 }
                 continue;
             }
@@ -6005,10 +6059,10 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
                     IrValue *own = ir_alloca(f, cc.cur, fty);
                     own->owns = true;
                     ir_store(f, cc.cur, own, ir_load(f, cc.cur, fp, fty));
-                    ir_env_add(&cc, nm->id, own, NULL);
+                    ir_env_add(&cc, nm->id, own, NULL); cc.locals->param_at = at; cc.locals->param_field = nm->id;
                     continue;
                 }
-                ir_env_add(&cc, nm->id, fp, NULL);
+                ir_env_add(&cc, nm->id, fp, NULL); cc.locals->param_at = at; cc.locals->param_field = nm->id;
             }
             // A linear aggregate field the pattern does NOT name holds its obligation all the
             // same: `one(mov {a} Two)` that releases a must not drop b on the floor. It gets an
@@ -6072,7 +6126,7 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
             ptr->borrowed = true;        // a REFERENCE into the caller's storage — see below
             IrValue *pv = ir_add_param(f, ptr, pin);
             pv->owns = false;                       // a borrow never owns, shared or mutable
-            ir_env_add(&cc, pnm, pv, NULL);
+            ir_env_add(&cc, pnm, pv, NULL); cc.locals->param_at = at;
         } else if (pt->kind == IRT_STRUCT ||
                    (pt->kind == IRT_ARRAY && p_owns && pt->elem && !pt->elem->linear)) {
             // a by-value struct param: materialize to a slot so its fields address. An OWNED
@@ -6085,13 +6139,14 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
             IrValue *slot = ir_alloca(f, cc.cur, pt);
             pv->owns = slot->owns = p_owns;         // the home slot inherits the binding's mode
             ir_store(f, cc.cur, slot, pv);
-            ir_env_add(&cc, pnm, slot, NULL);
+            ir_env_add(&cc, pnm, slot, NULL); cc.locals->param_at = at;
         } else {
             IrValue *pv = ir_add_param(f, pt, pin);
             pv->owns = p_owns;
-            ir_env_add(&cc, pnm, NULL, pv);
+            ir_env_add(&cc, pnm, NULL, pv); cc.locals->param_at = at;
         }
     }
+    cc.params = cc.locals;
     // second pass (all params now in scope, so RHS `m`/`a.len` resolve): scalar refinements
     // (`n < 4096`, `i < a.len`) and dependent-length constraints (`out i32[m]`) → entry assumes.
     for (DeclList *p = fn->as.function_decl.params; p; p = p->next) {

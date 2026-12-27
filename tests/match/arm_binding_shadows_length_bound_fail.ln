@@ -1,0 +1,13 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: 'a' is already a local of this function
+type S {
+    Some { v i32[] }
+    Nothing
+}
+func f(a i32[], o S) usize <= a.len {
+    case o {
+        Some(a): return a.len
+        Nothing: return 0
+    }
+}
+func main() i32 { return 0 }

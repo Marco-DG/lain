@@ -1,0 +1,10 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: 'v' is already a local of this function
+type O {
+    Some { v usize }
+    Nothing
+}
+func f(v usize, o O) usize {
+    return case o { Some(v): v, Nothing: v }
+}
+func main() i32 { return 0 }

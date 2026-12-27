@@ -1,0 +1,5 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: duplicate parameter name 'h'.
+type P { h usize, v usize }
+func f(h usize, {h, v} P) usize { return h }
+func main() i32 { return 0 }

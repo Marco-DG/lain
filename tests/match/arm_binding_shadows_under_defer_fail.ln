@@ -1,0 +1,15 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: 'v' is already a local of this function
+// The deferred write was replayed with the arm's v.
+type O {
+    Some { v usize }
+    Nothing
+}
+func f(v usize, o O, var n usize) usize {
+    defer n = v
+    case o {
+        Some(v): return v
+        Nothing: return 0
+    }
+}
+func main() i32 { return 0 }

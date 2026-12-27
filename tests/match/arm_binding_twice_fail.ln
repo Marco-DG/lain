@@ -1,0 +1,13 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: this pattern binds 'v' twice: give each payload its own name
+type P {
+    Two { a i32, b i32 }
+    Zero
+}
+func f(p P) i32 {
+    case p {
+        Two(v, v): return v
+        Zero: return 0
+    }
+}
+func main() i32 { return f(P.Two(5, 6)) }

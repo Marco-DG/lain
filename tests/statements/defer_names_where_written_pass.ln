@@ -1,0 +1,16 @@
+// A deferred statement means what it meant where it was written. At the return inside `if p`, p was the
+// narrowed value, and `note` received 3 as if it were the union. Exits 13.
+type Small = i32 >= 0 and <= 9
+func note(p Small | none, var n i32) {
+    if p { n = p as i32 +% 10 } else { n = 1 }
+}
+func f(p Small | none, var n i32) i32 {
+    defer note(p, var n)
+    if p { return 0 }
+    return 0
+}
+func main() i32 {
+    var n = 0
+    f(3, var n)
+    return n
+}
