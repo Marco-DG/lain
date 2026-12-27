@@ -1,0 +1,12 @@
+// The `else` default of a union may be an array: the C stored its address. Exits 50.
+func value(p i32[4] | Bad(code i32), d i32[4]) i32 {
+    q = p else d
+    return q[1] +% q[3]
+}
+func literal(p i32[4] | Bad(code i32)) i32 {
+    q = p else [0, 4, 0, 5]
+    return q[1] +% q[3]
+}
+func main() i32 {
+    return value(Bad(3), [9, 10, 20, 30]) +% literal(Bad(3)) +% literal([1, 0, 0, 1])
+}

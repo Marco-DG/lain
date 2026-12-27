@@ -1082,6 +1082,17 @@ static IrValue *ir_coerce_repr(LowerCtx *c, IrValue *v, IrType *want, Expr *src)
 }
 
 
+// ★ THE VALUE OF AN ARM, which a `case` or an `else` stores into the cell its arms share (hole 48).
+// An array-typed IR value is the elements, as a struct's is its fields; an address has a pointer type.
+// Lowering a local array or an array literal gives its storage, so an arm `d` stored d's ADDRESS into
+// the cell: the C read the pointer's bytes as elements. The arm reads the array here.
+static IrValue *ir_arm_value(LowerCtx *c, Expr *arm, IrType *want) {
+    IrValue *v = arm ? ir_coerce_repr(c, ir_lower_expr(c, arm), want, arm) : NULL;
+    if (v && v->type && want && want->kind==IRT_ARRAY && v->type->kind==IRT_PTR)
+        v = ir_load(c->f, c->cur, v, want);
+    return v;
+}
+
 static void ir_lower_flush_defers(LowerCtx *c);   // fwd (try/else propagate through it)
 static void     ir_lower_stmts(LowerCtx *c, StmtList *body);
 static void     ir_lower_narrowed(LowerCtx *c, StmtList *body, Id *id, IrLocal *orig);
@@ -3299,7 +3310,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 ir_lower_flush_defers(c);
                 if (!ir_is_set_term(c->cur)) ir_set_ret(c->cur, rv);   // a defer may end it
             } else {
-                IrValue *av = e->as.else_expr.arm ? ir_lower_expr(c, e->as.else_expr.arm) : NULL;
+                IrValue *av = ir_arm_value(c, e->as.else_expr.arm, pty);
                 if (e->as.else_expr.is_panic) {
                     ir_set_unreachable(c->cur);            // `panic` never yields a value
                 } else {
@@ -3405,8 +3416,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                         ir_env_add(c, bn, NULL, ir_sum_payload(c->f, c->cur, v, bound_k, j, pl->fields[j]));
                     }
                 }
-                if (cs->body) { IrValue *av = ir_lower_expr(c, cs->body);
-                                av = ir_coerce_repr(c, av, rty, cs->body);   // ca1: an array arm of a slice
+                if (cs->body) { IrValue *av = ir_arm_value(c, cs->body, rty);
                                 if (av) ir_store(c->f, c->cur, cell, av); }
                 c->locals = saved;
                 if (!ir_is_set_term(c->cur)) ir_set_br(c->cur, join);
@@ -3425,9 +3435,8 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                         ir_env_add(c, val->as.identifier_expr.id, NULL,
                                    ir_sum_optional_payload(c, v, rem));
                 }
-                IrValue *av = ir_lower_expr(c, elsec->body);
+                IrValue *av = ir_arm_value(c, elsec->body, rty);
                 c->locals = esaved;
-                av = ir_coerce_repr(c, av, rty, elsec->body);
                 if (av) ir_store(c->f, c->cur, cell, av);
                 if (!ir_is_set_term(c->cur)) ir_set_br(c->cur, join);
             } else if (!ir_is_set_term(c->cur)) {

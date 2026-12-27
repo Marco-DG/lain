@@ -1276,6 +1276,20 @@ ty=Slice_i32 scalar
 rc=0
 out=
 at=const 4
+### tests/match/array_arms_pass.ln
+rc=56
+out=
+at=nonnull 2
+at=pure 2
+ty=P struct
+ty=U struct
+### tests/match/array_else_default_pass.ln
+rc=50
+out=
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=__U_arr4_i32_Bad_code_i32 struct
 ### tests/match/bool_exhaustive_pass.ln
 rc=1
 out=
