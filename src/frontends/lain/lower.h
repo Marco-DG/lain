@@ -749,6 +749,18 @@ static IrType *ir_lower_type(LowerCtx *c, Type *t) {
     }
     return r;
 }
+// ★ WHAT A PARAMETER IS AT RUN TIME, for a function's type as for its definition (fa2). A `var`
+// borrow of a copied type and a shared borrow of a struct travel as an address. The definition and
+// a direct call knew that, while a function TYPE listed its parameters by value, so a call through a
+// pointer passed a struct where the callee read an address (SEGV), and an int where a `var` one did.
+static IrType *ir_param_type(LowerCtx *c, Type *t) {
+    IrType *pt = ir_lower_type(c, t);
+    bool mut = t && t->mode == MODE_MUTABLE && ir_mut_by_address(pt);
+    if (!mut && !ir_shared_agg_by_address(pt, t)) return pt;
+    IrType *ptr = ir_type_new(c->a, IRT_PTR);
+    ptr->elem = pt; ptr->ptr_mut = mut; ptr->borrowed = true;
+    return ptr;
+}
 static IrType *ir_lower_type_impl(LowerCtx *c, Type *t) {
     if (!t) return ir_type_new(c->a, IRT_UNIT);
     // `T | m1 | m2` — an error union. It had NO case here at all, so it silently lowered to
@@ -765,7 +777,7 @@ static IrType *ir_lower_type_impl(LowerCtx *c, Type *t) {
         ft->n_fields = n;
         ft->fields = arena_push_many_aligned(c->a, IrType*, n > 0 ? n : 1);
         int k = 0; for (TypeList *p = t->func_params; p; p = p->next, k++)
-            ft->fields[k] = ir_lower_type(c, p->type);
+            ft->fields[k] = ir_param_type(c, p->type);
         return ft;
     }
     if (t->kind == TYPE_VECTOR) {
@@ -2471,43 +2483,44 @@ static void ir_lower_call_slice_len_requires(LowerCtx *c, Decl *callee, IrInstr 
 // A fixed-array argument's length is a constant from its source TYPE; a slice's is its runtime
 // length, and the slice's DATA pointer is what a fixed-array parameter receives. An argument
 // whose length cannot be read is refused (assert false): trusting it is the hole being closed.
+// `idx`: the operand that holds the argument.
+static void ir_lower_fixed_len_arg(LowerCtx *c, IrInstr *call, int idx, Type *pty, Expr *ax) {
+    if (idx >= call->n_operands || !pty || pty->kind!=TYPE_ARRAY || pty->array_len<0 || pty->size_expr) return;
+    IrValue *arg = call->operands[idx];
+    if (!arg || !arg->type) return;
+    
+    while (ax && (ax->kind==EXPR_MUT || ax->kind==EXPR_MOVE))          // `var x` / `mov x` pass x
+        ax = ax->kind==EXPR_MUT ? ax->as.mut_expr.expr : ax->as.move_expr.expr;
+    IrType *u64 = ir_type_int(c->a, 64, false);
+    if (arg->type->kind==IRT_SLICE) {                                 // runtime length: prove it
+        IrValue *L = ir_slice_len(c->f, c->cur, arg);
+        IrValue *N = ir_const_int(c->f, c->cur, pty->array_len, u64);
+        ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur, IR_CMP_UGE, L, N), 87);
+        IrType *el = ir_lower_type(c, pty->element_type);
+        call->operands[idx] = ir_slice_data(c->f, c->cur, arg, el ? el : arg->type->elem);
+        return;
+    }
+    int64_t len = -1;                                                 // a constant: decide it HERE
+    if (ax && ax->type && ax->type->kind==TYPE_ARRAY && ax->type->array_len>=0) len = ax->type->array_len;
+    else if (arg->type->kind==IRT_ARRAY && arg->type->array_len>=0)    len = arg->type->array_len;
+    // ★ NOTHING IS EMITTED WHEN THE CONSTANT SUFFICES. `drain(mov a)` on an aggregate lowers
+    // to `consume %a; call drain(%a)`, and linearity accepts the call's use of %a only when
+    // the consume is the instruction RIGHT BEFORE it (D-35). A statically true assert
+    // between the two turned every whole-array move into a false E001.
+    if (len >= pty->array_len) return;
+    // Too short, or a length that cannot be read (fail CLOSED): a refuted assert. Rejected
+    // either way, so what it sits between no longer matters.
+    IrValue *L = ir_const_int(c->f, c->cur, len < 0 ? 0 : len, u64);
+    IrValue *N = ir_const_int(c->f, c->cur, pty->array_len, u64);
+    ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur, IR_CMP_UGE, L, N), 87);
+}
 static void ir_lower_call_fixed_len_requires(LowerCtx *c, Decl *callee, IrInstr *call, ExprList *args) {
     if (!callee || callee->kind==DECL_STRUCT) return;
     int idx = 0;
     ExprList *a = args;
-    for (DeclList *p=callee->as.function_decl.params; p && a; p=p->next, a=a->next, idx++) {
-        if (idx >= call->n_operands) break;
-        if (!p->decl || p->decl->kind!=DECL_VARIABLE) continue;
-        Type *pty = p->decl->as.variable_decl.type;
-        if (!pty || pty->kind!=TYPE_ARRAY || pty->array_len<0 || pty->size_expr) continue;
-        IrValue *arg = call->operands[idx];
-        if (!arg || !arg->type) continue;
-        Expr *ax = a->expr;
-        while (ax && (ax->kind==EXPR_MUT || ax->kind==EXPR_MOVE))          // `var x` / `mov x` pass x
-            ax = ax->kind==EXPR_MUT ? ax->as.mut_expr.expr : ax->as.move_expr.expr;
-        IrType *u64 = ir_type_int(c->a, 64, false);
-        if (arg->type->kind==IRT_SLICE) {                                 // runtime length: prove it
-            IrValue *L = ir_slice_len(c->f, c->cur, arg);
-            IrValue *N = ir_const_int(c->f, c->cur, pty->array_len, u64);
-            ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur, IR_CMP_UGE, L, N), 87);
-            IrType *el = ir_lower_type(c, pty->element_type);
-            call->operands[idx] = ir_slice_data(c->f, c->cur, arg, el ? el : arg->type->elem);
-            continue;
-        }
-        int64_t len = -1;                                                 // a constant: decide it HERE
-        if (ax && ax->type && ax->type->kind==TYPE_ARRAY && ax->type->array_len>=0) len = ax->type->array_len;
-        else if (arg->type->kind==IRT_ARRAY && arg->type->array_len>=0)    len = arg->type->array_len;
-        // ★ NOTHING IS EMITTED WHEN THE CONSTANT SUFFICES. `drain(mov a)` on an aggregate lowers
-        // to `consume %a; call drain(%a)`, and linearity accepts the call's use of %a only when
-        // the consume is the instruction RIGHT BEFORE it (D-35). A statically true assert
-        // between the two turned every whole-array move into a false E001.
-        if (len >= pty->array_len) continue;
-        // Too short, or a length that cannot be read (fail CLOSED): a refuted assert. Rejected
-        // either way, so what it sits between no longer matters.
-        IrValue *L = ir_const_int(c->f, c->cur, len < 0 ? 0 : len, u64);
-        IrValue *N = ir_const_int(c->f, c->cur, pty->array_len, u64);
-        ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur, IR_CMP_UGE, L, N), 87);
-    }
+    for (DeclList *p=callee->as.function_decl.params; p && a; p=p->next, a=a->next, idx++)
+        if (p->decl && p->decl->kind==DECL_VARIABLE)
+            ir_lower_fixed_len_arg(c, call, idx, p->decl->as.variable_decl.type, a->expr);
 }
 
 // address of an lvalue (identifier slot / index / member) — for assignment + index.
@@ -3404,7 +3417,9 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                         int qi = 0;
                         for (DeclList *q = e->decl->as.function_decl.params; q; q = q->next, qi++)
                             fty->fields[qi] = (q->decl && q->decl->kind==DECL_VARIABLE)
-                                            ? ir_lower_type(c, q->decl->as.variable_decl.type)
+                                            ? ir_param_type(c, q->decl->as.variable_decl.type)
+                                            : q->decl && q->decl->kind==DECL_DESTRUCT
+                                            ? ir_param_type(c, q->decl->as.destruct_decl.type)
                                             : ir_type_int(c->a, 32, true);
                         fty->n_fields = np;
                     }
@@ -4089,6 +4104,16 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             DeclList *pp = callee ? callee->as.function_decl.params : NULL;
             int i=0;
             if (indirect) i = 1;                       // operand 0 is the callee value
+            TypeList *ap0 = NULL, *ap = NULL;                       // ...and the arrow's parameters are its
+            if (indirect) {
+                Expr *ce = e->as.call_expr.callee;
+                Type *ct = ce ? ce->type : NULL;
+                if ((!ct || ct->kind != TYPE_FUNC) && ce && ce->decl && ce->decl->kind == DECL_VARIABLE)
+                    ct = ce->decl->as.variable_decl.type;
+                while (ct && ct->kind == TYPE_COMPTIME) ct = ct->element_type;
+                ct = resolve_type_alias(ct);
+                if (ct && ct->kind == TYPE_FUNC) ap = ap0 = ct->func_params;
+            }
             for (ExprList *a=e->as.call_expr.args; a; a=a->next,i++) {
                 { int k = indirect ? i - 1 : i;          // which parameter this argument binds
                   if (a->expr && a->expr->ro_root && k >= 0 && k < 64) ins->ro_args |= (uint64_t)1 << k; }
@@ -4099,13 +4124,14 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 // rvalue case itself — `f(mk())` materialises the temporary into a slot and
                 // addresses that, which is the ordinary C rule for a temporary's lifetime.
                 //
-                // Only where the callee is KNOWN: an indirect call names no function, so its
-                // convention cannot be read, and it keeps the by-value shape on both sides.
-                if (pp && pp->decl && (pp->decl->kind==DECL_VARIABLE || pp->decl->kind==DECL_DESTRUCT)
-                    && !indirect) {
-                    // a destructuring parameter (`peek({a, b} Two)`) is a parameter of its type too
-                    Type   *pdt = pp->decl->kind==DECL_VARIABLE ? pp->decl->as.variable_decl.type
-                                                                : pp->decl->as.destruct_decl.type;
+                // Through a function pointer the arrow's parameter says it (ir_param_type).
+                // a destructuring parameter (`peek({a, b} Two)`) is a parameter of its type too
+                Type *pdt = indirect ? (ap ? ap->type : NULL)
+                          : !pp || !pp->decl ? NULL
+                          : pp->decl->kind==DECL_VARIABLE ? pp->decl->as.variable_decl.type
+                          : pp->decl->kind==DECL_DESTRUCT ? pp->decl->as.destruct_decl.type : NULL;
+                if (ap) ap = ap->next;
+                if (pdt) {
                     IrType *plt = ir_lower_type(c, pdt);
                     if (ir_shared_agg_by_address(plt, pdt) && a->expr) {
                         // ★ ONLY A PLACE HAS AN ADDRESS. `name(Color.Green)` passes an RVALUE —
@@ -4139,11 +4165,12 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                                 addr = slot;
                             } else {
                                 ins->operands[i] = tv;      // not an aggregate after all
-                                pp = pp->next; continue;
+                                if (pp) pp = pp->next;
+                                continue;
                             }
                         }
                         ins->operands[i] = addr;
-                        pp = pp->next;
+                        if (pp) pp = pp->next;
                         continue;
                     }
                 }
@@ -4154,7 +4181,11 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 if (pp && pp->decl && pp->decl->kind==DECL_VARIABLE) {
                     IrType *ptype = ir_lower_type(c, pp->decl->as.variable_decl.type);
                     av = ir_coerce_repr(c, av, ptype, a->expr);
-                }
+                } else if (indirect && fnv->type && fnv->type->kind == IRT_FUNC && i - 1 < fnv->type->n_fields)
+                    // Through a function pointer the ARROW says what the parameter is (fa2): with no
+                    // declaration to read, a fixed array went to a `T[]` parameter as its base
+                    // pointer, and the callee read a slice's length and data out of it.
+                    av = ir_coerce_repr(c, av, fnv->type->fields[i - 1], a->expr);
                 ins->operands[i] = av;
                 if (pp) pp = pp->next;
             }
@@ -4162,6 +4193,12 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             ir_lower_call_slice_len_requires(c, callee, ins);  // …and its sized-slice length preconditions
             if (!indirect)                                     // …and its constant-length arrays
                 ir_lower_call_fixed_len_requires(c, callee, ins, e->as.call_expr.args);
+            else if (ap0) {                                    // operand 0 is the pointer
+                int k = 1;
+                TypeList *q = ap0;
+                for (ExprList *x = e->as.call_expr.args; x && q; x = x->next, q = q->next, k++)
+                    ir_lower_fixed_len_arg(c, ins, k, q->type, x->expr);
+            }
             Expr **ct_oe; IrValue **ct_ov;                     // `requires`/`ensures` (spec 12)
             int ct_n = indirect ? 0 : ir_ct_call_pre(c, callee, ins, &ct_oe, &ct_ov);
             ir_emit(c->cur, ins);

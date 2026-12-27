@@ -995,6 +995,13 @@ static bool ii_exec_exact(IrInstr *ins, IVal *r) {
     }
     return false;
 }
+// Does p stand on the FIRST ELEMENT of an array of type t, which is how an array's storage is pointed
+// at? Otherwise its cell is the whole array.
+static bool ii_at_base(IrType *t, IPtr *p, IrInstr *ins) {
+    if (t->kind != IRT_ARRAY || t->array_len < 0 || !t->elem) return false;
+    IrTypeKind ek = t->elem->kind;
+    return ek == IRT_STRUCT || ek == IRT_ARRAY || ek == IRT_VECTOR || ip_cell(p, ins)->k != IV_AGG;
+}
 static void ii_exec(IrInstr *ins) {
     IVal r; memset(&r, 0, sizeof r);
     IrType *rt = ii_ty(ins->result);
@@ -1092,6 +1099,7 @@ static void ii_exec(IrInstr *ins) {
             if (ins->ghost && ii_val(ins->operands[0], ins)->k != IV_PTR) { iv_int(&r, 0); break; }   // read outside (ELEM_PTR)
             IPtr p = iv_ptr(ii_val(ins->operands[0], ins), ins);
             IrType *pt = ii_ty(ins->operands[0]);
+            if (rt && ii_at_base(rt, &p, ins)) { r.k = IV_PTR; r.p = p; break; }
             if (rt && rt->kind == IRT_VECTOR && pt && pt->elem && pt->elem->kind != IRT_VECTOR) {   // a wide load
                 int n = (int)rt->array_len; r.k = IV_AGG; r.n = n; r.e = iv_elems(n, false);
                 for (int k = 0; k < n; k++) { IPtr q = p; q.p[q.d - 1] += k; iv_copy(&r.e[k], ip_cell(&q, ins), false); }
@@ -1144,6 +1152,14 @@ static void ii_exec(IrInstr *ins) {
             }
             if (vt && vt->kind == IRT_VECTOR && pt && pt->elem && pt->elem->kind != IRT_VECTOR) {   // a wide store
                 for (int k = 0; k < v->n; k++) { IPtr q = p; q.p[q.d - 1] += k; IVal *c = ip_cell(&q, ins); iv_free_owned(c); iv_copy(c, &v->e[k], true); }
+                return;
+            }
+            if (vt && v->k == IV_PTR && ii_at_base(vt, &p, ins)) {
+                for (int64_t k = 0; k < vt->array_len; k++) {
+                    IPtr q = p, s = v->p; q.p[q.d - 1] += (int32_t)k; s.p[s.d - 1] += (int32_t)k;
+                    IVal *c = ip_cell(&q, ins), *src = ip_cell(&s, ins);
+                    if (c != src) { iv_free_owned(c); iv_copy(c, src, true); }
+                }
                 return;
             }
             IVal *c = ip_cell(&p, ins);

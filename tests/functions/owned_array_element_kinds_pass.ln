@@ -1,0 +1,41 @@
+// `mov a T[4]`, read at an index and handed on, for each kind of element; one is copied before it is
+// changed. The callee's home slot held the array's address as its first element (hole 47). Exits 0.
+type P { x i32, y i32 }
+func at_i32(mov a i32[4], i usize < 4) i32 { return a[i] }
+func fwd_i32(mov a i32[4]) i32 { return at_i32(mov a, 2) }
+func at_u8(mov a u8[4], i usize < 4) u8 { return a[i] }
+func fwd_u8(mov a u8[4]) u8 { return at_u8(mov a, 2) }
+func at_u64(mov a u64[4], i usize < 4) u64 { return a[i] }
+func fwd_u64(mov a u64[4]) u64 { return at_u64(mov a, 2) }
+func at_bool(mov a bool[4], i usize < 4) bool { return a[i] }
+func fwd_bool(mov a bool[4]) bool { return at_bool(mov a, 2) }
+func at_f32(mov a f32[4], i usize < 4) f32 { return a[i] }
+func fwd_f32(mov a f32[4]) f32 { return at_f32(mov a, 2) }
+func at_p(mov a P[2], i usize < 2) i32 { return a[i].y }
+func fwd_p(mov a P[2]) i32 { return at_p(mov a, 1) }
+func copied(mov a i32[4]) i32 {
+    var b = a
+    b[1] = 9
+    return a[1] +% b[1]
+}
+func main() i32 {
+    g_i32 i32[4] = [1, 2, 3, 4]
+    h_i32 i32[4] = [1, 2, 3, 4]
+    if fwd_i32(mov g_i32) != h_i32[2] { return 1 }
+    g_u8 u8[4] = [1, 2, 3, 4]
+    h_u8 u8[4] = [1, 2, 3, 4]
+    if fwd_u8(mov g_u8) != h_u8[2] { return 2 }
+    g_u64 u64[4] = [1, 2, 3, 4]
+    h_u64 u64[4] = [1, 2, 3, 4]
+    if fwd_u64(mov g_u64) != h_u64[2] { return 3 }
+    g_bool bool[4] = [false, false, true, false]
+    h_bool bool[4] = [false, false, true, false]
+    if fwd_bool(mov g_bool) != h_bool[2] { return 4 }
+    g_f32 f32[4] = [1.0, 2.0, 3.0, 4.0]
+    h_f32 f32[4] = [1.0, 2.0, 3.0, 4.0]
+    if fwd_f32(mov g_f32) != h_f32[2] { return 5 }
+    p P[2] = [P(1, 2), P(3, 4)]
+    if fwd_p(mov p) != 4 { return 6 }
+    c i32[4] = [1, 2, 3, 4]
+    return copied(mov c) -% 11
+}

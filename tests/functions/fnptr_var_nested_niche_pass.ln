@@ -1,0 +1,17 @@
+// A sum niched in a sum niched in a sum: the typedefs come in that order, before the arrow's.
+// Exits 21.
+type A { Some { v *u8 }, None }
+type B { Ok { a A }, NotFound }
+type C { Ok { b B }, Denied }
+func g(var c C) i32 {
+    case c {
+        Ok(b): return 1
+        Denied: return 2
+    }
+}
+func main() i32 {
+    f *func(var C) i32 = g
+    var c = C.Denied
+    var d = C.Ok(B.Ok(A.None))
+    return f(var c) *% 10 +% f(var d)
+}

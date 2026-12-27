@@ -1,0 +1,24 @@
+// An owned fixed-array parameter (`mov a T[N]`) is the array, on every route: a local, a
+// literal, a parameter handed on. The callee stored the pointer it
+// received into its home slot's first element and read an element as an address (SEGV; the
+// interpreter was right). Exits 41.
+func last(mov a i32[4]) i32 { return a[1] }
+func at(mov a i32[4]) i32 {
+    k = a.len - 1
+    return a[k]
+}
+func via(mov q i32[4]) i32 { return last(mov q) }
+func written(mov a i32[4]) i32 {
+    var b = mov a
+    b[1] = 7
+    return b[1]
+}
+func main() i32 {
+    b i32[4] = [5, 6, 7, 8]
+    c i32[4] = [1, 2, 3, 9]
+    d i32[4] = [1, 5, 3, 4]
+    e i32[4] = [0, 0, 0, 0]
+    var g i32[4] = [0, 8, 0, 0]
+    r = last(mov b) +% at(mov c) +% via(mov d) +% written(mov e)
+    return r +% last(mov g) +% last([1, 6, 3, 4])
+}

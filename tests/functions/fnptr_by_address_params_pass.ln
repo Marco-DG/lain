@@ -1,0 +1,37 @@
+// A `var` parameter and a shared struct travel as an address through a function pointer, as at a
+// direct call. The arrow listed them by value: a struct was passed where the callee read an address
+// (SEGV), a `var` int lent an int where it wrote through a pointer (SEGV), and a `var` struct was C
+// that gcc refuses. Exits 42.
+type P { x i32, y i32 }
+type E { A, B, C }
+type U { N { v i32 }, Z }
+type H { cb *func(P) i32 }
+func gety(p P) i32 { return p.y }
+func sety(var p P) { p.y = 9 }
+func inc(var x i32) { x = 10 }
+func step(var e E) { e = E.C }
+func fill(var u U) { u = U.N(12) }
+func ap(f *func(P) i32, q P) i32 { return f(q) }
+func main() i32 {
+    var p = P(1, 2)
+    var x i32 = 0
+    var e = E.A
+    var u = U.Z
+    f *func(P) i32 = gety
+    g *func(var P) = sety
+    k *func(var i32) = inc
+    st *func(var E) = step
+    w *func(var U) = fill
+    h = H(gety)
+    var r = f(p) +% h.cb(P(3, 4)) +% ap(gety, P(5, 1))
+    g(var p)
+    k(var x)
+    st(var e)
+    w(var u)
+    r = r +% p.y +% x
+    r = r +% case e { A: 0
+        B: 0
+        C: 4 }
+    return r +% case u { N(v): v
+        Z: 0 }
+}

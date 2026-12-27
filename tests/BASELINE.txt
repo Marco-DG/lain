@@ -712,10 +712,34 @@ at=const 2
 at=nonnull 2
 ty=Lexer struct
 ty=Slice_u8 scalar
+### tests/functions/fnptr_array_to_slice_param_pass.ln
+rc=24
+out=
+at=access 4
+at=nonnull 4
+at=pure 2
+ty=H struct
+ty=S struct
+ty=Slice_i32 scalar
 ### tests/functions/fnptr_basic_pass.ln
 rc=0
 out=
 at=const 2
+### tests/functions/fnptr_by_address_params_pass.ln
+rc=42
+out=
+at=nonnull 12
+at=pure 2
+ty=E scalar
+ty=H struct
+ty=P struct
+ty=U struct
+### tests/functions/fnptr_fixed_array_slice_pass.ln
+rc=6
+out=
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
 ### tests/functions/fnptr_hof_pass.ln
 rc=0
 out=
@@ -724,6 +748,14 @@ at=const 2
 rc=0
 out=
 at=const 2
+### tests/functions/fnptr_var_nested_niche_pass.ln
+rc=21
+out=
+at=nonnull 2
+at=pure 2
+ty=A scalar
+ty=B scalar
+ty=C scalar
 ### tests/functions/func_proc_pass.ln
 rc=0
 out=Result: 30
@@ -799,6 +831,17 @@ rc=0
 out=
 at=noreturn 2
 ty=Slice_u8 scalar
+### tests/functions/owned_array_argument_pass.ln
+rc=41
+out=
+at=nonnull 8
+at=pure 8
+### tests/functions/owned_array_element_kinds_pass.ln
+rc=0
+out=
+at=nonnull 26
+at=pure 26
+ty=P struct
 ### tests/functions/parity_step_termination_pass.ln
 rc=0
 out=

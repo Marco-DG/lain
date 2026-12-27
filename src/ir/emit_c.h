@@ -456,6 +456,69 @@ static bool ir_emit_wide_cmp(const IrInstr *i, FILE *o) {
     return false;
 }
 
+// An owned array parameter's home slot (`mov a T[N]`) names the parameter's storage when nothing here
+// can write it: the caller gave the array up, so a copy would be work for nothing. `st` is the store
+// that fills the slot. Every use must be a whole read, a `mov`, or an element's address that is only
+// read through. Any other use (a write, a call that may write, a `return`, a phi) keeps the copy: the
+// attributes this function is given say it does not write its parameter.
+static IrFunc *ir_emit_cur = NULL;
+static bool ir_home_named(const IrInstr *st) {
+    IrFunc *f = ir_emit_cur;
+    IrValue *slot = st->operands[0], *pv = st->operands[1];
+    bool param = false;
+    for (IrParam *p = f ? f->params : NULL; p; p = p->next) if (p->value == pv) param = true;
+    if (!param) return false;
+    enum { MAXV = 64 };
+    IrValue *base[MAXV], *elem[MAXV]; int nb = 0, ne = 0;     // the array itself; addresses in it
+    base[nb++] = slot;
+    for (bool grew = true; grew; ) {
+        grew = false;
+        for (IrBlock *b = f->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next) {
+                if (i->op != IR_LOAD && i->op != IR_ELEM_PTR) continue;
+                bool of = false, have = false;
+                for (int k = 0; k < nb; k++) { of = of || i->operands[0] == base[k]; have = have || i->result == base[k]; }
+                for (int k = 0; k < ne; k++) have = have || i->result == elem[k];
+                if (!of || have) continue;
+                if (nb == MAXV || ne == MAXV) return false;
+                if (i->op == IR_ELEM_PTR) elem[ne++] = i->result;
+                else if (i->result->type && i->result->type->kind == IRT_ARRAY) base[nb++] = i->result;
+                else continue;
+                grew = true;
+            }
+    }
+    for (IrBlock *b = f->blocks; b; b = b->next) {
+        for (int k = 0; k < nb; k++) if (b->term.cond == base[k]) return false;
+        for (int k = 0; k < ne; k++) if (b->term.cond == elem[k]) return false;
+        for (IrInstr *i = b->instrs; i; i = i->next) {
+            if (i == st) continue;
+            for (IrPhiArg *a = i->op == IR_PHI ? i->phi_args : NULL; a; a = a->next) {
+                for (int k = 0; k < nb; k++) if (a->value == base[k]) return false;
+                for (int k = 0; k < ne; k++) if (a->value == elem[k]) return false;
+            }
+            for (int j = 0; j < i->n_operands; j++) {
+                bool is_b = false, is_e = false;
+                for (int k = 0; k < nb; k++) is_b = is_b || i->operands[j] == base[k];
+                for (int k = 0; k < ne; k++) is_e = is_e || i->operands[j] == elem[k];
+                if (!is_b && !is_e) continue;
+                bool reads = j == 0 && (i->op == IR_LOAD || i->op == IR_CONSUME || (is_b && i->op == IR_ELEM_PTR));
+                if (!reads) return false;
+            }
+        }
+    }
+    return true;
+}
+// `*p` read or written as one C value: the types whose C spelling is a value of that type. An array is
+// its base address, and the rest have no value; each has its own case or is a bug here.
+static void ir_c_value_only(const IrType *t, const char *what) {
+    if (t) switch (t->kind) {
+        case IRT_INT: case IRT_BOOL: case IRT_FLOAT: case IRT_FUNC: case IRT_VECTOR:
+        case IRT_PTR: case IRT_SLICE: case IRT_STRUCT: case IRT_SUM: return;
+        case IRT_ARRAY: case IRT_UNIT: case IRT_NEVER: case IRT_ZINT: break;
+    }
+    fprintf(stderr, "internal error: the C backend has no %s of a value of type kind %d\n", what, t ? (int)t->kind : -1);
+    exit(70);
+}
 static void ir_emit_instr_c(IrInstr *i, FILE *o) {
     switch (i->op) {
         case IR_CONST:
@@ -534,6 +597,11 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
         // turns it into the single instruction anyway.
         case IR_LOAD:
             if (ir_pk_of(i->operands[0])) { ir_emit_packed_load(i, o); break; }
+            // An array's C value is its base, so reading the whole of one names its storage (fa2).
+            if (i->result->type && i->result->type->kind == IRT_ARRAY) {
+                fprintf(o, "  v%d = v%d;\n", i->result->id, i->operands[0]->id); break;
+            }
+            ir_c_value_only(i->result->type, "load");
             if (i->result->type && i->result->type->kind==IRT_VECTOR
                 && i->operands[0]->type && i->operands[0]->type->elem
                 && i->operands[0]->type->elem->kind != IRT_VECTOR)
@@ -550,6 +618,17 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
             break;
         case IR_STORE:
             if (ir_pk_of(i->operands[0])) { ir_emit_packed_store(i, o); break; }
+            // ★ A WHOLE ARRAY IS COPIED (fa2). `mov a i32[4]` stores its parameter into a home slot,
+            // and `*v1 = v0` wrote the pointer into the slot's first element: the callee read `a[1]`
+            // through an element taken for an address (SEGV; the interpreter was right).
+            if (i->operands[1]->type && i->operands[1]->type->kind == IRT_ARRAY) {
+                if (i->operands[1]->type->array_len > 0 && !ir_home_named(i))
+                    fprintf(o, "  __builtin_memcpy(v%d, v%d, %lld * sizeof *v%d);\n", i->operands[0]->id,
+                            i->operands[1]->id, (long long)i->operands[1]->type->array_len, i->operands[0]->id);
+                else fprintf(o, "  v%d = v%d;\n", i->operands[0]->id, i->operands[1]->id);
+                break;
+            }
+            ir_c_value_only(i->operands[1]->type, "store");
             if (i->operands[1]->type && i->operands[1]->type->kind==IRT_VECTOR
                 && i->operands[0]->type && i->operands[0]->type->elem
                 && i->operands[0]->type->elem->kind != IRT_VECTOR)
@@ -1404,6 +1483,7 @@ static void ir_emit_func_body_c(IrFunc *f, IrFunc *mod, FILE *o, Arena *a) {
     for (int k=0;k<vt.n;k++){ vt.v[k]=NULL; alloca_ty[k]=NULL; defof[k]=NULL; }
     ir_collect_vals(f, &vt);
     ir_emit_mod = mod;                 // so a CALL can ask whether its callee is an extern
+    ir_emit_cur = f;                   // ...and a STORE whether it fills a home slot (ir_home_named)
     for (IrBlock *b=f->blocks; b; b=b->next)
         for (IrInstr *i=b->instrs; i; i=i->next) {
             if (i->result && i->result->id < f->next_value_id) defof[i->result->id] = i;
@@ -1807,6 +1887,26 @@ static void ir_emit_one_struct_body(IrType *st, FILE *o) {
 // Emit `ts.structs[i]`'s body after everything it contains BY VALUE. Recurses through
 // struct fields and sum-variant payload fields; a pointer/slice field needs only the
 // forward declaration, so it is not a dependency.
+// The typedef of a type that is a scalar, after that of the one it is stored as: a sum niched in
+// another sum is `typedef Inner Outer`. One stored as an arrow, a slice or a vector waits for theirs.
+static void ir_emit_scalar_typedef(IrTypeSet *ts, int i, bool *done, FILE *o) {
+    IrType *t = ts->structs[i];
+    if (done[i]) return;
+    if (t->kind == IRT_SUM) {
+        IrLayout L = ir_layout_of(t);
+        if (!L.packed) return;
+        IrType *bk = L.backing;
+        while (bk && bk->kind == IRT_PTR) bk = bk->elem;
+        if (bk && (bk->kind == IRT_FUNC || bk->kind == IRT_SLICE || bk->kind == IRT_VECTOR)) return;
+        done[i] = true;                      // set first: a pointer cycle must not recurse
+        for (int k=0; bk && k<ts->n_struct; k++) if (ts->structs[k] == bk) {
+            ir_emit_scalar_typedef(ts, k, done, o);
+            if (bk->kind == IRT_SUM && ir_layout_of(bk).packed && !done[k]) { done[i] = false; return; }   // it waits too
+        }
+    } else if (!ir_struct_layout(t).packed) return;
+    done[i] = true;
+    ir_emit_one_struct_body(t, o);
+}
 static void ir_emit_struct_body_deps(IrTypeSet *ts, int i, bool *done, FILE *o) {
     if (i < 0 || i >= ts->n_struct || done[i]) return;
     done[i] = true;                          // set first: a pointer cycle must not recurse
@@ -1863,6 +1963,10 @@ static void ir_emit_type_decls(IrFunc *funcs, FILE *o, Arena *a) {
         if (ts.structs[i]->kind == IRT_SUM && ir_layout_of(ts.structs[i]).packed) continue;
         if (ir_struct_layout(ts.structs[i]).packed) continue;   // a [packed] struct is a typedef too
         fprintf(o, "typedef struct %.*s %.*s;\n", (int)nm->length, nm->name, (int)nm->length, nm->name); }
+    // A type that IS a scalar (a plain enum, a [packed] struct, a niche-packed sum) has no forward
+    // declaration, so its typedef precedes the arrows that name it (fa2: `*func(var P)` is `P *`).
+    bool done[256]; for (int i=0;i<ts.n_struct;i++) done[i]=false;
+    for (int i=0;i<ts.n_struct;i++) ir_emit_scalar_typedef(&ts, i, done, o);
     for (int i=0;i<ts.n_fn;i++) {          // function-pointer typedefs
         IrType *ft = ts.fns[i];
         fputs("typedef ", o);
@@ -1891,8 +1995,7 @@ static void ir_emit_type_decls(IrFunc *funcs, FILE *o, Arena *a) {
     // field type. By-value containment cannot be cyclic, so a simple depth-first emit with
     // a visited set is a correct topological order; pointer cycles are already handled by
     // the forward typedefs above.
-    { bool done[256]; for (int i=0;i<ts.n_struct;i++) done[i]=false;
-      for (int i=0;i<ts.n_struct;i++) ir_emit_struct_body_deps(&ts, i, done, o); }
+    for (int i=0;i<ts.n_struct;i++) ir_emit_struct_body_deps(&ts, i, done, o);
     if (ts.n_struct || ts.n_slice) fputc('\n', o);
 }
 
