@@ -1,0 +1,18 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: cannot write to an element or field of 'p', an immutable binding
+// An instance of a generic type is one shared type. Resolving `var p P(i32)` wrote that use's
+// mode on it, so the shared parameter of `peek`, declared before, was writable: accepted.
+type P(T type) { a T, b T }
+func peek(p P(i32)) i32 {
+    p.a = 9
+    return p.a
+}
+func bump(var p P(i32)) {
+    p.a = 5
+}
+func main() i32 {
+    var x = P(i32, 1, 2)
+    r = peek(var x)
+    bump(var x)
+    return r +% x.a
+}

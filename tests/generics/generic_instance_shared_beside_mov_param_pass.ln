@@ -1,0 +1,15 @@
+// An instance of a generic type is one shared type. Resolving `mov {h, k} A(i64)` wrote that use's
+// mode on it, so `peek(a)`, a shared parameter, asked for `mov`: a false E007.
+// Exits 2.
+type A(T type) { mov h T, k i32 }
+func peek(x A(i64)) i32 {
+    return x.k
+}
+func eatg(T type, mov {h, k} A(T)) {
+}
+func main() i32 {
+    var a = A(i64, 1, 2)
+    r = peek(a)
+    eatg(i64, mov a)
+    return r
+}

@@ -1,0 +1,15 @@
+// An instance of a generic type is one shared type. Resolving `var p P(i32)` wrote that use's
+// mode on it, so `mk`, declared before, returned `var P(i32)`: a false E017.
+// Exits 7.
+type P(T type) { a T, b T }
+func mk() P(i32) {
+    return P(i32, 1, 2)
+}
+func bump(var p P(i32)) {
+    p.a = 5
+}
+func main() i32 {
+    var x = mk()
+    bump(var x)
+    return x.a +% x.b
+}

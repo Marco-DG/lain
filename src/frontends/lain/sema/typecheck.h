@@ -3998,8 +3998,9 @@ void sema_infer_expr(Expr *e) {
                     }
                     // Keystone rung 2: propagate the interval through +,-,* by
                     // interval arithmetic on the operands' intervals, so the result
-                    // carries a tight on-type range for the next boundary. The
-                    // result type is fresh (Path-F), so setting refine is safe.
+                    // carries a tight on-type range for the next boundary. On a copy: past 64
+                    // bits Path-F returns an OPERAND's type, the interned `u64` itself, and
+                    // `y * 0` wrote the interval [0, 0] on every u64 of the program (mg1).
                     // Not for a WIDE result (Phase 7): Range is int64 and saturates, so `u64 * u64`
                     // would be stated as at most i64::MAX, a false bound on its u128.
                     Refinement li = type_interval(lt), ri = type_interval(rt);
@@ -4009,9 +4010,10 @@ void sema_infer_expr(Expr *e) {
                                   : (aop == TOKEN_MINUS) ? range_sub(a, b)
                                                          : range_mul(a, b);
                         if (res.known) {
-                            e->type->refine.known = true;
-                            e->type->refine.lo = res.min;
-                            e->type->refine.hi = res.max;
+                            Type *iv = arena_push_aligned(sema_arena, Type);
+                            *iv = *e->type;
+                            iv->refine.known = true; iv->refine.lo = res.min; iv->refine.hi = res.max;
+                            e->type = iv;
                         }
                     }
                 } else if (aop == TOKEN_SHIFT_LEFT || aop == TOKEN_SHIFT_RIGHT) {

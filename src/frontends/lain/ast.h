@@ -967,6 +967,16 @@ Type *type_mut(Arena *arena, Type *inner) {
 
 
 
+// `inner` in the mode a use writes. ★ A MODE IS CARRIED BY A COPY, NEVER WRITTEN ON A TYPE THAT IS
+// SHARED (mg1): type_simple interns, so a write to its result changes every earlier use of the name.
+Type *type_with_mode(Arena *arena, Type *inner, OwnershipMode mode) {
+    if (!inner || inner->mode == mode) return inner;
+    Type *t = arena_push_aligned(arena, Type);
+    *t = *inner;
+    t->mode = mode;
+    return t;
+}
+
 Type *type_comptime(Arena *arena, Type *base) {
     assert(base != NULL);
     Type *t = arena_push_aligned(arena, Type);

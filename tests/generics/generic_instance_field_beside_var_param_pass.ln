@@ -1,0 +1,13 @@
+// An instance of a generic type is one shared type. Resolving `var p P(i32)` wrote that use's
+// mode on it, so the field `inner`, declared before, was a mutable borrow: a false E126.
+// Exits 8.
+type P(T type) { a T, b T }
+type W { inner P(i32), k i32 }
+func bump(var p P(i32)) {
+    p.a = 5
+}
+func main() i32 {
+    var w = W(P(i32, 1, 2), 3)
+    bump(var w.inner)
+    return w.inner.a +% w.k
+}

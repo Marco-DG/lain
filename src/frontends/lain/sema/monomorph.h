@@ -1044,12 +1044,7 @@ static Type *mono_resolve_type_apps(Type *t) {
         // ★ THE MODE IS THE BINDING'S, NOT THE UNION'S (vu1). `var x *u8 | none` is type_mut of
         // the union, and the enum it lowers to is shared: the parameter came out immutable, and
         // `x = none` was E009. The mode is kept on a copy, as type_mut makes one.
-        if (e && e != t && t->mode != MODE_SHARED && e->mode != t->mode) {
-            Type *m = arena_push_aligned(sema_arena, Type);
-            *m = *e; m->mode = t->mode;
-            return m;
-        }
-        return e;
+        return t->mode == MODE_SHARED ? e : type_with_mode(sema_arena, e, t->mode);
     }
     if (t->kind == TYPE_SIMPLE && t->type_args && t->base_type) {
         for (TypeList *ta = t->type_args; ta; ta = ta->next) ta->type = mono_resolve_type_apps(ta->type);
@@ -1116,10 +1111,10 @@ static Type *mono_resolve_type_apps(Type *t) {
         // ★ THE USE'S MODE IS KEPT, as the alias branch below keeps it: `mov p Pair(Res)` and
         // `var p Pair(Res)` came out as shared borrows (a false E020 on `rel(mov p.a)`, a false
         // E009 on `p.a.h = 4`, a leak reported at the caller's temporary, and a destructuring
-        // `mov {a, b} Pair(Res)` that owned none of its fields).
-        Type *r = type_simple(sema_arena, iname);
-        r->mode = t->mode;
-        return r;
+        // `mov {a, b} Pair(Res)` that owned none of its fields). On a copy (mg1): writing it on the
+        // interned instance turned every earlier shared use of `P(i32)` into the last mode resolved,
+        // a parameter, a return or a field declared before a `var p P(i32)` among them.
+        return type_with_mode(sema_arena, type_simple(sema_arena, iname), t->mode);
     }
     // ★ D-18: AN ALIAS OF A STRUCT OR ENUM IS THAT TYPE. `type OptInt = Option(i32)` declared a
     // name that worked nowhere the type did: as a parameter (`o OptInt`) a `case` on it was
@@ -1129,12 +1124,7 @@ static Type *mono_resolve_type_apps(Type *t) {
     // enum and is untouched: its constraints live on the alias and are read from there.
     if (t->kind == TYPE_SIMPLE && !t->type_args && t->base_type) {
         Type *at = mono_alias_target(t->base_type);
-        if (at) {
-            if (at->mode == t->mode) return at;
-            Type *m = arena_push_aligned(sema_arena, Type);
-            *m = *at; m->mode = t->mode;
-            return m;
-        }
+        if (at) return type_with_mode(sema_arena, at, t->mode);
     }
     if (t->element_type) t->element_type = mono_resolve_type_apps(t->element_type);
     return t;

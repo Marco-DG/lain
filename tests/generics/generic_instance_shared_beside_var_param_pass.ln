@@ -1,0 +1,16 @@
+// An instance of a generic type is one shared type. Resolving `var p P(i32)` wrote that use's
+// mode on it, so `peek(x)`, a shared parameter, asked for `var`: a false E017.
+// Exits 6.
+type P(T type) { a T, b T }
+func peek(p P(i32)) i32 {
+    return p.a
+}
+func bump(var p P(i32)) {
+    p.a = 5
+}
+func main() i32 {
+    var x = P(i32, 1, 2)
+    r = peek(x)
+    bump(var x)
+    return r +% x.a
+}
