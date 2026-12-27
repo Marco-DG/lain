@@ -178,7 +178,9 @@ static bool ir_func_c_nonnull(IrFunc *f) {
 // `ir_ret_is_borrow` is the one reader of that fact (it used to be a side flag on IrFunc), and
 // this is its second client, which is the point of having moved it onto the type.
 static bool ir_func_c_returns_nonnull(IrFunc *f) {
-    return f && !f->is_extern && ir_ret_is_borrow(f);
+    // Only of a pointer: a `var T[]` result is a borrow too, and C returns it as a struct, on which gcc
+    // refuses the attribute. `func f(var s i32[]) var i32[]` did not compile.
+    return f && !f->is_extern && f->ret_type && f->ret_type->kind == IRT_PTR && ir_ret_is_borrow(f);
 }
 
 // ── `access(read_only|read_write, pointer_pos, size_pos)` ───────────────────────────────

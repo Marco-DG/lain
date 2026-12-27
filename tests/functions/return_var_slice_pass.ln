@@ -1,0 +1,17 @@
+// A function may return a `var` slice: gcc refused the C (`returns_nonnull` on a struct). Exits 12.
+func whole(var s i32[]) var i32[] {
+    return s
+}
+func first(var s i32[3]) var i32 {
+    return var s[0]
+}
+func main() i32 {
+    var a = [1, 2, 3]
+    var t = whole(var a[0..3])
+    if t.len > 1 {
+        t[1] = 7
+    }
+    var f = first(var a)
+    f = 5
+    return a[0] +% a[1]
+}
