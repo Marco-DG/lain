@@ -273,6 +273,10 @@ at=nonnull 2
 at=pure 2
 ty=P struct
 ty=Slice_i32 scalar
+### tests/contracts/negative_coefficient_pass.ln
+rc=0
+out=
+at=const 4
 ### tests/contracts/requires_conjuncts_pass.ln
 rc=0
 out=1

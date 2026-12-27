@@ -1,0 +1,7 @@
+// EXPECT: [E012]
+// -2 * x is 0 when x is 0.
+func f(x i64 >= 0 and <= 100) i64 {
+    assert -2 * x < 0
+    return x
+}
+func main() i32 { return f(1) as i32 }

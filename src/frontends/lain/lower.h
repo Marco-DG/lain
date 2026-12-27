@@ -1424,11 +1424,30 @@ static IrValue *ir_ct_caller_place(LowerCtx *c, IrCtEnv *E, Expr *e) {
 }
 static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e);
 static IrValue *ir_ct_not(LowerCtx *c, IrCtEnv *E, Expr *e);
+// The value of `+ - *` and unary minus over literals and module constants. The judge reads a product as
+// linear only when a factor IS a constant: `-2 * x` was the product of `0 - 2` and x, and it knew
+// nothing about it (nk1).
+static bool ir_ct_konst(IrCtEnv *E, Expr *e, int64_t *v) {
+    if (!e) return false;
+    if (e->kind == EXPR_LITERAL) { *v = e->as.literal_expr.value; return !e->as.literal_expr.is_bool && *v >= 0; }
+    if (e->kind == EXPR_IDENTIFIER)
+        return ir_param_resolve(E->fn, e->as.identifier_expr.id, NULL, NULL) < 0 && ir_contract_const(e, v);
+    int64_t a = 0, b = 0; __int128 r;
+    if (e->kind == EXPR_UNARY && e->as.unary_expr.op == TOKEN_MINUS) {
+        if (!ir_ct_konst(E, e->as.unary_expr.right, &b)) return false;
+        r = -(__int128)b;
+    } else if (e->kind == EXPR_BINARY) {
+        TokenKind op = e->as.binary_expr.op;
+        if ((op != TOKEN_PLUS && op != TOKEN_MINUS && op != TOKEN_ASTERISK) ||
+            !ir_ct_konst(E, e->as.binary_expr.left, &a) || !ir_ct_konst(E, e->as.binary_expr.right, &b)) return false;
+        r = op == TOKEN_PLUS ? (__int128)a + b : op == TOKEN_MINUS ? (__int128)a - b : (__int128)a * b;
+    } else return false;
+    if (r < INT64_MIN || r > INT64_MAX) return false;
+    *v = (int64_t)r; return true;
+}
 static IrValue *ir_ct_leaf(LowerCtx *c, IrCtEnv *E, Expr *e) {
     int64_t kv;
-    if (e->kind == EXPR_IDENTIFIER && ir_param_resolve(E->fn, e->as.identifier_expr.id, NULL, NULL) < 0 &&
-        ir_contract_const(e, &kv))
-        return ir_ct_zconst(c, kv);                          // a module constant
+    if (e->kind == EXPR_IDENTIFIER && ir_ct_konst(E, e, &kv)) return ir_ct_zconst(c, kv);     // a module constant
     if (E->call) return ir_ct_caller_place(c, E, e);
     IrBlock *at = c->cur;
     IrLocal *live = c->locals, bound;
@@ -1696,6 +1715,8 @@ static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e) {
         if (!r && !E->fail_at) E->fail_at = e;
         return r;
     }
+    int64_t folded;
+    if ((e->kind == EXPR_UNARY || e->kind == EXPR_BINARY) && ir_ct_konst(E, e, &folded)) return ir_ct_zconst(c, folded);
     switch (e->kind) {
         case EXPR_LITERAL:
             if (e->as.literal_expr.is_bool) { r = ir_const_int(c->f, c->cur, e->as.literal_expr.value ? 1 : 0, ir_type_bool(c->a)); break; }

@@ -1,0 +1,24 @@
+// A negative factor, and a factor computed from constants, are constants to a proof. Exits 0.
+K = 3
+func f(x i64 >= 0 and <= 100) i64 {
+    assert -2 * x <= 0
+    assert (-2) * x <= 0
+    assert x * -2 >= -200
+    assert (2 - 5) * x <= 0
+    assert 2 * 3 * x <= 600
+    assert -K * x >= -300
+    return x
+}
+func sum(n i64 >= 0 and <= 1000) i64 {
+    var s i64 = 0
+    for i in 0..n
+        invariant s >= -5 * i and s <= 0
+    {
+        s = s - 5
+    }
+    return s
+}
+func main() i32 {
+    if f(100) != 100 or sum(10) != -50 { return 1 }
+    return 0
+}
