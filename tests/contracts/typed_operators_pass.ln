@@ -1,0 +1,61 @@
+// A contract's bits, shifts, wrapping and divisions have the values they have in the body, computed at
+// the types the contract names: the arguments here are u8, and 200 +% 100 is 300 at the u32 of `sum`.
+// Exits 28.
+type C { n u32 }
+type D { n u8 <= 100 }
+func sum(x u32, y u32) i32
+    requires x +% y == 300
+{
+    return 1
+}
+func inverse(x u32) i32
+    requires ~x == 4294967040
+{
+    return 2
+}
+func shifted(x u32, n u32 < 32) i32
+    requires x >> n == 1
+{
+    return 3
+}
+func halved(x i32) i32
+    requires -x / 2 == 3
+{
+    return 4
+}
+func at(t u8[45], x u32, y u32) u8
+    requires x +% y < 45
+{
+    return t[x +% y]
+}
+func bump(var c C, k u8)
+    ensures c.n == old c.n +% k
+{
+    c.n = c.n +% k
+}
+func half(var d D)
+    ensures d.n == old (d.n + 1) >> 1
+{
+    d.n = ((d.n + 1) >> 1) as u8
+}
+func main() i32 {
+    a u8 = 200
+    b u8 = 100
+    f u8 = 255
+    var i u32 = 0
+    while i < 8
+        invariant i >> 4 == 0
+    {
+        i = i + 1
+    }
+    t u8[45] = [3 for k in 0..45]
+    p u8 = 20
+    q u8 = 10
+    var c = C(4294967295)
+    bump(var c, 3)
+    if c.n != 2 { return 100 }
+    var d = D(20)
+    half(var d)
+    if d.n != 10 { return 101 }
+    return sum(a, b) +% inverse(f) +% shifted(4, 2) +% halved(-6) +% (at(t, p, q) as i32) +% (d.n as i32) +% 5
+}

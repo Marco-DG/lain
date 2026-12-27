@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: a required precondition is not established here
+func f(x u32) i32
+    requires ~x == 0
+{
+    return 1
+}
+func main() i32 {
+    a u8 = 255
+    return f(a)
+}

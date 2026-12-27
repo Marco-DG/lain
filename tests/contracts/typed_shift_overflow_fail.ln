@@ -1,0 +1,9 @@
+// EXPECT: [E086]
+func f(x u8) i32
+    requires x << 1 == 4
+{
+    return 1
+}
+func main() i32 {
+    return f(130)
+}

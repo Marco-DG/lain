@@ -4317,6 +4317,10 @@ void sema_infer_expr(Expr *e) {
         }
     } else {
         e->type = get_builtin_i32_type();
+        if (e->as.unary_expr.op == TOKEN_CONTRACT_OLD) {          // `old e` has e's type: `old c.n +% 1` wraps in c.n's
+            if (e->as.unary_expr.right && e->as.unary_expr.right->type) e->type = sema_unwrap_type(e->as.unary_expr.right->type);
+            break;
+        }
         if (e->as.unary_expr.op == TOKEN_BANG) {                                      // logical not
             e->type = get_builtin_bool_type();
             Expr *o = e->as.unary_expr.right;                  // spec 08: its operand is a bool

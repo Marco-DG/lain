@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: a required precondition is not established here
+// At the arguments' width the sum is 44, inside t; the callee reads t[300].
+func f(t u8[45], x u32, y u32) u8
+    requires x +% y < 45
+{
+    return t[x +% y]
+}
+func main() i32 {
+    t u8[45] = [0 for i in 0..45]
+    a u8 = 200
+    b u8 = 100
+    return f(t, a, b) as i32
+}

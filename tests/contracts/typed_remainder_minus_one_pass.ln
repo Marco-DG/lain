@@ -1,0 +1,9 @@
+// A signed remainder never overflows, as in a body: TYPE_MIN % -1 is 0. Exits 3.
+func f(x i32, y i32 != 0) i32
+    requires x % y == 0
+{
+    return 3
+}
+func main() i32 {
+    return f(-2147483648, -1)
+}

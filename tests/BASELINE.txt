@@ -296,6 +296,18 @@ rc=0
 out=1
 at=const 4
 ty=Slice_u8 scalar
+### tests/contracts/typed_operators_pass.ln
+rc=28
+out=
+at=const 8
+at=nonnull 6
+at=pure 2
+ty=C struct
+ty=D struct
+### tests/contracts/typed_remainder_minus_one_pass.ln
+rc=3
+out=
+at=const 2
 ### tests/declarations/array_type_alias_pass.ln
 rc=0
 out=

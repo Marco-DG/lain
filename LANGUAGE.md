@@ -1861,8 +1861,8 @@ carry is a **contract**, written after the effect row:
 - `ensures P`: the function must establish P at every return (`[E144]`), and every caller
   learns it after the call. Inside it, `old e` is the value `e` had on entry.
 
-A contract is a `bool` over the parameters, their fields and `.len`, with exact arithmetic (it
-never narrows, so it never overflows). It may convert between integer types and name `@sizeof` and
+A contract is a `bool` over the parameters, their fields and `.len`, with exact `+`, `-` and `*`
+(they never narrow, so they never overflow). It may convert between integer types and name `@sizeof` and
 `@alignof`, but it calls no function (`[E141]`). `x as T` stands for `x` itself, which must be
 proved to fit `T` where the contract is written (`[E086]`); `as%` wraps and `as|` clamps. A
 contract costs nothing at run time: the emitted C is the program's without its contracts, byte for
@@ -1940,6 +1940,42 @@ func safe(a u8[], i usize) u8
 func main() i32 {
     b u8[3] = [4, 5, 6]
     if safe(b[0..3], 2) != 16 { return 1 }
+    return 0
+}
+```
+
+The bit operators, the shifts, the wrapping operators, and `/` and `%` by a divisor that is not a
+literal compute as they do in the body, at the type their operands have where the contract is
+declared: `requires x +% y == 300` over two `u32` parameters holds when a caller passes the `u8`
+values 200 and 100. Inside such an operator, `+`, `-` and `*` compute at their type too and must be
+proved to fit (`[E086]`). Each owes what it owes in a body, a nonzero divisor (`[E015]`) or a shift
+within the width (`[E086]`), and the function owes it, not its callers. A guard to its left does
+not pay for it:
+
+```lain
+func ratio(x u32, y u32) u32
+    requires y == 0 or x / y == 2     // ERROR [E015]
+{
+    return x
+}
+```
+
+```
+[E015] Error Ln 2, Col 26: divisor is not provably non-zero
+```
+
+A refinement on the parameter does:
+
+```lain
+// VERIFY: exit 0
+func chunks(len u32, size u32 >= 1) u32
+    requires len % size == 0          // `%` by a parameter: size >= 1 pays for it
+{
+    return len / size
+}
+
+func main() i32 {
+    if chunks(12, 4) != 3 { return 1 }
     return 0
 }
 ```
@@ -2709,9 +2745,8 @@ func main() i32 effects io {
 [E141] Error Ln 9, Col 12: an `assert` is never run, so its predicate cannot call a function: it is built from literals, names, fields, `.len`, elements `a[i]`, arithmetic, conversions, comparisons, `and`, `or`, `!` and `forall`
 ```
 
-Outside a `forall`, the predicate may also use the bit operators, shifts, the wrapping operators and
-a divisor that is not a literal, which must be proved nonzero (`[E015]`); `requires`, `ensures` and
-`invariant` may not.
+The predicate may use every operator a contract may (§5.7). An `assert` owes what they owe, a
+nonzero divisor for one; an `assume` owes nothing for them, since it is believed.
 
 `assume P` is the opposite: a fact the compiler **takes without proof**. Every proof after it
 depends on it being true, so it is allowed only inside `unsafe` (`[E129]` outside). Its predicate

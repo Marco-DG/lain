@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: a required precondition is not established here
+// 200 +% 100 is 44 at the arguments' u8 and 300 at the parameters' u32.
+func f(x u32, y u32) i32
+    requires x +% y == 44
+{
+    return 1
+}
+func main() i32 {
+    a u8 = 200
+    b u8 = 100
+    return f(a, b)
+}

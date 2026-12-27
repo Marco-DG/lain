@@ -1,0 +1,10 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: shift amount is not provably within the operand's width
+func f(x u32, n u32) i32
+    requires x >> n == 1
+{
+    return 1
+}
+func main() i32 {
+    return f(4, 2)
+}

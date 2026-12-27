@@ -1318,6 +1318,8 @@ typedef struct {
     Expr     *ht[IR_CT_MAXH]; IrValue *hd[IR_CT_MAXH], *hl[IR_CT_MAXH]; int nh;
     // the `forall`s around a read whose well-definedness is owed (ir_ct_wd), innermost last
     Expr     *wq[IR_CT_MAXQ]; int nwq;
+    bool      assumed;     // stated where another place proved it: its operators owe nothing here (ap2)
+    bool      at_call;     // ...but the contract itself is proved here: a `requires` at its call
 } IrCtEnv;
 static IrValue *ir_ct_zconst(LowerCtx *c, int64_t v) {
     IrInstr *k = ir_instr(c->f, IR_CONST, ir_type_zint(c->a), 0);
@@ -1444,6 +1446,7 @@ static void ir_ct_hoist(LowerCtx *c, IrCtEnv *E, Expr *e) {
             return;
         case EXPR_BINARY: ir_ct_hoist(c, E, e->as.binary_expr.left); ir_ct_hoist(c, E, e->as.binary_expr.right); return;
         case EXPR_MEMBER: ir_ct_hoist(c, E, e->as.member_expr.target); return;
+        case EXPR_CAST:   ir_ct_hoist(c, E, e->as.cast_expr.expr); return;
         case EXPR_FORALL:
             ir_ct_hoist(c, E, e->as.forall_expr.range->as.range_expr.start);
             ir_ct_hoist(c, E, e->as.forall_expr.range->as.range_expr.end);
@@ -1514,7 +1517,7 @@ static IrValue *ir_ct_program(LowerCtx *c, IrCtEnv *E, Expr *e) {
     IrValue *v = ir_lower_expr(c, e);
     return c->cur == at ? v : NULL;                          // a read that branches is not a contract
 }
-// The operators that compute at a type, which only an `assert`'s or an `assume`'s predicate has.
+// The operators that compute at a type: bits, shifts, wrapping, and a division by a variable.
 static bool ir_ct_at_type(const Expr *e) {
     if (e->kind == EXPR_UNARY) return e->as.unary_expr.op == TOKEN_TILDE;
     if (e->kind != EXPR_BINARY) return false;
@@ -1525,18 +1528,109 @@ static bool ir_ct_at_type(const Expr *e) {
            op == TOKEN_SHIFT_RIGHT || op == TOKEN_SHIFT_LEFT_PERCENT || op == TOKEN_PLUS_PERCENT ||
            op == TOKEN_MINUS_PERCENT || op == TOKEN_ASTERISK_PERCENT;
 }
-// A value OF A TYPE, for `as%` and `as|`: a name, a field or an element has one; arithmetic is
-// computed at its own in the body. At a call, and over a `forall`'s variable, arithmetic has none.
+// ★ AN OPERATOR AT A TYPE (ap2). `x & 1`, `x +% y`, `x << n` have the value they have in the body:
+// computed at the type the CONTRACT gives them, which is the parameters', never the arguments'. At a
+// call the argument may have another type (200 +% 100 is 300 at the u32 of `f(x u32, y u32)` and 44 at
+// the u8 of the values passed), so each operand is converted to the operator's type first.
+// `+ - *` inside such an operand are computed at their type too, and owe that they fit. Where the
+// contract is PROVED the instructions are checked, as the body's are, and owe what the body's owe
+// (E086, E015); where it is assumed the proving side has shown they fit, so there the modular
+// result is the exact one and nothing is owed again (E->assumed).
+static IrValue *ir_ct_conv(LowerCtx *c, IrCtEnv *E, IrValue *v, IrType *t) {
+    if (!v || !v->type || v->type->kind != IRT_INT) return NULL;
+    if (v->type->bits == t->bits && v->type->is_signed == t->is_signed) return v;
+    IrInstr *cv = ir_instr(c->f, IR_CAST, t, 1);
+    cv->operands[0] = v;
+    cv->aux.cast_kind = v->type->bits > t->bits ? IR_CAST_TRUNC
+                      : v->type->bits < t->bits ? (v->type->is_signed ? IR_CAST_SEXT : IR_CAST_ZEXT) : IR_CAST_BITCAST;
+    // a wider type that holds every value of the narrower one: exact wherever it is stated
+    bool holds = v->type->bits < t->bits && (t->is_signed || !v->type->is_signed);
+    cv->wrap = E->assumed && !holds ? IR_WRAP_MODULAR : IR_WRAP_CHECK;
+    ir_emit(c->cur, cv);
+    return cv->result;
+}
+static bool ir_bin_op(TokenKind t, bool sgn, IrOp *op, IrWrapMode *wrap);
+static IrValue *ir_ct_typed(LowerCtx *c, IrCtEnv *E, Expr *e);
+// Is a signed division in a wider type left for the engine to read? Only a zero divisor is undefined
+// there, and at a call every fact the callee ruled it out by has just been proved of the arguments:
+// so it is no new debt, and unread, `requires x % y == 0` held at no call. Not under a `forall`,
+// whose variable has its range in the body only.
+static bool ir_ct_div_read(IrCtEnv *E, IrValue *x, IrValue *y, IrType *t) {
+    return E->at_call && !E->nq && x->type->bits < t->bits && y->type->bits < t->bits;
+}
+static IrValue *ir_ct_op_at(LowerCtx *c, IrCtEnv *E, Expr *e) {
+    IrType *t = ir_lower_type(c, e->type);
+    if (!t || t->kind != IRT_INT || t->bits > 64) return NULL;
+    if (e->kind == EXPR_UNARY) {
+        IrValue *x = ir_ct_conv(c, E, ir_ct_typed(c, E, e->as.unary_expr.right), t);
+        if (!x) return NULL;
+        if (e->as.unary_expr.op == TOKEN_MINUS && E->assumed) {
+            IrValue *r = ir_binop(c->f, c->cur, IR_SUB, ir_const_int(c->f, c->cur, 0, t), x, t);
+            c->cur->instrs_tail->wrap = IR_WRAP_MODULAR;
+            return r;
+        }
+        IrInstr *u = ir_instr(c->f, e->as.unary_expr.op == TOKEN_MINUS ? IR_NEG : IR_BNOT, t, 1);
+        u->operands[0] = x; ir_emit(c->cur, u);
+        return u->result;
+    }
+    IrOp op; IrWrapMode wrap;
+    if (e->kind != EXPR_BINARY || !ir_bin_op(e->as.binary_expr.op, t->is_signed, &op, &wrap)) return NULL;
+    bool shift = op == IR_SHL || op == IR_LSHR || op == IR_ASHR;
+    IrValue *x = ir_ct_typed(c, E, e->as.binary_expr.left);
+    IrValue *y = x ? ir_ct_typed(c, E, e->as.binary_expr.right) : NULL;
+    bool read = x && y && op == IR_SDIV && ir_ct_div_read(E, x, y, t);
+    x = ir_ct_conv(c, E, x, t);
+    if (y && !shift) y = ir_ct_conv(c, E, y, t);                       // a shift's amount keeps its own type
+    if (!x || !y) return NULL;
+    if (op == IR_SREM && t->bits < 64) {                                // as the body: in i64, where TYPE_MIN % -1 is 0
+        IrType *w = ir_type_int(c->a, 64, true);
+        IrValue *xw = ir_ct_conv(c, E, x, w), *yw = ir_ct_conv(c, E, y, w);
+        IrValue *rw = ir_binop(c->f, c->cur, IR_SREM, xw, yw, w);
+        c->cur->instrs_tail->unchecked = E->assumed && !ir_ct_div_read(E, x, y, w);
+        return ir_ct_conv(c, E, rw, t);
+    }
+    IrValue *r = ir_binop(c->f, c->cur, op, x, y, t);
+    bool ring = op == IR_ADD || op == IR_SUB || op == IR_MUL || op == IR_SHL;
+    c->cur->instrs_tail->wrap = E->assumed && ring ? IR_WRAP_MODULAR : wrap;
+    c->cur->instrs_tail->unchecked = E->assumed && !read;
+    return r;
+}
+// Where the contract is proved, what an operator owes is reported at the operator.
+static IrValue *ir_ct_op(LowerCtx *c, IrCtEnv *E, Expr *e) {
+    isize sl = ir_cur_line, sc = ir_cur_col;
+    if (!E->assumed && e->line) { ir_cur_line = e->line; ir_cur_col = e->col; }
+    IrValue *r = ir_ct_op_at(c, E, e);
+    ir_cur_line = sl; ir_cur_col = sc;
+    return r;
+}
+// A value OF A TYPE, the operand of such an operator or of `as%` and `as|`: a name, a field or an
+// element has one; a literal takes the type it is written at, and arithmetic is computed at its own.
 static IrValue *ir_ct_typed(LowerCtx *c, IrCtEnv *E, Expr *e) {
-    bool arith = e && (e->kind == EXPR_BINARY || e->kind == EXPR_UNARY || e->kind == EXPR_LITERAL || e->kind == EXPR_CAST);
-    IrValue *v = arith && !E->call && E->nq == 0 ? ir_ct_program(c, E, e) : ir_ct_lower(c, E, e);
+    if (!e) return NULL;
+    IrType *t = ir_lower_type(c, e->type);
+    if (e->kind == EXPR_CAST && e->as.cast_expr.kind != CAST_WRAPPING && e->as.cast_expr.kind != CAST_SATURATING)
+        return t && t->kind == IRT_INT ? ir_ct_conv(c, E, ir_ct_typed(c, E, e->as.cast_expr.expr), t) : NULL;
+    bool minus = e->kind == EXPR_UNARY && e->as.unary_expr.op == TOKEN_MINUS;
+    IrValue *v;
+    if (minus || (e->kind == EXPR_BINARY && t && t->kind == IRT_INT)) v = ir_ct_op(c, E, e);
+    else if (e->kind == EXPR_UNARY && e->as.unary_expr.op == TOKEN_CONTRACT_OLD) {
+        v = NULL;                                                      // its value of a type: ir_ct_olds
+        for (int k = 0; k < E->n_old; k++) if (E->old_e[k] == e) { v = E->old_v[E->n_old + k]; break; }
+    } else if (t && t->kind == IRT_INT && e->kind == EXPR_LITERAL && !e->as.literal_expr.is_bool)
+        v = ir_const_int(c->f, c->cur, e->as.literal_expr.value, t);
+    else if (t && t->kind == IRT_INT && e->kind == EXPR_CHAR)
+        v = ir_const_int(c->f, c->cur, (int64_t)(uint8_t)e->as.char_expr.value, t);
+    else v = ir_ct_lower(c, E, e);
+    int64_t kv;
+    if (v && v->type && v->type->kind == IRT_ZINT && t && t->kind == IRT_INT && ir_contract_const(e, &kv))
+        v = ir_const_int(c->f, c->cur, kv, t);                         // a module constant
     return v && v->type && v->type->kind == IRT_INT ? v : NULL;
 }
 static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e) {
     if (!e) return NULL;
     IrValue *r = NULL;
     if (ir_ct_at_type(e)) {
-        if (!E->call && E->nq == 0) r = ir_ct_program(c, E, e);
+        r = ir_ct_op(c, E, e);
         if (!r && !E->fail_at) E->fail_at = e;
         return r;
     }
@@ -1781,7 +1875,6 @@ static void ir_ct_wd(LowerCtx *c, IrCtEnv *E, Expr *e, IrCtGuard *gd, int ng) {
             return;
         }
         case EXPR_BINARY: {
-            if (ir_ct_at_type(e)) return;                               // owed as the program computes it
             TokenKind op = e->as.binary_expr.op;
             ir_ct_wd(c, E, e->as.binary_expr.left, gd, ng);
             if ((op == TOKEN_KEYWORD_AND || op == TOKEN_KEYWORD_OR) && ng < IR_CT_MAXG) {
@@ -1861,6 +1954,8 @@ static void ir_ct_state(LowerCtx *c, IrCtEnv *E, Expr *e, int code, bool owe_wd)
         exit(1);
     }
     IrCtGuard gd[IR_CT_MAXG];
+    E->assumed = !owe_wd;
+    E->at_call = !owe_wd && code > 0;
     for (int j = 0; j < n; j++) {
         if (owe_wd) {
             ir_ghost_mode++;
@@ -1889,6 +1984,25 @@ static void ir_ct_collect_old(Expr *e, Expr **out, int *n, int cap) {
     if (e->kind == EXPR_BINARY) { ir_ct_collect_old(e->as.binary_expr.left, out, n, cap);
                                   ir_ct_collect_old(e->as.binary_expr.right, out, n, cap); }
     if (e->kind == EXPR_MEMBER) ir_ct_collect_old(e->as.member_expr.target, out, n, cap);
+    if (e->kind == EXPR_CAST)   ir_ct_collect_old(e->as.cast_expr.expr, out, n, cap);
+    if (e->kind == EXPR_INDEX)  ir_ct_collect_old(e->as.index_expr.index, out, n, cap);
+    if (e->kind == EXPR_FORALL) { ir_ct_collect_old(e->as.forall_expr.range->as.range_expr.start, out, n, cap);
+                                  ir_ct_collect_old(e->as.forall_expr.range->as.range_expr.end, out, n, cap);
+                                  ir_ct_collect_old(e->as.forall_expr.body, out, n, cap); }
+}
+// The `old e` that are an operand of an operator at a type: they are read at e's own type.
+static bool ir_ct_old_typed(Expr *e, Expr *old, bool typed) {
+    if (!e) return false;
+    if (e == old) return typed;
+    if (e->kind == EXPR_UNARY)  return ir_ct_old_typed(e->as.unary_expr.right, old, e->as.unary_expr.op != TOKEN_BANG && (typed || ir_ct_at_type(e)));
+    if (e->kind == EXPR_CAST)   return ir_ct_old_typed(e->as.cast_expr.expr, old, typed || e->as.cast_expr.kind == CAST_WRAPPING || e->as.cast_expr.kind == CAST_SATURATING);
+    if (e->kind == EXPR_INDEX)  return ir_ct_old_typed(e->as.index_expr.index, old, false);
+    if (e->kind == EXPR_FORALL) return ir_ct_old_typed(e->as.forall_expr.range->as.range_expr.start, old, false) ||
+                                       ir_ct_old_typed(e->as.forall_expr.range->as.range_expr.end, old, false) ||
+                                       ir_ct_old_typed(e->as.forall_expr.body, old, false);
+    if (e->kind != EXPR_BINARY) return false;
+    typed = typed || ir_ct_at_type(e);
+    return ir_ct_old_typed(e->as.binary_expr.left, old, typed) || ir_ct_old_typed(e->as.binary_expr.right, old, typed);
 }
 static int ir_ct_olds(LowerCtx *c, IrCtEnv *E, Decl *fn, Expr ***oe, IrValue ***ov) {
     Expr *buf[64]; int n = 0;
@@ -1900,7 +2014,9 @@ static int ir_ct_olds(LowerCtx *c, IrCtEnv *E, Decl *fn, Expr ***oe, IrValue ***
         exit(1);
     }
     *oe = n ? arena_push_many_aligned(c->a, Expr *, n) : NULL;
-    *ov = n ? arena_push_many_aligned(c->a, IrValue *, n) : NULL;
+    *ov = n ? arena_push_many_aligned(c->a, IrValue *, 2 * n) : NULL;   // n exact values, then n of a type
+    E->assumed = E->call != NULL;
+    E->at_call = false;
     for (int k = 0; k < n; k++) {
         (*oe)[k] = buf[k];
         if (!E->call) ir_ct_owe_wd(c, E, buf[k]->as.unary_expr.right);
@@ -1908,7 +2024,14 @@ static int ir_ct_olds(LowerCtx *c, IrCtEnv *E, Decl *fn, Expr ***oe, IrValue ***
         IrValue *v = ir_ct_lower(c, E, buf[k]->as.unary_expr.right);
         ir_ghost_mode--;
         if (!v) { E->fail_at = buf[k]; (void)ir_ct_bool(c, E, buf[k]); }
-        (*ov)[k] = v;
+        (*ov)[k] = (*ov)[n + k] = v;
+        bool typed = false;
+        for (ExprList *q = fn->as.function_decl.post_contracts; q && !typed; q = q->next) typed = ir_ct_old_typed(q->expr, buf[k], false);
+        if (typed && v->type && v->type->kind == IRT_ZINT) {
+            ir_ghost_mode++;
+            (*ov)[n + k] = ir_ct_typed(c, E, buf[k]->as.unary_expr.right);
+            ir_ghost_mode--;
+        }
     }
     return n;
 }

@@ -2090,17 +2090,15 @@ static void sema_contract_old_free(Expr *e, Id *v) {
             sema_contract_old_free(e->as.unary_expr.right, v); return;
         case EXPR_BINARY: sema_contract_old_free(e->as.binary_expr.left, v); sema_contract_old_free(e->as.binary_expr.right, v); return;
         case EXPR_MEMBER: sema_contract_old_free(e->as.member_expr.target, v); return;
+        case EXPR_CAST:   sema_contract_old_free(e->as.cast_expr.expr, v); return;
         case EXPR_INDEX:  sema_contract_old_free(e->as.index_expr.target, v); sema_contract_old_free(e->as.index_expr.index, v); return;
         case EXPR_FORALL: sema_contract_old_free(e->as.forall_expr.body, v); return;
         default: return;
     }
 }
 // "assert" or "assume" while the predicate of one is checked, NULL in a contract clause. Such a
-// predicate is a contract too (ap1): proved or trusted, never run. It also takes the operators that
-// compute at a type (bits, shifts, wrapping), outside a `forall`: they are read in the body, where
-// the program's own lowering states them, while a clause is also stated at a call, over its arguments.
+// predicate is a contract too (ap1): proved or trusted, never run. Both take the same expressions (ap2).
 static const char *sema_ct_stmt = NULL;
-static bool sema_ct_quant = false;         // inside a `forall`'s body
 static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old) {
     if (!e) return;
     switch (e->kind) {
@@ -2146,9 +2144,7 @@ static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old)
             if (!bt || !is_bool_type(bt))
                 sema_contract_refuse(body ? body : e, "E141", "a `forall`'s body is a `bool`: the fact that holds for every value in the range");
             sema_contract_old_free(body, e->as.forall_expr.var);
-            { const char *st = sema_ct_stmt; bool q = sema_ct_quant; sema_ct_quant = true;
-              sema_contract_shape(fn, body, in_ensures, in_old);
-              sema_ct_stmt = st; sema_ct_quant = q; }
+            sema_contract_shape(fn, body, in_ensures, in_old);
             return;
         }
         case EXPR_INDEX: {
@@ -2173,8 +2169,7 @@ static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old)
                     sema_contract_refuse(e, "E142", "`old e` takes an integer or a bool: a whole struct or slice is not copied at entry");
                 return;
             }
-            if (e->as.unary_expr.op == TOKEN_MINUS || e->as.unary_expr.op == TOKEN_BANG ||
-                (e->as.unary_expr.op == TOKEN_TILDE && sema_ct_stmt && !sema_ct_quant)) {
+            if (e->as.unary_expr.op == TOKEN_MINUS || e->as.unary_expr.op == TOKEN_BANG || e->as.unary_expr.op == TOKEN_TILDE) {
                 sema_contract_shape(fn, e->as.unary_expr.right, in_ensures, in_old);
                 return;
             }
@@ -2189,18 +2184,9 @@ static void sema_contract_shape(Decl *fn, Expr *e, bool in_ensures, bool in_old)
                     sema_contract_shape(fn, e->as.binary_expr.left, in_ensures, in_old);
                     sema_contract_shape(fn, e->as.binary_expr.right, in_ensures, in_old);
                     return;
-                case TOKEN_SLASH: case TOKEN_PERCENT: {
-                    Expr *r = e->as.binary_expr.right;
-                    if (sema_ct_stmt && !sema_ct_quant) sema_contract_shape(fn, r, in_ensures, in_old);
-                    else if (!r || r->kind != EXPR_LITERAL || r->as.literal_expr.value == 0)
-                        sema_contract_refuse(e, "E141", "a contract divides only by a nonzero literal in this version");
-                    sema_contract_shape(fn, e->as.binary_expr.left, in_ensures, in_old);
-                    return;
-                }
-                case TOKEN_AMPERSAND: case TOKEN_PIPE: case TOKEN_CARET:
+                case TOKEN_SLASH: case TOKEN_PERCENT: case TOKEN_AMPERSAND: case TOKEN_PIPE: case TOKEN_CARET:
                 case TOKEN_SHIFT_LEFT: case TOKEN_SHIFT_RIGHT: case TOKEN_SHIFT_LEFT_PERCENT:
                 case TOKEN_PLUS_PERCENT: case TOKEN_MINUS_PERCENT: case TOKEN_ASTERISK_PERCENT:
-                    if (!sema_ct_stmt || sema_ct_quant) break;
                     sema_contract_shape(fn, e->as.binary_expr.left, in_ensures, in_old);
                     sema_contract_shape(fn, e->as.binary_expr.right, in_ensures, in_old);
                     return;

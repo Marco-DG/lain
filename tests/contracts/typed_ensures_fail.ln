@@ -1,0 +1,8 @@
+// EXPECT: [E144]
+type C { n u32 }
+func f(var c C)
+    ensures c.n == old c.n +% 1
+{
+    c.n = c.n +% 2
+}
+func main() i32 { return 0 }

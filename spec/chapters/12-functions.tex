@@ -405,12 +405,15 @@ any order and any number (\gramref{function-declaration}).  The words \lain{requ
 A \textbf{contract} is an expression of type \lain{bool} built from literals, module
 constants, the function's parameters, fields of parameters and of their fields, \lain{.len},
 elements \lain{a[i]} of an array or slice that is a parameter or a field of one, unary
-\lain{-} and \lain{!}, \lain{+}, \lain{-}, \lain{*}, \lain{/} and \lain{\%} by a nonzero
-literal, conversions between integer types (\lain{as}, \lain{as\%}, \lain{as|}), \lain{@sizeof}
-and \lain{@alignof}, comparisons, \lain{and} and \lain{or}; anything else, a call to a function
-among them, is ill-formed~(\diagcode{E141}).  Its integer arithmetic is \emph{exact}: it denotes the
-mathematical value, and carries no overflow obligation, because a contract is never narrowed
-into a type.  Division truncates toward zero, as \lain{/} does elsewhere.  A conversion
+\lain{-}, \lain{!} and \texttt{\textasciitilde}, \lain{+}, \lain{-}, \lain{*}, \lain{/} and \lain{\%}, the
+wrapping operators \lain{+\%}, \lain{-\%} and \lain{*\%}, the bitwise operators \lain{\&},
+\lain{|} and \texttt{\textasciicircum}, the shifts \lain{<<}, \lain{>>} and \lain{<<\%}, conversions between
+integer types (\lain{as}, \lain{as\%}, \lain{as|}), \lain{@sizeof} and \lain{@alignof},
+comparisons, \lain{and} and \lain{or}; anything else, a call to a function among them, is
+ill-formed~(\diagcode{E141}).  Its \lain{+}, \lain{-}, \lain{*}, and \lain{/} and \lain{\%} by a
+nonzero literal, are \emph{exact}: they denote the mathematical value, and carry no overflow
+obligation, because a contract is never narrowed into a type.  Division truncates toward zero,
+as \lain{/} does elsewhere.  A conversion
 \lain{x as T} denotes \lain{x} itself, and that \lain{x} fits \lain{T} is owed where the contract
 is written~(\diagcode{E086}), under the guards to its left, as for an index below; \lain{as\%}
 wraps and \lain{as|} clamps, as they do at run time.  A conversion to or from a floating type is
@@ -418,12 +421,35 @@ ill-formed in a contract~(\diagcode{E141}).  An element of a module constant arr
 index denotes that element.
 
 \pnum
+The other operators compute at a type, as they do in a body: the bitwise operators, the shifts,
+the wrapping operators, and \lain{/} and \lain{\%} by a divisor that is not a literal.  The type
+is the one their operands have in the contract's own declaration, never that of an argument at a
+call: over two \lain{u32} parameters, \lain{requires x +\% y == 300} holds for the \lain{u8}
+arguments 200 and 100, whose wrapping sum at \lain{u8} would be 44.  Inside an operand of such an
+operator, \lain{+}, \lain{-} and \lain{*} compute at their type as well, and owe that the result
+fits~(\diagcode{E086}).  \lain{old e} has the type of \lain{e}.
+
+\pnum
+These operators owe what they owe in a body: a nonzero divisor~(\diagcode{E015}), and a shift
+amount within the operand's width and a \lain{<<} that loses no bits~(\diagcode{E086}).  A signed
+\lain{/} or \lain{\%} narrower than 64 bits is computed in a wider type, so the type's minimum
+divided by $-1$ is an ordinary value, and its remainder is 0; at 64 bits that case is owed not to
+arise~(\diagcode{E086}).  They are owed where an index is (below): by the function itself at its
+entry for a \lain{requires}, not by its callers; at each return for an \lain{ensures}; on each
+edge into a loop's test for an invariant; where an \lain{assert} stands.  An \lain{assume} owes
+nothing for them, since it is believed.  Unlike an index, they are not discharged by a guard to
+their left: \lain{y == 0 or x / y == 2} is \illformed{}~(\diagcode{E015}).
+
+\begin{note}
+  \textbf{What this implementation does.}  The prover does not yet know two equal \lain{\&},
+  \lain{|} or \texttt{\textasciicircum} expressions to be one value, so a \lain{requires} such as
+  \lain{x \& 1 == 0} is accepted but cannot be proved at a call, even for a literal argument.
+\end{note}
+
+\pnum
 The same language states a loop's invariant (\S\,\ref{sec:stmt.invariant}) and the predicate of an
 \lain{assert} or an \lain{assume} (\S\,\ref{sec:stmt.assert}), read there over the names in scope
-where it is written, locals included, in place of the parameters.  Outside a \lain{forall}, the
-predicate of an \lain{assert} or an \lain{assume} may also use the bitwise operators, the shifts,
-the wrapping operators and a divisor that is not a literal, which is owed to be
-nonzero~(\diagcode{E015}); a \lain{requires}, an \lain{ensures} and an invariant may not.
+where it is written, locals included, in place of the parameters.
 
 \pnum
 \textbf{Quantifiers.}  \lain{forall k in lo..hi: P}, or \lain{lo..=hi}, states that P holds for

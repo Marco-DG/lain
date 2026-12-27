@@ -1,0 +1,9 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: signed division may overflow
+// Two i32 are divided in 33 bits, where TYPE_MIN / -1 is a value; two i64 have no wider type.
+func f(x i64, y i64 != 0) i32
+    requires x / y == 2
+{
+    return 1
+}
+func main() i32 { return 0 }
