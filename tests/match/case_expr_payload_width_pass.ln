@@ -1,0 +1,19 @@
+// A payload bound by a case expression has its field's type, as in a case statement: an i64 shifts
+// as an i64, and a struct payload has its fields. Exits 7.
+type Pt { x i64, y i64 }
+type E { V { v i64, p Pt }
+    W { u u8 }
+    N }
+func f(e E) i64 {
+    return case e {
+        V(v, p): (v >> 1) + p.x % 100
+        W(u): (u + 1) as i64
+        N: 0
+    }
+}
+func main() i32 {
+    if f(E.V(274877906944, Pt(107, 8))) != 137438953479 { return 1 }
+    if f(E.W(255)) != 256 { return 2 }
+    if f(E.N) != 0 { return 3 }
+    return 7
+}

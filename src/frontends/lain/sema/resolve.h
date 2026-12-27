@@ -1081,6 +1081,41 @@ void sema_build_scope(DeclList *decls, const char *module_path) {
     name-resolution logic
 */
 
+// The names a case's variant patterns bind, declared in the scope just opened, each with its field's type.
+// A case STATEMENT did this and a case EXPRESSION did not (cx1): there `v` had no type, `v >> 1` on an i64
+// payload fell to i32, and the C cut the value.
+// A variant pattern BINDS its payload: `Pt(p)` introduces `p` with the variant field's
+// type. Those bindings were never declared, so they were UNTYPED — which happens to
+// work for a scalar (`A(v): v + 1` needs no type) and fails the moment anything asks
+// for one: `Pt(p): p.x` died with E102 "'p' is not a value".
+static void sema_bind_case_payloads(Decl *en, ExprList *patterns) {
+    if (en) for (ExprList *p = patterns; p; p = p->next) {
+      Expr *pe = p->expr;
+      if (!pe || pe->kind != EXPR_CALL || !pe->as.call_expr.callee) continue;
+      Expr *cal = pe->as.call_expr.callee;
+      Id *vn = cal->kind==EXPR_MEMBER     ? cal->as.member_expr.member
+             : cal->kind==EXPR_IDENTIFIER ? cal->as.identifier_expr.id : NULL;
+      if (!vn) continue;
+      for (Variant *v = en->as.enum_decl.variants; v; v = v->next) {
+        if (!v->name || v->name->length != vn->length ||
+            strncmp(v->name->name, vn->name, (size_t)vn->length) != 0) continue;
+        ExprList *a = pe->as.call_expr.args; DeclList *fl = v->fields;
+        for (; a && fl; a = a->next, fl = fl->next) {
+          if (!a->expr || a->expr->kind != EXPR_IDENTIFIER) continue;
+          if (!fl->decl || fl->decl->kind != DECL_VARIABLE) continue;
+          Id *bn = a->expr->as.identifier_expr.id;
+          if (!bn) continue;
+          char raw[256]; int bl = (int)bn->length; if (bl > 255) bl = 255;
+          memcpy(raw, bn->name, (size_t)bl); raw[bl] = 0;
+          Type *fty = fl->decl->as.variable_decl.type;
+          sema_insert_local(raw, raw, fty, fl->decl, false);
+          a->expr->type = fty;                       // the pattern occurrence itself
+        }
+        break;
+      }
+    }
+}
+
 void sema_resolve_stmt(Stmt *s) {
   if (!s)
     return;
@@ -1621,35 +1656,7 @@ void sema_resolve_stmt(Stmt *s) {
     for (StmtMatchCase *c = s->as.match_stmt.cases; c; c = c->next) {
       sema_pattern_names_fresh(s->as.match_stmt.value ? s->as.match_stmt.value->type : NULL, c->patterns);
       sema_push_scope();
-      // A variant pattern BINDS its payload: `Pt(p)` introduces `p` with the variant field's
-      // type. Those bindings were never declared, so they were UNTYPED — which happens to
-      // work for a scalar (`A(v): v + 1` needs no type) and fails the moment anything asks
-      // for one: `Pt(p): p.x` died with E102 "'p' is not a value".
-      if (marm_enum) for (ExprList *p = c->patterns; p; p = p->next) {
-        Expr *pe = p->expr;
-        if (!pe || pe->kind != EXPR_CALL || !pe->as.call_expr.callee) continue;
-        Expr *cal = pe->as.call_expr.callee;
-        Id *vn = cal->kind==EXPR_MEMBER     ? cal->as.member_expr.member
-               : cal->kind==EXPR_IDENTIFIER ? cal->as.identifier_expr.id : NULL;
-        if (!vn) continue;
-        for (Variant *v = marm_enum->as.enum_decl.variants; v; v = v->next) {
-          if (!v->name || v->name->length != vn->length ||
-              strncmp(v->name->name, vn->name, (size_t)vn->length) != 0) continue;
-          ExprList *a = pe->as.call_expr.args; DeclList *fl = v->fields;
-          for (; a && fl; a = a->next, fl = fl->next) {
-            if (!a->expr || a->expr->kind != EXPR_IDENTIFIER) continue;
-            if (!fl->decl || fl->decl->kind != DECL_VARIABLE) continue;
-            Id *bn = a->expr->as.identifier_expr.id;
-            if (!bn) continue;
-            char raw[256]; int bl = (int)bn->length; if (bl > 255) bl = 255;
-            memcpy(raw, bn->name, (size_t)bl); raw[bl] = 0;
-            Type *fty = fl->decl->as.variable_decl.type;
-            sema_insert_local(raw, raw, fty, fl->decl, false);
-            a->expr->type = fty;                       // the pattern occurrence itself
-          }
-          break;
-        }
-      }
+      sema_bind_case_payloads(marm_enum, c->patterns);
       sema_resolving_pattern++;
       for (ExprList *p = c->patterns; p; p = p->next) {
         sema_resolve_expr(p->expr);
@@ -2161,12 +2168,15 @@ void sema_resolve_expr(Expr *e) {
     if (e->as.match_expr.value && !e->as.match_expr.value->type) sema_infer_expr(e->as.match_expr.value);
     for (ExprMatchCase *c = e->as.match_expr.cases; c; c = c->next) {
         sema_pattern_names_fresh(e->as.match_expr.value ? e->as.match_expr.value->type : NULL, c->patterns);
+        sema_push_scope();
+        sema_bind_case_payloads(e->as.match_expr.value ? find_enum_decl(e->as.match_expr.value->type) : NULL, c->patterns);
         sema_resolving_pattern++;
         for (ExprList *p = c->patterns; p; p = p->next) {
             sema_resolve_expr(p->expr);
         }
         sema_resolving_pattern--;
         sema_resolve_expr(c->body);
+        sema_pop_scope();
     }
     break;
 

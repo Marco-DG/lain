@@ -1,0 +1,17 @@
+// EXPECT: [E001]
+// The payload is moved by the first call; the second has none.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Opt { Some { mov p *void }
+    None }
+func eat(p mov *void) i32 effects io {
+    libc_free(mov p)
+    return 1
+}
+func f(mov o Opt) i32 effects io {
+    return case o {
+        Some(p): eat(mov p) +% eat(mov p)
+        None: 0
+    }
+}
+func main() i32 effects io, alloc { return f(mov Opt.Some(libc_malloc(8))) -% 1 }

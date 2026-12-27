@@ -1,0 +1,12 @@
+// EXPECT: [E085]
+// `v | 1` is an i64, and nothing bounds it. It was an i32 cut from 2^32 + 1, and the C read t[1].
+type E { V { v i64 }
+    N }
+func f(e E, t i32[10]) i32 {
+    y = case e {
+        V(v): v | 1
+        N: 0
+    }
+    return t[y]
+}
+func main() i32 { return 0 }

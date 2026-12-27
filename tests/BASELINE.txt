@@ -1319,6 +1319,12 @@ at=access 2
 at=nonnull 2
 at=pure 2
 ty=Slice_u8 scalar
+### tests/match/case_expr_payload_width_pass.ln
+rc=7
+out=
+at=const 2
+ty=E struct
+ty=Pt struct
 ### tests/match/match_advanced_pass.ln
 rc=0
 out=Kind is: 1
