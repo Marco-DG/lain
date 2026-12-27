@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// need asks for less than T[I], 7.
+I usize = 2
+T u8[5] = [9, 0, 7, 255, 3]
+func need(x i32) i32
+    requires x < T[I]
+{
+    return x
+}
+func main() i32 { return need(7) }

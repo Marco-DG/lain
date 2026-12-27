@@ -1,0 +1,39 @@
+// An element of a constant table at a constant index is a constant in every contract, however the index is
+// written. Exits 0.
+I usize = 2
+K i32 = 1
+T u8[5] = [9, 0, 7, 255, 3]
+IDX u8[3] = [2, 0, 1]
+V u8[3] = [10, 20, 30]
+SG i32[3] = [-5, 6, 1]
+type Cell { v i64 }
+func need(var c Cell)
+    requires c.v < T[I] and c.v >= SG[0]
+    ensures c.v <= V[IDX[1]] and c.v >= T[K]
+{
+    if c.v < 0 { c.v = 0 }
+}
+func loop(n i64 >= 0 and <= 100) i64 {
+    var s i64 = 0
+    for i in 0..n
+        invariant s >= SG[0] * i and s <= T[I + 2] * i
+    {
+        s = s + 3
+    }
+    return s
+}
+func main() i32 {
+    assert T[I] == 7
+    assert V[IDX[0]] == 30
+    assert T[I + 1] == 255 and V[IDX[I]] == 20
+    assert V[IDX[I - 1]] == 10 and T[4 / I] == 7 and T[I % 2] == 9
+    assert T[SG[1] - 4] == 7 and T[I + T[1]] == 7
+    assert 2 * T[I] == 14 and -SG[0] == 5
+    assert T[1 << 1] == 7
+    assert T[I as u8] == 7
+    assert T['a' - 95] == 7
+    var c = Cell(6)
+    need(var c)
+    if c.v != 6 or loop(10) != 30 { return 1 }
+    return 0
+}

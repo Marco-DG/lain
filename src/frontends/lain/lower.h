@@ -1424,30 +1424,39 @@ static IrValue *ir_ct_caller_place(LowerCtx *c, IrCtEnv *E, Expr *e) {
 }
 static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e);
 static IrValue *ir_ct_not(LowerCtx *c, IrCtEnv *E, Expr *e);
-// The value of `+ - *` and unary minus over literals and module constants. The judge reads a product as
+// The value of `+ - * / %` and unary minus over literals, module constants and elements of a constant table
+// at such an index (tk1: `T[I]` and `V[IDX[0]]`, which an assert had proved as code). The judge reads a product as
 // linear only when a factor IS a constant: `-2 * x` was the product of `0 - 2` and x, and it knew
 // nothing about it (nk1).
-static bool ir_ct_konst(IrCtEnv *E, Expr *e, int64_t *v) {
+static bool ir_ct_table_value(LowerCtx *c, IrCtEnv *E, Expr *e, int64_t *v, IrType **elem);
+static bool ir_ct_konst(LowerCtx *c, IrCtEnv *E, Expr *e, int64_t *v) {
     if (!e) return false;
+    if (e->kind == EXPR_INDEX) { IrType *et; return ir_ct_table_value(c, E, e, v, &et) && et->kind == IRT_INT; }
+    // what a module assert computes: a character, a conversion, a shift. A comparison is no integer.
+    if (e->kind != EXPR_LITERAL && e->kind != EXPR_IDENTIFIER && e->type && is_integer_type(sema_unwrap_type(e->type)) &&
+        ir_contract_const(e, v)) return true;
     if (e->kind == EXPR_LITERAL) { *v = e->as.literal_expr.value; return !e->as.literal_expr.is_bool && *v >= 0; }
     if (e->kind == EXPR_IDENTIFIER)
         return ir_param_resolve(E->fn, e->as.identifier_expr.id, NULL, NULL) < 0 && ir_contract_const(e, v);
     int64_t a = 0, b = 0; __int128 r;
     if (e->kind == EXPR_UNARY && e->as.unary_expr.op == TOKEN_MINUS) {
-        if (!ir_ct_konst(E, e->as.unary_expr.right, &b)) return false;
+        if (!ir_ct_konst(c, E, e->as.unary_expr.right, &b)) return false;
         r = -(__int128)b;
     } else if (e->kind == EXPR_BINARY) {
         TokenKind op = e->as.binary_expr.op;
-        if ((op != TOKEN_PLUS && op != TOKEN_MINUS && op != TOKEN_ASTERISK) ||
-            !ir_ct_konst(E, e->as.binary_expr.left, &a) || !ir_ct_konst(E, e->as.binary_expr.right, &b)) return false;
-        r = op == TOKEN_PLUS ? (__int128)a + b : op == TOKEN_MINUS ? (__int128)a - b : (__int128)a * b;
+        bool dv = op == TOKEN_SLASH || op == TOKEN_PERCENT;
+        if ((op != TOKEN_PLUS && op != TOKEN_MINUS && op != TOKEN_ASTERISK && !dv) ||
+            !ir_ct_konst(c, E, e->as.binary_expr.left, &a) || !ir_ct_konst(c, E, e->as.binary_expr.right, &b)) return false;
+        if (dv && !b) return false;
+        r = op == TOKEN_PLUS ? (__int128)a + b : op == TOKEN_MINUS ? (__int128)a - b : op == TOKEN_ASTERISK ? (__int128)a * b
+          : op == TOKEN_SLASH ? (__int128)a / b : (__int128)a % b;
     } else return false;
     if (r < INT64_MIN || r > INT64_MAX) return false;
     *v = (int64_t)r; return true;
 }
 static IrValue *ir_ct_leaf(LowerCtx *c, IrCtEnv *E, Expr *e) {
     int64_t kv;
-    if (e->kind == EXPR_IDENTIFIER && ir_ct_konst(E, e, &kv)) return ir_ct_zconst(c, kv);     // a module constant
+    if (e->kind == EXPR_IDENTIFIER && ir_ct_konst(c, E, e, &kv)) return ir_ct_zconst(c, kv);     // a module constant
     if (E->call) return ir_ct_caller_place(c, E, e);
     IrBlock *at = c->cur;
     IrLocal *live = c->locals, bound;
@@ -1576,20 +1585,27 @@ static IrValue *ir_ct_qclose(LowerCtx *c, IrCtEnv *E, IrCtQ *Q, IrValue *p) {
     ir_emit(c->cur, fi);
     return fi->result;
 }
-// `T[k]`, T a module constant's table and k a constant within it: the element. NULL otherwise.
-static IrValue *ir_ct_table_elem(LowerCtx *c, IrCtEnv *E, Expr *e) {
+// `T[k]`, T a module constant's table and k a constant (ir_ct_konst) within it: the element's value and type.
+static bool ir_ct_table_value(LowerCtx *c, IrCtEnv *E, Expr *e, int64_t *v, IrType **elem) {
     Expr *te = e->as.index_expr.target, *ie = e->as.index_expr.index;
-    if (!te || te->kind != EXPR_IDENTIFIER || !ie || ie->kind != EXPR_LITERAL || ie->as.literal_expr.is_bool) return NULL;
+    int64_t k;
+    if (!te || te->kind != EXPR_IDENTIFIER || !ie || !ir_ct_konst(c, E, ie, &k)) return false;
     Id *nm = te->as.identifier_expr.id;
-    if (ir_param_resolve(E->fn, nm, NULL, NULL) >= 0 || ir_env_find(c, nm)) return NULL;       // a name nearer than the module's
+    if (ir_param_resolve(E->fn, nm, NULL, NULL) >= 0 || ir_env_find(c, nm)) return false;      // a name nearer than the module's
     Decl *g = (te->is_global && te->decl && te->decl->kind == DECL_VARIABLE &&
                te->decl->as.variable_decl.init && !te->decl->as.variable_decl.is_mutable)
               ? te->decl : ir_find_global_const(c, nm);
-    if (!g || !g->as.variable_decl.init || g->as.variable_decl.init->kind != EXPR_ARRAY_LITERAL) return NULL;
+    if (!g || !g->as.variable_decl.init || g->as.variable_decl.init->kind != EXPR_ARRAY_LITERAL) return false;
     IrType *ty = ir_lower_type(c, te->type);
     IrData *d = ir_data_for_global(c, g, ty);
-    int64_t k = ie->as.literal_expr.value;
-    return d && k >= 0 && k < d->n ? ir_const_int(c->f, c->cur, d->vals[k], ty->elem) : NULL;
+    if (!d || k < 0 || k >= d->n) return false;              // out of range: its bounds are owed, and refused (E148)
+    *v = d->vals[k]; *elem = ty->elem;
+    return true;
+}
+// That element as a value of its type. NULL otherwise.
+static IrValue *ir_ct_table_elem(LowerCtx *c, IrCtEnv *E, Expr *e) {
+    int64_t v; IrType *et;
+    return ir_ct_table_value(c, E, e, &v, &et) ? ir_const_int(c->f, c->cur, v, et) : NULL;
 }
 // A predicate's part as the PROGRAM computes it, at its own type: its overflow is owed as anywhere.
 static IrValue *ir_ct_program(LowerCtx *c, IrCtEnv *E, Expr *e) {
@@ -1716,7 +1732,7 @@ static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e) {
         return r;
     }
     int64_t folded;
-    if ((e->kind == EXPR_UNARY || e->kind == EXPR_BINARY) && ir_ct_konst(E, e, &folded)) return ir_ct_zconst(c, folded);
+    if ((e->kind == EXPR_UNARY || e->kind == EXPR_BINARY) && ir_ct_konst(c, E, e, &folded)) return ir_ct_zconst(c, folded);
     switch (e->kind) {
         case EXPR_LITERAL:
             if (e->as.literal_expr.is_bool) { r = ir_const_int(c->f, c->cur, e->as.literal_expr.value ? 1 : 0, ir_type_bool(c->a)); break; }

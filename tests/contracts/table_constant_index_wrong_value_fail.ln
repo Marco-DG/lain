@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// V[IDX[0]] is V[2], 30.
+I usize = 2
+T u8[5] = [9, 0, 7, 255, 3]
+IDX u8[3] = [2, 0, 1]
+V u8[3] = [10, 20, 30]
+func main() i32 {
+    assert V[IDX[0]] == 20
+    return 0
+}

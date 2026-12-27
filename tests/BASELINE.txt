@@ -308,6 +308,12 @@ rc=0
 out=1
 at=const 4
 ty=Slice_u8 scalar
+### tests/contracts/table_constant_index_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 2
+ty=Cell struct
 ### tests/contracts/typed_operators_pass.ln
 rc=28
 out=
