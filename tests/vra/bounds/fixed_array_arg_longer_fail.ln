@@ -1,0 +1,8 @@
+// EXPECT: [E087]
+// EXPECT-TEXT: it is 'i32[4]', and the parameter is 'i32[2]'
+// `i32[2]` is a length, not a bound: the part that is meant is written, `b[0..2]`.
+func last(a i32[2]) i32 { return a[1] }
+func main() i32 {
+    b i32[4] = [1, 2, 3, 4]
+    return last(b)
+}

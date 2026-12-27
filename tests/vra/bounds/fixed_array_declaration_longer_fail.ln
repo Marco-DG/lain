@@ -1,0 +1,7 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: 'i32[4]' has more elements than 'i32[2]'
+func main() i32 {
+    b i32[4] = [1, 2, 3, 4]
+    c i32[2] = b
+    return c[1]
+}

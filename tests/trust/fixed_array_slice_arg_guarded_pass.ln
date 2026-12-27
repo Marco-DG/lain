@@ -15,6 +15,6 @@ func main() i32 effects io {
     var ten i32[10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     var three i32[3] = [1, 2, 3]
     var big i32[64] = [1 for z in 0..64]
-    libc_printf("%d %d %d\n", g(ten), g(three), last(big))
+    libc_printf("%d %d %d\n", g(ten), g(three), last(big[0..8]))
     return 0
 }

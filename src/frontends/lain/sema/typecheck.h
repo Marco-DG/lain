@@ -1697,16 +1697,25 @@ static void reject_shorter_fixed_array(Type *from, Type *to, isize line, isize c
         diagnostic_show_line(line, col);
         exit(1);
     }
-    if (f->array_len >= t->array_len) return;
-    if (!arg && !field) return;            // a declaration or an assignment is E085, in the analyses
+    if (f->array_len == t->array_len) return;
+    bool longer = f->array_len > t->array_len;
+    if (!arg && !field && !longer) return; // a declaration or an assignment is E085, in the analyses
     char fb[128], tb[128];
     type_describe(f, fb, sizeof fb); type_describe(t, tb, sizeof tb);
     if (arg) fprintf(stderr, "[E087] Error Ln %li, Col %li: argument does not satisfy the parameter's "
                      "sized-slice constraint: it is '%s', and the parameter is '%s'\n",
                      (long)line, (long)col, fb, tb);
-    else fprintf(stderr, "[E012] Error Ln %li, Col %li: %s '%s' has incompatible type: '%s' has fewer "
-                 "elements than '%s'.\n", (long)line, (long)col, ctx, label ? label : "", fb, tb);
+    else fprintf(stderr, "[E012] Error Ln %li, Col %li: %s '%s' has incompatible type: '%s' has %s "
+                 "elements than '%s'.\n", (long)line, (long)col, ctx, label ? label : "", fb,
+                 longer ? "more" : "fewer", tb);
     diagnostic_show_line(line, col);
+    // `T[N]` is a length, not a bound (spec 7): the part that is meant is written
+    if (longer && arg && f->mode != MODE_OWNED)
+        fprintf(stderr, "   = help: pass the %lld elements it takes: `b[0..%lld]` for an array `b`\n",
+                (long long)t->array_len, (long long)t->array_len);
+    else if (longer)
+        fprintf(stderr, "   = help: copy the elements it takes first, for an array `b`: `c = [b[i] for i in 0..%lld]`\n",
+                (long long)t->array_len);
     exit(1);
 }
 

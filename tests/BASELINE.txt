@@ -4135,6 +4135,13 @@ out=
 at=nonnull 4
 at=pure 4
 ty=Box struct
+### tests/vra/bounds/fixed_array_part_of_longer_pass.ln
+rc=13
+out=
+at=nonnull 6
+at=pure 4
+ty=P struct
+ty=Slice_i32 scalar
 ### tests/vra/bounds/fixed_array_same_length_boundaries_pass.ln
 rc=15
 out=

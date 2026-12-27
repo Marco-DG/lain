@@ -1,0 +1,16 @@
+// The part of a longer array a fixed parameter takes: a subslice, shared or `var`, direct or through
+// a pointer; a field and a `mov` parameter take a copy. What the refusal's help says. Exits 13.
+type P { d i32[2] }
+func last(a i32[2]) i32 { return a[1] }
+func set(var a i32[2]) { a[1] = 7 }
+func own(mov a i32[2]) i32 { return a[1] }
+func main() i32 {
+    var b i32[4] = [1, 2, 3, 4]
+    f *func(i32[2]) i32 = last
+    c = [b[i] for i in 0..2]
+    p = P(c)
+    r = last(b[0..2]) +% f(b[0..2]) +% p.d[1]
+    set(var b[0..2])
+    if b[1] != 7 or own(mov c) != 2 { return 0 }
+    return r +% b[1]
+}
