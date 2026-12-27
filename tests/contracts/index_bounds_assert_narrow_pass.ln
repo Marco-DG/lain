@@ -1,0 +1,16 @@
+// An index of any integer type is proved in bounds: only a plain usize was. Exits 7.
+func param(a i64[4], i u8 < 4) i64 {
+    r = a[i]
+    assert a[i] == r
+    return r
+}
+func main() i32 {
+    var t i64[4] = [1, 2, 3, 4]
+    i u8 = 2
+    j usize = 2
+    r = t[i]
+    assert t[i] == r
+    s = t[j + 1]
+    assert t[j + 1] == s
+    return (param(t, 2) +% s) as% i32
+}

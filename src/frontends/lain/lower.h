@@ -1722,7 +1722,6 @@ static void ir_ct_owe(LowerCtx *c, IrCtEnv *E, IrValue *ok, IrCtGuard *gd, int n
 }
 static void ir_ct_wd(LowerCtx *c, IrCtEnv *E, Expr *e, IrCtGuard *gd, int ng) {
     if (!e) return;
-    IrType *bt = ir_type_bool(c->a);
     switch (e->kind) {
         case EXPR_UNARY:
             if (e->as.unary_expr.op == TOKEN_CONTRACT_OLD) return;    // read at entry, and owed there
@@ -1790,22 +1789,29 @@ static void ir_ct_wd(LowerCtx *c, IrCtEnv *E, Expr *e, IrCtGuard *gd, int ng) {
         case EXPR_INDEX: {
             ir_ct_wd(c, E, e->as.index_expr.target, gd, ng);
             ir_ct_wd(c, E, e->as.index_expr.index, gd, ng);
-            IrCtQ Q[IR_CT_MAXQ];
-            int nopen = 0;
-            for (; nopen < E->nwq; nopen++) if (!ir_ct_qopen(c, E, E->wq[nopen], e, &Q[nopen])) break;
-            if (nopen < E->nwq) { while (nopen-- > 0) { E->nq--; E->nh = Q[nopen].nh0; } return; }
-            IrValue *len, *iv;
-            if (!ir_ct_elem(c, E, e, &len, &iv)) return;              // ir_ct_bool reports it
-            IrValue *ok;
-            if (iv->type->kind == IRT_INT && !iv->type->is_signed && iv->type->bits == len->type->bits)
-                ok = ir_icmp(c->f, c->cur, IR_CMP_ULT, iv, len);      // the commonest: a usize index
-            else {
-                IrValue *zi = ir_ct_exact(c, iv), *zl = zi ? ir_ct_exact(c, len) : NULL;
-                if (!zi || !zl) return;
-                ok = ir_binop(c->f, c->cur, IR_AND, ir_icmp(c->f, c->cur, IR_CMP_SGE, zi, ir_ct_zconst(c, 0)),
-                              ir_icmp(c->f, c->cur, IR_CMP_SLT, zi, zl), bt);
+            // ★ EACH END IS OWED APART (ap1b). The two were one `and`, and a proof goal is a comparison: any
+            // index but a plain usize (a u8, an i32, `i + 1`) was never proved in bounds, so `requires
+            // a[i] < 10` with `i u8 < 4` was E148, and every `assert` that reads an array since ap1.
+            for (int top = 0; top < 2; top++) {
+                IrCtQ Q[IR_CT_MAXQ];
+                int nopen = 0;
+                for (; nopen < E->nwq; nopen++) if (!ir_ct_qopen(c, E, E->wq[nopen], e, &Q[nopen])) break;
+                if (nopen < E->nwq) { while (nopen-- > 0) { E->nq--; E->nh = Q[nopen].nh0; } return; }
+                IrValue *len, *iv;
+                if (!ir_ct_elem(c, E, e, &len, &iv)) return;          // ir_ct_bool reports it
+                bool uns = iv->type->kind == IRT_INT && !iv->type->is_signed;
+                if (uns) top = 1;                                     // never below 0: only the upper end
+                IrValue *ok;
+                if (uns && iv->type->bits == len->type->bits)
+                    ok = ir_icmp(c->f, c->cur, IR_CMP_ULT, iv, len);  // the commonest: a usize index
+                else {
+                    IrValue *zi = ir_ct_exact(c, iv), *zl = zi && top ? ir_ct_exact(c, len) : NULL;
+                    if (!zi || (top && !zl)) return;
+                    ok = top ? ir_icmp(c->f, c->cur, IR_CMP_SLT, zi, zl)
+                             : ir_icmp(c->f, c->cur, IR_CMP_SGE, zi, ir_ct_zconst(c, 0));
+                }
+                ir_ct_owe(c, E, ok, gd, ng, Q, nopen, e, 148);
             }
-            ir_ct_owe(c, E, ok, gd, ng, Q, nopen, e, 148);
             return;
         }
         default: return;

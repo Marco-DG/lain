@@ -1,0 +1,11 @@
+// EXPECT: [E148]
+// EXPECT-TEXT: the index is not provably within its array
+func f(a i64[4], i u8 < 5) i64
+    requires a[i] < 10
+{
+    return 1
+}
+func main() i32 {
+    t i64[4] = [1, 2, 3, 4]
+    return f(t, 2) as% i32
+}

@@ -1,0 +1,15 @@
+// The same in a `requires`, with a u8 index and with a signed one under guards. Exits 4.
+func f(a i64[4], i u8 < 4) i64
+    requires a[i] < 10
+{
+    return a[i]
+}
+func g(a i64[4], i i32) i64
+    requires i >= 4 or i < 0 or a[i] < 10
+{
+    return 1
+}
+func main() i32 {
+    t i64[4] = [1, 2, 3, 4]
+    return (f(t, 2) +% g(t, 2)) as% i32
+}
