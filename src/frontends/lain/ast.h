@@ -315,17 +315,9 @@ typedef struct {
     ExprList*   post_contracts; // New: post-conditions (ensures/post)
     ExprList*   return_constraints; // Equation-style: func f() int >= 0
     // F3: `effects io, alloc` — a declared UPPER BOUND on the effect row. The row is already
-    // computed (`effect_full`); this lets the language STATE a bound and have it checked, so
+    // computed (analysis/effects.h, on the IR); this lets the language STATE a bound and have it checked, so
     // "this hot path allocates nothing" becomes a compile error rather than a code review.
     // Same rule as F1: believed on an extern, CHECKED against the inferred row with a body.
-    // ★ Did this function's DIVERGE arrive from a BELIEVED row rather than from a loop or a
-    // recursion in its own body? An `extern`'s default row is ⊤ (E.5) and a bare function
-    // pointer's bound is ⊤ too, and in NEITHER case can the termination pass point at anything:
-    // there is no loop header to report E082 on and no self-call to report E011 on. The
-    // termination SEAM stands DIVERGE down precisely because the sovereign engine answers it
-    // better — so the seam must not reach this third source, or "the engine says it louder"
-    // silently becomes "nobody says it at all".
-    bool        eff_opaque_diverge;
     bool        effects_declared;
     EffectSet   effects_bound;
     Id*         ret_borrow_of;     // F1: `... var i32 in a` — the parameter the RETURNED
@@ -348,9 +340,6 @@ typedef struct {
     bool        is_hot;         // @hot:      GCC optimizes aggressively, prefers inline
     bool        is_allocator;   // @allocator: return ptr doesn't alias any existing ptr
     bool        is_noreturn;    // @noreturn:  function never returns (exit, panic, etc.)
-    EffectSet   effects;        // F3.3: inferred effect set (0 = pure & total)
-    bool        effects_done;   // memoization: transitive effects computed
-    bool        effects_in_progress; // cycle guard: on the current inference stack
 } DeclFunction;
 
 typedef struct {

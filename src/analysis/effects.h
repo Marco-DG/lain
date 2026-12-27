@@ -20,97 +20,94 @@ static bool ireff_name_is(const IrName *n, const char *s, int len) {
     return n && n->length==len && memcmp(n->name, s, (size_t)len)==0;
 }
 static IrEffect ir_effects(IrFunc *f, IrFunc *mod);   // fwd (recursion)
+static bool ireff_cycle = false;     // a function in progress was met again: ir_effects closes the cycle
+static int  ireff_depth = 0;
 
 // A function's DIRECT effects: its own calls, panics, allocations, and (semantic) divergence.
 // --judge=authority: DIVERGE from the effect row, with no engine's verdict (see ir_effects_direct)
 static bool ir_effects_row_only = false;
+// What ONE instruction does, its callee's whole row included. The row below and the check of the
+// written row (ir_report_effects) both read it, so they cannot disagree on what a call brings in.
+static IrEffect ir_instr_effect(const IrInstr *ins, IrFunc *mod) {
+    // B3: an UNMODELLED construct could do anything, so it contributes the
+    // conservative observable footprint. Without this, a function whose only
+    // unmodelled part was an opaque looked PURE — and the effect row is what gates
+    // the `const`/`pure` C annotations, where a wrong answer is a miscompile (gcc
+    // eliding a call that must happen). This is the case the gate caught: 4
+    // functions the effects pass previously SKIPPED (they were `incomplete`) started
+    // being analysed and dropped their observable effects.
+    if (ins->op == IR_OPAQUE) {
+        // EVERY observable effect: an unmodelled construct may print, may panic, and
+        // (per its footprint) may write. Leaving RAISES out was not conservative
+        // enough — `else panic` inside an unmodelled expression lost its Raises and
+        // the function looked non-panicking, which is exactly the annotation
+        // miscompile this row exists to prevent.
+        return IR_EFFECT_IO | IR_EFFECT_RAISES | (ins->aux.opaque.writes ? IR_EFFECT_UNMODELLED_WRITE : 0);
+    }
+    if (ins->op != IR_CALL) return 0;
+    const IrName *cn = ins->aux.callee;
+    if (ireff_name_is(cn, "panic", 5)) return IR_EFFECT_RAISES;
+    // D-42: an INDIRECT call (aux.callee == NULL; operand 0 is the callee VALUE)
+    // charged nothing at all, so a function whose only impurity was calling through a
+    // pointer came out `{}` — pure and total. W130 then advised downgrading it to
+    // `func`, taking that advice was accepted, and the result was a `func` that
+    // performs IO. P4 says a `func` is referentially transparent; it was not.
+    //
+    // It escaped only because no `const` attribute is emitted for a function with a
+    // function-pointer parameter, so gcc had nothing to elide. That is an unrelated
+    // conservatism, not a defence.
+    //
+    // The answer is the arrow's effect bound, which the type now carries: a function is
+    // verified against the arrow's ROW wherever it becomes a `*func` value (check_conversion
+    // in sema/typecheck.h), so a call through it contributes exactly that row — nothing
+    // for a bare `*func(...)`, whatever the `effects` clause names otherwise. ★ That
+    // premise held only at a `var` initialiser until 2026-10-02 (I.53): an io function
+    // stored by a struct constructor made `func run(s S) i32 { return s.cb(0) }` come out
+    // `{}`, it was emitted `__attribute__((pure))`, and gcc -O1 deleted a call to it whose
+    // result was unused, side effect and all. This is the same rule as IR_OPAQUE above, and it
+    // is Nielson & Nielson's latent effect read off the type.
+    if (!cn) {
+        IrValue *tgt = ins->n_operands >= 1 ? ins->operands[0] : NULL;
+        IrType  *tt  = tgt ? tgt->type : NULL;
+        // The arrow's ROW is charged, exactly as declared. A type that is not a
+        // function type at all (an unresolved indirect target) is ⊤, fail-closed.
+        return (tt && tt->kind == IRT_FUNC) ? tt->fn_row : IR_EFFECT_TOP;
+    }
+    IrFunc *callee = ireff_find(mod, cn);
+    return callee ? ir_effects(callee, mod)     // transitive (memoized)
+                  : IR_EFFECT_IO;               // unknown callee ⇒ opaque external effect
+}
+// Does an owned parameter of this type hand over owned STORAGE? An owned pointer, slice or array,
+// at any depth: a struct's field, an array's element, a sum's payload. One that holds only a scalar
+// resource (`mov fd i32`) holds none.
+static bool ireff_holds_storage(const IrType *t, bool owned, int depth) {
+    if (!t || depth > 8) return false;
+    switch (t->kind) {
+        case IRT_PTR: case IRT_SLICE: return owned || t->linear;
+        case IRT_ARRAY: return owned || t->linear || ireff_holds_storage(t->elem, false, depth + 1);
+        case IRT_STRUCT: case IRT_SUM:
+            for (int i = 0; i < t->n_fields; i++)
+                if (ireff_holds_storage(t->fields[i], false, depth + 1)) return true;
+            return false;
+        case IRT_INT: case IRT_BOOL: case IRT_FLOAT: case IRT_FUNC: case IRT_VECTOR: case IRT_UNIT: case IRT_NEVER: case IRT_ZINT:
+            return false;
+    }
+    return false;
+}
 static IrEffect ir_effects_direct(IrFunc *f, IrFunc *mod) {
     IrEffect e = 0;
-    for (IrBlock *b=f->blocks; b; b=b->next)
-        for (IrInstr *ins=b->instrs; ins; ins=ins->next) {
-            // B3: an UNMODELLED construct could do anything, so it contributes the
-            // conservative observable footprint. Without this, a function whose only
-            // unmodelled part was an opaque looked PURE — and the effect row is what gates
-            // the `const`/`pure` C annotations, where a wrong answer is a miscompile (gcc
-            // eliding a call that must happen). This is the case the gate caught: 4
-            // functions the effects pass previously SKIPPED (they were `incomplete`) started
-            // being analysed and dropped their observable effects.
-            if (ins->op == IR_OPAQUE) {
-                // EVERY observable effect: an unmodelled construct may print, may panic, and
-                // (per its footprint) may write. Leaving RAISES out was not conservative
-                // enough — `else panic` inside an unmodelled expression lost its Raises and
-                // the function looked non-panicking, which is exactly the annotation
-                // miscompile this row exists to prevent.
-                e |= IR_EFFECT_IO | IR_EFFECT_RAISES;
-                if (ins->aux.opaque.writes) e |= IR_EFFECT_UNMODELLED_WRITE;
-                continue;
-            }
-            if (ins->op != IR_CALL) continue;
-            const IrName *cn = ins->aux.callee;
-            if (ireff_name_is(cn, "panic", 5)) { e |= IR_EFFECT_RAISES; continue; }
-            // D-42: an INDIRECT call (aux.callee == NULL; operand 0 is the callee VALUE)
-            // charged nothing at all, so a function whose only impurity was calling through a
-            // pointer came out `{}` — pure and total. W130 then advised downgrading it to
-            // `func`, taking that advice was accepted, and the result was a `func` that
-            // performs IO. P4 says a `func` is referentially transparent; it was not.
-            //
-            // It escaped only because no `const` attribute is emitted for a function with a
-            // function-pointer parameter, so gcc had nothing to elide. That is an unrelated
-            // conservatism, not a defence.
-            //
-            // The answer is the arrow's effect bound, which the type now carries: a function is
-            // verified against the arrow's ROW wherever it becomes a `*func` value (check_conversion
-            // in sema/typecheck.h), so a call through it contributes exactly that row — nothing
-            // for a bare `*func(...)`, whatever the `effects` clause names otherwise. ★ That
-            // premise held only at a `var` initialiser until 2026-10-02 (I.53): an io function
-            // stored by a struct constructor made `func run(s S) i32 { return s.cb(0) }` come out
-            // `{}`, it was emitted `__attribute__((pure))`, and gcc -O1 deleted a call to it whose
-            // result was unused, side effect and all. This is the same rule as IR_OPAQUE above, and it
-            // is Nielson & Nielson's latent effect read off the type.
-            if (!cn) {
-                IrValue *tgt = ins->n_operands >= 1 ? ins->operands[0] : NULL;
-                IrType  *tt  = tgt ? tgt->type : NULL;
-                // The arrow's ROW is charged, exactly as declared. A type that is not a
-                // function type at all (an unresolved indirect target) is ⊤, fail-closed.
-                IrEffect arrow = (tt && tt->kind == IRT_FUNC) ? tt->fn_row : IR_EFFECT_TOP;
-                e |= arrow;
-                continue;
-            }
-            IrFunc *callee = ireff_find(mod, cn);
-            if (callee) e |= ir_effects(callee, mod);   // transitive (memoized)
-            else       e |= IR_EFFECT_IO;               // unknown callee ⇒ opaque external effect
-        }
-    // ALLOC: the function PRODUCES owned storage it did not receive.
-    //
-    // The bit existed in the lattice from the start and NOTHING EVER SET IT (D-14), so a real
-    // allocator and a `printf` had the same row — `{IO}` — and `mem_alloc` was indistinguishable
-    // from `mem_free`. Computing it needs a definition that is not Lain-shaped, and this is it:
-    // a function allocates iff it RETURNS an owned pointer/slice whose provenance does not root
-    // in one of its own parameters. That is what allocation IS in any language — new owned
-    // storage appearing at the boundary — and it is decided from the IR alone.
-    //
-    // It also draws the distinction the row could not: `mem_alloc` returns owned storage rooted
-    // in a call ⇒ ALLOC; `mem_free` consumes and returns nothing ⇒ not; a pass-through that
-    // returns a parameter's own storage ⇒ not.
-    if (f->ret_type && (f->ret_type->kind==IRT_PTR || f->ret_type->kind==IRT_SLICE)
-        && f->ret_type->linear) {
-        for (IrBlock *b=f->blocks; b && !(e & IR_EFFECT_ALLOC); b=b->next) {
-            if (b->term.kind != IR_TERM_RET || !b->term.cond) continue;
-            // walk the returned value back to its root through the address-forming ops
-            IrValue *v = b->term.cond; bool from_param = false;
-            for (int guard=0; v && guard<64; guard++) {
-                IrInstr *d = NULL;
-                for (IrBlock *bb=f->blocks; bb && !d; bb=bb->next)
-                    for (IrInstr *i=bb->instrs; i; i=i->next)
-                        if (i->result == v) { d = i; break; }
-                if (!d) { from_param = true; break; }          // no defining instr ⇒ a parameter
-                if (d->op==IR_CAST || d->op==IR_SLICE_DATA || d->op==IR_MAKE_SLICE
-                    || d->op==IR_FIELD_PTR || d->op==IR_ELEM_PTR) { v = d->operands[0]; continue; }
-                if (d->op==IR_LOAD && d->n_operands>=1) { v = d->operands[0]; continue; }
-                break;                                          // a call/alloca/opaque root
-            }
-            if (!from_param) e |= IR_EFFECT_ALLOC;
-        }
+    for (IrBlock *b = f->blocks; b; b = b->next)
+        for (IrInstr *ins = b->instrs; ins; ins = ins->next) e |= ir_instr_effect(ins, mod);
+    // ALLOC: the function PRODUCES owned storage it did not receive: it returns an owned pointer or
+    // slice, and no owned parameter held any to hand back. That is what allocation IS in any
+    // language, new owned storage at the boundary, and it tells `mem_alloc` from `mem_free` and from
+    // a pass-through. A pointer adopted from a borrowed one (`p as mov *u8`) is new. (A function
+    // that received storage and allocates too is charged by its call of the allocator.)
+    if (f->ret_type && (f->ret_type->kind == IRT_PTR || f->ret_type->kind == IRT_SLICE) && f->ret_type->linear) {
+        bool received = false;
+        for (IrParam *p = f->params; p && !received; p = p->next)
+            received = p->value && p->value->owns && ireff_holds_storage(p->value->type, true, 0);
+        if (!received) e |= IR_EFFECT_ALLOC;
     }
 
     // DIVERGE: any loop the analyzer can't prove terminates. Uses vra_loop_terminates
@@ -152,6 +149,7 @@ static IrEffect ir_effects(IrFunc *f, IrFunc *mod) {
     if (f->is_extern)          return f->has_declared_row ? f->declared_row : IR_EFFECT_TOP;
     if (f->effects_done)       return f->effects;
     if (f->effects_in_progress) {
+        ireff_cycle = true;
         // --judge=authority: a recursion is owed unless the row says `diverge` and no `decreasing`
         // is written, so in an accepted program it ends unless it is that one (the loop rule above)
         if (ir_effects_row_only) return (f->may_diverge && !f->has_decreasing) ? IR_EFFECT_DIVERGE : 0u;
@@ -165,9 +163,28 @@ static IrEffect ir_effects(IrFunc *f, IrFunc *mod) {
         return total ? 0u : IR_EFFECT_DIVERGE;
     }
     f->effects_in_progress = true;
+    ireff_depth++;
     IrEffect e = ir_effects_direct(f, mod);
+    ireff_depth--;
     f->effects = e; f->effects_done = true; f->effects_in_progress = false;
-    return e;
+    // ★ THE MEMBERS OF A CYCLE SHARE THEIR EFFECTS (ef1). A member met while another is in progress
+    // read that one's row before it was known, and kept it: with `f` printing and calling `g`, and
+    // `g` calling `f`, `g` was `{}`, "pure and total". Once the outermost call is done every function
+    // it reached has a row, and they are closed over the calls until none grows.
+    if (ireff_depth == 0 && ireff_cycle) {
+        for (bool grew = true; grew; ) {
+            grew = false;
+            for (IrFunc *g = mod; g; g = g->next) {
+                if (g->is_extern || !g->effects_done) continue;
+                IrEffect ge = g->effects;
+                for (IrBlock *b = g->blocks; b; b = b->next)
+                    for (IrInstr *i = b->instrs; i; i = i->next) ge |= ir_instr_effect(i, mod);
+                if (ge != g->effects) { g->effects = ge; grew = true; }
+            }
+        }
+        ireff_cycle = false;
+    }
+    return f->effects;
 }
 
 // --dump-effects (I.143): one function's row as the IR computes it, the row that decides gcc's

@@ -1,0 +1,25 @@
+// EXPECT: [E011]
+// EXPECT-TEXT: Error Ln 18, Col 23: `func` 'g' has an unacknowledged effect (io)
+// `f` prints and calls `g`, and `g` calls `f`: `g`'s row was read while `f`'s was not known yet,
+// and `g` was pure and total.
+extern func libc_putchar(c i32) i32 effects io
+
+func f(n i32 >= 0) i32 effects io
+    decreasing n
+{
+    libc_putchar(73)
+    if n > 0 { return g(n - 1) }
+    return 0
+}
+
+func g(n i32 >= 0) i32
+    decreasing n
+{
+    if n > 0 { return f(n - 1) }
+    return 0
+}
+
+func main() i32 {
+    g(3)
+    return 0
+}

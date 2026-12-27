@@ -14,6 +14,7 @@
 #include "borrow.h"
 #include "definite_init.h"
 #include "vra.h"
+#include "effects.h"
 #include <stdio.h>
 
 // The front end's source-line printer, set by the driver for a function in the file whose text it
@@ -540,6 +541,66 @@ static int ir_require_verdicts(IrFunc *mod) {
         n++;
     }
     return n;
+}
+
+// ── THE WRITTEN ROW IS CHECKED HERE (ef1) ────────────────────────────────────────────────────
+// E011 (no row, or an empty one: a function is pure and total by default) and E130 (a non-empty row
+// that omits an effect). The front end decided both with a walk of its own over the AST, which
+// skipped the kinds it did not name: a call in a comprehension, an `assert`, a builtin's argument,
+// under `&` or `*`, or in the chosen branch of `comptime if` had no effect, so a function with no
+// row printed, allocated, panicked or never returned (hole 41).
+//
+// `diverge` is charged only where it is BELIEVED: an extern's row (⊤ when silent), an arrow's, and
+// a callee's WRITTEN one, which nothing checks. A loop and a self-call are the termination
+// analysis's own obligations, and it reports them at the loop or the call.
+static IrEffect ir_owed_effect(const IrInstr *ins, IrFunc *mod) {
+    IrEffect e = ir_instr_effect(ins, mod) & ~IR_EFFECT_DIVERGE;
+    if (ins->op != IR_CALL) return e;
+    if (!ins->aux.callee) return e | (ir_instr_effect(ins, mod) & IR_EFFECT_DIVERGE);
+    IrFunc *g = ireff_find(mod, ins->aux.callee);
+    if (g && (g->is_extern ? (ir_effects(g, mod) & IR_EFFECT_DIVERGE) != 0 : g->may_diverge)) e |= IR_EFFECT_DIVERGE;
+    return e;
+}
+// 1 when the function's written `row` (0 when it wrote none) is refused. (dl, dc) is its declaration's position, for an effect that
+// no instruction brings in (`alloc` by adopting a pointer).
+static int ir_report_effects(IrFunc *f, IrFunc *mod, IrEffect row, const char *file, isize dl, isize dc) {
+    static const struct { IrEffect bit; const char *name; } K[] = {
+        { IR_EFFECT_UNMODELLED_WRITE, "write" }, { IR_EFFECT_IO, "io" }, { IR_EFFECT_DIVERGE, "diverge" },
+        { IR_EFFECT_RAISES, "raises" }, { IR_EFFECT_ALLOC, "alloc" } };
+    enum { NK = 5 };
+    IrEffect missing = ir_effects(f, mod) & ~row & ~IR_EFFECT_DIVERGE;
+    const IrInstr *at[NK] = { 0 }, *first = NULL;
+    for (IrBlock *b = f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next) {
+            IrEffect e = ir_owed_effect(i, mod) & ~row;
+            if (!e) continue;
+            missing |= e;
+            if (!i->line) continue;
+            for (int k = 0; k < NK; k++)      // the first in the source, whatever the block order
+                if ((e & K[k].bit) && (!at[k] || i->line < at[k]->line || (i->line == at[k]->line && i->col < at[k]->col)))
+                    at[k] = i;
+        }
+    if (!missing) return 0;
+    char names[64]; int o = 0; names[0] = 0;
+    for (int k = 0; k < NK; k++) {
+        if (!(missing & K[k].bit)) continue;
+        o += snprintf(names + o, sizeof names - (size_t)o, "%s%s", o ? ", " : "", K[k].name);
+        if (at[k] && (!first || at[k]->line < first->line || (at[k]->line == first->line && at[k]->col < first->col)))
+            first = at[k];
+    }
+    const IrName *n = f->src_name ? f->src_name : f->name;
+    char msg[512]; int nl = n ? (int)n->length : 1; const char *ns = n ? n->name : "?";
+    if (row) snprintf(msg, sizeof msg, "'%.*s' declares `effects` that do not cover what its body does — it also has: %s.",
+                      nl, ns, names);
+    else     snprintf(msg, sizeof msg, "`func` '%.*s' has an unacknowledged effect (%s) — a `func` is pure and total by "
+                      "default.\n       write `effects %s` on it to say so.", nl, ns, names, names);
+    ir_diag_fn = f;
+    ir_diag(file, first ? first->line : dl, first ? first->col : dc, row ? "E130" : "E011", msg);
+    for (int k = 0; k < NK; k++)
+        if (at[k] && (missing & K[k].bit) && !(ir_owed_effect(first, mod) & K[k].bit))
+            fprintf(stderr, "       `%s` comes from Ln %lld, Col %lld\n", K[k].name, (long long)at[k]->line, (long long)at[k]->col);
+    ir_diag_fn = NULL;
+    return 1;
 }
 
 #endif // LAIN_IR_REPORT_H

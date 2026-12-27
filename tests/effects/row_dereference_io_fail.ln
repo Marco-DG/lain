@@ -1,0 +1,18 @@
+// EXPECT: [E011]
+// EXPECT-TEXT: Error Ln 13, Col 28: `func` 'p' has an unacknowledged effect (io)
+// The walker that decided the row did not visit this position, so the call had no effect
+// (hole 41). The row is the IR's, and the error is at the call.
+extern func libc_putchar(c i32) i32 effects io
+func say(x i32) i32 effects io {
+    libc_putchar(73)
+    return x
+}
+func p() i32 {
+    var a i32[4] = [1, 2, 3, 4]
+    var r i32 = 0
+    unsafe { r = *(&a[0] + say(1)) }
+    return r
+}
+func main() i32 effects io {
+    return p()
+}

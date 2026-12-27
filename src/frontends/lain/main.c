@@ -299,6 +299,19 @@ int main(int argc, char **argv) {
         // where the module was loaded from.
         ir_mark_imported(mod, modname);
         if (ir_emit_refuse_opaque(mod, args.filename)) { sema_destroy(); return 1; }
+        // The written rows (E011, E130), first: what a function may do decides what its callers owe.
+        { int rows = 0;
+          for (IrFunc *f = mod; f; f = f->next) {
+              if (f->is_extern) continue;
+              Decl *sd = (Decl *)f->src_decl;
+              ir_diag_excerpt = (sd && (!sd->defining_module || strcmp(sd->defining_module, modname) == 0))
+                                ? diagnostic_show_line : NULL;
+              rows += ir_report_effects(f, mod, sd && sd->as.function_decl.effects_declared
+                                                    ? ir_row_of(sd->as.function_decl.effects_bound) : 0,
+                                        args.filename, sd ? sd->line : 0, sd ? sd->col : 0);
+          }
+          ir_diag_excerpt = NULL;
+          if (rows) { sema_destroy(); return 1; } }
         int found = 0;
         // --judge=authority (PE.10): the judge runs once on the module, and its records, not VRA's
         // checks, are each function's numeric and termination findings (report.h's hook). A compiler

@@ -1,0 +1,18 @@
+// EXPECT: [E011]
+// EXPECT-TEXT: Error Ln 13, Col 10: `func` 'pz' has an unacknowledged effect (io, alloc)
+// The walker that decided the row did not visit this position, so the call had no effect
+// (hole 41). The row is the IR's, and the error is at the call.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+func grab() usize effects alloc, io {
+    p = libc_malloc(8)
+    libc_free(mov p)
+    return 1
+}
+func pz() usize {
+    a = [grab() for i in 0..2]
+    return a[0]
+}
+func main() i32 effects io, alloc {
+    return pz() as i32
+}

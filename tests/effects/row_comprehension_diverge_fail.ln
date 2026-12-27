@@ -1,0 +1,15 @@
+// EXPECT: [E011]
+// EXPECT-TEXT: Error Ln 10, Col 10: `func` 'total' has an unacknowledged effect (diverge)
+// The walker that decided the row did not visit this position, so the call had no effect
+// (hole 41). The row is the IR's, and the error is at the call.
+func spin(x i32) i32 effects diverge {
+    while true { }
+    return x
+}
+func total() i32 {
+    a = [spin(i) for i in 0..2]
+    return a[0]
+}
+func main() i32 {
+    return total()
+}

@@ -711,7 +711,7 @@ from two sides: an effect the body has and the row does not name is an error, so
 trust what it reads. Omitting the clause is the strongest claim, not the quietest one:
 
 ```
-[E130] Error Ln 12, Col 6: 'talk' declares `effects` that do not cover what its body does —
+[E130] Error Ln 13, Col 5: 'talk' declares `effects` that do not cover what its body does —
        it also has: io.
 ```
 

@@ -5500,6 +5500,17 @@ static void ir_lower_param_refinements(LowerCtx *c, IrValue *pv, Type *pty, Decl
     }
 }
 
+// A written row, as the IR's: bit by bit, so a future difference between the two enums is a
+// compile error or a missing effect here, never a wrong one.
+static IrEffect ir_row_of(EffectSet e) {
+    IrEffect r = 0;
+    if (e & EFFECT_DIVERGE) r |= IR_EFFECT_DIVERGE;
+    if (e & EFFECT_RAISES)  r |= IR_EFFECT_RAISES;
+    if (e & EFFECT_IO)      r |= IR_EFFECT_IO;
+    if (e & EFFECT_ALLOC)   r |= IR_EFFECT_ALLOC;
+    return r;
+}
+
 
 // ── I.206: a written FUNCTION measure, as a ghost tree over the entry parameters ────────────
 // IrFunc.measure_val says why it is a ghost. Lowered by hand rather than by ir_lower_expr: the
@@ -6021,13 +6032,7 @@ static IrFunc *ir_lower_module(DeclList *program, Arena *a) {
             // two enums are parallel today, and a silent `(IrEffect)eff` would turn any future
             // divergence between them into a wrong effect rather than a compile error.
             if (d->decl->as.function_decl.effects_declared) {
-                EffectSet e = d->decl->as.function_decl.effects_bound;
-                IrEffect r = 0;
-                if (e & EFFECT_DIVERGE) r |= IR_EFFECT_DIVERGE;
-                if (e & EFFECT_RAISES)  r |= IR_EFFECT_RAISES;
-                if (e & EFFECT_IO)      r |= IR_EFFECT_IO;
-                if (e & EFFECT_ALLOC)   r |= IR_EFFECT_ALLOC;
-                f->declared_row = r; f->has_declared_row = true;
+                f->declared_row = ir_row_of(d->decl->as.function_decl.effects_bound); f->has_declared_row = true;
             }
             f->is_variadic = d->decl->as.function_decl.is_variadic;
             // An extern returning a REFERENCE lends something of the caller's, exactly as a
