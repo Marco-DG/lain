@@ -29,7 +29,10 @@
 # refusal comes after the IR
 # exists), and the probes in scripts/gates/judge_runnable/, which no test holds. Each must leave
 # 0 false hypotheses and no generator refusal; any exit status is accepted, since such a program
-# may trap, and runs on a 1,000,000-step budget (an E011 test is a loop that does not end). One
+# may trap, and runs on a 1,000,000-step budget (an E011 test is a loop that does not end). Where an
+# obligation's goal is false in the run and the judge does not prove it, the run is past what the
+# generator answers for: what is false from there on is set aside, and the summary says how much. A
+# goal false in the run that the judge PROVES is a false proof, and fails here as a false fact does. One
 # that cannot run (its error stops lowering: no summary) or that reaches no obligation is SKIPPED
 # and counted, and a floor on those that ran keeps the coverage honest. A run that CRASHES is the
 # harness's failure, not a verdict, and is listed by name.
@@ -182,7 +185,7 @@ export -f cover_one
 xargs -P "${LAIN_GATE_JOBS:-4}" -I{} bash -c 'cover_one "{}"' < "$T/cover.txt"
 judged=0; nosum=0; refused=0; falsec=0; reached=0; checked=0; solverr=0; implied=0; notimp=0; outbudget=0; krefused=0
 claims=0; hullok=0; hullbad=0; edges=0; claimchk=0; claimgoals=0; mustfail=0; retgoals=0; contractchk=0
-refrk=0; rankedges=0; rankchk=0; noeval=0; : > "$T/noeval.txt"
+refrk=0; rankedges=0; rankchk=0; noeval=0; owedfail=0; : > "$T/noeval.txt"
 declare -A neby=([unsnapped]=0 [missed]=0 [result]=0 [dead]=0 [not-int]=0 [ghost]=0 [other]=0)
 while read -r f; do
     o=$(echo "$f" | tr '/' '_')
@@ -198,6 +201,8 @@ while read -r f; do
     if [ "$n" -gt 0 ]; then refrk=$((refrk+n)); echo "  A FINDER RANKING THE GENERATOR REFUSES ($n): $f"; grep -m2 '^REFUSED-RANKING ' "$T/$o.err" | sed 's/^/      /'; fi
     n=$(grep -c '^FALSE ' "$T/$o.err")
     if [ "$n" -gt 0 ]; then falsec=$((falsec+n)); echo "  FALSE HYPOTHESES ($n): $f"; grep -m3 '^FALSE ' "$T/$o.err" | sed 's/^/      /'; fi
+    # an obligation of an ACCEPTED program false in its run: every one is proved, or it is not accepted
+    if grep -q '^OBLIGATION FAILED' "$T/$o.err"; then owedfail=$((owedfail+1)); echo "  AN OBLIGATION FAILS IN THE RUN OF AN ACCEPTED PROGRAM: $f"; grep -m1 '^OBLIGATION FAILED' "$T/$o.err" | sed 's/^/      /'; fi
     if [ -f "$T/$o.src" ]; then
         if [ "$(cat "$T/$o.src")" != 0 ]; then solverr=$((solverr+1)); echo "  THE JUDGE FAILED TO RUN (rc $(cat "$T/$o.src")): $f"; tail -2 "$T/$o.rec" | sed 's/^/      /'; fi
         # a verdict names its VC: `implied FN IRHASH POINT KIND ORDINAL`; a claim's kind is `hull`,
@@ -266,7 +271,7 @@ LC_ALL=C sort -u "$T/uncovered.txt" > "$T/unc.txt"
 cnew=$(LC_ALL=C comm -23 "$T/unc.txt" "$T/allow.txt" | wc -l); cstale=$(LC_ALL=C comm -13 "$T/unc.txt" "$T/allow.txt" | wc -l)
 if [ "$cnew" -gt 0 ]; then echo "  VRA CHECKS THE JUDGE OWES NOTHING FOR ($cnew):"; LC_ALL=C comm -23 "$T/unc.txt" "$T/allow.txt" | head -10 | sed 's/^/      /'; fi
 if [ "$cstale" -gt 0 ]; then echo "  ALLOWED, AND COVERED NOW: remove from judge_cover_allow.txt ($cstale):"; LC_ALL=C comm -13 "$T/unc.txt" "$T/allow.txt" | sed 's/^/      /'; fi
-rdecl=$(wc -l < "$T/refused.txt"); rran=0; rnosum=0; rnothing=0; rfalse=0; rrefused=0; rchecked=0; rcrash=0; rrefrk=0
+rdecl=$(wc -l < "$T/refused.txt"); rran=0; rnosum=0; rnothing=0; rfalse=0; rrefused=0; rchecked=0; rcrash=0; rrefrk=0; rfailed=0; raside=0; rasidep=0
 while read -r f; do
     o=r_$(echo "$f" | tr '/' '_')
     s=$(grep -m1 '^SUMMARY ' "$T/$o.err")
@@ -280,6 +285,8 @@ while read -r f; do
     n=$(grep -c '^FALSE ' "$T/$o.err")
     if [ "$n" -gt 0 ]; then rfalse=$((rfalse+n)); echo "  FALSE HYPOTHESES ($n), in a program the prover refuses: $f"; grep -m3 '^FALSE ' "$T/$o.err" | sed 's/^/      /'; fi
     r=$(echo "$s" | sed -nE 's/.* reached=([0-9]+) .*/\1/p'); c=$(echo "$s" | sed -nE 's/.* hyps-checked=([0-9]+) .*/\1/p')
+    if grep -q '^OBLIGATION FAILED' "$T/$o.err"; then rfailed=$((rfailed+1)); fi
+    n=$(echo "$s" | sed -nE 's/.* after-failure=([0-9]+).*/\1/p'); [ "${n:-0}" -gt 0 ] && { raside=$((raside+n)); rasidep=$((rasidep+1)); }
     if [ "${r:-0}" -eq 0 ]; then rnothing=$((rnothing+1)); continue; fi  # reached no obligation: skipped
     rran=$((rran+1)); rchecked=$((rchecked + ${c:-0}))
 done < "$T/refused.txt"
@@ -297,6 +304,8 @@ echo "the judge's own programs (tests/trust/judge_*_pass.ln) with a VC not impli
 echo "fail tests the judge must refuse (a landing, an assert, a subslice, a division, a vector shift): $(echo $MUST_REFUSE | wc -w), with every VC of their kind implied: $mustrefuse"
 echo "coverage: $(wc -l < "$T/cover.txt") programs, $cran lowered, $cchecks VRA checks: $cstated with an obligation, $cout outside, $cbytype a wide + - * its operands' types bound (owed by neither), $(wc -l < "$T/unc.txt") uncovered ($(wc -l < "$T/allow.txt") allowed), $cnew not allowed, $cstale stale, $ccrash runs failed"
 echo "programs the prover refuses: $rdecl; ran $rran (floor $REFUSED_FLOOR), skipped $((rnosum + rnothing)) ($rnosum cannot run, $rnothing reach no obligation), crashed $rcrash; hypotheses checked $rchecked, false $rfalse, generator refusals $rrefused"
+echo "obligations false in a run: in accepted programs $owedfail (none may be); in $rfailed refused programs, one the judge does not prove, and $raside false facts after it set aside (in $rasidep programs)"
+if [ "$owedfail" -gt 0 ]; then echo "judge_gate: FAIL — an accepted program breaks an obligation"; exit 1; fi
 if [ "$nosum" -gt 0 ] || [ "$refused" -gt 0 ] || [ "$falsec" -gt 0 ] || [ "$judged" -ne "$declared" ] || [ "$solverr" -gt 0 ] || [ "$krefused" -gt 0 ] || [ "$canary" -gt 0 ] || [ "$hullbad" -gt 0 ] || [ "$mustfail" -gt 0 ] || [ "$mustrefuse" -gt 0 ] || [ "$rfalse" -gt 0 ] || [ "$rrefused" -gt 0 ] || [ "$refrk" -gt 0 ] || [ "$rrefrk" -gt 0 ] || [ "$cnew" -gt 0 ] || [ "$cstale" -gt 0 ] || [ "$ccrash" -gt 0 ]; then
     echo "judge_gate: FAIL"; exit 1
 fi

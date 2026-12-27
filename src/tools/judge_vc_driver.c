@@ -490,6 +490,40 @@ static int32_t hk_pred_of(const IVal *v, int32_t blk) {
     const HkLast *e = &hk_lastpred[hk_lp_slot(v, blk)];
     return e->v == v && e->blk == blk ? e->pred : -1;       // a slot another entry took: unknown
 }
+// ★ AN OBLIGATION THAT FAILS IN THE RUN ENDS WHAT THE GENERATOR ANSWERS FOR. Its hypotheses hold
+// where every obligation before them does, and the interpreter stops at most failures itself. Not at
+// all: `x as Small` (a u8 <= 3) hands 6 on and stops where the value is returned, and the return
+// claims' hypotheses, read just before, name a u8[0..3] that is 6. The cast's fit is owed, refused
+// (E086), and false in the run; the type's range follows from it. So each obligation's goal is
+// evaluated too. Where one is false, the judge's own step (jj_decide: the solver, then the kernel)
+// says which it is: a VC it does NOT prove, and the run is past what is answered for, a false
+// hypothesis or claim from there on set aside and counted (`after-failure`); a VC it PROVES, a false
+// proof, counted false whatever program it is in, and nothing after it is excused.
+// Not a ranking's or a written measure's: no hypothesis rests on termination.
+static bool hk_failed;
+static long long failedobls, afterfail;
+static bool hk_proves(const JVc *vc);                  // below, with --judge's callbacks
+static void hk_owed(JObl *o, IVal *v, int nv) {
+    if (o->claim >= 0 || o->outside || !strncmp(o->vc.id.kind, "rank.", 5) || !strncmp(o->vc.id.kind, "measure", 7)) return;
+    if (o->guarded || hk_failed) return;
+    for (int32_t k = 0; k < o->vc.nhyps; k++) {          // owed only where its premises hold (divovf's)
+        const JHyp *y = &o->vc.hyps[k];
+        if (!strncmp(y->origin, "premise ", 8) && (y->disj || hk_cons(o, &y->cons, v, nv) != 1)) return;
+    }
+    if (hk_cons(o, &o->vc.goal, v, nv) != 0) return;      // true, or not evaluable: a result not computed yet
+    static const JObl *fp[64]; static int nfp;            // the false proofs already reported, once each
+    for (int k = 0; k < nfp; k++) if (fp[k] == o) return;
+    bool proved = hk_proves(&o->vc);
+    if (proved) { falsec++; if (nfp < 64) fp[nfp++] = o; }
+    else { failedobls++; hk_failed = true; }
+    fprintf(stderr, proved ? "FALSE %s %s %s %s goal (an obligation the judge PROVES):" : "OBLIGATION FAILED, not proved: %s %s %s %s:",
+            o->vc.id.fn, o->vc.id.point, o->vc.id.kind, o->vc.id.ordinal);
+    for (int32_t x = 0; x < o->vc.nvars; x++) {
+        __int128 val;
+        if (hk_var(o, x, v, nv, &val)) fprintf(stderr, " %s=%lld", o->vc.vars[x], (long long)val);
+    }
+    fprintf(stderr, "\n");
+}
 // Every hypothesis of one obligation, at the values the program has where it is owed.
 static void hk_check(JObl *o, IVal *v, int nv) {
     reached++;
@@ -522,6 +556,7 @@ static void hk_check(JObl *o, IVal *v, int nv) {
         if (!strncmp(y->origin, "claim ", 6)) claimchk++;   // a claim stated after its join
         if (!strncmp(y->origin, "contract ", 9)) contractchk++;   // a callee's return claim
         if (r == 1) continue;
+        if (hk_failed) { afterfail++; continue; }
         falsec++;
         fprintf(stderr, "FALSE %s %s %s %s h%d (%s):", o->vc.id.fn, o->vc.id.point, o->vc.id.kind, o->vc.id.ordinal, k + 1, y->origin);
         for (int32_t x = 0; x < o->vc.nvars; x++) {
@@ -568,6 +603,7 @@ static void hk_claim(JObl *o, IVal *v, int nv, const char *where, long long *goa
     if (r < 0) { hk_unknown(); return; }
     (*goals)++;
     if (r == 1) return;
+    if (hk_failed) { afterfail++; return; }
     falsec++;
     fprintf(stderr, "FALSE %s %s %s %s goal (the claim, %s):", o->vc.id.fn, o->vc.id.point, o->vc.id.kind, o->vc.id.ordinal, where);
     for (int32_t x = 0; x < o->vc.nvars; x++) {
@@ -649,12 +685,14 @@ static void hk_on_instr(IrFunc *f, IrBlock *b, IrInstr *i, IVal *v, int nv) {
     hk_curf = f;
     if (!i) {                                        // the block's end: its edge is known next
         hk_last = b; hk_lastv = v;
-        if (b->term.kind == IR_TERM_RET)                 // owed as b returns
-            for (HE *h = hk_from(b); h && h < he + nhe && h->from == b; h++) {
-                if (h->o->to) continue;
-                if (h->o->claim >= 0) { posts++; hk_claim(h->o, v, nv, "at the return", &postgoals); }
-                else hk_check(h->o, v, nv);                  // the return's landing
-            }
+        if (b->term.kind == IR_TERM_RET)                 // owed as b returns: its landing, then the claims,
+            for (int pass = 0; pass < 3; pass++)         // which are about the value landed
+                for (HE *h = hk_from(b); h && h < he + nhe && h->from == b; h++) {
+                    if (h->o->to || (h->o->claim >= 0) != (pass == 2)) continue;
+                    if (pass == 2) { posts++; hk_claim(h->o, v, nv, "at the return", &postgoals); }
+                    else if (pass == 1) hk_owed(h->o, v, nv);
+                    else hk_check(h->o, v, nv);
+                }
         return;
     }
     if (!nhk) return;
@@ -662,7 +700,8 @@ static void hk_on_instr(IrFunc *f, IrBlock *b, IrInstr *i, IVal *v, int nv) {
     HK *h = bsearch(&key, hk, (size_t)nhk, sizeof *hk, hk_cmp);
     if (!h) return;
     while (h > hk && h[-1].at == i) h--;
-    for (; h < hk + nhk && h->at == i; h++) hk_check(h->o, v, nv);
+    for (HK *q = h; q < hk + nhk && q->at == i; q++) hk_check(q->o, v, nv);
+    for (HK *q = h; q < hk + nhk && q->at == i; q++) hk_owed(q->o, v, nv);
 }
 
 // ── VRA's converged loop-header states (PE.4's sink), the FINDER's candidates ──────────────────
@@ -696,6 +735,18 @@ static bool jj_solve(void *ctx, const JVc *vc, JWork lim, JAnswer *out) {
     *out = lia_solve(vc, lim, c->work, c->wcap);
     if (c->corrupt && out->k == J_ANS_CERT) { bool done = false; jj_corrupt(&out->cert.body, &done); }
     return true;
+}
+// Does the judge prove this VC: a certificate the kernel accepts, under --judge's own limits?
+static JWork hk_lim;
+static bool hk_proves(const JVc *vc) {
+    static JjCtx c; static char *kbuf;
+    size_t cap = (size_t)1 << 26;
+    if (!c.work) { c.work = malloc(cap); c.wcap = cap; kbuf = malloc(cap); }
+    if (!c.work || !kbuf) { fprintf(stderr, "out of memory\n"); exit(2); }
+    JudgeCalls calls; memset(&calls, 0, sizeof calls); calls.ctx = &c; calls.solve = jj_solve;
+    JudgeLimits lim; lim.lim = hk_lim;
+    JRecord r; memset(&r, 0, sizeof r); JModel md; char why[200];
+    return jj_decide(&calls, &lim, vc, kbuf, cap, &r, &md, why, sizeof why) == JREC_PROVED;
 }
 static bool jj_propose(void *ctx, IrFunc *mod, const JudgeGen *gen, JClaim **out, int32_t *nout, JGuardClaim **gc, int32_t *ngc,
                        JRank **rk, int32_t *nrk) {
@@ -1091,6 +1142,7 @@ int main(int argc, char **argv) {
     if (check) {
         qsort(hk, (size_t)nhk, sizeof *hk, hk_cmp);
         qsort(he, (size_t)nhe, sizeof *he, he_cmp);
+        hk_lim = F.lim;
         ii_on_instr = hk_on_instr; ii_on_block = hk_on_block;
         int st = ir_interpret_module(irmod, path);
         fflush(stdout);
@@ -1098,11 +1150,11 @@ int main(int argc, char **argv) {
                 " claims=%lld claims-dropped=%lld claim-obligations=%lld edges=%lld claim-hyps-checked=%lld claim-goals-checked=%lld"
                " returns=%lld return-goals-checked=%lld contract-hyps-checked=%lld entry-snapshots=%lld"
                " rankings=%lld refused-rankings=%lld minmax-evaluated=%lld rank-edges=%lld rank-hyps-checked=%lld"
-               " not-evaluable-by=result:%lld,dead:%lld,unsnapped:%lld,missed:%lld,not-int:%lld,ghost:%lld,other:%lld\n",
+               " not-evaluable-by=result:%lld,dead:%lld,unsnapped:%lld,missed:%lld,not-int:%lld,ghost:%lld,other:%lld failed-obligations=%lld after-failure=%lld\n",
                (long long)nhk, reached, checked, falsec, unknown, premises, st, F.kept, F.dropped, (long long)nhe, edges,
                claimchk, claimgoals, posts, postgoals, contractchk, snaps, ranks ? (long long)F.nrk : -1LL, refusedrk, mmevals,
                rankedges, rankchk, unknown_by[HKW_RESULT], unknown_by[HKW_DEAD], unknown_by[HKW_UNSNAPPED],
-               unknown_by[HKW_MISSED], unknown_by[HKW_NOTINT], unknown_by[HKW_GHOST], unknown_by[HKW_OTHER]);
+               unknown_by[HKW_MISSED], unknown_by[HKW_NOTINT], unknown_by[HKW_GHOST], unknown_by[HKW_OTHER], failedobls, afterfail);
         if (falsec) rc = 3;
     } else if (claims) printf("# claims proposed %lld, kept %lld, dropped %lld\n", F.proposed, F.kept, F.dropped);
     if (cover) printf("COVER\tchecks %lld\tstated %lld\toutside %lld\tuncovered %lld\tbytype %lld\n", cv_checks, cv_cov, cv_cov_out, cv_unc, cv_bytype);
