@@ -533,6 +533,7 @@ static Decl *ir_find_type_alias(LowerCtx *c, Id *name) {
 // constraints like `!= 0` are for the VRA, not the representation).
 static IrType *ir_lower_type(LowerCtx *c, Type *t);              // fwd
 static IrValue *ir_sum_optional_payload(LowerCtx *c, IrValue *v, int some_k);   // fwd
+static IrValue *ir_clamp_refined(LowerCtx *c, IrValue *v, IrType *t);   // fwd
 static IrType *ir_lower_type_impl(LowerCtx *c, Type *t);        // fwd (wrapped for the linear bit)
 
 // Does a mutable borrow (`var x`) of this type have to travel as an ADDRESS for writes to
@@ -1661,6 +1662,12 @@ static IrValue *ir_ct_lower(LowerCtx *c, IrCtEnv *E, Expr *e) {
             if (e->as.cast_expr.kind != CAST_WRAPPING && e->as.cast_expr.kind != CAST_SATURATING) { r = ir_ct_lower(c, E, ce); break; }
             // `as%` and `as|` compute at a type, as they do at run time, from a value of one
             IrType *dt = ir_lower_type(c, e->as.cast_expr.target_type);
+            if (dt && dt->has_refine) {      // a clamp to a refinement takes branches, and a contract has none (rf1)
+                fprintf(stderr, "[E141] Error Ln %li, Col %li: a contract cannot clamp to a refined type: compare the "
+                        "value with its bounds instead\n", (long)e->line, (long)e->col);
+                diagnostic_show_line(e->line, e->col);
+                exit(1);
+            }
             IrValue *x = ir_ct_typed(c, E, ce);
             if (!x || !dt || dt->kind != IRT_INT) break;
             IrInstr *cv = ir_instr(c->f, IR_CAST, dt, 1);
@@ -4341,6 +4348,9 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
         case EXPR_CAST: {
             IrValue *x = ir_lower_expr(c, e->as.cast_expr.expr);
             IrType  *dt = ir_lower_type(c, e->as.cast_expr.target_type);
+            // `as|` into a refined type clamps at the base's width, then to the refinement (rf1)
+            IrType  *refined = e->as.cast_expr.kind == CAST_SATURATING && dt && dt->kind == IRT_INT && dt->has_refine ? dt : NULL;
+            if (refined) { IrType *bt = ir_type_new(c->a, IRT_INT); *bt = *dt; bt->has_refine = bt->has_ne = false; dt = bt; }
             IrInstr *ins = ir_instr(c->f, IR_CAST, dt, 1);
             ins->operands[0]=x; ins->source_as = true;
             // ★ The cast KIND, from the types and the tier — every source-level `as` used to
@@ -4389,7 +4399,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 ins->aux.cast_kind = IR_CAST_BITCAST;
             }
             ir_emit(c->cur,ins);
-            return ins->result;
+            return refined ? ir_clamp_refined(c, ins->result, refined) : ins->result;
         }
         case EXPR_MOVE: {                               // `mov x`: read the value, then INVALIDATE
             Expr *src = e->as.move_expr.expr;            // the source PLACE (linearity)
@@ -4553,6 +4563,45 @@ static IrValue *ir_sum_optional_payload(LowerCtx *c, IrValue *v, int some_k) {
     if (pay && pay->kind==IRT_STRUCT && pay->n_fields==1)      // single-field payloads are
         return ir_sum_payload(c->f, c->cur, v, some_k, 0, pay->fields[0]);   // wrapped in a struct
     return ir_sum_payload(c->f, c->cur, v, some_k, 0, pay);
+}
+// The value of an integer constant, through casts of one: false for anything computed.
+static bool ir_const_through_casts(LowerCtx *c, IrValue *v, __int128 *k) {
+    IrInstr *d = v ? ir_cmp_def(c, v) : NULL;
+    int64_t lo64, hi64;
+    if (!d || !v->type || v->type->kind != IRT_INT || !irtype_int_range(v->type, &lo64, &hi64)) return false;
+    bool u64 = !v->type->is_signed && v->type->bits == 64;
+    if (d->op == IR_CONST) { *k = u64 ? (__int128)(uint64_t)d->aux.imm : (__int128)d->aux.imm; return true; }
+    if (d->op != IR_CAST || d->aux.cast_kind == IR_CAST_FTOI || !ir_const_through_casts(c, d->operands[0], k)) return false;
+    __int128 lo = lo64, hi = u64 ? (__int128)UINT64_MAX : (__int128)hi64;
+    if (*k >= lo && *k <= hi) return true;
+    if (d->wrap == IR_WRAP_SATURATE) { *k = *k < lo ? lo : hi; return true; }
+    return false;                                             // wraps, or owes a proof it does not have
+}
+// v clamped to the range of the refined type t, whose base is v's type (`as|`, rf1). Each store owes the
+// refinement, and each is proved: the ends are constants, and v is stored where both tests put it inside.
+static IrValue *ir_clamp_refined(LowerCtx *c, IrValue *v, IrType *t) {
+    int64_t lo, hi;
+    if (!irtype_int_range(v->type, &lo, &hi)) return v;
+    __int128 k;
+    if (ir_const_through_casts(c, v, &k))                        // a constant's clamp is a constant
+        return ir_const_int(c->f, c->cur, k < t->refine_lo ? t->refine_lo : k > t->refine_hi ? t->refine_hi : (int64_t)k, t);
+    IrValue *cell = ir_alloca(c->f, c->cur, t);
+    IrBlock *join = ir_new_block(c->f);
+    for (int top = 0; top < 2; top++) {
+        int64_t end = top ? t->refine_hi : t->refine_lo;
+        if (end == (top ? hi : lo)) continue;                 // the base's own end
+        IrBlock *out = ir_new_block(c->f), *in = ir_new_block(c->f);
+        IrCmp cc = top ? (v->type->is_signed ? IR_CMP_SGT : IR_CMP_UGT) : (v->type->is_signed ? IR_CMP_SLT : IR_CMP_ULT);
+        ir_set_br_cond(c->cur, ir_icmp(c->f, c->cur, cc, v, ir_const_int(c->f, c->cur, end, v->type)), out, in);
+        c->cur = out;
+        ir_store(c->f, c->cur, cell, ir_const_int(c->f, c->cur, end, t));
+        ir_set_br(c->cur, join);
+        c->cur = in;
+    }
+    ir_store(c->f, c->cur, cell, v);
+    ir_set_br(c->cur, join);
+    c->cur = join;
+    return ir_load(c->f, c->cur, cell, t);
 }
 // Lower an expression used as a TRUTH VALUE. A sum has no truth value of its own; an OPTIONAL
 // one does — `if x` asks whether it is the payload variant. Without this the branch tested the

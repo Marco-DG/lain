@@ -1,0 +1,7 @@
+// EXPECT: [E086]
+type Small = u8 <= 3
+func get(x u16) Small { return (x as% u8) as Small }
+func main() i32 {
+    t i32[4] = [1, 2, 3, 4]
+    return t[get(6)]
+}

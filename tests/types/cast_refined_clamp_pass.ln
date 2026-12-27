@@ -1,0 +1,17 @@
+// `as|` into a refined type clamps to the refinement's range: below, above, inside, from a signed, an
+// unsigned and a float source. Exits 33.
+type Digit = i32 >= 1 and <= 9
+type Few = usize <= 3
+type Low = i8 >= -2 and <= 3
+func digit(x i32) Digit { return x as| Digit }
+func wide(x u64) Digit { return x as| Digit }
+func real(x f64) Digit { return x as| Digit }
+func low(x i32) Low { return x as| Low }
+func few(x usize) Few { return x as| Few }
+func main() i32 {
+    t i32[4] = [1, 2, 3, 4]
+    var s = digit(0 -% 5) as i32 +% digit(500) as i32 +% digit(4) as i32      // 1 + 9 + 4
+    s = s +% wide(5000000000) as i32 +% real(0.5) as i32                      // 9 + 1
+    s = s +% low(0 -% 100) as i32 +% low(100) as i32                          // -2 + 3
+    return s +% t[few(6)] +% t[few(3)]                                        // 4 + 4
+}

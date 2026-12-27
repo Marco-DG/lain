@@ -1,0 +1,5 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: `as|` clamps to the ends of a range, and 'NonZero' excludes 0 inside it
+type NonZero = i32 != 0
+func get(x i32) NonZero { return x as| NonZero }
+func main() i32 { return 10 / get(0) }

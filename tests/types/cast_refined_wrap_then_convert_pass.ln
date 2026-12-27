@@ -1,0 +1,8 @@
+// What the refusal says to write, where the fit is proved. Exits 2.
+type Small = u8 <= 3
+func get(x u16) Small {
+    b = x as% u8
+    if b <= 3 { return b as Small }
+    return 0
+}
+func main() i32 { return get(258) as i32 }

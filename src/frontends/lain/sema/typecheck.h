@@ -4765,6 +4765,34 @@ void sema_infer_expr(Expr *e) {
             exit(1);
         }
     }
+    // ★ A TIER GIVES A VALUE OF THE TARGET, REFINEMENT INCLUDED (hole 52). `x as% Small` and `x as| Small`
+    // with Small = u8 <= 3 worked at u8 and owed nothing, so 6 stayed 6 at the type Small, and `t[s]`
+    // was proved from the type and read past t. `as|` clamps to the refinement (ir_clamp_refined); a
+    // wrap is modulo a width, which no refinement respects, and a clamp has no way round a hole.
+    if ((e->as.cast_expr.kind == CAST_WRAPPING || e->as.cast_expr.kind == CAST_SATURATING) && !src_is_ptr && !tgt_is_ptr) {
+        SemaRefine rr;
+        Type *base = resolve_type_alias(tgt_u);
+        long long blo, bhi;
+        if (sema_refine_of(tgt_u, NULL, &rr) && type_integer_range(base, &blo, &bhi)) {
+            bool hole = rr.has_ne && rr.lo <= rr.ne && rr.ne <= rr.hi;
+            bool narrow = hole || rr.lo != blo || rr.hi != bhi;
+            char tb[128], bb[128]; type_describe(tgt_u, tb, sizeof tb); type_describe(base, bb, sizeof bb);
+            if (narrow && e->as.cast_expr.kind == CAST_WRAPPING) {
+                fprintf(stderr, "[E012] Error Ln %li, Col %li: `as%%` wraps to a width, and '%s' is a refined type: "
+                        "wrap into the base type, then convert: `(x as%% %s) as %s`, which owes the fit.\n",
+                        (long)e->line, (long)e->col, tb, bb, tb);
+                diagnostic_show_line(e->line, e->col);
+                exit(1);
+            }
+            if (hole) {
+                fprintf(stderr, "[E012] Error Ln %li, Col %li: `as|` clamps to the ends of a range, and '%s' excludes "
+                        "%lld inside it: write `as` (proven to fit) or `as?` with `else`.\n",
+                        (long)e->line, (long)e->col, tb, (long long)rr.ne);
+                diagnostic_show_line(e->line, e->col);
+                exit(1);
+            }
+        }
+    }
     // ★ A TIER SAYS WHAT HAPPENS AT AN INTEGER TYPE'S ENDS (I.161), and a float has none to
     // name: IEEE 754 defines every conversion to a float (an infinity past its range). `as|`,
     // `as?` and `as%` to f32 or f64 emitted the plain conversion and promised nothing.

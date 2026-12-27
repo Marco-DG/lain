@@ -3752,6 +3752,17 @@ rc=0
 out=x = 1000, y (as u8) = 232
 out=big = 42
 ty=Slice_u8 scalar
+### tests/types/cast_refined_clamp_constant_pass.ln
+rc=36
+out=
+### tests/types/cast_refined_clamp_pass.ln
+rc=33
+out=
+at=const 10
+### tests/types/cast_refined_wrap_then_convert_pass.ln
+rc=2
+out=
+at=const 2
 ### tests/types/cast_tiers_pass.ln
 rc=168
 out=

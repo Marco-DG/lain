@@ -1,0 +1,9 @@
+// EXPECT: [E141]
+// EXPECT-TEXT: a contract cannot clamp to a refined type
+type Digit = i32 >= 1 and <= 9
+func f(x i32, y i32) i32
+    requires x as| Digit == y
+{
+    return y
+}
+func main() i32 { return f(20, 9) }

@@ -1,0 +1,9 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: wrap into the base type, then convert: `(x as% u8) as Small`, which owes the fit.
+// 6 stayed 6 at the type Small, and `t[get(6)]` was proved and read past t.
+type Small = u8 <= 3
+func get(x u8) Small { return x as% Small }
+func main() i32 {
+    t i32[4] = [1, 2, 3, 4]
+    return t[get(6)]
+}
