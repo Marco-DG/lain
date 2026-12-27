@@ -1,0 +1,11 @@
+// The elements of an array are lent as a slice of it, a field's too. Exits 12.
+type S { d u8[2], n i32 }
+func main() i32 {
+    var a u8[2] = [1, 2]
+    var r = var a[0..2]
+    r[0] = 5
+    var s = S([1, 2], 3)
+    var q = var s.d[0..2]
+    q[1] = 7
+    return (a[0] as i32) +% (s.d[1] as i32)
+}

@@ -282,7 +282,8 @@ of \lain{T} is taken, and it is the value at the place.
 A slice already carries its data pointer, so \lain{var r = var s} for a slice \lain{s} lends
 the slice's \emph{elements}: \lain{r[i] = v} writes them.  Reassigning \lain{r} as a whole is
 \illformed{} [E009], exactly as for a \lain{var} slice parameter --- it would rebind the view
-and leave \lain{s} unchanged.
+and leave \lain{s} unchanged.  A whole array and a pointer variable are not bound in this
+version [E100]: \lain{var r = var a[0..N]} lends an array's elements.
 
 \pnum
 The loan lasts until the binding's last use (\S\ref{sec:own.nll}).  While it is live, any

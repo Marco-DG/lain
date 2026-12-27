@@ -1,0 +1,9 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: a reference binding to a whole array is not supported yet
+type S { d u8[2], n i32 }
+func main() i32 {
+    var s = S([1, 2], 3)
+    var r = var s.d
+    r[1] = 7
+    return s.d[1] as i32
+}

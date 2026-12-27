@@ -1,3 +1,8 @@
+### tests/borrow/ref_binding_array_elements_pass.ln
+rc=12
+out=
+ty=S struct
+ty=Slice_u8 scalar
 ### tests/borrow/ref_binding_linear_read_pass.ln
 rc=0
 out=

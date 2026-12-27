@@ -1,0 +1,9 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: a reference binding to a whole array is not supported yet
+// r was a COPY of a: the write was lost, on every leg (hole 46).
+func main() i32 {
+    var a u8[2] = [1, 2]
+    var r = var a
+    r[0] = 5
+    return a[0] as i32
+}

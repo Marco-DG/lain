@@ -1,0 +1,12 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: a reference binding to a pointer variable is not supported yet
+// The copy was a second owner: both were freed.
+extern func libc_malloc(n usize) mov *u8 effects io, alloc
+extern func libc_free(p mov *u8) effects io
+func main() i32 effects io, alloc {
+    var x = libc_malloc(8)
+    var r = var x
+    libc_free(mov r)
+    libc_free(mov x)
+    return 0
+}

@@ -1337,6 +1337,9 @@ func main() i32 {
 }
 ```
 
+A whole array and a pointer variable cannot be bound yet (`E100`): `var r = var a[0..4]` lends the
+elements of an array.
+
 A binding to a local may not outlive the function (`E010`), and a function returning `var T`
 hands a binding back as `return var r` (`E017` without the `var`). A field cannot hold one
 (`E126`).

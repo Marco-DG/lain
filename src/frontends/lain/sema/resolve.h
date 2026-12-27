@@ -331,6 +331,25 @@ static void sema_check_redefinitions(DeclList *decls, const char *main_module) {
 // making it so would silently change what fgets receives. A return `var *T` was a plain pointer.
 // The writable POINTEE is `*var T` (a flag on the pointer, not this mode), which is what std's fgets
 // meant. A pointer passed by reference (`T**`) is not in the language yet.
+// `var r = var P`, P an array or a pointer VARIABLE. Lowering lends either "as itself"
+// (ir_lower_borrow_binding_type), which is right of a slice, whose elements are behind it; the
+// binding's slot took a COPY of the array's elements, or of the pointer, so a write to r never reached
+// P, and `free(mov r); free(mov P)` had two owners. Refused, as a `var` parameter of pointer type is.
+static void sema_check_ref_binding(Expr *rhs, isize line, isize col) {
+    if (!rhs || rhs->kind != EXPR_MUT) return;
+    Type *u = rhs->type;
+    while (u && u->kind == TYPE_COMPTIME) u = u->element_type;
+    u = resolve_type_alias(u);
+    if (!u || (u->kind != TYPE_POINTER && !(u->kind == TYPE_ARRAY && u->array_len > 0))) return;
+    if (u->kind == TYPE_POINTER)
+        fprintf(stderr, "[E100] Error Ln %li, Col %li: a reference binding to a pointer variable is not "
+                "supported yet: assign the variable itself, or copy the pointer without `var`.\n", (long)line, (long)col);
+    else
+        fprintf(stderr, "[E100] Error Ln %li, Col %li: a reference binding to a whole array is not supported "
+                "yet: lend its elements, `var r = var a[0..%lld]`.\n", (long)line, (long)col, (long long)u->array_len);
+    diagnostic_show_line(line, col);
+    exit(1);
+}
 static void sema_check_var_pointer(Type *t, isize line, isize col, bool is_return) {
     if (!t || t->mode != MODE_MUTABLE) return;
     Type *u = t;
@@ -1123,6 +1142,7 @@ void sema_resolve_stmt(Stmt *s) {
           // Range analysis moved to typecheck phase
       }
       if (!ty) {
+          sema_check_ref_binding(rhs, s->line, s->col);
           ty = rhs->type;           // infer from initializer
           // A function NAMED as the initialiser is a function-pointer value, `*func(...)` with the
           // function's own row. A function name's type is its RETURN type, so `var g = noisy`
