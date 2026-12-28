@@ -231,6 +231,20 @@ func main() i32 {
 }
 EOF
 sed 's/\*pp = 0/*pp = 8/' "$D/pointer_zeroed.ln" > "$D/pointer_from_integer.ln"
+# a field of a struct stored whole: its cell keeps the field's type, though the stored value's fields
+# came from constants (the C writes 8 bytes over the 4-byte `a`, into `b`)
+prog pun_field_of_whole_struct <<'EOF'
+type P { a i32, b i32 }
+func main() i32 {
+    var s = P(1, 2)
+    unsafe {
+        p = &s.a as *var i64
+        *p = 0
+    }
+    return s.b
+}
+EOF
+sed 's/as \*var i64/as *var i32/' "$D/pun_field_of_whole_struct.ln" > "$D/field_of_whole_struct_own_type.ln"
 prog raw_own_type <<'EOF'
 func main() i32 {
     var a u32[2] = [5, 6]
@@ -258,6 +272,8 @@ check pun_word 98 "a raw read of a u32 through a pointer to a u8 cell"
 check pun_unaligned_i32 98 "a raw read of a i32 through a pointer to a u8 cell"
 check pun_i32_into_u8 98 "a raw write of a i32 through a pointer to a u8 cell"
 check raw_own_type 7
+check pun_field_of_whole_struct 98 "a raw write of a i64 through a pointer to a i32 cell"
+check field_of_whole_struct_own_type 2
 check enum_tag_none 96 "an enumeration holds 7, which is none of its 3 variants"
 check enum_tag_valid 3
 check pointer_zeroed 99 "dereference of a null pointer"

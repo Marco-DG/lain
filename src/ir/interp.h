@@ -424,6 +424,18 @@ static void iv_shape(IVal *v, IrType *t, bool owned) {
         for (int k = 0; k < v->n; k++) { v->e[k].k = IV_UNINIT; v->e[k].t = t->elem; }
     } else v->k = IV_UNINIT;
 }
+// A cell's sub-cells take their types from `t` again after a store: a stored value's fields are
+// copies of the operands', and a constant has no type, so `var s = P(1, 2)` left `s.a` untyped and
+// a raw `i64` write over it unchecked. A sum's payload keeps the value's own.
+static void iv_retag(IVal *v, const IrType *t, int depth) {
+    if (!t || depth > 64) return;
+    v->t = t;
+    if (v->k != IV_AGG || !v->e) return;
+    if (t->kind == IRT_STRUCT && v->n == t->n_fields)
+        for (int k = 0; k < v->n; k++) iv_retag(&v->e[k], t->fields[k], depth + 1);
+    else if ((t->kind == IRT_ARRAY || t->kind == IRT_VECTOR) && v->n == t->array_len)
+        for (int k = 0; k < v->n; k++) iv_retag(&v->e[k], t->elem, depth + 1);
+}
 
 // ── objects and pointers ────────────────────────────────────────────────────────────────
 static IFrame *ii_frame = NULL;
@@ -1385,6 +1397,7 @@ static void ii_exec(IrInstr *ins) {
             if (vt && vt->kind == IRT_ARRAY && v->k == IV_PTR && c->k == IV_AGG) {
                 IPtr s = v->p;
                 for (int k = 0; k < c->n; k++) { IPtr q = s; q.p[q.d - 1] += k; IVal *src = ip_cell(&q, ins); iv_free_owned(&c->e[k]); iv_copy(&c->e[k], src, true); }
+                iv_retag(c, c->t, 0);
                 return;
             }
             IrType *at = pt && pt->kind == IRT_PTR ? pt->elem : NULL;     // the access's type
@@ -1394,6 +1407,7 @@ static void ii_exec(IrInstr *ins) {
             iv_free_owned(c); iv_copy(c, v, true);
             ii_land(c, vt, at, ins);
             c->t = raw && at ? at : (keep ? keep : at);   // a raw store's type; otherwise the cell's own
+            if (c->k == IV_AGG) iv_retag(c, c->t, 0);
             return;
         }
         case IR_FIELD_PTR: {
