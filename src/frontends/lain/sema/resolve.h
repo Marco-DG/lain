@@ -385,7 +385,9 @@ static void sema_check_redefinitions(DeclList *decls, const char *main_module) {
 // I.115 an extern's `var` parameter is passed by ADDRESS, so its consistent meaning is `uint8_t**`;
 // making it so would silently change what fgets receives. A return `var *T` was a plain pointer.
 // The writable POINTEE is `*var T` (a flag on the pointer, not this mode), which is what std's fgets
-// meant. A pointer passed by reference (`T**`) is not in the language yet.
+// meant. A pointer passed by reference (`T**`) is not in the language yet. In a generic instance a parameter
+// `var T` gets a pointer type nobody wrote (mono_check_var_pointer): `replace(*u8, var a, ..)` changed a copy of a,
+// and both names were then freed.
 // `var r = var P`, P an array or a pointer VARIABLE. Lowering lends either "as itself"
 // (ir_lower_borrow_binding_type), which is right of a slice, whose elements are behind it; the
 // binding's slot took a COPY of the array's elements, or of the pointer, so a write to r never reached

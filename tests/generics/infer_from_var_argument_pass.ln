@@ -1,0 +1,23 @@
+// A type parameter inferred from a place lent as `var` is its type: another parameter of it, a result and a
+// slice of it are plain. Exits 7.
+type P { a i32, b i32 }
+func put(T type, var slot T, x T) T {
+    slot = x
+    return x
+}
+func swap(T type, var a T, var b T) {
+    t = a
+    a = b
+    b = t
+}
+func main() i32 {
+    var k i32 = 0
+    if put(var k, 4) != 4 { return 1 }
+    var j i32 = 3
+    swap(var k, var j)
+    var p = P(0, 0)
+    q = put(var p, P(1, 2))
+    if q.b != 2 or p.a != 1 { return 2 }
+    if k != 3 or j != 4 { return 3 }
+    return k + j
+}

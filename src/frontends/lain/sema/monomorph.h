@@ -714,6 +714,22 @@ static Type **mono_param_type_slot(Decl *d) {
     return NULL;
 }
 
+// A `var T` parameter or result, T being a pointer here: refused at the call that asks for the instance, as one
+// written with a pointer type is where it is written (sema_check_var_pointer, resolve.h). A pointer to a function is
+// passed by reference like any value.
+static void mono_check_var_pointer(Type *t, const Id *fn, const Id *param) {
+    Type *u = t;
+    while (u && u->kind == TYPE_COMPTIME) u = u->element_type;
+    if (!t || t->mode != MODE_MUTABLE || !u || u->kind != TYPE_POINTER) return;
+    char what[96];
+    if (param) snprintf(what, sizeof what, "its parameter '%.*s' is `var`", param->length < 60 ? (int)param->length : 60, param->name);
+    else       snprintf(what, sizeof what, "its result is `var`");
+    fprintf(stderr, "[E100] Error Ln %li, Col %li: '%.*s' is used with a pointer type here, and %s: that would %s the pointer "
+            "variable itself by reference, which Lain does not do yet. Put the pointer in a struct.\n", (long)mono_at_line,
+            (long)mono_at_col, fn ? (int)fn->length : 1, fn ? fn->name : "?", what, param ? "pass" : "return");
+    diagnostic_show_line(mono_at_line, mono_at_col);
+    exit(1);
+}
 // Build a specialized function instance: clone the template, drop the type
 // parameters, substitute the type-param names → concrete types in the remaining
 // parameter types, the return type, and the body; rename to inst_id.
@@ -727,12 +743,14 @@ static Decl *mono_instantiate_function(Decl *tmpl, SubstCtx *ctx, Id *inst_id) {
         Type *pt = *slot;
         if (pt && pt->kind == TYPE_META) continue;            // drop the type parameter
         *slot = mono_subst_type(pt, ctx);
+        if (p->decl->kind == DECL_VARIABLE) mono_check_var_pointer(*slot, tmpl->as.function_decl.name, p->decl->as.variable_decl.name);
         DeclList *node = decl_list(sema_arena, p->decl);
         if (!newp) newp = node; else nt->next = node;
         nt = node;
     }
     inst->as.function_decl.params = newp;
     inst->as.function_decl.return_type = mono_subst_type(inst->as.function_decl.return_type, ctx);
+    mono_check_var_pointer(inst->as.function_decl.return_type, tmpl->as.function_decl.name, NULL);
     for (StmtList *b = inst->as.function_decl.body; b; b = b->next) mono_subst_stmt(b->stmt, ctx);
     mono_subst_expr(inst->as.function_decl.decreasing_measure, ctx);
     return inst;
@@ -742,6 +760,9 @@ static Decl *mono_instantiate_function(Decl *tmpl, SubstCtx *ctx, Id *inst_id) {
 // instance's own typecheck catches any genuine inconsistency).
 static void mono_bind(SubstCtx *ctx, Id *name, Type *concrete) {
     if (!name || !concrete) return;
+    // `set(var a, 2)` for `(var p T, q T)`: T is a's type, and `var` is p's mode, not T's; q asked for a `var`
+    // argument too. An owned argument's `mov` stays: `(mov x T) T` gives back what it was given.
+    if (concrete->mode == MODE_MUTABLE) concrete = type_with_mode(sema_arena, concrete, MODE_SHARED);
     for (int i = 0; i < ctx->n; i++)
         if (mono_id_eq(ctx->names[i], name)) return;   // already bound
     if (ctx->n < MONO_MAX_TPARAMS) { ctx->names[ctx->n] = name; ctx->concretes[ctx->n] = concrete; ctx->n++; }

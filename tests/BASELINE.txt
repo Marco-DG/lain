@@ -1295,6 +1295,11 @@ at=nonnull 2
 at=pure 2
 ty=Option_i32 struct
 ty=Pair_u8 struct
+### tests/generics/infer_from_var_argument_pass.ln
+rc=7
+out=
+at=nonnull 6
+ty=P struct
 ### tests/generics/named_construction_inferred_pass.ln
 rc=0
 out=300 1 7 0
@@ -1308,6 +1313,11 @@ at=pure 4
 ty=Slice_u8 scalar
 ty=Tag_0 struct
 ty=Upto_0 struct
+### tests/generics/var_param_function_pointer_pass.ln
+rc=0
+out=
+at=const 4
+at=nonnull 4
 ### tests/ir/adt_sum1.ln
 rc=0
 out=

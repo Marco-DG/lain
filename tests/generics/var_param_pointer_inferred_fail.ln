@@ -1,0 +1,11 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: 'set' is used with a pointer type here, and its parameter 'p' is `var`
+// The same, with T inferred from the argument.
+func set(T type, var p T, q T) { p = q }
+func main() i32 {
+    var a i32 = 1
+    var b i32 = 2
+    var p = &a
+    set(var p, &b)
+    unsafe { return *p }
+}

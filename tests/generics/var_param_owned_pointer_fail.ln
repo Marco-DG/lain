@@ -1,0 +1,19 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: 'swap_in' is used with a pointer type here, and its parameter 'p' is `var`
+// `p = mov v` changed a copy of `a`: the old block came back twice, and safe code freed it twice.
+import std.mem.{libc_malloc, mem_free}
+func block(n usize) mov *u8 effects io, alloc {
+    unsafe { return libc_malloc(n) as *u8 }
+}
+func swap_in(T type, var p T, mov v T) mov T {
+    old = mov p
+    p = mov v
+    return mov old
+}
+func main() i32 effects io, alloc {
+    var a = block(4)
+    mov o = swap_in(*u8, var a, block(4))
+    mem_free(mov o)
+    mem_free(mov a)
+    return 0
+}

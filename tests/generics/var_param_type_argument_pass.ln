@@ -1,0 +1,32 @@
+// T inferred from a `var` argument is its type: `var` belongs to the parameter, and made every other parameter
+// of type T `var` too (E017). An owned argument stays owned: `hand` gives it back. A pointer in a struct is
+// passed by reference like any struct. Exits 0.
+import std.mem.{libc_malloc, mem_free}
+func block(n usize) mov *u8 effects io, alloc {
+    unsafe { return libc_malloc(n) as *u8 }
+}
+type H { p *i32 }
+type V { mov p *u8, k i32 }
+func set(T type, var p T, q T) { p = q }
+func same(T type, mov a T) mov T { return mov a }
+func hand(T type, mov a T) T { return mov a }
+func main() i32 effects io, alloc {
+    var a i32 = 1
+    set(var a, 2)
+    if a != 2 { return 1 }
+    set(i32, var a, 3)
+    if a != 3 { return 2 }
+    var x i32 = 4
+    var y i32 = 5
+    var h = H(&x)
+    set(var h, H(&y))
+    unsafe { if *h.p != 5 { return 3 } }
+    v = V(block(4), 6)
+    w = same(mov v)
+    k = w.k
+    mem_free(mov w.p)
+    if k != 6 { return 4 }
+    p = hand(block(4))
+    mem_free(mov p)
+    return 0
+}

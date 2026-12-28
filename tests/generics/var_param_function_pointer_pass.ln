@@ -1,0 +1,20 @@
+// A pointer to a function is passed by reference, in an instance as elsewhere: T is `*func(i32) i32`, inferred.
+// `set` changes f, and `swap2` exchanges f and g. Exits 0.
+func one(x i32) i32 { return x +% 1 }
+func two(x i32) i32 { return x +% 2 }
+func set(T type, var p T, q T) { p = q }
+func swap2(T type, var a T, var b T) {
+    t = a
+    a = b
+    b = t
+}
+func main() i32 {
+    var f *func(i32) i32 = one
+    var g *func(i32) i32 = two
+    set(var f, g)
+    if f(0) != 2 { return 1 }
+    f = one
+    swap2(var f, var g)
+    if f(0) != 2 or g(0) != 1 { return 2 }
+    return 0
+}
