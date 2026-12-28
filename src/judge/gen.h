@@ -3251,6 +3251,38 @@ static bool jg_nonneg(JG *g, IrValue *v, JRange *r) {
     if (v && v->type && (v->type->kind == IRT_BOOL || (v->type->kind == IRT_INT && !v->type->is_signed))) return true;
     return jg_static_range(g, v, r, 0) && r->lo >= 0;
 }
+// bf1: is v 0 or 1, a bool or an integer whose static range is inside [0, 1]?
+static bool jg_bit01(JG *g, IrValue *v) {
+    JRange r;
+    if (v && v->type && v->type->kind == IRT_BOOL) return true;
+    return v && jg_static_range(g, v, &r, 0) && r.lo >= 0 && r.hi <= 1;
+}
+// bf1: an `and` or an `xor` of two values that are each 0 or 1, by the facets of its truth table's
+// hull, which are EXACT on 0/1 points: x = a & b is x <= a, x <= b (and.hull states those) and
+// x >= a + b - 1; x = a ^ b is x <= a + b (xor.sum), x >= a - b, x >= b - a and x <= 2 - a - b.
+// An `or` needs none past or.sum (x <= a + b, a <= x, b <= x). A condition is then read whole:
+// `(c and x > 0) or x > 10` and `!c or x > 10` (`!c` is `c ^ 1`) were E012 at a call that met
+// them, each `and` or `!` a value between its bounds only; E148's exact path owes `and(0 <= i,
+// i < len)` for an index that is no bare usize, never proved before.
+static void jb_bit01(JB *B, int32_t x, const IrInstr *d, int32_t id) {
+    JG *g = B->g;
+    if (d->n_operands < 2 || !jg_bit01(g, d->operands[0]) || !jg_bit01(g, d->operands[1])) return;
+    int32_t a = jb_val(B, d->operands[0]), b = jb_val(B, d->operands[1]);
+    if (B->fail || a == x || b == x) return;
+    const char *o = jb_str(B, d->op == IR_AND ? "def %%v%lld and.01" : "def %%v%lld xor.01", id, 0, 0);
+    JLT u[3];                                                  // fresh each time: jb_atom sorts and merges
+    if (d->op == IR_AND) {
+        u[0].var = x; u[0].c = -1; u[1].var = a; u[1].c = 1; u[2].var = b; u[2].c = 1;
+        jb_atom(B, o, u, 3, J_LE, 1);                          // a + b - x <= 1
+        return;
+    }
+    u[0].var = x; u[0].c = -1; u[1].var = a; u[1].c = 1; u[2].var = b; u[2].c = -1;
+    jb_atom(B, o, u, 3, J_LE, 0);                              // a - b - x <= 0
+    u[0].var = x; u[0].c = -1; u[1].var = a; u[1].c = -1; u[2].var = b; u[2].c = 1;
+    jb_atom(B, o, u, 3, J_LE, 0);                              // b - a - x <= 0
+    u[0].var = x; u[0].c = 1; u[1].var = a; u[1].c = 1; u[2].var = b; u[2].c = 1;
+    jb_atom(B, o, u, 3, J_LE, 2);                              // x + a + b <= 2
+}
 static void jb_mul_mono(JB *B, int32_t x, const IrInstr *d, int32_t id) {
     JG *g = B->g;
     if (B->jS >= 0 || id < 0 || id >= g->nv || g->defblk[id] < 0) return;   // a disjunct holds no disjunction
@@ -4373,6 +4405,7 @@ static void jb_state(JB *B, int32_t x) {
         // most x when x is unsigned (L-bit's exact half)
         case IR_OR: case IR_XOR: {                             // between bounds from the static ranges
             JRange h, ra, rb;
+            if (d->op == IR_XOR) jb_bit01(B, x, d, id);       // of two 0/1 values, exactly (bf1)
             if (jg_op_range(g, d, &h, -1)) jb_range(B, x, &h, jb_str(B, d->op == IR_OR ? "def %%v%lld or.hull" : "def %%v%lld xor.hull", id, 0, 0));
             // C.3: of two operands >= 0, an or is at least each and at most their sum (x | y = x + y -
             // (x & y), and 0 <= x & y <= min(x, y)), an xor at most their sum (x ^ y = x + y - 2(x & y))
@@ -4393,6 +4426,7 @@ static void jb_state(JB *B, int32_t x) {
             break;
         }
         case IR_AND: {
+            jb_bit01(B, x, d, id);                             // of two 0/1 values, exactly (bf1)
             __int128 c; int ci = -1;
             for (int k = 0; k < 2 && ci < 0; k++) if (d->n_operands >= 2 && jg_const_of(g, d->operands[k], &c) && c >= 0) ci = k;
             if (ci < 0) {                                      // two variables: between bounds, and at most

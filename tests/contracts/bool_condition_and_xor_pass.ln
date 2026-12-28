@@ -1,0 +1,11 @@
+// bf1: an `and` or an `xor` of two values that are each 0 or 1 is stated by its truth table's
+// facets, exact on 0/1 points (gen.h's jb_bit01), so a condition with an `and` under an `or`, or a
+// `!` (`c ^ 1`), is read whole. Each `requires` here was E012 at its calls, though every call
+// meets it; the four calls run every 0/1 pair through the `and` and the `xor`.
+func f(c bool, x i32) i32 requires (c and x > 0) or x > 10 { return x }
+func g(c bool, x i32) i32 requires !c or x > 10 { return x }
+func main() i32 {
+    s = f(true, 1) + f(false, 11) + g(false, 1) + g(true, 12)
+    if s == 25 { return 0 }
+    return 1
+}

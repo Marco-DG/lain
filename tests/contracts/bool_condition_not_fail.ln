@@ -1,0 +1,7 @@
+// EXPECT: [E012]
+// bf1: `!c or x > 10` at g(true, 1): `!c` is `c ^ 1`, 0 here, and x > 10 does not hold. Its facets
+// (gen.h's jb_bit01) pin the `xor` of two 0/1 values exactly.
+func g(c bool, x i32) i32 requires !c or x > 10 { return x }
+func main() i32 {
+    return g(true, 1)
+}
