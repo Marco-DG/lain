@@ -1,0 +1,10 @@
+// EXPECT: [E122]
+// value returns an i32, and f's type says a reference to one: the 7 would be read as an address.
+func value(var q i32) i32 { return q }
+func main() i32 {
+    var x i32 = 7
+    var f *func(var i32) var i32 = value
+    r = f(var x)
+    if r == 7 { return 0 }
+    return 1
+}

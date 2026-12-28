@@ -793,6 +793,12 @@ at=const 2
 rc=0
 out=
 at=const 2
+### tests/functions/fnptr_reference_result_wrapped_pass.ln
+rc=7
+out=
+at=nonnull 4
+at=pure 4
+at=returns_nonnull 2
 ### tests/functions/fnptr_var_nested_niche_pass.ln
 rc=21
 out=

@@ -1,0 +1,11 @@
+// What the refusal says to write: a function that calls the other directly. Exits 7.
+func probe(var q i32) var i32 { return var q }
+func read(var q i32) i32 {
+    var r = probe(var q)
+    return r
+}
+func main() i32 {
+    var x i32 = 7
+    var f *func(var i32) i32 = read
+    return f(var x)
+}

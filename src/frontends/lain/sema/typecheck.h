@@ -2473,6 +2473,17 @@ static void fnptr_refuse_unstatable(Decl *d, Expr *at) {
                 (long)at->line, (long)at->col, (int)fn->length, fn->name, (int)fn->length, fn->name);
         diagnostic_show_line(at->line, at->col); exit(1);
     }
+    // A `var` result is an ADDRESS, and a call through a pointer returns a value (fv2): lowered as an
+    // i32, the low half of the address was then dereferenced, in safe code.
+    if (d->as.function_decl.return_type && d->as.function_decl.return_type->mode == MODE_MUTABLE) {
+        Id *fn = d->as.function_decl.name;
+        char tb[96]; type_describe(d->as.function_decl.return_type, tb, sizeof tb);
+        fprintf(stderr, "[E122] Error Ln %li, Col %li: function '%.*s' cannot become a `*func` value: it returns a "
+                "borrow (`var %s`), an address, and a call through a function pointer returns a value. A function "
+                "that calls '%.*s' directly can become one.\n",
+                (long)at->line, (long)at->col, (int)fn->length, fn->name, tb, (int)fn->length, fn->name);
+        diagnostic_show_line(at->line, at->col); exit(1);
+    }
     for (DeclList *p = d->as.function_decl.params; p; p = p->next) {
         if (!p->decl || p->decl->kind != DECL_VARIABLE) continue;
         Type *pt = p->decl->as.variable_decl.type;
@@ -2511,6 +2522,7 @@ static bool fnptr_types_assignable(Type *to, Type *from) {
     Type *tr = fnptr_ret(to), *fr = fnptr_ret(from);
     if ((tr == NULL) != (fr == NULL)) return false;
     if (tr && !types_equal_exact(tr, fr)) return false;
+    if (tr && (tr->mode == MODE_MUTABLE) != (fr->mode == MODE_MUTABLE)) return false;   // a reference is no value (fv2)
     TypeList *a = to->func_params, *b = from->func_params;
     while (a && b) {
         if (!a->type || !b->type || !types_equal_exact(a->type, b->type)) return false;

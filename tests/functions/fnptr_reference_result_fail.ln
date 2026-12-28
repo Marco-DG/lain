@@ -1,0 +1,11 @@
+// EXPECT: [E122]
+// EXPECT-TEXT: function 'probe' cannot become a `*func` value: it returns a borrow
+// The call through f gave an i32, half of the address probe returns, and `r == 7` read through it.
+func probe(var q i32) var i32 { return var q }
+func main() i32 {
+    var x i32 = 7
+    var f *func(var i32) var i32 = probe
+    r = f(var x)
+    if r == 7 { return 0 }
+    return 1
+}
