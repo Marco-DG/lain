@@ -1,0 +1,11 @@
+// EXPECT: [E086]
+// `usize >= 1` has no upper end. The compiler states values of such a type up to 2^63 - 1 only, so a larger
+// one is refused; it must not take the `else` arm, which is for a value that does not fit.
+type Count = usize >= 1
+
+func f(n u64) usize { return n as? Count else 1 }
+
+func main() i32 {
+    if f(9223372036854775808) == 1 { return 1 }
+    return 0
+}

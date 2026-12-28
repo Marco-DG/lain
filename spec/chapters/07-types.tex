@@ -409,7 +409,8 @@ saturating (clamp)   & \lain{x as| T},\quad \lain{a +| b}, \lain{a -| b}, \lain{
 \end{longtable}
 
 \pnum
-A checked form performs a run-time test and, on overflow, evaluates its \lain{else} arm ---
+A checked form performs a run-time test and, on overflow or on a value the target type cannot
+hold, evaluates its \lain{else} arm ---
 a fallback value, a \lain{return}, or \lain{panic(...)}, which terminates the program; a
 checked form without \lain{else} is \illformed{}~(\diagcode{E067}).  A wrapping form uses
 two's-complement modular arithmetic.  A saturating form clamps to the target type's minimum or

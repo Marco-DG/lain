@@ -474,7 +474,8 @@ static void tv_rule(TvCtx *T, const IrInstr *x) {
                             "TV-CAST", "an integer cast between non-integers", t, s);
                     return;
                 case IR_CAST_ITOF: TV_NEED((s->kind == IRT_INT || s->kind == IRT_BOOL) && t->kind == IRT_FLOAT, "TV-CAST", "int to float from a non-integer", t, s); return;
-                case IR_CAST_FTOI: TV_NEED(s->kind == IRT_FLOAT && t->kind == IRT_INT, "TV-CAST", "float to int from a non-float", t, s); return;
+                case IR_CAST_FTOI: TV_NEED(s->kind == IRT_FLOAT && t->kind == IRT_INT, "TV-CAST", "float to int from a non-float", t, s);
+                    TV_NEED(!t->has_refine && !t->has_ne, "TV-CAST", "a float converted straight into a refined type: the base type first", t, s); return;
                 case IR_CAST_EXACT: TV_NEED(t->kind == IRT_ZINT, "TV-CAST", "an exact cast to a non-exact type", t, s); return;
                 case IR_CAST_PTR: case IR_CAST_BITCAST:          // reinterpretations: the source's own rules
                     // ...but an integer becomes a pointer only inside `unsafe` (a `*T` is never null)

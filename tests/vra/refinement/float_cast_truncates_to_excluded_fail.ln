@@ -1,0 +1,11 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: (and not the excluded value)
+// -1.5 is below -1.0, and it is cut towards zero, to -1.
+type Neg = i32 >= -10 and <= -1 and != -1
+
+func f(x f64) i32 {
+    if x >= -10.0 and x < -1.0 { return 6 /% ((x as Neg) + 1) }
+    return 0
+}
+
+func main() i32 { return f(-1.5) }

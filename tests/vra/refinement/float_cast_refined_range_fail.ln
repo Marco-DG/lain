@@ -1,0 +1,11 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: not provably within [0, 3]
+// The float fits an i32, not the refinement.
+type Idx = i32 >= 0 and <= 3
+
+func f(x f64) i32 {
+    if x >= 0.0 and x < 100.0 { return x as Idx }
+    return 0
+}
+
+func main() i32 { return f(50.0) }

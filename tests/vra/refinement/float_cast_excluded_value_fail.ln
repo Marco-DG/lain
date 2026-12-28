@@ -1,0 +1,11 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: (and not the excluded value)
+// 0.5 is a number in the range, and its integral part is 0.
+type NonZero = i32 != 0
+
+func f(x f64) i32 {
+    if x > 0.0 and x < 100.0 { return 6 /% (x as NonZero) }
+    return 0
+}
+
+func main() i32 { return f(0.5) }

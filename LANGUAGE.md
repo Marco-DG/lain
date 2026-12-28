@@ -3007,8 +3007,10 @@ var n = 'A' as int        // char to int: 65
   its `else` arm for a NaN or a value out of range, and `as%` does not take a float ([E012]).
 - Pointer casts (`*int as *void`) require an `unsafe` block.
 - Non-numeric casts (e.g., struct to int) are not allowed.
-- Into a refined type, the tiers keep its range. `as` owes that the value satisfies the
-  refinement ([E086]), and `as|` clamps to the refinement's ends:
+- Into a refined type, the tiers keep the whole refinement. `as` owes that the value satisfies it
+  ([E086]), the value it excludes included; `as?` takes its `else` arm for every other value; and
+  `as|` clamps to the refinement's ends. A float is judged by its integral part: 0.5 is no
+  `i32 != 0`.
 
 ```lain
 // VERIFY: exit 0
@@ -3070,6 +3072,30 @@ func get(x i32) NonZero {
 
 ```
 [E012] Error Ln 4, Col 12: `as|` clamps to the ends of a range, and 'NonZero' excludes 0 inside it: write `as` (proven to fit) or `as?` with `else`.
+```
+
+Both of these convert into `NonZero`:
+
+```lain
+// VERIFY: exit 0
+type NonZero = i32 != 0
+
+func share(n i32, d NonZero) i32 { return n /% d }
+
+func proven(n i32, x i32) i32 {
+    if x == 0 { return 0 }
+    return share(n, x as NonZero)          // x is not 0 here
+}
+
+func tested(n i32, x f64) i32 {
+    return share(n, x as? NonZero else 1)  // 0.5 gives 0, which NonZero excludes
+}
+
+func main() i32 {
+    if proven(10, 0) != 0 or proven(10, 5) != 2 { return 1 }
+    if tested(10, 0.5) != 10 or tested(10, 2.5) != 5 { return 2 }
+    return 0
+}
 ```
 
 A contract has no branches to clamp with, so it cannot clamp to a refined type either (§5.7):

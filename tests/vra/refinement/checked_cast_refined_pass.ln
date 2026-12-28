@@ -1,0 +1,81 @@
+// Exits 0. `as?` takes its `else` arm for every value outside the whole refinement: below it, above it
+// and the value it excludes; from a float the integral part decides, and a NaN or an infinity never fits.
+type Idx = i32 >= 0 and <= 3
+type NonZero = i32 != 0
+type Odd = i32 >= 0 and <= 100 and != 50
+type Neg = i32 >= -10 and <= -1 and != -4
+type Big = i32 >= 1000
+type Small = u64 <= 10
+type Nz8 = u8 != 7
+
+func idx(x f64) i32 {
+    v = x as? Idx else return 9
+    return v
+}
+func idx32(x f32) i32 {
+    v = x as? Idx else return 9
+    return v
+}
+func idxi(x i64) i32 {
+    v = x as? Idx else return 9
+    return v
+}
+func nz(x i64) i32 {
+    v = x as? NonZero else return 9
+    return v
+}
+func nzf(x f64) i32 {
+    v = x as? NonZero else return 9
+    return v
+}
+func odd(x f32) i32 {
+    v = x as? Odd else return 9
+    return v
+}
+func neg(x f64) i32 {
+    v = x as? Neg else return 9
+    return v
+}
+func negi(x i8) i32 {
+    v = x as? Neg else return 9
+    return v
+}
+func big(x i8) i32 {
+    v = x as? Big else return 9
+    return v
+}
+func small(x u64) i32 {
+    v = x as? Small else return 9
+    return v as i32
+}
+func smalln(x i32) i32 {
+    v = x as? Small else return 9
+    return v as i32
+}
+func nz8(x i32) i32 {
+    v = x as? Nz8 else return 9
+    return v as i32
+}
+func inrange(x f64) i32 {
+    if x >= 1.0 and x < 100.0 { return 100 /% (x as NonZero) }
+    return 0
+}
+func at(t i32[4], x f64) i32 { return t[x as? Idx else 0] }
+
+func main() i32 {
+    zero = 0.0
+    inf = 1.0 / zero
+    nan = zero / zero
+    t i32[4] = [5, 6, 7, 8]
+    if at(t, 1000000.0) != 5 or at(t, 3.9) != 8 or at(t, nan) != 5 { return 1 }
+    if idx(-0.9) != 0 or idx(-1.0) != 9 or idx(4.0) != 9 or idx(3.99) != 3 or idx(inf) != 9 or idx(-inf) != 9 { return 2 }
+    if idx32(200.0) != 9 or idx32(2.5) != 2 or idxi(4) != 9 or idxi(-1) != 9 or idxi(3) != 3 { return 3 }
+    if nz(0) != 9 or nz(5) != 5 or nz(5000000000) != 9 { return 4 }
+    if nzf(0.5) != 9 or nzf(-0.5) != 9 or nzf(1.5) != 1 or nzf(nan) != 9 or nzf(3000000000.0) != 9 { return 5 }
+    if odd(50.5) != 9 or odd(51.0) != 51 or odd(101.0) != 9 { return 6 }
+    if neg(-4.5) != 9 or neg(-5.0) != -5 or neg(-0.5) != 9 or neg(-11.0) != 9 or negi(-4) != 9 or negi(-3) != -3 { return 7 }
+    if big(100) != 9 or small(11) != 9 or small(10) != 10 or smalln(-1) != 9 or smalln(3) != 3 { return 8 }
+    if nz8(7) != 9 or nz8(8) != 8 or nz8(256) != 9 { return 9 }
+    if inrange(2.9) != 50 or inrange(0.5) != 0 { return 10 }
+    return 0
+}

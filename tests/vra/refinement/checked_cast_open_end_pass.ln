@@ -1,0 +1,11 @@
+// Exits 0. From a source that cannot pass 2^63 - 1 the open end needs no test.
+type Count = usize >= 1
+
+func f(n i64) usize { return n as? Count else 7 }
+func g(n u32) usize { return n as? Count else 7 }
+
+func main() i32 {
+    if f(0) != 7 or f(-1) != 7 or f(9223372036854775807) != 9223372036854775807 { return 1 }
+    if g(0) != 7 or g(4294967295) != 4294967295 { return 2 }
+    return 0
+}

@@ -3378,6 +3378,44 @@ static IrValue *ir_lower_expr(LowerCtx *c, Expr *e) {
     return v;
 }
 
+// An integer type without its refinement.
+static IrType *ir_unrefined(LowerCtx *c, IrType *t) {
+    if (!t || t->kind != IRT_INT || !(t->has_refine || t->has_ne)) return t;
+    IrType *b = ir_type_new(c->a, IRT_INT); *b = *t; b->has_refine = b->has_ne = false;
+    return b;
+}
+// ★ THE TESTS OF A CHECKED CAST (`as?`), ALL OF THEM (ff1): go to `bad` unless the integer sv is a value of
+// t, refinement included: its lower end, its upper end and the value it excludes, each compared in sv's own
+// type, where every value is exact, and each only where sv's type has a value that fails it. The cast after
+// them is owed like any other, so a test left out here is a refusal and never a wrong value.
+static void ir_fit_tests(LowerCtx *c, IrValue *sv, const IrType *t, IrBlock *bad) {
+    const IrType *S = sv->type;
+    int sb = S->bits, db = t->bits;
+    __int128 smin = S->is_signed ? -((__int128)1 << (sb-1)) : 0;
+    __int128 smax = S->is_signed ? ((__int128)1 << (sb-1)) - 1 : ((__int128)1 << sb) - 1;
+    __int128 lo = t->is_signed ? -((__int128)1 << (db-1)) : 0;
+    __int128 hi = t->is_signed ? ((__int128)1 << (db-1)) - 1 : ((__int128)1 << db) - 1;
+    if (t->has_refine && t->refine_lo > lo) lo = t->refine_lo;
+    // `u64 >= 5` has no upper end, and INT64_MAX stands for that: no one wrote it, so it is no test. The cast
+    // then owes an end this program cannot prove and is refused; tested, 2^63 went to `else` in silence.
+    bool open_end = !t->is_signed && db == 64 && t->refine_hi == INT64_MAX;
+    if (t->has_refine && t->refine_hi < hi && !open_end) hi = t->refine_hi;
+    struct { bool need; IrCmp cmp; __int128 k; } test[3] = {
+        { lo > smin, S->is_signed ? IR_CMP_SLT : IR_CMP_ULT, lo },
+        { hi < smax, S->is_signed ? IR_CMP_SGT : IR_CMP_UGT, hi },
+        { t->has_ne && t->refine_ne >= smin && t->refine_ne <= smax && t->refine_ne >= lo && t->refine_ne <= hi, IR_CMP_EQ, t->refine_ne } };
+    for (int k = 0; k < 3; k++) {
+        if (!test[k].need) continue;
+        IrBlock *nb = ir_new_block(c->f);
+        // no value of sv's type reaches t (an i8 into `>= 1000`): a test every value fails, in that type
+        if (test[k].k > smax) { test[k].cmp = S->is_signed ? IR_CMP_SLE : IR_CMP_ULE; test[k].k = smax; }
+        else if (test[k].k < smin) { test[k].cmp = S->is_signed ? IR_CMP_SGE : IR_CMP_UGE; test[k].k = smin; }
+        ir_set_br_cond(c->cur, ir_icmp(c->f, c->cur, test[k].cmp, sv,
+                       ir_const_int(c->f, c->cur, (int64_t)test[k].k, sv->type)), bad, nb);
+        c->cur = nb;
+    }
+}
+
 static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
     if (e && e->line) { ir_cur_line = e->line; ir_cur_col = e->col; }
     if (!e) return ir_const_int(c->f, c->cur, 0, ir_type_int(c->a,32,true));
@@ -3432,7 +3470,11 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                         // integral part fits T, tested as x > T_MIN - 1 and x < T_MAX + 1, both false
                         // for a NaN. T_MAX + 1 is a power of two, exact in any float; T_MIN - 1 is
                         // exact below the mantissa's width, and above it the test is x >= T_MIN.
+                        // T is the BASE type, and these two tests are the whole proof of that conversion. The
+                        // integer it gives then meets the refinement as any other source does: its ends were
+                        // tested nowhere, and `x as? Idx` at 1000000.0 indexed past an array.
                         if (S && S->kind == IRT_FLOAT) {
+                            IrType *bt2 = ir_unrefined(c, rt2);
                             int db = rt2->bits, mant = S->float_bits == 32 ? 24 : 53;
                             __int128 dmin = rt2->is_signed ? -((__int128)1 << (db-1)) : 0;
                             __int128 dmax = rt2->is_signed ? ((__int128)1 << (db-1)) - 1 : ((__int128)1 << db) - 1;
@@ -3444,36 +3486,21 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                             ir_set_br_cond(c->cur, ir_icmp(c->f, c->cur, IR_CMP_SLT, sv,
                                            ir_const_float(c->f, c->cur, (double)(dmax + 1), S)), nb2, bad2);
                             c->cur = nb2;
-                            IrInstr *nr = ir_instr(c->f, IR_CAST, rt2, 1); nr->operands[0] = sv;
+                            IrInstr *nr = ir_instr(c->f, IR_CAST, bt2, 1); nr->operands[0] = sv;
                             nr->aux.cast_kind = IR_CAST_FTOI;
-                            nr->unchecked = true;         // the two tests above ARE the proof
+                            nr->unchecked = true;         // the two tests above ARE the proof, of the base type
                             ir_emit(c->cur, nr);
-                            ir_store(c->f, c->cur, cell2, nr->result);
-                            goto checked_cast_done;
+                            if (bt2 == rt2) { ir_store(c->f, c->cur, cell2, nr->result); goto checked_cast_done; }
+                            sv = nr->result; S = bt2;
                         }
                         if (!S || S->kind != IRT_INT)
                             return ir_opaque_expr(c, ty, false, "checked-cast-non-int", NULL, NULL);
                         int sb = S->bits, db = rt2->bits;
-                        __int128 smin = S->is_signed ? -((__int128)1 << (sb-1)) : 0;
-                        __int128 smax = S->is_signed ? ((__int128)1 << (sb-1)) - 1 : ((__int128)1 << sb) - 1;
-                        __int128 dmax = rt2->is_signed ? ((__int128)1 << (db-1)) - 1 : ((__int128)1 << db) - 1;
-                        __int128 lo2 = tlo, hi2 = (!rt2->is_signed && db >= 64) ? dmax : (__int128)thi;
-                        if (lo2 > smin) {             // below the target: only a signed source
-                            IrBlock *nb = ir_new_block(c->f);
-                            ir_set_br_cond(c->cur, ir_icmp(c->f, c->cur, IR_CMP_SLT, sv,
-                                           ir_const_int(c->f, c->cur, (int64_t)lo2, S)), bad2, nb);
-                            c->cur = nb;
-                        }
-                        if (hi2 < smax) {             // above the target, compared in S's signedness
-                            IrBlock *nb = ir_new_block(c->f);
-                            ir_set_br_cond(c->cur, ir_icmp(c->f, c->cur, S->is_signed ? IR_CMP_SGT : IR_CMP_UGT,
-                                           sv, ir_const_int(c->f, c->cur, (int64_t)hi2, S)), bad2, nb);
-                            c->cur = nb;
-                        }
+                        ir_fit_tests(c, sv, rt2, bad2);
                         IrInstr *nr = ir_instr(c->f, IR_CAST, rt2, 1); nr->operands[0] = sv;
                         nr->aux.cast_kind = sb > db ? IR_CAST_TRUNC : sb < db
                                           ? (S->is_signed ? IR_CAST_SEXT : IR_CAST_ZEXT) : IR_CAST_BITCAST;
-                        // a checked cast: the two tests above prove it, and VRA and the judge
+                        // a checked cast: the tests above prove it, and VRA and the judge
                         // discharge it from them (unchecked, it was read as a wrap, I.69)
                         ir_emit(c->cur, nr);
                         ir_store(c->f, c->cur, cell2, nr->result);
@@ -4710,6 +4737,10 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             // `as|` into a refined type clamps at the base's width, then to the refinement (rf1)
             IrType  *refined = e->as.cast_expr.kind == CAST_SATURATING && dt && dt->kind == IRT_INT && dt->has_refine ? dt : NULL;
             if (refined) { IrType *bt = ir_type_new(c->a, IRT_INT); *bt = *dt; bt->has_refine = bt->has_ne = false; dt = bt; }
+            // `x as R` out of a float (ff1): into the base type, then into R, which owes both ends and the
+            // excluded value as an integer's cast does. The conversion's own proof never spoke of the latter.
+            IrType  *landing = NULL;
+            if (x && x->type && x->type->kind == IRT_FLOAT && ir_unrefined(c, dt) != dt) { landing = dt; dt = ir_unrefined(c, dt); }
             IrInstr *ins = ir_instr(c->f, IR_CAST, dt, 1);
             ins->operands[0]=x; ins->source_as = true;
             // ★ The cast KIND, from the types and the tier — every source-level `as` used to
@@ -4758,6 +4789,12 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 ins->aux.cast_kind = IR_CAST_BITCAST;
             }
             ir_emit(c->cur,ins);
+            if (landing) {
+                IrInstr *in2 = ir_instr(c->f, IR_CAST, landing, 1);
+                in2->operands[0] = ins->result; in2->source_as = true; in2->aux.cast_kind = IR_CAST_BITCAST;
+                ir_emit(c->cur, in2);
+                return in2->result;
+            }
             return refined ? ir_clamp_refined(c, ins->result, refined) : ins->result;
         }
         case EXPR_MOVE: {                               // `mov x`: read the value, then INVALIDATE

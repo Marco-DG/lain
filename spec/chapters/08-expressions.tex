@@ -373,7 +373,7 @@ to \lain{i64} --- carries an \emph{overflow policy} chosen by the cast tier
 \bottomrule
 \endlastfoot
 proven     & \lain{as}  & narrows only if VRA proves it fits, else \diagcode{E086} \\
-checked    & \lain{as?} & run-time bounds check; the \lain{else} arm on overflow \\
+checked    & \lain{as?} & run-time test; the \lain{else} arm \\
 wrapping   & \lain{as\%}& two's-complement modular truncation \\
 saturating & \lain{as|} & clamp to the minimum or maximum of \lain{T} \\
 \end{longtable}
@@ -381,8 +381,14 @@ saturating & \lain{as|} & clamp to the minimum or maximum of \lain{T} \\
 \pnum
 Into a refined type (\S\,\ref{sec:types.alias-refinement}), the minimum and maximum are the ends
 of the refinement's range: with \lain{type Small = u8 <= 3}, \lain{x as| Small} is 3 for an
-\lain{x} of 6, and \lain{x as Small} owes that \lain{x} satisfies the
-refinement~(\diagcode{E086}).
+\lain{x} of 6.  \lain{x as Small} owes that \lain{x} satisfies the
+refinement~(\diagcode{E086}), and \lain{x as? Small} takes its \lain{else} arm for an \lain{x}
+that does not.  Both count the whole refinement, a value it excludes included.
+
+\begin{constraint}
+  A cast of a pointer to a refined integer type is \illformed{}~(\diagcode{E086}), in
+  \lain{unsafe} too: nothing is known about the value of an address.
+\end{constraint}
 
 \begin{constraint}
   A cast \lain{x as| T} is \illformed{}~(\diagcode{E012}) where the refinement of \lain{T}
@@ -442,7 +448,9 @@ pointer & integer & Reinterpretation (\lain{unsafe} required) \\
 \pnum
 From a float, \lain{x as| T} clamps: a NaN gives 0, a value below \(T_{\min}\) gives \(T_{\min}\),
 and one above \(T_{\max}\) gives \(T_{\max}\).  \lain{x as? T else e} takes its \lain{else} arm for
-a NaN or a value out of range.  \lain{as\%} wraps an integer and does not apply to a float
+a NaN or a value out of range.  Into a refined \lain{T} the integral part shall satisfy the
+refinement, an excluded value included: \lain{as} owes it~(\diagcode{E086}), and \lain{as?} takes
+its \lain{else} arm where it does not hold.  \lain{as\%} wraps an integer and does not apply to a float
 operand~(\diagcode{E012}).
 
 \pnum
