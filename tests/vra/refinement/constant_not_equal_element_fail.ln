@@ -1,0 +1,10 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: except 0
+type Small = i32 >= 0 and <= 9
+type Nz = i32 != 0
+type Q { d Small[3], n i32 }
+G Nz[3] = [1, 0, 3]
+func at(k i32 >= 0 and <= 2) i32 {
+    return 100 / G[k]
+}
+func main() i32 { return at(1) }

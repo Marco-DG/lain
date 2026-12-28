@@ -4211,6 +4211,16 @@ static void sema_resolve_module(DeclList *decls, const char *module_path,
                 // X == 44, `X u8 = -1` with 255, `X i32 = 3.5` with 3, `X bool = 1` at all, and
                 // `T u8[256] = [5, 6, 7]` left 253 elements of the table UNINITIALISED: every
                 // function materialises the constant, so `T[200]` read whatever was on the stack.
+                // ★ AND ITS LITERALS TAKE THE TYPES OF THE PLACES THEY LAND IN (kt1), which is done where a function's
+                // body is walked. `G Q = Q([1, 2, 3], 9)` with `d u8[3]` kept an i32[3], whose first three
+                // bytes became d: 1, 0, 0.
+                if (d->as.variable_decl.init->type) {
+                    bool wp = sema_walk_phase; Decl *cf = current_function_decl; Type *cr = current_return_type;
+                    sema_walk_phase = true; current_function_decl = NULL; current_return_type = NULL;
+                    if (declared) sema_union_coerce(&d->as.variable_decl.init, d->as.variable_decl.type);
+                    sema_infer_expr(d->as.variable_decl.init);
+                    sema_walk_phase = wp; current_function_decl = cf; current_return_type = cr;
+                }
                 if (declared && d->as.variable_decl.init->type) {
                     Id *vn = d->as.variable_decl.name;
                     char vb[128]; int vl = vn ? (vn->length < 127 ? (int)vn->length : 127) : 0;

@@ -1,0 +1,5 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: constant 'G' is 90, outside the refinement of its type, [0, 9]
+type Small = i32 >= 0 and <= 9
+G Small = 90
+func main() i32 { return 7 }

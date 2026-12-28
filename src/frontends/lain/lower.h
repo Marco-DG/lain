@@ -326,6 +326,15 @@ static IrData *ir_data_for_global(LowerCtx *c, Decl *g, IrType *ty) {
         __int128 v; bool lay = false;
         if (!x || !sa_is_const(x, &lay) || lay || !sa_eval(x, &v) ||
             v < (__int128)INT64_MIN || v > (__int128)INT64_MAX) return NULL;
+        // A reader takes an element to be in its refinement (kt1). Static data has no store that owes it,
+        // so it is refused here, a value computed at compile time included. `t[G[k]]` read t[90000] through `G Small[3]`.
+        if ((ty->elem->has_refine && (v < ty->elem->refine_lo || v > ty->elem->refine_hi)) ||
+            (ty->elem->has_ne && v == ty->elem->refine_ne)) {
+            char vb[128]; Id *vn = g->as.variable_decl.name; snprintf(vb, sizeof vb, "%.*s", vn ? (int)vn->length : 0, vn ? vn->name : "");
+            SemaRefine r = { ty->elem->has_refine ? ty->elem->refine_lo : INT64_MIN,
+                             ty->elem->has_refine ? ty->elem->refine_hi : INT64_MAX, ty->elem->has_ne, ty->elem->refine_ne };
+            sema_const_outside(x, g, "an element of constant", vb, (long long)v, &r);
+        }
         vals[k] = (int64_t)v;
     }
     IrData *d = arena_push_aligned(c->a, IrData);

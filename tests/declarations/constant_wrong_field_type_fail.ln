@@ -1,0 +1,7 @@
+// EXPECT: [E012]
+type Q { d u8[3], n i32 }
+G Q = Q([1, 2, 3], 2.5)
+func main() i32 {
+    x = G
+    return x.n
+}

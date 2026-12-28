@@ -383,6 +383,13 @@ ty=Holder struct
 ### tests/declarations/comprehension_constant_bounds_pass.ln
 rc=0
 out=
+### tests/declarations/constant_literal_takes_field_type_pass.ln
+rc=7
+out=
+at=const 2
+ty=N struct
+ty=Q struct
+ty=__U_i32_Bad_c_i32 struct
 ### tests/declarations/const_global_pass.ln
 rc=0
 out=MASK=3 FLAGS[2]=3

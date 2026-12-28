@@ -1385,7 +1385,20 @@ static bool sa_eval(Expr *e, __int128 *v) {
 // theirs. A narrowing is the IR's obligation where a value lands in a slot (a local's store, an
 // argument, a return), and a module constant never lands in one: it is folded into each use. So
 // `X u8 = 300` compiled with X == 44. It is a compile-time constant, so it is checked here, exactly.
+// ...and against its refinement (kt1): `G Small[3] = [1, 90000, 3]` is wrong where it is written, read or not.
+static void sema_const_outside(Expr *e, Decl *d, const char *what, const char *name, long long v, const SemaRefine *r) {
+    char rb[96]; sema_refine_text(r, rb, sizeof rb);
+    isize ln = e->line ? e->line : d->line, cl = e->line ? e->col : d->col;
+    fprintf(stderr, "[E086] Error Ln %li, Col %li: %s '%s' is %lld, outside the refinement of its type, %s.\n",
+            (long)ln, (long)cl, what, name, v, rb);
+    diagnostic_show_line(ln, cl);
+    exit(1);
+}
 static void sema_check_one_const_fits(Type *ty, Expr *e, Decl *d, const char *what, const char *name) {
+    { __int128 k; bool ly = false; SemaRefine r;
+      if (ty && e && sa_is_const(e, &ly) && !ly && sa_eval(e, &k) && k >= (__int128)INT64_MIN && k <= (__int128)INT64_MAX &&
+          alias_constraints_for(ty) && sema_refine_of(ty, NULL, &r) &&
+          (k < r.lo || k > r.hi || (r.has_ne && k == r.ne))) sema_const_outside(e, d, what, name, (long long)k, &r); }
     int bits = 0; bool sgn = false, lay = false; __int128 v;
     Type *t = ty; while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
     if (!t || !e || !parse_iN_uN(t, &bits, &sgn) || bits < 1 || bits > 64) return;
