@@ -42,7 +42,7 @@ check divzero.c E015     # divisor not provably non-zero
 
 # ── behaviour: C → Lain-IR → C must match C → gcc ────────────────────────────
 echo "behaviour — a C program compiled THROUGH Lain-IR:"
-for f in tests/cmin/exec.c; do
+for f in tests/cmin/exec.c tests/cmin/falls_off.c; do
   "$CMIN" "$f" --emit-c > "$TMP/a.c" 2>/dev/null || { echo "  FAIL $f: cmin could not emit"; fail=$((fail+1)); continue; }
   $CC -std=c99 -w -o "$TMP/a" "$TMP/a.c" 2>/dev/null || { echo "  FAIL $f: emitted C does not compile"; fail=$((fail+1)); continue; }
   $CC -std=c99 -w -o "$TMP/ref" "$f" 2>/dev/null

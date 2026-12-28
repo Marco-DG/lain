@@ -299,7 +299,10 @@ static IrFunc *cm_function(Arena *a, IrFunc *mod) {
     }
     cm_expect(")");
     cm_block(&c);
-    if (c.cur->term.kind == IR_TERM_BR && !c.cur->term.a) ir_set_ret(c.cur, NULL);
+    // The end of the function, or the dead block after its last `return`. Every function here returns an
+    // int, and the IR's return carries it: `main` returns 0 at its closing brace (C99 5.1.2.2.3), and what
+    // another function returns there is a value no caller may use (6.9.1p12), so 0 is one.
+    if (c.cur->term.kind == IR_TERM_BR && !c.cur->term.a) ir_set_ret(c.cur, ir_const_int(f, c.cur, 0, i32));
     ir_finalize_cfg(f);
     return f;
 }
