@@ -1,0 +1,5 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: an array and a vector do not convert
+func same(T type, x T) T { return x }
+func f() Vec(4, f32) { return same([1.0, 2.0, 3.0, 4.0]) }
+func main() i32 { return 0 }

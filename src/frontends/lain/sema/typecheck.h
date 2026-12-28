@@ -1755,6 +1755,22 @@ static void reject_shorter_fixed_array(Type *from, Type *to, isize line, isize c
     exit(1);
 }
 
+static bool sema_yields_array_literal(Expr *e) {
+    if (!e) return false;
+    if (e->kind == EXPR_ARRAY_LITERAL) return true;
+    if (e->kind != EXPR_MATCH) return false;
+    for (ExprMatchCase *k = e->as.match_expr.cases; k; k = k->next) if (sema_yields_array_literal(k->body)) return true;
+    return false;
+}
+// A literal has no type of its own to insist on: one that may land in a place of type `to` (a union's value).
+static bool sema_literal_lands(Expr *e, Type *to) {
+    while (to && to->kind == TYPE_COMPTIME) to = to->element_type;
+    to = to ? resolve_type_alias(to) : NULL;
+    if (!e || !to) return false;
+    if (to->kind == TYPE_ARRAY || to->kind == TYPE_VECTOR) return sema_yields_array_literal(e);
+    while (e->kind == EXPR_UNARY && e->as.unary_expr.op == TOKEN_MINUS) e = e->as.unary_expr.right;
+    return e && e->kind == EXPR_FLOAT_LITERAL && is_float_type(to);
+}
 static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
                              isize line, isize col,
                              const char *ctx, const char *label) {
@@ -1827,14 +1843,27 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
     // silently wrong. Here the destination is known, so each element is checked against the
     // element type (a value that does not fit is refused, as in a declaration) and the literal
     // is retyped to it, which is what lowering reads.
+    // A `case` that yields such literals is each of its arms (vz1): its type was the first arm's, f64[4] or
+    // i32[4], and landing in a vector the C had an array's address for its lanes.
+    if (src_expr && src_expr->kind == EXPR_MATCH && to && sema_yields_array_literal(src_expr)) {
+        Type *tt = to; while (tt && tt->kind == TYPE_COMPTIME) tt = tt->element_type;
+        tt = tt ? resolve_type_alias(tt) : NULL;
+        if (tt && (tt->kind == TYPE_ARRAY || tt->kind == TYPE_VECTOR)) {
+            for (ExprMatchCase *k = src_expr->as.match_expr.cases; k; k = k->next)
+                if (k->body) check_conversion(k->body->type, to, range_unknown(), k->body, k->body->line ? k->body->line : line,
+                                              k->body->line ? k->body->col : col, ctx, label);
+            src_expr->type = tt;
+            return;
+        }
+    }
     if (src_expr && src_expr->kind == EXPR_ARRAY_LITERAL && to) {
         Type *tt = to;
         while (tt && tt->kind == TYPE_COMPTIME) tt = tt->element_type;
         tt = tt ? resolve_type_alias(tt) : NULL;
-        if (tt && tt->kind == TYPE_VECTOR && tt->element_type && is_float_type(tt->element_type))
-            for (ExprList *el = src_expr->as.array_literal_expr.elements; el; el = el->next)
-                sema_float_literal_as(el->expr, tt->element_type);      // a literal lane has the lane type
-        if (tt && (tt->kind == TYPE_ARRAY || tt->kind == TYPE_SLICE) && tt->element_type) {
+        // A VECTOR's lanes too (vz1). Only its float literals were retyped, not the literal: it was built as an
+        // f64[4], or an int32_t[4], and read back lane by lane. `[1, 2, 70000, 4]` into a `Vec(4, u8)` compiled, an
+        // i64 lane past 2^31 was refused, and a literal of three lanes went to gcc.
+        if (tt && (tt->kind == TYPE_ARRAY || tt->kind == TYPE_SLICE || tt->kind == TYPE_VECTOR) && tt->element_type) {
             int n = 0;
             for (ExprList *el = src_expr->as.array_literal_expr.elements; el; el = el->next, n++) {
                 Expr *x = el->expr;
@@ -1848,6 +1877,13 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
             // A FIXED destination needs exactly its length, as a declaration does: a shorter
             // literal handed to a `u8[4]` parameter is a 3-element temporary the callee may read
             // at index 3.
+            if (tt->kind == TYPE_VECTOR && n != tt->array_len) {
+                fprintf(stderr, "[E012] Error Ln %li, Col %li: Vec(%ld, ...) needs %ld lane values, got %d.\n", (long)line, (long)col,
+                        (long)tt->array_len, (long)tt->array_len, n);
+                diagnostic_show_line(line, col);
+                exit(1);
+            }
+            if (tt->kind == TYPE_VECTOR) { src_expr->type = tt; return; }
             if (tt->kind == TYPE_ARRAY && tt->array_len >= 0 && n != tt->array_len) {
                 fprintf(stderr, "[E012] Error Ln %li, Col %li: array literal has %d element(s) but "
                         "the %s%s%s has fixed length %lld.\n", (long)line, (long)col, n,
@@ -1864,6 +1900,24 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
                 src_expr->type = nt;
             }
             return;          // the element checks ARE this conversion
+        }
+    }
+    // An array is no vector, whatever its element (vz1): `v Vec(4, f32) = a` with a an f64[4] copied 32 bytes, or
+    // with a generic's result 64, into the 16 of the vector, in safe code. Only a literal takes a vector's type.
+    {
+        Type *vt = to, *vf = from;
+        while (vt && vt->kind == TYPE_COMPTIME) vt = vt->element_type;
+        while (vf && vf->kind == TYPE_COMPTIME) vf = vf->element_type;
+        vt = vt ? resolve_type_alias(vt) : NULL; vf = vf ? resolve_type_alias(vf) : NULL;
+        bool av = vt && vf && ((vt->kind == TYPE_VECTOR && (vf->kind == TYPE_ARRAY || vf->kind == TYPE_SLICE)) ||
+                               (vf->kind == TYPE_VECTOR && (vt->kind == TYPE_ARRAY || vt->kind == TYPE_SLICE)));
+        if (av) {
+            char fb[128], tb[128]; type_describe(vf, fb, sizeof fb); type_describe(vt, tb, sizeof tb);
+            fprintf(stderr, "[E012] Error Ln %li, Col %li: %s '%s' has type '%s', and '%s' is wanted: an array and a vector do "
+                    "not convert. Read one with `@load(Vec(N, T), &a[0])`, or write its lanes out.\n", (long)line, (long)col,
+                    ctx ? ctx : "this", label ? label : "", fb, tb);
+            diagnostic_show_line(line, col);
+            exit(1);
         }
     }
     // `T | markers` coercion: a union proven present (narrowed by `if r`) is used
@@ -4021,6 +4075,10 @@ static void sema_infer_expr_kind(Expr *e) {
             if (vt) {
                 if (vt->element_type && is_float_type(vt->element_type))     // `v * 2.0`, `v < 2.5`
                     sema_float_literal_as(vt == ltv ? e->as.binary_expr.right : e->as.binary_expr.left, vt->element_type);
+                { Expr *lit = vt == ltv ? e->as.binary_expr.right : e->as.binary_expr.left;      // `v + [1, 1, 1, 1]` (vz1)
+                  if (sema_walk_phase && lit && lit->kind == EXPR_ARRAY_LITERAL)
+                      check_conversion(lit->type, vt, range_unknown(), lit, lit->line ? lit->line : e->line,
+                                       lit->line ? lit->col : e->col, "operand of", token_kind_to_str(op)); }
                 // A comparison of FLOAT lanes is a mask of INTEGER lanes of the same width
                 // (an f32x4 comparison is an i32x4, all ones where it held): a float with every
                 // bit set is a NaN, not a mask. Typed as the float vector, the mask's slot was

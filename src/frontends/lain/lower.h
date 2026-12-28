@@ -1039,6 +1039,21 @@ static IrValue *ir_lower_expr(LowerCtx *c, Expr *e);
 // typed declaration, assignment, return. Until 2026-09-28 the call path kept its own copy (the
 // only complete one) and struct construction, declaration, assignment and return had none —
 // `W(buf, 7)` built `(W){ buf, 7 }` and C's brace elision put 7 in the slice's LENGTH.
+// A lane's value in the lane's type (vz1): a narrowing owes that it fits, as a store into an array's element does.
+static IrValue *ir_coerce_repr(LowerCtx *c, IrValue *v, IrType *want, Expr *src);
+static IrValue *ir_lane_as(LowerCtx *c, IrValue *v, IrType *lane, Expr *src) {
+    if (!v || !v->type || !lane) return v;
+    if (lane->kind != IRT_INT || v->type->kind != IRT_INT) return ir_coerce_repr(c, v, lane, src);
+    if (v->type->bits == lane->bits && v->type->is_signed == lane->is_signed) return v;
+    if (src && src->kind == EXPR_LITERAL && !src->as.literal_expr.is_bool && src->as.literal_expr.value >= 0 &&
+        ir_int_const_fits(src->as.literal_expr.value, lane)) return ir_const_int(c->f, c->cur, src->as.literal_expr.value, lane);
+    IrInstr *cv = ir_instr(c->f, IR_CAST, lane, 1); cv->operands[0] = v;
+    cv->aux.cast_kind = v->type->bits > lane->bits ? IR_CAST_TRUNC : v->type->bits < lane->bits
+                      ? (v->type->is_signed ? IR_CAST_SEXT : IR_CAST_ZEXT) : IR_CAST_BITCAST;
+    cv->wrap = IR_WRAP_CHECK; cv->unchecked = c->unsafe;
+    ir_emit(c->cur, cv);
+    return cv->result;
+}
 // An array literal of exactly N elements, built as the N-lane vector `vt` (NULL otherwise).
 static IrValue *ir_lower_vec_literal(LowerCtx *c, Expr *lit, IrType *vt) {
     int n = 0; for (ExprList *el = lit->as.array_literal_expr.elements; el; el = el->next) n++;
@@ -1046,7 +1061,7 @@ static IrValue *ir_lower_vec_literal(LowerCtx *c, Expr *lit, IrType *vt) {
     IrValue **lanes = arena_push_many_aligned(c->a, IrValue*, n);
     int k = 0;
     for (ExprList *el = lit->as.array_literal_expr.elements; el; el = el->next, k++)
-        lanes[k] = ir_lower_expr(c, el->expr);
+        lanes[k] = ir_lane_as(c, ir_lower_expr(c, el->expr), vt->elem, el->expr);
     return ir_struct_new(c->f, c->cur, vt, lanes, n);
 }
 static IrValue *ir_coerce_repr(LowerCtx *c, IrValue *v, IrType *want, Expr *src) {
@@ -4104,7 +4119,11 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 ir_init_fact(c->f, c->cur, agg);
                 return agg;
             }
-            // Not an array-typed literal (a vector, say): fall to the same placeholder the
+            if (ty && ty->kind==IRT_VECTOR) {               // it landed in a vector (check_conversion, vz1)
+                IrValue *v = ir_lower_vec_literal(c, e, ty);
+                if (v) return v;
+            }
+            // Not an array-typed literal: fall to the same placeholder the
             // default case uses. A bare `break` here runs off the end of a non-void function —
             // the exact undefined behaviour `check_build_warnings.sh` exists for, and the
             // THIRD time this switch has grown that shape.
@@ -5232,7 +5251,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 IrValue **lanes = arena_push_many_aligned(c->a, IrValue*, n > 0 ? n : 1);
                 int k = 0;
                 for (ExprList *el = vi->as.array_literal_expr.elements; el; el = el->next, k++)
-                    lanes[k] = ir_lower_expr(c, el->expr);
+                    lanes[k] = ir_lane_as(c, ir_lower_expr(c, el->expr), slot_ty->elem, el->expr);
                 ir_store(c->f, c->cur, slot, ir_struct_new(c->f, c->cur, slot_ty, lanes, n));
                 IrLocal *vl = arena_push_aligned(c->a, IrLocal);
                 vl->name = s->as.var_stmt.name; vl->slot = slot; vl->param = NULL;

@@ -3773,6 +3773,10 @@ rc=104
 out=
 at=nonnull 2
 at=pure 2
+### tests/types/array_literal_in_case_pass.ln
+rc=7
+out=
+at=const 2
 ### tests/types/array_literal_pass.ln
 rc=0
 out=arr[0]=10, arr[2]=30, arr[4]=50
@@ -4087,6 +4091,17 @@ out=
 at=access 2
 at=nonnull 2
 ty=Slice_i32 scalar
+### tests/types/vector_literal_positions_pass.ln
+rc=7
+out=
+at=const 12
+at=vector_size 3
+ty=B struct
+ty=Q struct
+ty=S struct
+ty=U struct
+ty=__U_f32_Bad_code_i32 struct
+ty=__U_vec4_f32_Bad_code_i32 struct
 ### tests/types/vla_stack_array_pass.ln
 rc=4
 out=

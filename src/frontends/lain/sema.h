@@ -310,7 +310,7 @@ static void sema_union_coerce(Expr **slot, Type *target) {
     Variant *sv = U->as.enum_decl.variants;   // the payload variant is first
     Type *payload = (sv && sv->fields && sv->fields->decl && sv->fields->decl->kind == DECL_VARIABLE)
                     ? sv->fields->decl->as.variable_decl.type : NULL;
-    if (!e->type || !payload || !types_equal_exact(e->type, payload)) return;
+    if (!e->type || !payload || !(types_equal_exact(e->type, payload) || sema_literal_lands(e, payload))) return;
     Expr *tgt = expr_type(sema_arena, uty); tgt->decl = U;
     Expr *pw = expr_member(sema_arena, tgt, sv->name);   // the payload variant, by its own name
     Expr *call = expr_call(sema_arena, pw, expr_list(sema_arena, e));

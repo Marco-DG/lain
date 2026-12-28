@@ -1,0 +1,4 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Vec(4, ...) needs 4 lane values, got 3
+func f() Vec(4, f32) { return [1.0, 2.0, 3.0] }
+func main() i32 { return 0 }

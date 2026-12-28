@@ -1,0 +1,17 @@
+// A `case` that yields array literals gives each the type of the place they land in. Exits 7.
+func third(c i32) i32 {
+    a u8[4] = case c {
+        1: [1, 2, 200, 4]
+        else: [5, 6, 7, 8]
+    }
+    f f32[2] = case c {
+        1: [1.5, 2.5]
+        else: [3.5, 4.5]
+    }
+    if f[1] != 2.5 { return 0 }
+    return a[2] as i32
+}
+func main() i32 {
+    if third(1) != 200 { return 1 }
+    return 7
+}

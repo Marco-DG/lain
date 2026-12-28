@@ -1,0 +1,6 @@
+// EXPECT: [E086]
+func f() i32 {
+    v Vec(4, u8) = [1, 2, 70000, 4]
+    return v[0] as i32
+}
+func main() i32 { return 0 }

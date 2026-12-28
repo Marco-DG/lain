@@ -1,0 +1,4 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: an array and a vector do not convert
+func f(a f64[4]) Vec(4, f32) { return a }
+func main() i32 { return 0 }

@@ -1,0 +1,3 @@
+// EXPECT: [E086]
+func f(v Vec(4, u8), k i32) Vec(4, u8) { return v + [k, 1, 1, 1] }
+func main() i32 { return 0 }
