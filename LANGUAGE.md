@@ -4083,6 +4083,37 @@ func main() i32 {
 }
 ```
 
+**An access through a raw pointer copies bytes.** `*p` through a `*T` reads the `@sizeof(T)` bytes
+at the address, and `*p = v` writes them, whatever the memory held. The address need not be a
+multiple of `@alignof(T)`, and bytes written as one type may be read as another, with no
+strict-aliasing rule: the value is the one the bytes encode. `word_at` reads a `u32` at an odd
+offset of a byte array:
+
+```lain
+func word_at(p *u8) u32 {
+    unsafe { return *(p as *u32) }      // four bytes from p, wherever p points
+}
+
+func main() i32 {
+    b u8[8] = [0, 7, 7, 7, 7, 0, 0, 0]
+    var w u32 = 0
+    unsafe { w = word_at(&b[1]) }       // offset 1: not a multiple of @alignof(u32)
+    if w != 117901063 { return 1 }      // 0x07070707
+    return 0
+}
+```
+
+The C it is compiled to makes the read a copy, which C defines at any address and over memory of any
+type (`#line` markers left out):
+
+```c
+  v1 = (uint32_t*)v0;
+  { uint32_t lain_m; __builtin_memcpy(&lain_m, v1, sizeof lain_m); v2 = lain_m; }
+```
+
+The bytes must still be a value of the type read: as a `bool` a byte other than 0 or 1, or as an
+enum a value that is none of its variants, is undefined behaviour, as writing one is (below).
+
 **A pointer from a shared borrow is read-only.** `&` of a place reached through a shared borrow (a
 shared parameter, a field or element of one, an element of a shared slice) gives a pointer that may
 only be read through. Casting it to `*var` and writing through it is undefined behaviour, inside the
@@ -4266,6 +4297,16 @@ func copy_out(r *volatile Regs) u32 effects io {
     }
 }
 ```
+
+A volatile access is not a byte copy. It is one access of the pointee's type, since a register
+answers to its own width, and the compiler emits it as one, through a helper such as
+
+```c
+static inline uint32_t lain_rt_vload_u32(uint32_t* p) { typedef uint32_t lain_vt; return *(const volatile lain_vt *)p; }
+```
+
+So its address must be a multiple of the pointee's alignment, `@alignof(u32)` for a
+`*volatile u32`: a misaligned volatile access is undefined behaviour.
 
 The interpreter (`--interpret`) has no device, so it stops at a volatile access as NOT MODELLED.
 Volatile is not for sharing data with an interrupt handler or another thread: that needs atomic

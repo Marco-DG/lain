@@ -117,8 +117,8 @@ it is not a reserved word.  A \emph{volatile place} is one reached through such 
 depth.  The \lain{.len} of an array is a constant and no place.
 
 \pnum
-Each read and each write of a volatile place is one access of the machine, made exactly once and
-in program order with the program's other volatile accesses and its \lain{io} calls: none is
+Each read and each write of a volatile place is one access of the machine, of the place's type and
+size, made exactly once and in program order with the program's other volatile accesses and its \lain{io} calls: none is
 merged with another, moved, or removed.  Each is an \lain{io} effect
 (\S\,\ref{sec:fn.distinction}), and a function that makes one declares it~(\diagcode{E011}).  The
 value a read yields is not determined by any earlier read or write, so no proof relies on it: two
@@ -139,6 +139,12 @@ The following are \illformed{}~(\diagcode{E012}):
   \item \lain{@load} or \lain{@store} through a \lain{*volatile} pointer.
 \end{itemize}
 The address of a volatile place, \lain{\&p.f}, is a \lain{*volatile} pointer.
+
+\pnum
+A device register answers to an access of its own width, which the implementation does not split,
+so the address of a volatile place shall be a multiple of the alignment of its type
+(\lain{@alignof}, \S\,\ref{sec:mem.alignment}).  A misaligned volatile access is undefined
+behavior (\S\,\ref{sec:unsafe.ub}).
 
 \begin{note}
   The interpreter has no device behind a pointer: it stops at a volatile access as \textsc{not
@@ -272,6 +278,13 @@ incorrect}:
         cast through \lain{*void} inside \lain{unsafe} (\lain{(h as *void) as *func(i32) i32});
         a direct cast between function-pointer types is a constraint violation
         (\diagcode{E012}).
+  \item Reading through a raw pointer bytes that are not a value of the type read: as a
+        \lain{bool} a byte other than 0 or 1, as an enumeration or a tagged sum's tag a value that
+        is none of its variants, or as a refined type or a struct with a field invariant a value
+        its predicate excludes.  A read copies the bytes whatever type wrote them (below), so it is
+        the bytes, not the pointer's type, that decide.
+  \item A read or a write through a \lain{*volatile} pointer whose address is not a multiple of
+        the alignment of the pointee type (\S\,\ref{sec:unsafe.volatile}).
 \end{itemize}
 
 \pnum
@@ -319,9 +332,33 @@ func main() i32 {
 \end{laincode}
 
 \pnum
+A read or a write through a raw pointer that is not volatile is a copy of the \lain{@sizeof(T)}
+bytes of its pointee type \lain{T}, from or to the address, as C's \texttt{memcpy} copies them.
+The address need not be a multiple of \lain{@alignof(T)}, and bytes written as one type may be read
+as another: no rule of effective type or strict aliasing applies, and the value read is the one its
+bytes encode in the object representation (\S\,\ref{sec:mem.representation}).  Only the items
+above make such an access undefined.
+
+\begin{laincode}
+func word_at(p *u8) u32 {
+    unsafe { return *(p as *u32) }      // four bytes from p, wherever p points
+}
+
+func main() i32 {
+    b u8[8] = [0, 7, 7, 7, 7, 0, 0, 0]
+    var w u32 = 0
+    unsafe { w = word_at(&b[1]) }       // offset 1: not a multiple of @alignof(u32)
+    if w != 117901063 { return 1 }      // 0x07070707
+    return 0
+}
+\end{laincode}
+
+\pnum
 A conforming implementation that generates C99 translation output inherits
 the undefined behavior rules of ISO/IEC~9899 (C17) for operations within
-\lain{unsafe} blocks.
+\lain{unsafe} blocks, except where this clause defines what C leaves undefined: an access through
+a raw pointer that is not volatile is a copy of bytes, to which C's alignment and effective-type
+rules do not apply.
 
 \section{Borrow scope for unsafe blocks}
 \label{sec:unsafe.borrow-scope}
