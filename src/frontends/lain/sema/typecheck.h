@@ -4654,6 +4654,25 @@ static void sema_infer_expr_kind(Expr *e) {
     sema_addr_of_context = false;
     sema_infer_expr(e->as.index_expr.index);
 
+    // ★ AN INDEX IS AN INTEGER (xi1), and so is each end of `a[lo..hi]`. Nothing asked: `t[true]` compiled, and a
+    // float, an enum, a pointer or a union not yet tested was refused only because its bounds had no proof.
+    if (sema_walk_phase && e->as.index_expr.index) {
+        Expr *ix = e->as.index_expr.index;
+        Expr *ends[2] = { ix->kind == EXPR_RANGE ? ix->as.range_expr.start : ix, ix->kind == EXPR_RANGE ? ix->as.range_expr.end : NULL };
+        for (int k = 0; k < 2; k++) {
+            Type *xt = ends[k] ? ends[k]->type : NULL;
+            while (xt && xt->kind == TYPE_COMPTIME) xt = xt->element_type;
+            if (!xt || is_integer_type(xt)) continue;
+            char tb[128]; type_describe(xt, tb, sizeof tb);
+            long l = (long)(ends[k]->line ? ends[k]->line : e->line), cc = (long)(ends[k]->line ? ends[k]->col : e->col);
+            fprintf(stderr, "[E012] Error Ln %li, Col %li: %s is an integer, and this is '%s'%s.\n", l, cc,
+                    ix->kind == EXPR_RANGE ? "a slice's bound" : "an index", tb,
+                    type_is_union(xt) ? ": it may hold a marker, so test it first (`if x { ... }`)" : "");
+            diagnostic_show_line(l, cc);
+            exit(1);
+        }
+    }
+
     Type *t = sema_unwrap_type(e->as.index_expr.target->type);
     if (!t) {
          // Error or just return?

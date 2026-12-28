@@ -1,0 +1,9 @@
+// A union tested first is its value, and an alias of an integer is one. Exits 7.
+type Small = i32 >= 0 and <= 3
+func main() i32 {
+    t i32[4] = [1, 2, 3, 4]
+    x Small | none = 2
+    i Small = 3
+    if x { return t[x] + t[i] }
+    return 0
+}

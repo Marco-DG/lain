@@ -1,0 +1,9 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: it may hold a marker, so test it first
+type K { A, B }
+type Small = i32 >= 0 and <= 3
+func main() i32 {
+    t i32[4] = [1, 2, 3, 4]
+    var x Small | none = 2
+    return t[x]
+}
