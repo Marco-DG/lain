@@ -626,6 +626,8 @@ typedef struct IrFunc {
     IrWriteFootprint param_writes;
     IrRetainFootprint param_retains;           // which parameters' ADDRESSES may outlive the call
     bool              param_retains_done;
+    bool       writes_loaded;                  // may write through an address loaded from memory (annot.h)
+    bool       handed_loaded;                  // called with such an address beside another reference
     bool       param_writes_done;              // C5: which parameters this function may write
     // B5 region info: does the RETURN borrow from a parameter, and from WHICH? Lain has no
     // lifetime syntax, so the relationship must be recovered, or `r = get_ref(var d)` looks

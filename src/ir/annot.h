@@ -70,6 +70,10 @@ static IrCAnnot ir_c_annot(IrFunc *f, IrFunc *mod) {
     // A write through a raw pointer the function was handed inside a value is neither: the
     // owned-only half of ir_func_writes_nothing_visible refuses it.
     if (mod && !ir_func_writes_nothing_visible(f, mod)) return a;
+    // Nor does the footprint see a write a callee makes through a slice this function read out of a
+    // struct: `wr(l.src, 9)` was no write of `l`, the function was `pure`, and gcc deleted its calls
+    // (9 at -O0, 1 at -O2) or folded two equal ones into one (wl1).
+    if (f->writes_loaded) return a;
     a.pure_attr  = true;
     a.const_attr = !ir_annot_reads_memory(f);
     return a;
@@ -115,9 +119,162 @@ static bool ir_carries_raw(const IrType *t, int depth) {
         default: return false;
     }
 }
+// ★ AND SO DOES A WRITE THROUGH A REFERENCE KEPT IN MEMORY (wl1). `clobber(l var Lx, s u8[4])` with
+// `src u8[]` in Lx: `l.src[0] = 9` writes through a pointer LOADED from *l. C does not count it as
+// based on `l`, and nothing at the call follows what l.src views, so `clobber(var l, text)` with
+// l.src a view of text read s[0] twice around that write: 19 at -O0 and 11 at -O2, in safe code.
+// The struct may be the parameter itself (`b.src` a view of `b.buf`), or a local built from one
+// parameter and handed to a callee that does the write. So a function that may write through a
+// loaded address, itself or in a callee, gives none of its parameters `restrict`. This says nothing
+// about which parameter such a write reaches; when the footprint does, this can be narrowed.
+//
+// Does a value of type `t` hold a reference INSIDE it, or inside the memory it points to? A slice or
+// a pointer that IS the value is not one: its address is the value's own.
+static bool ir_holds_ref(const IrType *t, bool inside, int depth) {
+    if (!t) return false;
+    if (depth > 16) return true;
+    switch (t->kind) {
+        case IRT_SLICE: case IRT_PTR: return inside || ir_holds_ref(t->elem, true, depth + 1);
+        case IRT_ARRAY: return ir_holds_ref(t->elem, true, depth + 1);
+        case IRT_STRUCT: case IRT_SUM:
+            for (int k = 0; k < t->n_fields; k++)
+                if (ir_holds_ref(t->fields[k], true, depth + 1)) return true;
+            return false;
+        default: return false;
+    }
+}
+// May the address `v` have been loaded from memory other than the function's own slots? A slot holds
+// what was stored in it, so a load of one is as good as the values stored there; a slot whose
+// address goes anywhere else may hold anything. Unknown is yes.
+// `fields`: a reference read out of a struct or an array the function holds itself counts too (what a
+// caller hands on); a plain binding of one does not.
+static bool ir_addr_loaded(IrFunc *f, IrInstr **def, int nvar, IrValue *v, bool fields, int depth) {
+    if (!v || v->id < 0 || v->id >= nvar || depth > 32) return true;
+    IrInstr *d = def[v->id];
+    if (!d)                                             // a parameter: its own address, unless it is
+        return v->type && v->type->kind != IRT_PTR && v->type->kind != IRT_SLICE &&   // a value that
+               ir_holds_ref(v->type, false, 0);                                    // holds references
+    switch (d->op) {
+        case IR_ALLOCA: return false;
+        case IR_ELEM_PTR: case IR_FIELD_PTR: case IR_SLICE_DATA: case IR_MAKE_SLICE:
+        case IR_SUBSLICE: case IR_CAST: case IR_SUM_PAYLOAD:
+            return ir_addr_loaded(f, def, nvar, d->n_operands >= 1 ? d->operands[0] : NULL, fields, depth + 1);
+        case IR_CALL:                                   // a returned reference: into an argument, or
+            for (int a = 0; a < d->n_operands; a++)     // read out of what an argument holds
+                if (d->operands[a] && ir_holds_ref(d->operands[a]->type, false, 0)) return true;
+            /* fall through */
+        case IR_STRUCT_NEW: case IR_ARRAY_NEW: case IR_SUM_NEW:
+            for (int a = 0; a < d->n_operands; a++) {
+                IrValue *o = d->operands[a];
+                if (o && o->type && o->type->kind != IRT_INT && o->type->kind != IRT_BOOL &&
+                    ir_addr_loaded(f, def, nvar, o, fields, depth + 1)) return true;
+            }
+            return false;
+        case IR_PHI:
+            for (IrPhiArg *pa = d->phi_args; pa; pa = pa->next)
+                if (ir_addr_loaded(f, def, nvar, pa->value, fields, depth + 1)) return true;
+            return false;
+        case IR_LOAD: {
+            IrInstr *slot = ireff_own_slot(def, nvar, d->n_operands >= 1 ? d->operands[0] : NULL);
+            if (!slot || (fields && d->operands[0] != slot->result)) return true;
+            for (IrBlock *b = f->blocks; b; b = b->next)
+                for (IrInstr *i = b->instrs; i; i = i->next)
+                    for (int o = 0; o < i->n_operands; o++) {
+                        if (ireff_own_slot(def, nvar, i->operands[o]) != slot) continue;
+                        if (i->op == IR_LOAD || i->op == IR_CONSUME || i->op == IR_ELEM_PTR || i->op == IR_FIELD_PTR ||
+                            i->op == IR_SLICE_DATA || i->op == IR_MAKE_SLICE || i->op == IR_SUBSLICE) continue;
+                        if (i->op == IR_STORE && o == 0) {
+                            if (i->n_operands >= 2 && ir_addr_loaded(f, def, nvar, i->operands[1], fields, depth + 1)) return true;
+                            continue;
+                        }
+                        return true;
+                    }
+            return false;
+        }
+        default: return true;
+    }
+}
+static bool ir_call_hands_refs(const IrInstr *c) {
+    for (int a = 0; a < c->n_operands; a++)
+        if (c->operands[a] && ir_holds_ref(c->operands[a]->type, false, 0)) return true;
+    return false;
+}
+static int ir_call_refs(const IrInstr *c) {              // how many operands reach memory
+    int n = 0;
+    for (int a = 0; a < c->n_operands; a++) {
+        const IrType *t = c->operands[a] ? c->operands[a]->type : NULL;
+        if (t && (t->kind == IRT_PTR || t->kind == IRT_SLICE || t->kind == IRT_ARRAY || ir_holds_ref(t, false, 0))) n++;
+    }
+    return n;
+}
+// ★ THE CALLER'S HALF. `wr2(l.src, text)` hands wr2 two references into one array, and nothing at the
+// call says what l.src views. wr2 writes only through its own parameter, so its body is innocent:
+// 19 at -O0, 11 at -O2 all the same. A function that writes and is handed a loaded reference beside
+// another one gives no `restrict` either, nor does what it hands two of its references on to.
+//
+// Fills IrFunc.writes_loaded and handed_loaded for the module: each body once, then through the call
+// graph until nothing changes. A callee with no body, or reached through a pointer, may write through any
+// reference it is handed.
+static void ir_mark_loaded_writes(IrFunc *mod) {
+    for (IrFunc *f = mod; f; f = f->next) f->writes_loaded = f->handed_loaded = false;
+    for (IrFunc *f = mod; f; f = f->next) {
+        if (f->is_extern) continue;
+        int nvar = f->next_value_id > 0 ? f->next_value_id : 1;
+        IrInstr **def = calloc((size_t)nvar, sizeof(IrInstr*));
+        if (!def) { f->writes_loaded = true; continue; }
+        for (IrBlock *b = f->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next)
+                if (i->result && i->result->id >= 0 && i->result->id < nvar) def[i->result->id] = i;
+        bool w = false;
+        for (IrBlock *b = f->blocks; b && !w; b = b->next)
+            for (IrInstr *i = b->instrs; i && !w; i = i->next) {
+                if (i->op == IR_STORE) w = ir_addr_loaded(f, def, nvar, i->n_operands ? i->operands[0] : NULL, false, 0);
+                else if (i->op == IR_OPAQUE) w = i->aux.opaque.writes;
+                else if (i->op == IR_CALL) {
+                    IrFunc *g = ireff_find(mod, i->aux.callee);
+                    IrWriteFootprint cw = g ? ir_param_writes(g, mod) : ~(IrWriteFootprint)0;
+                    if ((!g || g->is_extern) && ir_call_hands_refs(i)) { w = true; break; }
+                    for (int a = 0; a < i->n_operands && !w; a++) {
+                        const IrType *t = i->operands[a] ? i->operands[a]->type : NULL;
+                        if (a < 64 && !((cw >> a) & 1u)) continue;
+                        if (t && (t->kind == IRT_PTR || t->kind == IRT_SLICE || t->kind == IRT_ARRAY))
+                            w = ir_addr_loaded(f, def, nvar, i->operands[a], false, 0);
+                    }
+                }
+            }
+        f->writes_loaded = w;
+        for (IrBlock *b = f->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next) {
+                if (i->op != IR_CALL || ir_call_refs(i) < 2) continue;
+                IrFunc *g = ireff_find(mod, i->aux.callee);
+                for (int a = 0; g && !g->handed_loaded && a < i->n_operands; a++) {
+                    const IrType *t = i->operands[a] ? i->operands[a]->type : NULL;
+                    if (t && (t->kind == IRT_PTR || t->kind == IRT_SLICE || t->kind == IRT_ARRAY))
+                        g->handed_loaded = ir_addr_loaded(f, def, nvar, i->operands[a], true, 0);
+                }
+            }
+        free(def);
+    }
+    for (bool more = true; more; ) {
+        more = false;
+        for (IrFunc *f = mod; f; f = f->next) {
+            if (f->is_extern) continue;
+            for (IrBlock *b = f->blocks; b; b = b->next)
+                for (IrInstr *i = b->instrs; i; i = i->next) {
+                    if (i->op != IR_CALL) continue;
+                    IrFunc *g = ireff_find(mod, i->aux.callee);
+                    if (!g) continue;
+                    if (!f->writes_loaded && g->writes_loaded && ir_call_hands_refs(i)) f->writes_loaded = more = true;
+                    if (f->handed_loaded && !g->handed_loaded && ir_call_refs(i) >= 2) g->handed_loaded = more = true;
+                }
+        }
+    }
+}
 static bool ir_param_c_restrict_alone(IrValue *pv);
 static bool ir_param_c_restrict(IrFunc *f, IrValue *pv) {
     if (!ir_param_c_restrict_alone(pv)) return false;
+    // a function that writes nothing has nothing for `restrict` to be wrong about
+    if (f && (f->writes_loaded || (f->handed_loaded && !(f->param_writes_done && !f->param_writes)))) return false;
     for (IrParam *q = f ? f->params : NULL; q; q = q->next)
         if (q->value && q->value != pv && ir_carries_raw(q->value->type, 0)) return false;
     return true;
@@ -214,7 +371,7 @@ static int ir_c_access_list(IrFunc *f, IrFunc *mod, IrCAccess *out, int max) {
             if (n < max && !t->sentinel) {
                 out[n].len_pos = cpos;          // the length comes first — see the emitter
                 out[n].ptr_pos = cpos + 1;
-                out[n].read_only = (k < 64) && !((w >> k) & 1ull);
+                out[n].read_only = (k < 64) && !((w >> k) & 1ull) && !f->writes_loaded;
                 n++;
             }
             cpos += 2;

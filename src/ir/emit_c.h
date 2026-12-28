@@ -2387,6 +2387,7 @@ static void ir_emit_ref_adapters(IrFunc *funcs, FILE *o) {
     }
 }
 void ir_emit_module_c(IrFunc *funcs, FILE *o, Arena *a) {
+    ir_mark_loaded_writes(funcs);                       // before any `restrict` is written
     ir_rd_build(funcs, a);
     fputs("#include <stdint.h>\n#include <stddef.h>\n\n", o);
     // ★ FLOATING POINT IS NOT CONTRACTED (spec 12, I.133). `a * b + c` gave a different double
