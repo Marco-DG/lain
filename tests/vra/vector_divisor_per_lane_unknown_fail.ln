@@ -1,0 +1,15 @@
+// EXPECT: [E015]
+// EXPECT-TEXT: Error Ln 7, Col 12: divisor is not provably non-zero
+// spec 07: a divisor given per lane is proved only where the vector is built where it is used,
+// from scalars. A vector parameter (or a variable, or the result of an operation) holds no
+// per-lane facts, so its lanes cannot be proved non-zero.
+func f(a i32x4, d i32x4) i32x4 {
+    return a / d
+}
+
+func main() i32 {
+    var a i32x4 = [8, 8, 8, 8]
+    var d i32x4 = [1, 2, 3, 4]
+    r = f(a, d)
+    return r[0]
+}

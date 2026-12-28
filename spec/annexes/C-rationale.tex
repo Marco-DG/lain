@@ -202,8 +202,10 @@ require an explicit \lain{unsafe} block.
         \lain{unsafe \{} to enumerate all potentially dangerous
         operations.
   \item \textit{Minimal scope}: Lain's \lain{unsafe} is narrow — it
-        enables only pointer dereference, address-of, casts, direct ADT
-        access, and bounds suppression.  Unlike C (where everything is
+        enables only a read or a write through a raw pointer, a cast between a
+        pointer and an integer, the difference of two pointers, and direct ADT field
+        access; every check the
+        implementation can make, bounds and arithmetic included, stays on.  Unlike C (where everything is
         unsafe by default) or some languages (where \lain{unsafe} enables
         a much larger capability set), Lain's \lain{unsafe} is a
         surgical escape hatch.

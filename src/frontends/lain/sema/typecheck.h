@@ -1464,11 +1464,11 @@ static ExprList *alias_constraints_for(Type *t) {
 // buffer OVERREAD (potentially leaking memory) the moment `.data` reaches such an
 // API. Reject it. Exempt: a source already carrying the SAME sentinel (string
 // literals and string-literal-derived values ARE sentinel-terminated — Zig's
-// `[N:0]u8`), a string/char LITERAL (terminated into a fresh buffer by the
-// emitter), and `unsafe`.
+// `[N:0]u8`) and a string/char LITERAL (terminated into a fresh buffer by the
+// emitter). Not `unsafe` (uw1): the terminator is a fact every C API the value reaches relies
+// on, and copying into a `u8[:0]` is the safe spelling.
 static void reject_sentinel_fabrication(Type *from, Type *to, Expr *src_expr,
                                         isize line, isize col, const char *ctx) {
-    if (sema_in_unsafe_block) return;
     if (!from || !to) return;
     Type *f = resolve_type_alias(from);
     Type *t = resolve_type_alias(to);
@@ -1991,7 +1991,9 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
                         (int)mv->name->length, mv->name->name, fb, tb);
                 diagnostic_show_line(line, col); exit(1);
             }
-            if (sema_in_unsafe_block || sema_is_narrowed(src_expr)) {
+            // Not waived by `unsafe` (uw1): `if r` is the safe spelling, and safe code after the
+            // block would reason from a marker's niche as from a value.
+            if (sema_is_narrowed(src_expr)) {
                 check_conversion(fpay, to, r, src_expr, line, col, ctx, label);
                 return;
             }
@@ -4261,6 +4263,34 @@ static void sema_infer_expr_kind(Expr *e) {
             while (rtv && rtv->kind == TYPE_COMPTIME) rtv = rtv->element_type;
             Type *vt = (ltv && ltv->kind == TYPE_VECTOR) ? ltv
                      : (rtv && rtv->kind == TYPE_VECTOR) ? rtv : NULL;
+            // ★ TWO VECTOR OPERANDS HAVE ONE TYPE (uw1). The result is typed as one of them and
+            // the C applies the operator to both as they are: `@splat(i32x4, 7) / @splat(u32x4,
+            // 3)` gave C that gcc refuses, as does every mix of lane widths, and the mixes it
+            // takes (one width, the other signedness) are not all the same operation: `u32x4 /
+            // @splat(i32x4, -1)` gave 0 natively and 4294967290 interpreted. A shift's amount is
+            // not a lane value (spec 07): it may have the other signedness, as many lanes of the
+            // same width, which gcc takes and whose amounts [0, w-1] are the same values in both.
+            // A comparison is not an operation on lanes' values and is left as it was.
+            if (ltv && rtv && ltv->kind == TYPE_VECTOR && rtv->kind == TYPE_VECTOR && !is_comparison_op(op)) {
+                bool shift = op == TOKEN_SHIFT_LEFT || op == TOKEN_SHIFT_LEFT_PERCENT || op == TOKEN_SHIFT_RIGHT;
+                int lb = 0, rb = 0; bool ls = false, rs = false;
+                bool li = parse_iN_uN(ltv->element_type, &lb, &ls), ri = parse_iN_uN(rtv->element_type, &rb, &rs);
+                bool same = ltv->array_len == rtv->array_len &&
+                            (li && ri ? lb == rb && (shift || ls == rs)
+                                      : !li && !ri && types_equal_exact(ltv->element_type, rtv->element_type));
+                if (!same) {
+                    char ld[128] = "?", rd[128] = "?";
+                    type_describe(ltv, ld, sizeof ld); type_describe(rtv, rd, sizeof rd);
+                    fprintf(stderr, "[E012] Error Ln %li, Col %li: %s, and here they are '%s' and '%s'.\n",
+                            (long)e->line, (long)e->col,
+                            shift ? "a shift's amount vector must have as many lanes as the vector it shifts, "
+                                    "of the same width"
+                                  : "the two vector operands of an arithmetic or bitwise operator must have the "
+                                    "same vector type", ld, rd);
+                    diagnostic_show_line(e->line, e->col);
+                    exit(1);
+                }
+            }
             if (vt) {
                 if (vt->element_type && is_float_type(vt->element_type))     // `v * 2.0`, `v < 2.5`
                     sema_float_literal_as(vt == ltv ? e->as.binary_expr.right : e->as.binary_expr.left, vt->element_type);
@@ -4647,13 +4677,13 @@ static void sema_infer_expr_kind(Expr *e) {
     // Overflow prove-or-reject: a plain +, -, * on integers must have a result
     // that provably fits its own type. Wrapping (+%,-%,*%) and saturating
     // (+|,-|,*|) ops define their overflow (their range is already clamped to
-    // the type), so they are exempt; `unsafe` opts out. This makes "no silent
+    // the type), so they are exempt; `unsafe` does not (uw1). This makes "no silent
     // overflow" the default instead of only checking assignment boundaries —
     // `if a + b > 0` is caught here even with no assignment.
     {
         TokenKind aop2 = e->as.binary_expr.op;
         if ((aop2 == TOKEN_PLUS || aop2 == TOKEN_MINUS || aop2 == TOKEN_ASTERISK) &&
-            sema_walk_phase && sema_ranges && !sema_in_unsafe_block &&
+            sema_walk_phase && sema_ranges &&
             e->type && is_integer_type(e->type)) {
             // C integer promotion: operands narrower than int (i8/i16/u8/u16) are
             // promoted to int for the operation. So the op is computed in `int`,
@@ -4970,8 +5000,7 @@ static void sema_infer_expr_kind(Expr *e) {
             Expr *re = e->as.index_expr.index->as.range_expr.end;
             Expr *len_expr = expr_binary(sema_arena, TOKEN_MINUS, re, rs);
             e->type = type_sized_array(sema_arena, t->element_type, len_expr, TOKEN_EQUAL_EQUAL);
-            if (!sema_in_unsafe_block &&           // syntactic (Annex B E087 (1)): stays in the front end
-                rs && re &&
+            if (rs && re &&                        // syntactic (Annex B E087 (1)): stays in the front end; not waived (uw1)
                 rs->kind == EXPR_LITERAL && re->kind == EXPR_LITERAL) {
                 long long sv = (long long)rs->as.literal_expr.value;
                 long long ev = (long long)re->as.literal_expr.value;
@@ -4987,8 +5016,8 @@ static void sema_infer_expr_kind(Expr *e) {
         } else {
             e->type = t->element_type;
         }
-        // STATIC BOUNDS CHECK (only during walk phase, skipped in unsafe/in-guarded)
-        if (sema_ranges && sema_walk_phase && !sema_in_unsafe_block) {
+        // STATIC BOUNDS CHECK (only during walk phase)
+        if (sema_ranges && sema_walk_phase) {
             // Bounds are the IR's obligation (src/analysis/vra.h). The legacy check that
             // stood here was stood down by `g_vra_suppress_bounds` from 2026-09-17 and its
             // implementation was deleted with src/sema/bounds.h on 2026-09-23.
@@ -4999,7 +5028,7 @@ static void sema_infer_expr_kind(Expr *e) {
         // C, so reject it at compile time.
         e->type = t->element_type;
         Expr *ix = e->as.index_expr.index;
-        if (!sema_in_unsafe_block && ix && ix->kind == EXPR_LITERAL) {
+        if (ix && ix->kind == EXPR_LITERAL) {    // inside `unsafe` too (uw1)
             long long li = (long long)ix->as.literal_expr.value;
             if (li < 0 || li >= t->array_len) {
                 fprintf(stderr, "[E085] Error Ln %li, Col %li: vector lane %lld is out of "
@@ -5115,7 +5144,7 @@ static void sema_infer_expr_kind(Expr *e) {
     // A `var` reference is written and read as plain memory by whoever holds it.
     if (sema_walk_phase && sema_place_volatile(e->as.mut_expr.expr)) sema_volatile_refuse(e, "a `var` reference to");
     if (sema_walk_phase) sema_check_packed_field_addr(e->as.mut_expr.expr, e->line, e->col, "a `var` reference");
-    if (sema_walk_phase && !sema_in_unsafe_block) sema_check_mut_invariant_field(e);
+    if (sema_walk_phase) sema_check_mut_invariant_field(e);   // an invariant holds in `unsafe` too
     break;
 
   case EXPR_CAST: {
@@ -5140,7 +5169,7 @@ static void sema_infer_expr_kind(Expr *e) {
     // truncation, in a language whose entire claim is that narrowing cannot lose
     // information without saying so. The other three tiers are total and owe nothing:
     // `as?` traps, `as%` wraps, `as|` clamps.
-    if (sema_walk_phase && e->as.cast_expr.kind == CAST_PROVEN && !sema_in_unsafe_block &&
+    if (sema_walk_phase && e->as.cast_expr.kind == CAST_PROVEN &&
         src && tgt && sema_ranges) {
         int sb = 0, tb = 0; bool ss = false, ts = false;
         if (parse_iN_uN(src, &sb, &ss) && parse_iN_uN(tgt, &tb, &ts) && sb > tb) {
@@ -5554,7 +5583,7 @@ static void sema_infer_expr_kind(Expr *e) {
         // byte offset IS the element index, so the existing bounds machinery
         // proves it directly (never invent a proof): off ∈ [0,len) and
         // off+L-1 ∈ [0,len)  ⟹  [off, off+L) ⊆ [0,len). Unproven ⟹ hard [VRA].
-        if (bk == BUILTIN_LOAD && sema_ranges && sema_walk_phase && !sema_in_unsafe_block) {
+        if (bk == BUILTIN_LOAD && sema_ranges && sema_walk_phase) {
             Type *bt = e->as.builtin_expr.arg ? sema_unwrap_type(e->as.builtin_expr.arg->type) : NULL;
             Type *vt = e->as.builtin_expr.vec_type;
             bool u8_buf = bt && bt->kind == TYPE_ARRAY &&

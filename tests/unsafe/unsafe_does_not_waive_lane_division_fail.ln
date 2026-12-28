@@ -1,0 +1,18 @@
+// EXPECT: [E015]
+// EXPECT-TEXT: Error Ln 9, Col 18: divisor is not provably non-zero
+// spec: §18 — a divisor inside `unsafe` is owed non-zero as outside it (uw1), a vector's lanes
+// too. A divisor per lane is proved only where it is built where it is used, from scalars
+// (spec 07); `d` is a parameter, whose lanes nothing is known about. Until uw1 the block waived
+// it (vector_division_min_wraps_pass divided by `d` here; it divides by a literal now).
+func by_lane(a i32x4, d i32x4) i32x4 {
+    var q i32x4 = a
+    unsafe { q = a / d }
+    return q
+}
+
+func main() i32 {
+    var a i32x4 = [8, 7, -9, 100]
+    var d i32x4 = [-1, -1, 2, -3]
+    q = by_lane(a, d)
+    return q[2]
+}

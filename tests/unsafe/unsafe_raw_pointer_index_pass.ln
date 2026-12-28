@@ -1,0 +1,29 @@
+// spec: §18 — a raw pointer has no length, so an access through it has nothing to be proved
+// against: inside `unsafe` a vector load or store through one (`@load(V, p, i)`) and a read or
+// write through one (`*p`) are waived (with pointer casts and direct variant reads, all that
+// `unsafe` waives since uw1). The index `buf[i]` and the arithmetic around them, `off + 16`
+// included, are proved as anywhere.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+func lanes(p *var u8, off usize <= 16) u8 {
+    var v u8x16 = @splat(u8x16, 0)
+    unsafe {
+        v = @load(u8x16, p, off)
+        @store(p, off + 16, v)
+        *p = 7
+    }
+    return v[1]
+}
+
+func main() i32 effects io {
+    var buf u8[40] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    var i usize = 0
+    while i < buf.len decreasing buf.len - i {
+        buf[i] = (i as u8) + 1
+        i = i + 1
+    }
+    k = lanes(&buf[0], 4)
+    libc_printf("%u %u %u\n", k, buf[0], buf[21])
+    return 0
+}

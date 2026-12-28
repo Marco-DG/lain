@@ -1,0 +1,22 @@
+// EXPECT: [E063]
+// EXPECT-TEXT: Error Ln 19, Col 9: assignment to 'v': 'r' may be a marker; test it (`if r { … }`) or match it (`case r { … }`) before using it as 'Small'.
+// spec: §18 — a union is used as its value only after a test has ruled its markers out (`if r`),
+// inside `unsafe` as outside it (uw1). Until uw1 the block waived the test: `find(9)` returned
+// `none`, `v` took the marker's niche, 200, and the safe `a[v]` after the block, proved from
+// `Small`'s bound, read past the array, while --trust-report said the block waived nothing.
+type Small = u8 < 200
+
+func find(k u8) Small | none {
+    if k > 3 { return none }
+    return k
+}
+
+func main() i32 {
+    var a u8[200] = [0 for k in 0..200]
+    r Small | none = find(9)
+    var v Small = 0
+    unsafe {
+        v = r
+    }
+    return a[v] as i32
+}

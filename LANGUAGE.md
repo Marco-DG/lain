@@ -28,8 +28,9 @@ Lain is a statically typed, compiled programming language designed for embedded 
 
 ## Scope of the Guarantees
 
-The table holds for a program the compiler accepts, outside its `unsafe` blocks, and provided
-that each `assume` in them is true. Such a program has four properties.
+The table holds for a program the compiler accepts, except for what its `unsafe` blocks do
+through a raw pointer, a pointer cast or a direct variant read, and provided that each `assume` in
+those blocks is true. Such a program has four properties.
 
 - Every index is within its array or slice, every divisor is nonzero, and no arithmetic overflows
   and no conversion loses a value unless the program asks to wrap, saturate or test (`+%`, `+|`,
@@ -90,9 +91,9 @@ certificate the checker refuses, which costs a proof and never makes a false one
   building two from one descriptor closes it twice (§4.3).
 - **That an extern call returns**, does only what its row says (§5.5), and keeps no pointer to a
   `var`, struct or array argument after it returns (§10.2).
-- **What `unsafe` waives (§11.2), and what `assume` states.** Inside `unsafe` an index, an
-  arithmetic result, a divisor or a conversion is not proved, and a pointer it dereferences is believed
-  valid. An `assume` is believed.
+- **What `unsafe` waives (§11.2), and what `assume` states.** Inside `unsafe` a pointer that is
+  read or written through, or made from an integer, is believed valid, and a variant's field read
+  without a `case` is believed to belong to the variant the value holds. An `assume` is believed.
 - **Clean-up on `panic`.** A `panic` ends the program at once without running `defer` (§6.7), so a
   linear resource held at that point is not released by the program.
 - **Freedom from data races.** There are no threads before 1.0, as the table says.
@@ -3969,7 +3970,7 @@ The `...` is only valid in `extern` function declarations.
 While Lain prioritizes safety, low-level systems programming sometimes requires bypassing safety checks.
 
 > [!TIP]
-> Before reaching for `unsafe`, consider whether an in-guard (§8.3.2) can prove your array access safe. Code like `if idx in 0..arr.len { arr[idx] }` or `while i in 0..data.len decreasing data.len - i { data[i] }` is fully verified at compile time with zero runtime overhead.
+> `unsafe` does not help an array access: inside it as outside, `a[i]` needs a proof. An in-guard (§8.3.2) gives one. Code like `if idx in 0..arr.len { arr[idx] }` or `while i in 0..data.len decreasing data.len - i { data[i] }` is fully verified at compile time with zero runtime overhead.
 
 ### 11.1 Unsafe Blocks
 
@@ -4004,43 +4005,56 @@ func f(p *i32) i32 {
 
 ### 11.2 What `unsafe` waives, and what it does not
 
-One principle decides the two lists, and it is worth knowing rather than memorising them:
-**`unsafe` waives a proof about an *operation*; it never waives a fact the rest of the program is
-entitled to assume.** A waived operation still has a defined result — a narrowing that does not fit
-yields the value modulo 2ᴺ — and the analysis after it reasons from that result. A refinement or a
-struct invariant is not an operation's obligation but a *premise*: later reads are allowed to assume
-it without proof, so suspending its check would make deductions false in safe code elsewhere.
-(Specification, chapter 18.)
+**`unsafe` allows the operations whose safety the compiler cannot check, and takes the programmer's
+word for them.** Everything the compiler can check, it still checks inside the block. An index, an
+arithmetic result, a narrowing and a divisor each have a safe spelling (an in-guard, `+%` `+|` `+?`,
+`as%` `as|` `as?`, a guard), so none of them needs `unsafe`. (Specification, chapter 18.)
 
-**Waived inside an `unsafe` block:**
+**Allowed only inside an `unsafe` block:**
 
-| check | code |
+| operation | code outside the block |
 |:------|:-----|
 | Pointer dereference, including a field read through a raw pointer | `[E060]` |
 | Pointer/integer casts | `[E012]` |
 | Direct ADT field access | `[E125]` |
-| Bounds verification | `[E085]` |
-| Overflow, and a narrowing that may not fit | `[E086]` |
-| Division or remainder by zero | `[E015]` |
+| The difference of two pointers, `q - p` | `[E060]` |
 
 **Still fully active inside an `unsafe` block:**
 
 | check | code |
 |:------|:-----|
+| Bounds verification | `[E085]` |
+| Overflow, and a narrowing that may not fit, into a refined type too | `[E086]` |
+| Division or remainder by zero | `[E015]` |
 | Ownership and move semantics | `[E001]`–`[E003]` |
 | Borrow checking | `[E004]` |
 | Definite initialisation | `[E005]` |
 | Pattern exhaustiveness | `[E014]` |
 | Struct field invariants | `[E121]` |
-| A narrowing **into a refined type** | `[E086]` |
 | The effect row | `[E011]`, `[E130]` |
 | Type checking | — |
 
 > [!WARNING]
-> **Bounds verification is waived**, so `unsafe { a[i] }` is accepted for any `i`. An out-of-range
-> index there is undefined behaviour, and the compiler has stopped helping. An in-guard (§8.3.2) is
-> almost always the better answer: `if i in 0..a.len { a[i] }` needs no `unsafe` and costs nothing
-> at run time.
+> **A raw pointer is believed.** `unsafe { *p }` reads whatever `p` points at, and nothing checks
+> that it points at a live value of its type. A value written through it must respect the type it
+> lands in: one outside a refinement, or one that breaks a struct invariant, makes the safe code that
+> later reads it wrong, since that code may assume the fact without proof (undefined behaviour,
+> specification chapter 18).
+
+An array keeps its proof inside the block:
+
+```lain
+func pick(a i32[4], i usize) i32 {
+    unsafe { return a[i] }      // ERROR [E085]: unsafe does not waive bounds
+}
+```
+
+```
+[E085] Error Ln 2, Col 21: index is not provably within bounds
+```
+
+An in-guard is the answer: `if i in 0..a.len { return a[i] }` needs no `unsafe` and costs nothing
+at run time.
 
 A double move is refused inside `unsafe` exactly as outside it:
 
@@ -4950,7 +4964,7 @@ rejected with `[E086]`. There is no wrapping to fall back on unless you ask for 
 | `+\|` `-\|` `*\|` | Saturating — clamps to the type's range |
 | `+?` `-?` `*?` | Checked, handled inline by `else` (a fallback value, or `else panic(...)`) |
 | `as?` | Checked narrowing cast, handled the same way |
-| inside `unsafe { }` | The obligation is waived; you have taken responsibility |
+| inside `unsafe { }` | The same as outside: `unsafe` waives no arithmetic obligation |
 | **Floating-point** (`f32`, `f64`) | IEEE 754: overflow to ±infinity, underflow to 0 or denormal |
 
 `+` **widens**: `a + b` on two `i32` has an intermediate type wide enough to hold any result,

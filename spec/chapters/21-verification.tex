@@ -74,10 +74,10 @@ Arithmetic in a contract is exact: it denotes the mathematical value and owes no
 it reads remain obligations.
 
 \pnum
-Inside an \lain{unsafe} block every obligation of the table above is owed, except those of an
-operation that \lain{unsafe} waives (\S\,\ref{sec:unsafe.not-disabled}): a contract, an
-invariant, an \lain{assert} and a measure are premises other code relies on, not proofs about
-one operation.
+Inside an \lain{unsafe} block every obligation of the table above is owed, as outside it.  What
+\lain{unsafe} allows (\S\,\ref{sec:unsafe.enables}) is a read or a write through a raw pointer, a
+pointer cast, the difference of two pointers and a direct variant read, which owe none of them: their
+safety is the programmer's word.
 
 \section{Failing closed}
 \label{sec:verify.closed}

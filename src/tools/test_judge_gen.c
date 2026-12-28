@@ -1126,6 +1126,56 @@ int main(void) {
         }
     }
     printf("  a vector: a scalar amount and a scalar divisor owed, per-lane ones outside\n");
+    // 30b. a divisor or an amount given per lane and BUILT here from scalars (an IR_STRUCT_NEW, a
+    // literal or `@splat`, uw1): owed lane by lane on the scalars themselves (jg_lanes_owe),
+    // against the lanes the operation computes, the result's. A divisor's lane of the result lane
+    // type owes only != 0; one of another type owes its fit first, as a narrowing (`@splat(u8x2,
+    // y)` with y an i32: 0 <= y <= 255); an amount is bounded by the SHIFTED lanes' width, not
+    // its own (u8 lanes shifted by u32 amounts: <= 7, never 31)
+    {   IrType *vi = ir_type_new(&A, IRT_VECTOR); vi->elem = i32t; vi->array_len = 4;
+        IrType *vu = ir_type_new(&A, IRT_VECTOR); vu->elem = u32t; vu->array_len = 4;
+        IrType *v8 = ir_type_new(&A, IRT_VECTOR); v8->elem = u8t; v8->array_len = 2;
+        IrType *b8 = ir_type_new(&A, IRT_VECTOR); b8->elem = u8t; b8->array_len = 4;
+        for (int k = 0; k < 4; k++) {
+            IrType *vt = k == 0 ? vi : k == 1 ? vu : k == 2 ? v8 : b8;   // the result's (and a's)
+            IrType *dt = k == 3 ? vu : vt;                                // the per-lane operand's
+            IrFunc *f = ir_func_new(&A, nm("g30b"), vt, IR_FUNC_PURE);
+            IrValue *a = ir_add_param(f, vt, nm("a")), *y = ir_add_param(f, i32t, nm("y"));
+            IrBlock *b0 = f->entry;
+            IrValue *ln[4]; int n = (int)vt->array_len;
+            static const int64_t dv[4] = { 3, -2, 7, 1 }, sh[4] = { 0, 1, 16, 31 };
+            for (int l = 0; l < n; l++)
+                ln[l] = k == 2 ? y : ir_const_int(f, b0, k == 0 ? dv[l] : sh[l], k == 0 ? i32t : u32t);
+            IrValue *d = ir_struct_new(f, b0, dt, ln, n);
+            IrValue *r = ir_binop(f, b0, k == 0 ? IR_SDIV : k == 2 ? IR_UDIV : IR_SHL, a, d, vt);
+            ir_set_ret(b0, r);
+            char *t = gen_text(f), want[96], key[32];
+            CHECK(t && !strstr(t, "outside"), "a vector built from scalars is not outside:\n%s", t ? t : "");
+            for (int l = 0; k != 2 && l < n; l++) {
+                if (k == 0) {
+                    snprintf(key, sizeof key, "divzero %d", l); snprintf(want, sizeof want, "goal 1*%%v%d != 0", ln[l]->id);
+                    CHECK(t && strstr(vc_of(t, key), want), "lane %d of a literal divisor: != 0:\n%s", l, t ? t : "");
+                } else {
+                    snprintf(key, sizeof key, "shift %d", 2 * l + 1); snprintf(want, sizeof want, "goal 1*%%v%d <= %d", ln[l]->id, k == 1 ? 31 : 7);
+                    CHECK(t && strstr(vc_of(t, key), want), "lane %d of a literal amount: <= w - 1 of the shifted lanes:\n%s", l, t ? t : "");
+                    snprintf(key, sizeof key, "shift %d", 2 * l); snprintf(want, sizeof want, "goal -1*%%v%d <= 0", ln[l]->id);
+                    CHECK(t && strstr(vc_of(t, key), want), "lane %d of a literal amount: >= 0:\n%s", l, t ? t : "");
+                }
+            }
+            if (k == 0) CHECK(t && !strstr(t, "narrow."), "lanes of the result lane type owe no fit:\n%s", t ? t : "");
+            if (k == 2) {
+                snprintf(want, sizeof want, "goal -1*%%v%d <= 0", y->id);
+                CHECK(t && strstr(vc_of(t, "narrow.lo 0"), want), "an i32 in u8 lanes: 0 <= y, a narrowing:\n%s", t ? t : "");
+                snprintf(want, sizeof want, "goal 1*%%v%d <= 255", y->id);
+                CHECK(t && strstr(vc_of(t, "narrow.hi 0"), want), "an i32 in u8 lanes: y <= 255, a narrowing:\n%s", t ? t : "");
+                snprintf(want, sizeof want, "goal 1*%%v%d != 0", y->id);
+                CHECK(t && strstr(vc_of(t, "divzero 0"), want), "an i32 in u8 lanes: y != 0:\n%s", t ? t : "");
+            }
+            CHECK(t && !strstr(t, "divovf"), "lanes wrap: no divovf:\n%s", t ? t : "");
+            free(t);
+        }
+    }
+    printf("  a vector: a divisor and an amount built per lane from scalars owed lane by lane, by the result's lanes\n");
     // 31. a loop's termination: `i = 0; while n > i { i = i + 1 }` (`n > i`, so no counter's own
     // ranking, s22). With no ranking claim it is `outside` (a function that may diverge owes
     // nothing); with f = n - i, on the back edge

@@ -46,54 +46,42 @@ Inside an \lain{unsafe} block, the following operations are permitted:
         \lain{case} arm.  Outside \lain{unsafe} this is
         \illformed{}~(\diagcode{E125}); the safe idiom is to destructure with
         \lain{case}.
-  \item \textbf{Bounds-check suppression}: array indexing inside an
-        \lain{unsafe} block does not require a VRA proof (the
-        programmer asserts the access is in bounds).
-  \item \textbf{Numeric-obligation suppression}: an integer operation inside an
-        \lain{unsafe} block does not require a proof that it cannot overflow or that a
-        narrowing fits~(\diagcode{E086}), that a divisor is not zero~(\diagcode{E015}), or that a
-        shift amount is below the width. A narrowing that does not fit, whether an explicit
-        \lain{as} or the implicit one where a value is stored, passed, returned or placed in a
-        constructor, yields the value of the target type congruent to it modulo $2^N$, where
-        $N$ is the width of the target type and not of its storage: for an unsigned target the
-        value modulo $2^N$, for a signed one that value read in two's complement.  For an
-        unsigned target of 8, 16, 32 or 64 bits this is C17's conversion; \lain{x as u12} keeps
-        12 bits, which no C type does.  The analysis of the code after the block reasons from
-        that value: with \lain{y u16 = 260}, \lain{unsafe \{ x = y as u8 \}} leaves
-        \lain{x} equal to 4.
+  \item \textbf{Difference of two pointers}: \lain{q - p}, the number of elements between them, an
+        \lain{isize}.  Inside the block it owes no proof: the program states that both point into one
+        object, a whole number of elements apart, and if they do not it is undefined.  Outside
+        \lain{unsafe} it is \illformed{}~(\diagcode{E060}).
 \end{enumerate}
 
 \pnum
-The index below is proven from the wrapped value, 4, in the safe code after the block:
+Nothing else is permitted inside an \lain{unsafe} block that is not permitted outside it.  An
+index, an arithmetic operation, a narrowing, a division and a shift owe inside the block the
+proofs they owe outside it (\S\,\ref{sec:13-vra}), and each has a safe spelling that needs no
+proof: an in-guard, the operators \lain{+\%} \lain{+|} \lain{+?}, the casts \lain{as\%}
+\lain{as|} \lain{as?} (\S\,\ref{sec:expr.cast}), and a guard on a divisor.
+
+\pnum
+A narrowing that may not fit is \illformed{} inside the block as it is outside it, and the
+wrapping cast says what is meant:
+
+\begin{laincode}
+func main() i32 {
+    a i32[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    y u16 = 260
+    var x u8 = 0
+    unsafe {
+        x = y as u8              // ERROR [E086]: unsafe does not waive a narrowing
+    }
+    return a[x]
+}
+\end{laincode}
 
 \begin{laincode}
 // VERIFY: exit 0
 func main() i32 {
     a i32[8] = [1, 2, 3, 4, 5, 6, 7, 8]
     y u16 = 260
-    var x u8 = 0
-    unsafe {
-        x = y as u8
-    }
-    if a[x] != 5 { return 1 }    // a[4], and the index needed no bounds check
-    return 0
-}
-\end{laincode}
-
-\pnum
-The width is the type's, so the value never leaves the type: 70000 is 368 modulo $2^{12}$, and a
-\lain{u12} holds 368, which safe code after the block may use as an index into a 4096-element
-array.
-
-\begin{laincode}
-// VERIFY: exit 0
-func main() i32 {
-    y u32 = 70000
-    var x u12 = 0
-    unsafe {
-        x = y as u12
-    }
-    if x != 368 { return 1 }
+    x = y as% u8                 // 4
+    if a[x] != 5 { return 1 }    // a[4], proven from the wrapped value
     return 0
 }
 \end{laincode}
@@ -173,13 +161,14 @@ The following safety features remain active inside \lain{unsafe} blocks:
 Pointer dereference (\diagcode{E060})     & \textbf{Yes} \\
 Pointer/integer casts (\diagcode{E012})   & \textbf{Yes} \\
 Direct ADT field access (\diagcode{E125}) & \textbf{Yes} \\
-Bounds check requirement (\diagcode{E085}) & \textbf{Yes} \\
+Difference of two pointers (\diagcode{E060}) & \textbf{Yes} \\
+Bounds check requirement (\diagcode{E085}) & No \\
+Overflow and narrowing check (\diagcode{E086}) & No \\
+Division-by-zero check (\diagcode{E015}) & No \\
 Ownership tracking (\diagcode{E001}--\diagcode{E007}) & No \\
 Borrow checking (\diagcode{E004})    & No \\
 Move semantics                       & No \\
 Type checking                        & No \\
-Overflow and narrowing check (\diagcode{E086}) & \textbf{Yes} \\
-Division-by-zero check (\diagcode{E015}) & \textbf{Yes} \\
 Exhaustiveness checking (\diagcode{E014}) & No \\
 Struct field invariants (\diagcode{E121}) & No \\
 Narrowing into a refined type (\diagcode{E086}) & No \\
@@ -189,13 +178,12 @@ Termination measures (\diagcode{E082}) & No \\
 \end{longtable}
 
 \pnum
-The two halves of that table are separated by one principle rather than by a list of exceptions,
-and the principle is worth stating because the rows that look alike are not.  A numeric obligation
-is \emph{local}: \lain{unsafe} accepts responsibility for one operation, that operation then has a
-defined result --- the value modulo $2^N$, as \S\,\ref{sec:unsafe.enables} gives it --- and the
-analysis of everything after it proceeds from that result.  Nothing elsewhere in the program was
-relying on the obligation having been discharged, so the consequence of waiving it reaches no
-further than the value it produced.
+The two halves of that table are separated by one principle rather than by a list of exceptions.
+The four rows that \lain{unsafe} disables are operations whose safety no analysis can decide: what
+a raw pointer points at, what an integer made into a pointer addresses, whether two pointers are in
+one object, and which variant a value holds when its field is read without a test.  Every other row is a check the implementation can
+make, and an operation it can check has a safe spelling (\S\,\ref{sec:unsafe.enables}), so it is
+made inside the block as outside it.
 
 \pnum
 A struct field's invariant (\S\,\ref{sec:types.struct.invariants}) and a refined type's constraint
@@ -211,8 +199,8 @@ land outside the refinement of the type it is stored into, is therefore \illform
 it~(\diagcode{E121}, \diagcode{E086}).
 
 \pnum
-So: \lain{unsafe} waives a \emph{proof about an operation}; it never waives a \emph{fact the rest
-of the program is entitled to assume}.  A reader deciding whether some future check belongs above
+So: \lain{unsafe} takes the programmer's word for what cannot be checked; it never waives a
+check that can be made, nor a \emph{fact the rest of the program is entitled to assume}.  A reader deciding whether some future check belongs above
 or below the midrule of that table should ask which of those two it is.
 
 \begin{constraint}
@@ -244,12 +232,9 @@ incorrect}:
         tested \lain{s.v < 4} before \lain{f(s)} may then read \lain{t[s.v]} outside
         \lain{t u8[4]} although the index was proven in bounds.  A pointer from a place the
         function owns, or holds as a \lain{var} parameter, is not covered by this item.
-  \item Accessing an array element with an out-of-range index.
-  \item Dividing or taking a remainder by zero, shifting by an amount outside $[0, N)$ for an
-        $N$-bit operand, or a signed arithmetic result that does not fit its type (operands
-        narrower than 64 bits are computed wider, so only a 64-bit one can).  That includes
-        a 64-bit remainder \lain{x \% -1} with \lain{x} the type's minimum: its result, 0,
-        fits, but the quotient it is computed with does not.
+  \item Reading or writing through a pointer outside the object it points into.
+  \item The difference of two pointers that are not in one object, or not a whole number of elements
+        apart.
   \item Accessing a field of an ADT through a tag that does not match
         the active variant.
   \item Writing into an enumeration's storage a value that is none of its

@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 7, Col 12: the two vector operands of an arithmetic or bitwise operator must have the same vector type, and here they are 'Vec(4, u32)' and 'Vec(4, i32)'.
+// spec 07: the two vector operands of an arithmetic or bitwise operator have one vector type, the
+// other signedness too. gcc takes u32 lanes divided by i32 lanes, as unsigned: 6 / -1 was 0
+// natively and 4294967290 interpreted, two answers for one program.
+func f(a u32x4) u32x4 {
+    return a / @splat(i32x4, -1)
+}
+
+func main() i32 {
+    var a u32x4 = @splat(u32x4, 6)
+    r = f(a)
+    return (r[0] & 1) as i32
+}

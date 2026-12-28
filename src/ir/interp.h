@@ -538,9 +538,9 @@ static void ii_set(IrValue *r, const IVal *x) { if (r && r->id >= 0 && r->id < i
 // returned from an i32 function printed -2147483651 here and 2147483645 from the C, and as an
 // exit status both were 253, so the false proof showed only where a program happened to print it
 // (found with the per-operation soundness harness). Now it stops at the line that owed the
-// proof. Inside `unsafe` too: a narrowing there that wraps is a modular CAST before the landing
-// (lower.h ir_land_waived, I.69), so a value that reaches here unfit owed its proof, a refined
-// slot's included (I.60; the wrap that stood here skipped that slot's check).
+// proof. Inside `unsafe` too, which waives no narrowing (uw1), so a value that reaches here unfit
+// owed its proof, a refined slot's included (I.60; the wrap that stood here skipped that slot's
+// check).
 static void ii_land_refined(IVal *v, const IrType *dt, IrInstr *at);   // below
 static void ii_land(IVal *v, const IrType *vt, const IrType *dt, IrInstr *at) {
     if (!v || v->k != IV_INT || !vt || !dt || vt->kind != IRT_INT || dt->kind != IRT_INT) return;

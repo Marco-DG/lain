@@ -1,0 +1,56 @@
+// spec 07: a divisor or a shift amount given per lane is owed lane by lane where the vector is
+// built where it is used, from scalars (a literal, `@splat`): each lane is one of those scalars
+// and is proved as a scalar divisor or amount is, a divisor's lane non-zero and within the lane
+// type, an amount's in [0, w-1] for the w-bit lanes it shifts (which may be of the other
+// signedness, `shl_by_signed`). Until uw1 only `unsafe` wrote these; after it, without this,
+// nothing could. Run natively at -O0 and -O2 (hint_gate), under ASan and UBSan and interpreted
+// (run_trust).
+extern func libc_printf(fmt *u8, ...) i32 effects io
+func quot(a i32x4) i32x4 {
+    return a / [3, -2, 7, 1]
+}
+func rem(a u32x4) u32x4 {
+    return a % [10, 3, 4294967295, 1]
+}
+func each(a i32x4, k i32 != 0) i32x4 {
+    return a / @splat(i32x4, k)
+}
+func guarded(a i32x4, k i32) i32x4 {
+    if k != 0 {
+        return a / [k, 1, k, 1]
+    }
+    return a
+}
+func shl(a u32x4) u32x4 {
+    return a << [0, 1, 16, 31]
+}
+func sar(a i32x4) i32x4 {
+    return a >> [0, 1, 4, 31]
+}
+func shl_by_signed(a u8x16) u8x16 {
+    return a << @splat(i8x16, 7)
+}
+func main() i32 effects io {
+    var a i32x4 = [100, 100, -100, -7]
+    q = quot(a)
+    libc_printf("%d %d %d %d\n", q[0], q[1], q[2], q[3])
+    var b u32x4 = [25, 25, 4294967295, 9]
+    r = rem(b)
+    libc_printf("%u %u %u %u\n", r[0], r[1], r[2], r[3])
+    var c i32x4 = [9, -9, 10, 11]
+    e = each(c, -3)
+    libc_printf("%d %d %d %d\n", e[0], e[1], e[2], e[3])
+    var d i32x4 = [9, 9, 9, 9]
+    g = guarded(d, 4)
+    libc_printf("%d %d %d %d\n", g[0], g[1], g[2], g[3])
+    var u u32x4 = [1, 1, 1, 1]
+    s = shl(u)
+    libc_printf("%u %u %u %u\n", s[0], s[1], s[2], s[3])
+    var v i32x4 = [-64, -64, -64, -64]
+    t = sar(v)
+    libc_printf("%d %d %d %d\n", t[0], t[1], t[2], t[3])
+    var w u8x16 = @splat(u8x16, 3)
+    x = shl_by_signed(w)
+    libc_printf("%u %u\n", x[0], x[15])
+    return 0
+}

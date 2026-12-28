@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 8, Col 13: a shift's amount vector must have as many lanes as the vector it shifts, of the same width, and here they are 'Vec(16, u8)' and 'Vec(16, u32)'.
+// spec 07: a shift's amount vector has as many lanes as the vector it shifts, of the same width
+// (either signedness). u8 lanes shifted by u32 amounts were accepted, their amounts bounded by
+// the u32 lanes' width (31), so 9 passed for a u8 lane.
+func main() i32 {
+    var a = @splat(u8x16, 1)
+    var b = a << @splat(u32x16, 9)
+    return b[0] as i32
+}

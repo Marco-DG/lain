@@ -1,0 +1,14 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 7, Col 12: this value is not provably within [0, 255], the range of the type it lands in
+// spec 07: a lane holds its scalar converted to the lane type, so a lane is proved non-zero only
+// with the scalar within the lane type, a narrowing of its own: `k != 0` as an i32 is not enough
+// for u8 lanes, since `@splat(u8x16, 256)` holds 0 in every lane.
+func f(a u8x16, k i32 != 0) u8x16 {
+    return a / @splat(u8x16, k)
+}
+
+func main() i32 {
+    var a u8x16 = @splat(u8x16, 8)
+    r = f(a, 256)
+    return r[0] as i32
+}

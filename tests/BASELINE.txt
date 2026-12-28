@@ -3761,6 +3761,18 @@ out=-2147483648 -7 -4 -33 / 0 0 -1 1
 at=const 8
 at=vector_size 3
 ty=Slice_u8 scalar
+### tests/trust/vector_lane_constants_pass.ln
+rc=0
+out=33 -50 -14 -7
+out=5 1 0 0
+out=-3 3 -3 -3
+out=2 9 2 9
+out=1 2 65536 2147483648
+out=-64 -32 -4 -1
+out=128 128
+at=const 14
+at=vector_size 7
+ty=Slice_u8 scalar
 ### tests/trust/vector_lane_signedness_pass.ln
 rc=0
 out=-4 -1 3 -1
@@ -4266,7 +4278,7 @@ ty=Dev struct
 ty=Slice_u8 scalar
 ### tests/types/volatile_place_shapes_pass.ln
 rc=0
-out=61 20 -2
+out=55 18 -2
 at=const 2
 ty=Dev struct
 ty=Mode scalar
@@ -4311,14 +4323,6 @@ at=access 2
 at=nonnull 2
 ty=Slice_u32 scalar
 ty=Slice_u8 scalar
-### tests/unsafe/pointer_arithmetic_pass.ln
-rc=7
-out=
-at=const 6
-at=nonnull 6
-at=pure 6
-ty=P struct
-ty=__U_ptr_u32_none scalar
 ### tests/unsafe/ptr_var_write_pass.ln
 rc=0
 out=111
@@ -4350,6 +4354,11 @@ ty=Slice_u8 scalar
 ### tests/unsafe/unsafe_nested_pass.ln
 rc=0
 out=
+### tests/unsafe/unsafe_raw_pointer_index_pass.ln
+rc=0
+out=6 7 6
+at=vector_size 1
+ty=Slice_u8 scalar
 ### tests/unsafe/unsafe_valid_pass.ln
 rc=0
 out=
@@ -4990,13 +4999,6 @@ out=
 ### tests/vra/overflow/u8_wrap_pass.ln
 rc=0
 out=
-### tests/vra/overflow/unsafe_bypasses_pass.ln
-rc=0
-out=
-### tests/vra/overflow/unsafe_waives_narrowing_pass.ln
-rc=44
-out=
-at=const 2
 ### tests/vra/overflow/usize_widen_pass.ln
 rc=0
 out=

@@ -1,7 +1,8 @@
 // EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 10, Col 9: arithmetic is not provably free of overflow
 // LAINFLAGS: --engine=ir-full
-// The other direction: an `unsafe` block waives the obligations INSIDE it and nothing more.
-// The same addition after the block is still an overflow the compiler must refuse.
+// An `unsafe` block waived the obligations INSIDE it and nothing more, so the same addition after
+// the block was refused. Since uw1 it waives no overflow at all: the one inside is refused first.
 func main() i32 {
     var a u8 = 200
     var b u8 = 100

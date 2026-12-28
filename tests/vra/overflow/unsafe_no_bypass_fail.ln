@@ -1,0 +1,14 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 10, Col 9: arithmetic is not provably free of overflow
+// spec: §18 — an `unsafe` block does not bypass the overflow check (uw1): it waives only an
+// operation through a raw pointer. `+%` wraps and `+|` saturates without it.
+
+func main() i32 {
+    var a u8 = 200
+    var b u8 = 100
+    unsafe {
+        var c u8 = a + b   // it wrapped at run time, with no E086, until uw1
+        var _c = c
+    }
+    return 0
+}

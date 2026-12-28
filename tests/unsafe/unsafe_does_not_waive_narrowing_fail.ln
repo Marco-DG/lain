@@ -1,0 +1,13 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 10, Col 13: this `as` may lose the value: it is not provably within [0, 255], the range of its target type; `as%` wraps, `as|` clamps
+// spec: §18 — a narrowing inside `unsafe` is owed as outside it (uw1): `as%` wraps, `as|` clamps
+// and `as?` takes its `else`, each without `unsafe`. Until uw1 `y as u8` wrapped 260 to 4 there,
+// and the analyses after the block had to model the wrap (I.60).
+func main() i32 {
+    var y u16 = 260
+    var x u8 = 0
+    unsafe {
+        x = y as u8
+    }
+    return x as i32
+}

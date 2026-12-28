@@ -1,0 +1,14 @@
+// EXPECT: [E015]
+// EXPECT-TEXT: Error Ln 7, Col 12: divisor is not provably non-zero
+// spec 07: a lane of a divisor built here is one of the scalars it is built from, and is proved as
+// that scalar would be: `k` may be 0 (`guarded` in tests/trust/vector_lane_constants_pass
+// tests it first and is accepted).
+func f(a i32x4, k i32) i32x4 {
+    return a / [k, 1, 1, 1]
+}
+
+func main() i32 {
+    var a i32x4 = [8, 8, 8, 8]
+    r = f(a, 0)
+    return r[0]
+}

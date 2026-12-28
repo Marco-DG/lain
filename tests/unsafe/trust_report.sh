@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # `lain --trust-report` (src/frontends/lain/trust_report.h, contracts plan 5.5): an accepted
 # program's report lists exactly what is believed (the externs it calls, its `assume`s) and what
-# `unsafe` waives, block by block; a program with none says so; a refused program gets no report.
+# `unsafe` waives, block by block: since uw1 its operations through a raw pointer, its pointer casts
+# and its direct variant reads, and nothing else (a block with only an `assume` and proved
+# arithmetic waives nothing); a program with none says so; a refused program gets no report.
 cd "$(dirname "$0")/../.." || exit 2
 LAIN=./lain
 [ -x "$LAIN" ] || { echo "no ./lain"; exit 2; }
@@ -18,7 +20,7 @@ func pick(a u8[], i usize) u8 {
     var r u8 = 0
     unsafe {
         assume i < a.len
-        r = a[i] + 200
+        r = a[i] +% 200
     }
     return r
 }
@@ -27,20 +29,44 @@ func poke(p *var i32) {
     unsafe { *p = 5 }
 }
 
-func nested(x u8) u8 {
+func nested(p *var u8) u8 {
     var r u8 = 0
     unsafe {
-        r = x + 1
-        unsafe { r = r * 3 }
+        r = *p
+        unsafe { *p = 3 }
     }
     return r
+}
+
+type Shape {
+    Circle { r i32 }
+    Empty
+}
+
+func radius(s Shape) i32 {
+    unsafe { return s.Circle.r }
+}
+
+func addr(p *u8) usize {
+    unsafe { return p as usize }
+}
+
+func lanes(p *u8) u8x16 {
+    var v u8x16 = @splat(u8x16, 0)
+    unsafe { v = @load(u8x16, p, 0) }
+    return v
 }
 
 func main() i32 effects io, diverge, raises, alloc {
     b u8[3] = [1, 2, 3]
     t = now_ms()
     k = anything()
-    return pick(b[0..3], 1) as i32 + nested(4) as i32
+    var x i32 = 1
+    poke(&x)
+    var y u8 = 4
+    var s = Shape.Circle(7)
+    if addr(&y) == 0 { return 1 }
+    return (pick(b[0..3], 1) as i32) +% (nested(&y) as i32) +% radius(s) +% x
 }
 LN
 "$LAIN" "$D/t.ln" -o "$D/t.c" --trust-report > "$D/t.out" 2> "$D/t.err" || { echo "t.ln refused"; cat "$D/t.err"; bad=1; }
@@ -50,10 +76,15 @@ want "$D/t.out" 'Ln 1): its C body, and that it ends, raises nothing, allocates 
 want "$D/t.out" 'extern anything ('
 want "$D/t.out" 'Ln 2): its C body, and no effect beyond all of them'
 want "$D/t.out" 'Ln 7, Col 9 in pick: assume i < a.len'
-want "$D/t.out" 'unsafe at Ln 6 in pick: 1 arithmetic, 1 indexing (arithmetic defined modulo 2^N); any pointer it dereferences is believed valid'
-want "$D/t.out" 'unsafe at Ln 14 in poke: no checked operation; any pointer it dereferences is believed valid'
-want "$D/t.out" 'unsafe at Ln 19 in nested: 1 arithmetic'
-want "$D/t.out" 'unsafe at Ln 21 in nested: 1 arithmetic'
+lack "$D/t.out" 'unsafe at Ln 6 in pick'
+want "$D/t.out" 'unsafe at Ln 14 in poke: 1 dereference; each pointer is believed valid'
+want "$D/t.out" 'unsafe at Ln 19 in nested: 1 dereference; each pointer is believed valid'
+want "$D/t.out" 'unsafe at Ln 21 in nested: 1 dereference; each pointer is believed valid'
+want "$D/t.out" 'unsafe at Ln 32 in radius: 1 direct variant read; each variant read is believed to be the one the value holds'
+want "$D/t.out" 'unsafe at Ln 36 in addr: 1 pointer cast; each pointer is believed valid'
+want "$D/t.out" 'unsafe at Ln 41 in lanes: 1 dereference, 1 index into a raw pointer; each pointer is believed valid'
+lack "$D/t.out" 'arithmetic'
+want "$D/t.out" 'trusted code: the front end, the lowering, the analyses (linearity, borrow, definite initialisation, effects, footprint, and VRA for the disjointness of two borrows), the obligation generator, the checker, the layout and the C emitter, and the C compiler'
 lack "$D/t.out" 'believed  nothing'
 [ -s "$D/t.c" ] || { echo "no C emitted with --trust-report"; bad=1; }
 

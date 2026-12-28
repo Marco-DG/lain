@@ -12,6 +12,8 @@ written for a card is held to its programs (check_prose).
   scripts/website/gen_showcase.py                  build HEAD, regenerate
   scripts/website/gen_showcase.py --lain ./lain    use this binary (std/ is taken from the repo)
   scripts/website/gen_showcase.py --check          regenerate to a temp file, diff with the committed one
+  scripts/website/gen_showcase.py --label f0729592 the compiler label the home shows (default: the
+                                                   last commit to src/ or std/ in this tree)
 """
 import argparse, difflib, json, re, subprocess, sys, tempfile, shutil
 from pathlib import Path
@@ -497,6 +499,7 @@ def generate():
     ap.add_argument("--lain")
     ap.add_argument("--rev", default="HEAD")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--label")
     a = ap.parse_args()
     if a.lain:
         lain, std, rev = Path(a.lain).resolve(), ROOT / "std", "binary " + a.lain
@@ -506,6 +509,10 @@ def generate():
         # cannot contain its own hash, and a docs or website commit leaves the outputs alone.
         rev = subprocess.run(["git", "log", "-1", "--format=%h", a.rev, "--", "src", "std"], cwd=ROOT,
                              capture_output=True, text=True).stdout.strip()
+    # Generated in a scratch clone that has the change committed, the last commit there is one the
+    # repository will never have: --label names the compiler the cards were checked against.
+    if a.label:
+        rev = a.label
     cat = json.loads((SHOW / "catalog.json").read_text(encoding="utf-8"))
     gram = (ROOT / "spec" / "grammar.tex").read_text(encoding="utf-8")
     errors = []

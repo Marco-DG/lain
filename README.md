@@ -485,16 +485,25 @@ func narrowed(a i32, b i32) i32 {
 }
 ```
 
-When overflow is what you want, say which kind: `+%` wraps, `+|` saturates, `a +? b else 0`
-gives you a fallback value, and `unsafe { }` turns the check off. What you cannot do is leave the
-question unanswered.
+When overflow is what you want, say which kind: `+%` wraps, `+|` saturates, and `a +? b else 0`
+gives you a fallback value. What you cannot do is leave the question unanswered, and `unsafe` does
+not answer it: the check is the same inside an `unsafe` block.
 
-Division is handled the same way, and the error lists the ways out:
+Division is handled the same way, and the error shows a call that fails:
+
+```lain
+func ratio(a i32, d i32 > 0) i32 {
+    return a / d
+}
+
+func mean(total i32, n i32) i32 {
+    return total / n     // ERROR [E015]
+}
+```
 
 ```
-[E015] Error: division/modulo by a divisor whose range [-2147483648, 2147483647]
-       includes zero. Guard it (`if d != 0`), constrain it (`d int != 0`), or wrap
-       the divide in an `unsafe` block.
+[E015] Error Ln 6, Col 12: divisor is not provably non-zero
+       this divides by 0 for mean(0, 0)
 ```
 
 Both of those are real. `func divide(a i32, b i32 != 0) i32` puts the constraint in the
@@ -1140,8 +1149,9 @@ ordinary work rather than a redesign.
 - **No concurrency.** Single-threaded before 1.0, so "no data races" is a consequence of that
   rather than something achieved. An interrupt-aware model is planned.
 
-- **`unsafe` turns off the numeric and bounds checks** inside it. It is a block, so it is easy
-  to find.
+- **`unsafe` takes a raw pointer on trust.** A read or a write through one, a cast between a
+  pointer and an integer, and a variant's field read without a `case` are not checked; every other
+  check stays on inside the block. It is a block, so it is easy to find.
 
 - **Generics are monomorphised with no trait bounds.** Mistakes show up when a generic is
   instantiated rather than where it is defined.

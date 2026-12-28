@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 8, Col 13: the two vector operands of an arithmetic or bitwise operator must have the same vector type, and here they are 'Vec(4, i32)' and 'Vec(4, u32)'.
+// spec 07: the two vector operands of an arithmetic or bitwise operator have one vector type. The
+// result was typed as one of them and the C applied `/` to both as they were: gcc refused the C
+// for an i32x4 divided by a u32x4 (and for every mix of lane widths).
+func main() i32 {
+    var a = @splat(i32x4, 7)
+    var b = a / @splat(u32x4, 3)
+    return b[0]
+}

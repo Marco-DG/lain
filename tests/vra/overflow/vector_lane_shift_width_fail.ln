@@ -1,0 +1,14 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 7, Col 12: shift amount is not provably within the operand's width (valid 0..width-1)
+// spec 07: a shift amount given per lane is proved lane by lane where the vector is built where it
+// is used: here a literal whose third lane is 32, the width of a u32 lane (undefined in C, and
+// UBSan does not instrument vector shifts).
+func f(a u32x4) u32x4 {
+    return a << [1, 2, 32, 3]
+}
+
+func main() i32 {
+    var a u32x4 = [1, 1, 1, 1]
+    r = f(a)
+    return (r[0] & 1) as i32
+}

@@ -2971,8 +2971,7 @@ static int jg_param_at(const IrFunc *h, int32_t key) {
 }
 // A value landing in a slot of type `to` keeps its value: the same integer type (no conversion), or
 // a landing whose obligation the generator owes there (jg_land), which a program reaching past it
-// has kept, the value in range. A landing is never waived: inside `unsafe` a narrowing that wraps is
-// a modular CAST before it (lower.h ir_land_waived, I.69), and the landing itself is exact.
+// has kept, the value in range. A landing is never waived, inside `unsafe` either (uw1).
 static bool jg_lands_exact(const IrType *from, const IrType *to) {
     return jg_is_int(from) && jg_is_int(to);
 }
@@ -5536,6 +5535,48 @@ static bool jgk_narrow(JB *B, IrInstr *at, void *arg, JCons *goal) {
     if (a->upper) { t[0].c = 1; return jb_cons(B, t, 1, J_LE, a->bound, goal); }
     t[0].c = -1; return jb_cons(B, t, 1, J_LE, -a->bound, goal);
 }
+static bool jgk_value_ne0(JB *B, IrInstr *at, void *arg, JCons *goal) {
+    (void)at; JLT t[1]; t[0].var = jb_val(B, (IrValue *)arg); t[0].c = 1;
+    return jb_cons(B, t, 1, J_NE, 0, goal);
+}
+// A divisor or a shift amount given PER LANE (operand 1 of a vector division or shift). A vector
+// has no facts of its own, but one BUILT where it is used from scalars (`a / [1, 2, 3, 4]`,
+// `v << @splat(u32x4, k)`: an IR_STRUCT_NEW) holds exactly those scalars, which the generator
+// states. Each lane is owed as a scalar is, against the lanes the operation COMPUTES (the
+// result's, w bits): an amount's scalar in [0, w-1], the shifted lanes' width; a divisor's scalar
+// within the result lane type (narrow.lo, narrow.hi), so that the lane holds it unchanged, where
+// its own type is another, and non-zero. Any other vector is outside: no per-lane facts.
+static bool jg_lanes_owe(JG *g, JObls *L, IrInstr *at, int32_t blk, int32_t idx, bool shift) {
+    const char *kind = shift ? "shift" : "divzero";
+    IrValue *v = at->operands[1];
+    IrInstr *d = v && v->id >= 0 && v->id < g->nv ? g->def[v->id] : NULL;
+    const IrType *rv = at->result ? at->result->type : NULL;
+    const IrType *lt = rv && rv->kind == IRT_VECTOR ? rv->elem : NULL;
+    bool built = d && d->op == IR_STRUCT_NEW && lt && lt->kind == IRT_INT && lt->bits >= 1 && lt->bits <= 64 &&
+                 v->type && v->type->kind == IRT_VECTOR && v->type->array_len == rv->array_len &&
+                 d->n_operands == rv->array_len;
+    for (int l = 0; built && l < d->n_operands; l++) {
+        const IrType *st = d->operands[l] ? d->operands[l]->type : NULL;
+        if (!st || st->kind != IRT_INT || st->bits < 1 || st->bits > 64) built = false;
+    }
+    if (!built) return jg_outside(g, L, at, blk, idx, kind, shift ? "a shift amount given per lane" : "a divisor given per lane");
+    for (int l = 0; l < d->n_operands; l++) {
+        IrValue *s = d->operands[l];
+        if (shift) {
+            JNarrowArg lo = { 0, false, s }, hi = { lt->bits - 1, true, s };
+            if (!jg_goal(g, L, at, blk, idx, -1, kind, 2 * l, jgk_narrow, &lo)) return false;
+            if (!jg_goal(g, L, at, blk, idx, -1, kind, 2 * l + 1, jgk_narrow, &hi)) return false;
+            continue;
+        }
+        if (s->type->bits != lt->bits || s->type->is_signed != lt->is_signed) {
+            JNarrowArg lo = { jg_width_lo(lt), false, s }, hi = { jg_width_hi(lt), true, s };
+            if (!jg_goal(g, L, at, blk, idx, -1, "narrow.lo", l, jgk_narrow, &lo)) return false;
+            if (!jg_goal(g, L, at, blk, idx, -1, "narrow.hi", l, jgk_narrow, &hi)) return false;
+        }
+        if (!jg_goal(g, L, at, blk, idx, -1, kind, l, jgk_value_ne0, s)) return false;
+    }
+    return true;
+}
 
 // A float conversion's narrowing: its integral part trunc(x), a fresh variable (its recipe the float
 // x, for a harness) with only F1's or F2's bounds at the conversion, within the type
@@ -5837,12 +5878,13 @@ static bool jg_obligations(JG *g, JObls *L) {
                 case IR_SDIV: case IR_UDIV: case IR_SREM: case IR_UREM: {
                     if (i->unchecked || i->n_operands < 2) break;
                     // a VECTOR divided lane by lane (spec 07): a scalar divisor is owed non-zero
-                    // as a scalar's is, one given per lane is refused (no per-lane facts), and
-                    // lanes wrap, so no result is owed
+                    // as a scalar's is, one given per lane lane by lane where it is built here
+                    // from scalars and is otherwise outside (jg_lanes_owe), and lanes wrap, so no
+                    // result is owed
                     const IrType *dvt = i->operands[0]->type;
                     if (dvt && dvt->kind == IRT_VECTOR) {
                         if (!dvt->elem || dvt->elem->kind != IRT_INT) break;
-                        if (!jg_is_int(i->operands[1]->type)) { if (!jg_outside(g, L, i, b->id, k, "divzero", "a divisor given per lane")) return false; break; }
+                        if (!jg_is_int(i->operands[1]->type)) { if (!jg_lanes_owe(g, L, i, b->id, k, false)) return false; break; }
                         if (!jg_goal(g, L, i, b->id, k, -1, "divzero", 0, jgk_divzero, NULL)) return false;
                         break;
                     }
@@ -5913,11 +5955,12 @@ static bool jg_obligations(JG *g, JObls *L) {
                     if (i->unchecked || i->n_operands < 2 || !i->result || !i->result->type) break;
                     // a VECTOR's amount is owed as a scalar's (spec 07: a scalar provably in
                     // [0, w-1] for w-bit lanes, E086; the C shifts lane by lane, I.202); one given
-                    // per lane is refused, as VRA refuses it. Lanes wrap: no narrowing is owed
+                    // per lane lane by lane where it is built here from scalars, and otherwise is
+                    // outside (jg_lanes_owe), as VRA decides it. Lanes wrap: no narrowing is owed
                     const IrType *vt = i->result->type;
                     if (vt->kind == IRT_VECTOR) {
                         if (!vt->elem || vt->elem->kind != IRT_INT) break;
-                        if (!jg_is_int(i->operands[1]->type)) { if (!jg_outside(g, L, i, b->id, k, "shift", "a shift amount given per lane")) return false; break; }
+                        if (!jg_is_int(i->operands[1]->type)) { if (!jg_lanes_owe(g, L, i, b->id, k, true)) return false; break; }
                         JNarrowArg vlo = { 0, false, i->operands[1] }, vhi = { vt->elem->bits - 1, true, i->operands[1] };
                         if (!jg_goal(g, L, i, b->id, k, -1, "shift", 0, jgk_narrow, &vlo)) return false;
                         if (!jg_goal(g, L, i, b->id, k, -1, "shift", 1, jgk_narrow, &vhi)) return false;

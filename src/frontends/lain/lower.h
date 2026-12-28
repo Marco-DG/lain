@@ -37,7 +37,7 @@ typedef struct {
     Decl     *fdecl;       // the function being lowered (for its own return ensures)
     IrLocal  *locals;
     IrLocal  *params;      // `locals` as it was at the function's entry: its parameters, and nothing else
-    bool      unsafe;      // inside an `unsafe` block (elem_ptr etc. become unchecked)
+    bool      unsafe;      // inside an `unsafe` block (a direct `s.Variant.field` is flagged: uw1)
     // innermost loop targets, for break/continue
     IrBlock  *loop_head, *loop_exit;
     // A `for` loop's STEP, which `continue` must run. It targets the LATCH (step the counter,
@@ -996,27 +996,21 @@ static IrType *ir_lower_type_impl(LowerCtx *c, Type *t) {
     }
 }
 
-// I.69: what `unsafe` waives, stated in the IR. Where the waived check has a DEFINED meaning, the
-// instruction says it: unsigned arithmetic and an integer cast WRAP (the interpreter's semantics,
-// interp.h ii_settle and ii_cast), so they take the modular mode and need no flag. Everything
-// else keeps `unchecked`, whose meaning is then always "the check is skipped, and failing it is
-// undefined": signed overflow, an index, a division, a shift, a float conversion, a write to
-// immutable storage, and (until they are explicit casts) the narrowing of a store, an argument or
-// a field. Each reader then reads the mode, never a meaning of its own for the flag.
+// ★ WHAT `unsafe` WAIVES, STATED IN THE IR: AN OPERATION THROUGH A RAW POINTER, AND NOTHING ELSE
+// (uw1). A raw pointer carries no length and no proof that it points at anything, so a read or a
+// write through one, an index into one (`@load(V, p, i)` on a `*u8`), a slice over one and a cast
+// between a pointer and an integer have no safe spelling; nor has a direct `s.Variant.field`
+// (E125), whose variant only the programmer knows. Each is marked `unchecked` (the check is
+// skipped, and failing it is undefined) and `waived` (the block's line, for --trust-report);
+// ir_waivable below says which. Everything else in the block is lowered and owed exactly as
+// outside it: an index into an array or a slice, an overflow, a narrowing (an `as`, or where a
+// value lands), a divisor, a shift amount and a float conversion all have a safe spelling (an
+// in-guard, `+%` `+?` `as%` `as|` `as?`, a guard). Until uw1 the block waived all of them, and
+// unsigned arithmetic and casts in it wrapped (I.69): the easiest way around prove-or-reject,
+// and a waived value was mis-modelled by the analyses after it (I.60).
 static isize ir_waive_line = 0;     // the `unsafe` block being waived (IrInstr.waived)
 static void ir_waive(IrInstr *i) {
     if (!i->waived) i->waived = (int32_t)ir_waive_line;
-    IrType *rt = i->result ? i->result->type : NULL;
-    if (i->wrap == IR_WRAP_CHECK && rt && rt->kind == IRT_INT) {
-        if ((i->op == IR_ADD || i->op == IR_SUB || i->op == IR_MUL) && !rt->is_signed && i->n_operands == 2 &&
-            i->operands[0]->type && i->operands[0]->type->kind == IRT_INT && i->operands[1]->type && i->operands[1]->type->kind == IRT_INT) {
-            i->wrap = IR_WRAP_MODULAR; return;
-        }
-        if (i->op == IR_CAST && i->n_operands == 1 && i->operands[0]->type &&
-            (i->operands[0]->type->kind == IRT_INT || i->operands[0]->type->kind == IRT_BOOL)) {
-            i->wrap = IR_WRAP_MODULAR; return;
-        }
-    }
     i->unchecked = true;
 }
 
@@ -2598,7 +2592,7 @@ static void ir_land_scalar_in_lane(LowerCtx *c, IrValue **x, IrValue **y) {
         IrInstr *cv = ir_instr(c->f, IR_CAST, lt, 1); cv->operands[0] = v;
         cv->aux.cast_kind = v->type->bits > lt->bits ? IR_CAST_TRUNC : v->type->bits < lt->bits
                           ? (v->type->is_signed ? IR_CAST_SEXT : IR_CAST_ZEXT) : IR_CAST_BITCAST;
-        cv->wrap = IR_WRAP_CHECK; cv->unchecked = c->unsafe;
+        cv->wrap = IR_WRAP_CHECK;
         ir_emit(c->cur, cv); *xy[k] = cv->result;
     }
 }
@@ -2982,7 +2976,6 @@ static IrValue *ir_lower_addr(LowerCtx *c, Expr *e) {
             base = ir_slice_data(c->f, c->cur, base, elem);   // index through .data
         IrValue *p = ir_elem_ptr(c->f, c->cur, base, idx, elem);
         p->line = e->line; p->col = e->col;
-        c->cur->instrs_tail->unchecked = c->unsafe;   // elem_ptr just emitted
         return p;
     }
     if (e->kind == EXPR_MEMBER) {
@@ -3265,6 +3258,43 @@ static void ir_volatile_backstop(IrFunc *f) {
             }
         }
     free(def);
+}
+
+// The operations an `unsafe` block waives (ir_waive, uw1). `def` maps the function's values to the
+// instructions that define them.
+static bool ir_is_raw_ptr(const IrValue *v) { return v && v->type && v->type->kind == IRT_PTR && v->type->is_raw; }
+// Does address v lead back to a raw pointer through field and element steps (`p.v`, `p.xs[i]`)?
+static bool ir_addr_through_raw(IrInstr **def, int nvar, IrValue *v) {
+    for (int g = 0; v && g < 10000; g++) {
+        if (ir_is_raw_ptr(v)) return true;
+        IrInstr *d = (v->id >= 0 && v->id < nvar) ? def[v->id] : NULL;
+        if (!d || d->n_operands < 1 || !(d->op == IR_FIELD_PTR || d->op == IR_ELEM_PTR || d->op == IR_SLICE_DATA ||
+                                         d->op == IR_MAKE_SLICE || d->op == IR_SUBSLICE)) return false;
+        v = d->operands[0];
+    }
+    return false;
+}
+static bool ir_waivable(IrInstr **def, int nvar, const IrInstr *i) {
+    switch (i->op) {
+        // an index or a slice whose base IS a raw pointer: there is no length to check it against.
+        // An array reached through one (`p.xs[i]`) has its length, and its index is owed.
+        case IR_ELEM_PTR: case IR_MAKE_SLICE:
+            return i->n_operands >= 1 && ir_is_raw_ptr(i->operands[0]);
+        case IR_LOAD: case IR_STORE:             // a read or a write through one
+            return i->n_operands >= 1 && ir_addr_through_raw(def, nvar, i->operands[0]);
+        case IR_CAST: {                          // the programmer's cast to or from a pointer (E012)
+            const IrType *st = i->n_operands == 1 && i->operands[0] ? i->operands[0]->type : NULL;
+            const IrType *rt = i->result ? i->result->type : NULL;
+            return i->source_as && ((st && st->kind == IRT_PTR) || (rt && rt->kind == IRT_PTR));
+        }
+        case IR_SUM_PAYLOAD:                     // a direct `s.Variant.field` (E125), flagged where lowered
+            return i->unchecked;
+        case IR_CALL:                            // a volatile access: a read or a write through one
+            for (int k = 0; k < ir_vol_n; k++) if (i->aux.callee == ir_vol_fn[k]->name) return true;
+            return false;
+        default:
+            return false;
+    }
 }
 
 static IrValue *ir_lower_expr(LowerCtx *c, Expr *e) {
@@ -4121,16 +4151,15 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                         if (ot->bits == 64 && ot->is_signed) continue;
                         IrInstr *cv = ir_instr(c->f, IR_CAST, w64, 1); cv->operands[0] = xy[k];
                         cv->aux.cast_kind = ot->bits < 64 ? (ot->is_signed ? IR_CAST_SEXT : IR_CAST_ZEXT) : IR_CAST_BITCAST;
-                        cv->wrap = IR_WRAP_CHECK; cv->unchecked = c->unsafe;
+                        cv->wrap = IR_WRAP_CHECK;
                         ir_emit(c->cur, cv); xy[k] = cv->result;
                     }
                     IrOp sop = bitw ? op : (op == IR_SDIV || op == IR_UDIV) ? IR_SDIV : IR_SREM;
                     IrValue *rw = ir_binop(c->f, c->cur, sop, xy[0], xy[1], w64);
-                    c->cur->instrs_tail->unchecked = c->unsafe;
                     if (ty->bits == 64 && ty->is_signed) return rw;
                     IrInstr *ct = ir_instr(c->f, IR_CAST, ty, 1); ct->operands[0] = rw;
                     ct->aux.cast_kind = ty->bits < 64 ? IR_CAST_TRUNC : IR_CAST_BITCAST;
-                    ct->wrap = wrap; ct->unchecked = c->unsafe;
+                    ct->wrap = wrap;
                     ir_emit(c->cur, ct);
                     return ct->result;
                 }
@@ -4174,18 +4203,12 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                     if (y->type->bits < 64) { IrInstr *cy = ir_instr(c->f, IR_CAST, w64, 1); cy->operands[0] = y;
                         cy->aux.cast_kind = y->type->is_signed ? IR_CAST_SEXT : IR_CAST_ZEXT; ir_emit(c->cur, cy); yw = cy->result; }
                     IrValue *rw = ir_binop(c->f, c->cur, IR_SREM, xw, yw, w64);
-                    c->cur->instrs_tail->unchecked = c->unsafe;
                     IrInstr *ct = ir_instr(c->f, IR_CAST, ty, 1); ct->operands[0] = rw;
                     ct->aux.cast_kind = IR_CAST_TRUNC; ir_emit(c->cur, ct);
                     return ct->result;
                 }
                 IrValue *r = ir_binop(c->f,c->cur,op,x,y,ty);
                 c->cur->instrs_tail->wrap = wrap;
-                // `unchecked` is documented on IR_ELEM_PTR *and arithmetic* — but only the
-                // element pointer ever set it, so `unsafe { var c u8 = a + b }` still carried
-                // an overflow obligation the corpus test says it must not. Inside `unsafe` the
-                // programmer has taken responsibility; the IR has to record that it happened.
-                c->cur->instrs_tail->unchecked = c->unsafe;
                 return r;
             }
             // an unhandled binary operator: a PURE computation over two known values —
@@ -4338,7 +4361,10 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                             }
                         if (fj >= 0) {
                             IrValue *sv = ir_lower_expr(c, sumex);
-                            return ir_sum_payload(c->f, c->cur, sv, k, fj, pfty ? pfty : ty);
+                            IrValue *pv = ir_sum_payload(c->f, c->cur, sv, k, fj, pfty ? pfty : ty);
+                            // the variant is the programmer's word: waived (ir_waivable, uw1)
+                            c->cur->instrs_tail->unchecked = c->unsafe;
+                            return pv;
                         }
                     }
                 }
@@ -5545,11 +5571,10 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
               // as `__builtin_unreachable`. Skipping the assert inside `unsafe` let
               // `unsafe { b.len = 4 }` over `cap = 2` compile, and a later `b.cap - b.len`
               // segfaulted at -O2 while -O0 printed the underflow (Handwriting, M15). Spec 18
-              // waives bounds, dereference, casts and field access in `unsafe`; an invariant is
+              // waives only operations through a raw pointer in `unsafe` (uw1); an invariant is
               // part of the struct's type, which `unsafe` does not suspend.
               ir_lower_field_invariant_asserts(c, tdef, rv0);
               ir_store(c->f, c->cur, addr, rv0); }
-            if (c->cur->instrs_tail) c->cur->instrs_tail->unchecked = c->unsafe;
             break;
         }
         case STMT_EXPR: {
@@ -5740,7 +5765,8 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             // a WRAPPING subtraction, which no judge reads as a measure (E082), while the same
             // loop with the clause dropped ranked. Its instructions are marked, and STMT_UNSAFE
             // skips them: the subtraction stays checked, its no-underflow obligation the
-            // measure's non-negativity, as in safe code.
+            // measure's non-negativity, as in safe code. (Since uw1 the pass waives no arithmetic;
+            // a measure through a raw pointer stays owed all the same.)
             if (s->as.while_stmt.measure_written && s->as.while_stmt.measure) {
                 IrBlock *mb0 = c->cur; IrInstr *mt0 = mb0 ? mb0->instrs_tail : NULL;
                 int32_t mnb0 = c->f->next_block_id;
@@ -6031,26 +6057,29 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             break;
         }
         case STMT_UNSAFE: {
-            // Everything emitted for the body is UNCHECKED. `unsafe` is lexical, so the region
-            // is "this block from here on, plus every block created while inside" — marking
-            // only the arithmetic missed the STORE that narrows it, which is where Path-F puts
-            // the obligation, and the corpus's own `unsafe { var c u8 = a + b }` still fired.
+            // The body is lowered as anywhere else, and then its operations through a raw pointer
+            // are WAIVED (ir_waive, ir_waivable; uw1), and nothing else. `unsafe` is lexical, so
+            // the region is "this block from here on, plus every block created while inside".
+            // A narrowing, an overflow, an index into an array or a slice, a divisor and a
+            // return's narrowing are owed in it as outside it.
             bool o=c->unsafe; c->unsafe=true;
             IrBlock *b0 = c->cur; IrInstr *t0 = b0 ? b0->instrs_tail : NULL;
-            bool b0_set = b0 && ir_is_set_term(b0);
             int32_t nb0 = c->f->next_block_id;
             ir_lower_stmts(c, s->as.unsafe_stmt.body);
+            int nvar = c->f->next_value_id > 0 ? c->f->next_value_id : 1;
+            IrInstr **def = calloc((size_t)nvar, sizeof(IrInstr *));
+            if (!def) { fprintf(stderr, "internal error: out of memory lowering an `unsafe` block\n"); exit(70); }
+            for (IrBlock *b = c->f->blocks; b; b = b->next)
+                for (IrInstr *i = b->instrs; i; i = i->next)
+                    if (i->result && i->result->id >= 0 && i->result->id < nvar) def[i->result->id] = i;
             isize wl0 = ir_waive_line; ir_waive_line = s->line > 0 ? s->line : 1;
-            for (IrInstr *i = (t0 ? t0->next : (b0 ? b0->instrs : NULL)); i; i = i->next) if (!i->measure) ir_waive(i);
+            for (IrInstr *i = (t0 ? t0->next : (b0 ? b0->instrs : NULL)); i; i = i->next)
+                if (!i->measure && ir_waivable(def, nvar, i)) ir_waive(i);
             for (IrBlock *b = c->f->blocks; b; b = b->next)
-                if (b->id >= nb0) for (IrInstr *i = b->instrs; i; i = i->next) if (!i->measure) ir_waive(i);
+                if (b->id >= nb0) for (IrInstr *i = b->instrs; i; i = i->next)
+                    if (!i->measure && ir_waivable(def, nvar, i)) ir_waive(i);
             ir_waive_line = wl0;
-            // ...and every TERMINATOR the body set: a `return` inside the block narrows its value
-            // into the return type there, and that narrowing is waived like the others. A
-            // terminator still unset belongs to code after the block.
-            if (b0 && !b0_set && ir_is_set_term(b0)) b0->term.unchecked = true;
-            for (IrBlock *b = c->f->blocks; b; b = b->next)
-                if (b->id >= nb0 && ir_is_set_term(b)) b->term.unchecked = true;
+            free(def);
             c->unsafe=o; break;
         }
         // ── comptime `if`: the FRONT END already chose, and lowering must honour the choice ──
@@ -6548,101 +6577,6 @@ static bool ir_sa_has_layout(const IrSAExpr *x) {
     if (x->kind == IR_SA_SIZEOF || x->kind == IR_SA_ALIGNOF) return true;
     return ir_sa_has_layout(x->l) || ir_sa_has_layout(x->r);
 }
-// I.69 A2: A VALUE THAT NARROWS WHERE IT LANDS INSIDE `unsafe` WRAPS THERE, AND THE IR SAYS SO.
-// A landing (a store, a field, a payload, an argument, a return) converts implicitly, and inside
-// `unsafe` a value its slot cannot hold wrapped: every reader worked that out for itself from
-// `unchecked` (interp.h ii_land, gen.h jg_land, vra_check_narrow, emit_c's ir_emit_landed). Now a
-// modular CAST to the slot's type stands before such a landing, which then lands exactly. A
-// refined slot gets none: its narrowing is never waived (I.60), so the landing stays a check.
-// Run once the module is lowered, so that a call finds its callee's parameters wherever the
-// callee is defined (interp.h's and gen.h's lookup, by name).
-static bool ir_lands_wrapping(const IrValue *v, const IrType *slot) {
-    const IrType *t = v ? v->type : NULL;
-    return t && slot && t->kind == IRT_INT && slot->kind == IRT_INT && t->bits >= 1 && slot->bits >= 1 &&
-           !slot->has_refine && !slot->has_ne && !ir_int_holds(slot, t);
-}
-// The modular cast of v to slot, for the landing at (line, col).
-static IrInstr *ir_land_cast_new(IrFunc *f, IrValue *v, IrType *slot, isize line, isize col) {
-    IrInstr *cv = ir_instr(f, IR_CAST, slot, 1);
-    cv->operands[0] = v;
-    cv->aux.cast_kind = v->type->bits > slot->bits ? IR_CAST_TRUNC
-                      : v->type->bits < slot->bits ? (v->type->is_signed ? IR_CAST_SEXT : IR_CAST_ZEXT)
-                      : IR_CAST_BITCAST;
-    cv->wrap = IR_WRAP_MODULAR;
-    cv->line = line; cv->col = col;
-    return cv;
-}
-// ...linked in at *link, before the instruction it points at; *link then points past it.
-static IrValue *ir_land_cast(IrFunc *f, IrInstr ***link, IrValue *v, IrType *slot, isize line, isize col) {
-    IrInstr *cv = ir_land_cast_new(f, v, slot, line, col);
-    cv->next = **link; **link = cv; *link = &cv->next;
-    return cv->result;
-}
-static IrFunc *ir_land_callee(IrFunc *mod, const IrName *n) {
-    for (IrFunc *g = mod; n && g; g = g->next)
-        if (g->name && g->name->length == n->length && !memcmp(g->name->name, n->name, (size_t)n->length)) return g;
-    return NULL;
-}
-static void ir_land_waived_func(IrFunc *mod, IrFunc *f) {
-    if (!f || f->is_extern) return;
-    for (IrBlock *b = f->blocks; b; b = b->next) {
-        IrInstr **link = &b->instrs;
-        for (IrInstr *i = b->instrs; i; link = &i->next, i = i->next) {
-            if (!i->unchecked) continue;
-            IrInstr **at = link;
-            switch (i->op) {
-                case IR_STORE: {
-                    IrType *pt = i->n_operands >= 2 ? i->operands[0]->type : NULL;
-                    if (pt && pt->kind == IRT_PTR && ir_lands_wrapping(i->operands[1], pt->elem))
-                        i->operands[1] = ir_land_cast(f, &at, i->operands[1], pt->elem, i->line, i->col);
-                    break;
-                }
-                case IR_STRUCT_NEW: {
-                    IrType *rt = i->result ? i->result->type : NULL;
-                    for (int k = 0; rt && rt->kind == IRT_STRUCT && k < i->n_operands && k < rt->n_fields; k++)
-                        if (ir_lands_wrapping(i->operands[k], rt->fields[k]))
-                            i->operands[k] = ir_land_cast(f, &at, i->operands[k], rt->fields[k], i->line, i->col);
-                    break;
-                }
-                case IR_SUM_NEW: {
-                    IrType *rt = i->result ? i->result->type : NULL;
-                    int vk = i->aux.sum.variant;
-                    IrType *pl = rt && rt->kind == IRT_SUM && vk >= 0 && vk < rt->n_fields ? rt->fields[vk] : NULL;
-                    for (int k = 0; pl && k < i->n_operands; k++) {
-                        IrType *ft = pl->kind == IRT_STRUCT ? (k < pl->n_fields ? pl->fields[k] : NULL) : (k == 0 ? pl : NULL);
-                        if (ir_lands_wrapping(i->operands[k], ft))
-                            i->operands[k] = ir_land_cast(f, &at, i->operands[k], ft, i->line, i->col);
-                    }
-                    break;
-                }
-                case IR_CALL: {
-                    if (i->aux.callee) {
-                        IrFunc *h = ir_land_callee(mod, i->aux.callee);
-                        int k = 0;
-                        for (IrParam *pp = h ? h->params : NULL; pp && k < i->n_operands; pp = pp->next, k++)
-                            if (pp->value && ir_lands_wrapping(i->operands[k], pp->value->type))
-                                i->operands[k] = ir_land_cast(f, &at, i->operands[k], pp->value->type, i->line, i->col);
-                    } else if (i->n_operands >= 1 && i->operands[0]->type) {
-                        IrType *ft = i->operands[0]->type;
-                        if (ft->kind == IRT_PTR && ft->elem) ft = ft->elem;
-                        for (int k = 1; ft->kind == IRT_FUNC && k < i->n_operands && k - 1 < ft->n_fields; k++)
-                            if (ir_lands_wrapping(i->operands[k], ft->fields[k - 1]))
-                                i->operands[k] = ir_land_cast(f, &at, i->operands[k], ft->fields[k - 1], i->line, i->col);
-                    }
-                    break;
-                }
-                default: break;
-            }
-        }
-        if (b->term.kind == IR_TERM_RET && b->term.unchecked && b->term.cond && ir_lands_wrapping(b->term.cond, f->ret_type)) {
-            IrInstr *cv = ir_land_cast_new(f, b->term.cond, f->ret_type, b->term.line, b->term.col);
-            ir_emit(b, cv);
-            b->term.cond = cv->result;
-        }
-    }
-}
-static void ir_land_waived(IrFunc *mod) { for (IrFunc *f = mod; f; f = f->next) ir_land_waived_func(mod, f); }
-
 static IrFunc *ir_lower_module(DeclList *program, Arena *a) {
     IrFunc *head=NULL, *tail=NULL;
     // DECIDE-O: the module-scope asserts, in source order, for the emitter. Reset first: the
@@ -6739,7 +6673,6 @@ static IrFunc *ir_lower_module(DeclList *program, Arena *a) {
         ir_vol_fn[i]->next = NULL;
         if (!head) head = tail = ir_vol_fn[i]; else { tail->next = ir_vol_fn[i]; tail = ir_vol_fn[i]; }
     }
-    ir_land_waived(head);
     return head;
 }
 

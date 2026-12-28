@@ -834,12 +834,18 @@ value and keeps its own type. Integer lanes \emph{wrap}: a lane's result is take
 $2^w$ for a $w$-bit lane, including unary \lain{-}, so vector arithmetic carries no overflow
 obligation. Two obligations remain, as on scalars:
 \begin{itemize}
-  \item a division or remainder's divisor shall be provably non-zero (\diagcode{E015}); a
-        scalar divisor is judged like a scalar's, while a vector divisor cannot be proven,
-        because the analysis holds no per-lane facts;
-  \item a shift's amount shall be a scalar provably in $[0, w-1]$ (\diagcode{E086}); an amount
-        given per lane is refused for the same reason.
+  \item a division or remainder's divisor shall be provably non-zero (\diagcode{E015}).  A
+        scalar divisor is judged like a scalar's.  A vector divisor built where it is used, by a
+        literal or by \lain{@splat}, is judged lane by lane: each lane shall be provably
+        non-zero and within the lane type, and a test that guards the division proves a lane, as
+        in \lain{if k != 0 \{ return a / [k, k, k, k] \}}.  A lane of $-1$ needs nothing more,
+        since lanes wrap;
+  \item a shift's amount shall be provably in $[0, w-1]$ (\diagcode{E086}): a scalar, or a
+        vector built where it is used, lane by lane.
 \end{itemize}
+Any other vector divisor or shift amount, such as a parameter or a named variable, cannot be
+proven in this version, because the analysis holds no per-lane facts about a stored vector; it
+is refused, inside an \lain{unsafe} block as outside it.
 
 \begin{laincode}
 func add(v u8x16, x i32) u8x16 {

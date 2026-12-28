@@ -1,0 +1,15 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 9, Col 9: arithmetic is not provably free of overflow
+// LAINFLAGS: --engine=ir-full
+// spec: §18 — `unsafe` waives no NUMERIC obligation (uw1): the narrowing of the wide `a + b` at
+// the STORE into the u8 cell, where Path-F puts the overflow obligation, is owed inside the
+// block as outside it. Until uw1 the block waived it, and `inside(200, 100)` returned 44.
+func inside(a u8, b u8) u8 {
+    unsafe {
+        var c u8 = a + b
+        return c
+    }
+}
+func main() i32 {
+    return inside(200, 100) as i32
+}

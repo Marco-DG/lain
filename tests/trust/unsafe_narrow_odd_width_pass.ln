@@ -1,13 +1,13 @@
-// I.185: inside `unsafe` a waived narrowing WRAPS, and it wraps at the TYPE's width. A u12 lives
-// in a uint16_t, and the C conversion (or store, return, argument, field) wrapped at 16 bits:
-// `x as u12` with x = 70000 held 4464, and safe code relying on u12's range read a[4464] of a
-// 4096-element array (found by Documentation's review of the judge's translation table). 70000 is
-// 368 modulo 2^12, and 3000 as an i12 is -1096 (sign-extended from bit 11). Every landing is
+// I.185: a wrap (`as%`, `-%`; a waived `as`, store, return, argument or field inside `unsafe` until
+// uw1) wraps at the TYPE's width. A u12 lives in a uint16_t, and the C conversion wrapped at 16
+// bits: `x as u12` with x = 70000 held 4464, and safe code relying on u12's range read a[4464] of
+// a 4096-element array (found by Documentation's review of the judge's translation table). 70000
+// is 368 modulo 2^12, and 3000 as an i12 is -1096 (sign-extended from bit 11). Every landing is
 // exercised: a cast, a store, a return, an argument, struct fields, and an odd-width subtraction.
 type S { a u12, b i12 }
 func as12(x u32) u12 {
     var r u12 = 0
-    unsafe { r = x as u12 }
+    unsafe { r = x as% u12 }
     return r
 }
 func pick(a u8[4096], x u32) u8 {
@@ -16,31 +16,31 @@ func pick(a u8[4096], x u32) u8 {
 }
 func store12(x u32) u12 {
     var r u12 = 0
-    unsafe { r = x }
+    unsafe { r = x as% u12 }
     return r
 }
 func ret12(x u32) u12 {
-    unsafe { return x }
+    unsafe { return x as% u12 }
 }
 func take(r u12) u32 { return r as u32 }
 func arg12(x u32) u32 {
     var t u32 = 0
-    unsafe { t = take(x) }
+    unsafe { t = take(x as% u12) }
     return t
 }
 func field(x u32, y i32) S {
     var s = S(0, 0)
-    unsafe { s = S(x, y) }
+    unsafe { s = S(x as% u12, y as% i12) }
     return s
 }
 func signed12(y i32) i12 {
     var r i12 = 0
-    unsafe { r = y as i12 }
+    unsafe { r = y as% i12 }
     return r
 }
 func sub12(a u12, b u12) u12 {
     var r u12 = 0
-    unsafe { r = a - b }
+    unsafe { r = a -% b }
     return r
 }
 func main() i32 {

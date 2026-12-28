@@ -1,0 +1,16 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 9, Col 9: arithmetic is not provably free of overflow
+// spec: §18 — an overflow inside `unsafe` is owed as outside it (uw1): `+%` wraps, `+|` saturates
+// and `+?` takes its `else`, each without `unsafe`. Until uw1 the block made `a + b` wrap, so
+// `add(200, 100)` returned 44.
+func add(a u8, b u8) u8 {
+    var r u8 = 0
+    unsafe {
+        r = a + b
+    }
+    return r
+}
+
+func main() i32 {
+    return add(200, 100) as i32
+}

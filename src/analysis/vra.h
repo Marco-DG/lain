@@ -330,7 +330,8 @@ static bool vra_zexact(const Vra *V, const IrInstr *d) {
 // taken, and `a[x]` after it, in SAFE code, was dead to the analysis and accepted (ASan: a
 // stack-buffer-overflow). An arithmetic operation whose obligation is waived is read exactly as its
 // modular spelling is; inside `unsafe` an integer cast IS modular (I.69), and a checked one's flag
-// waives nothing.
+// waives nothing. Since uw1 `unsafe` waives no arithmetic and no cast between integers (lower.h
+// ir_waivable): a flagged one comes from a hand-built IR, and is still read so.
 static bool vra_wraps(const IrInstr *ins) {
     if (!ins) return false;
     if (ins->wrap == IR_WRAP_MODULAR) return true;
@@ -1090,10 +1091,9 @@ static IrType *vra_store_slot(Vra *V, IrInstr *st) {
 }
 
 // A value LANDS in its slot (a store into a cell, a field, a constructor's field) as itself: the
-// narrowing is owed where it lands (vra_check_narrow), inside `unsafe` too, where a narrowing
-// that wraps is a modular CAST before the landing (lower.h ir_land_waived, I.69). Path-F computes
-// the arithmetic wide, so the obligation sits here: `unsafe { x = p + q }` with 200 + 60 into a
-// u8 is cast first, and the cell holds 4, as the machine does.
+// narrowing is owed where it lands (vra_check_narrow), inside `unsafe` too, which waives no
+// narrowing (uw1). Path-F computes the arithmetic wide, so the obligation sits here: `x = p + q`
+// with 200 + 60 into a u8 is refused, in `unsafe` as outside it.
 static void vra_assign_landing(Vra *V, Octagon *o, int dst, IrValue *val) {
     if (!val) { oct_forget(o, dst); return; }
     vra_assign_copy(V, o, dst, val->id);
@@ -3331,11 +3331,9 @@ static bool vra_factor_shape(Vra *V, Octagon *W, int sbase, int idx) {
 }
 
 static void vra_check_elem(Vra *V, Octagon *W, IrInstr *ins) {
-    // ★ `unsafe` waives the BOUNDS obligation too, not only the numeric ones. The flag was
-    // read by vra_check_narrow, vra_check_overflow and vra_check_divzero and by neither of
-    // the two bounds checks, so `unsafe { a[i] }` — which the language documents as turning
-    // these checks off, and which the old engine accepts — was [E085] under --engine=ir-full.
-    // That made every SIMD program in the corpus unbuildable on the new engine.
+    // An index `unsafe` waived owes nothing here: since uw1 only an index into a raw pointer
+    // (`@load(V, p, i)` on a `*u8`), which has no length to check against (lower.h ir_waivable).
+    // `unsafe { a[i] }` on an array or a slice is owed as outside the block.
     if (ins->unchecked) return;
     if (ins->n_operands<2) return;
     if (ins->result && V->subslice_gep[ins->result->id]) return;  // a subslice start — the make_slice checks it
@@ -3661,11 +3659,9 @@ static bool vra_type_may_lose(const IrType *from, const IrType *to) {
 
 static void vra_check_narrow(Vra *V, Octagon *W, IrValue *val, IrType *target,
                              IrInstr *at, int64_t line, int64_t col) {
-    // A landing is never waived: inside `unsafe` a narrowing that wraps is a modular CAST before it
-    // (lower.h ir_land_waived, I.69), so the value lands in its own type and owes nothing here, and
-    // a refined target's narrowing is never waived (`v i32 >= 0 and <= 3` is a predicate every
-    // reader assumes; `unsafe { d.v = p }` with p = 100 compiled before I.60, and the safe `t[d.v]`
-    // after it read t[100]).
+    // A landing is never waived, inside `unsafe` either (uw1), and a refined target's narrowing
+    // never was (`v i32 >= 0 and <= 3` is a predicate every reader assumes; `unsafe { d.v = p }`
+    // with p = 100 compiled before I.60, and the safe `t[d.v]` after it read t[100]).
     if (!val || !val->type || !target) return;
     if (val->type->kind != IRT_INT || target->kind != IRT_INT) return;
     if (!vra_type_may_lose(val->type, target)) return;      // the target holds every value
@@ -3755,7 +3751,7 @@ static bool vra_u64_sum_fits(Vra *V, Octagon *W, IrValue *x, IrValue *k) {
 // range against the operand type's interval (design §2.6).
 static void vra_check_overflow(Vra *V, Octagon *W, IrInstr *ins) {
     if (ins->wrap != IR_WRAP_CHECK) return;                 // .wrap/.sat skip the obligation
-    if (ins->unchecked) return;                             // ...and so does `unsafe`
+    if (ins->unchecked) return;                             // ...and so does a waived flag (not `unsafe`: uw1)
     if (ins->n_operands<2) return;
     IrValue *a=ins->operands[0], *b=ins->operands[1];
     int64_t tlo,thi;
@@ -3907,15 +3903,47 @@ static void vra_check_overflow(Vra *V, Octagon *W, IrInstr *ins) {
 // the IR's verdict was never asked. Two obligations, the ones the legacy check stated:
 //   · the AMOUNT is in [0, width-1] (any shift);
 //   · a SIGNED left shift fits: `x << n` is `x * 2^n`, and a bit reaching the sign is UB.
-// An unsigned left shift discards bits by definition and is not checked. `unsafe` waives both.
+// An unsigned left shift discards bits by definition and is not checked. `unsafe` waives neither (uw1).
+static bool vra_guarded_nonzero(Vra *V, IrBlock *b, int vid);   // fwd
+// A divisor or a shift amount given PER LANE (operand 1 of `ins`), decided as the judge owes it
+// (gen.h jg_lanes_owe): a vector built where it is used from scalars (a literal, `@splat`: an
+// IR_STRUCT_NEW) holds exactly those scalars, judged against the lanes `ins` computes, the
+// result's (w bits). `what` asks: 0, each scalar non-zero (its range, a `!= 0` type, a guard at
+// `at`); 1, each scalar within the result lane type, so the lane holds it unchanged; 2, each in
+// [0, w-1]. Any other vector has no per-lane facts: false. `*differs`, if given, is set when a
+// scalar's type is not the result lane type (a fit is owed then).
+static bool vra_lanes_ok(Vra *V, Octagon *W, IrBlock *at, IrInstr *ins, int what, bool *differs) {
+    IrValue *v = ins->n_operands >= 2 ? ins->operands[1] : NULL;
+    IrInstr *d = v && v->id >= 0 && v->id < V->nvar ? V->def[v->id] : NULL;
+    const IrType *rv = ins->result ? ins->result->type : NULL;
+    const IrType *lt = rv && rv->kind == IRT_VECTOR ? rv->elem : NULL;
+    if (differs) *differs = false;
+    if (!d || d->op != IR_STRUCT_NEW || !lt || lt->kind != IRT_INT || !v->type || v->type->kind != IRT_VECTOR ||
+        v->type->array_len != rv->array_len || d->n_operands != rv->array_len) return false;
+    int64_t tlo, thi;
+    if (!irtype_int_range(lt, &tlo, &thi)) return false;
+    bool ok = true;
+    for (int l = 0; l < d->n_operands; l++) {
+        IrValue *s = d->operands[l];
+        if (!s || !s->type || s->type->kind != IRT_INT) return false;
+        bool other = s->type->bits != lt->bits || s->type->is_signed != lt->is_signed;
+        if (other && differs) *differs = true;
+        int64_t lo, hi; vra_range(V, W, s, &lo, &hi);
+        if (what == 2) ok = ok && lo >= 0 && hi <= lt->bits - 1;
+        else if (what == 1) ok = ok && (!other || (lo >= tlo && hi <= thi));
+        else ok = ok && (lo > 0 || hi < 0 || (s->type->has_ne && s->type->refine_ne == 0) ||
+                         (at && vra_guarded_nonzero(V, at, s->id)));
+    }
+    return ok;
+}
 static void vra_check_shift(Vra *V, Octagon *W, IrInstr *ins) {
     if (ins->unchecked || ins->n_operands < 2) return;
     IrValue *a = ins->operands[0], *b = ins->operands[1];
     // ★ A VECTOR SHIFT HAD NO OBLIGATION: `v << k` with k unproven, and `v << 40` on u32 lanes,
     // compiled — undefined in C lane by lane (UBSan does not instrument vector shifts, so nothing
-    // said so). A SCALAR amount is judged like a scalar shift's; an amount per LANE cannot be,
-    // since the domain has no lane ranges, so it is refused. The lanes themselves wrap
-    // (emitted through the unsigned type), so there is no value question.
+    // said so). A SCALAR amount is judged like a scalar shift's; an amount per LANE only where it is
+    // built here from scalars (vra_lanes_ok), since the domain has no lane ranges. The lanes
+    // themselves wrap (emitted through the unsigned type), so there is no value question.
     if (a && a->type && a->type->kind == IRT_VECTOR && a->type->elem && a->type->elem->kind == IRT_INT) {
         int lb = a->type->elem->bits;
         VraCheck c; memset(&c,0,sizeof c); c.kind = VRA_OVERFLOW; c.at = ins;
@@ -3923,7 +3951,7 @@ static void vra_check_shift(Vra *V, Octagon *W, IrInstr *ins) {
         if (b && b->type && b->type->kind == IRT_INT) {
             int64_t blo, bhi; vra_range(V, W, b, &blo, &bhi);
             c.ok = (blo >= 0) && (bhi <= lb - 1);
-        } else c.ok = false;
+        } else c.ok = vra_lanes_ok(V, W, NULL, ins, 2, NULL);
         vra_add_check(V, c);
         return;
     }
@@ -4084,7 +4112,7 @@ static bool vra_guarded_nonzero(Vra *V, IrBlock *b, int vid) {
 }
 static int vra_sdiv_may_trap_count = 0;   // measurement: divisions the STRICT rule would refuse
 static void vra_check_divzero(Vra *V, Octagon *W, IrInstr *ins, IrBlock *at) {
-    if (ins->n_operands<2 || ins->unchecked) return;         // `unsafe` waives it, as for bounds
+    if (ins->n_operands<2 || ins->unchecked) return;         // a waived flag (not `unsafe`: uw1)
     // ★ A FLOAT DIVISION OWES NOTHING (I.155). IEEE 754 defines x / 0.0 (±inf, or NaN for 0/0),
     // and spec 08 makes only an INTEGER division by a possibly-zero divisor ill-formed. The
     // check ran on every division, so `a / b` over two f64 was E015 unless b was a literal or
@@ -4127,6 +4155,21 @@ static void vra_check_divzero(Vra *V, Octagon *W, IrInstr *ins, IrBlock *at) {
         }
     }
     VraCheck c; memset(&c,0,sizeof c); c.kind=VRA_DIVZERO; c.at=ins; c.line=ins->line; c.col=ins->col;
+    if (ins->operands[1] && ins->operands[1]->type && ins->operands[1]->type->kind == IRT_VECTOR) {
+        // a divisor per lane, lane by lane: where a scalar's type is not the result lane type, it
+        // lands in that lane first, a narrowing of its own (E086, as the judge's narrow.lo/hi)
+        bool differs = false;
+        bool fits = vra_lanes_ok(V, W, at, ins, 1, &differs);
+        const IrType *lt = ins->result && ins->result->type ? ins->result->type->elem : NULL;
+        if (differs && lt) {
+            VraCheck n; memset(&n,0,sizeof n); n.kind = VRA_OVERFLOW; n.at = ins; n.line = ins->line; n.col = ins->col;
+            n.narrow = 2; n.nar_bits = lt->bits; n.nar_signed = lt->is_signed; n.ok = fits;
+            vra_add_check(V, n);
+        }
+        c.ok = vra_lanes_ok(V, W, at, ins, 0, NULL);
+        vra_add_check(V, c);
+        return;
+    }
     c.ok = (lo>0) || (hi<0);                                // 0 ∉ [lo,hi]
     // The divisor as the program wrote it: a signed `%` is computed on a WIDENED copy
     // (DECIDE-M), and a widening cast keeps zero and non-zero exactly, so the facts about the
@@ -4150,7 +4193,7 @@ static void vra_check_divzero(Vra *V, Octagon *W, IrInstr *ins, IrBlock *at) {
 // owes exactly what a divisor owes, from the same three sources (found by the per-operation
 // soundness harness, src/tools/soundness_driver.c).
 static void vra_check_bitcount(Vra *V, Octagon *W, IrInstr *ins, IrBlock *at) {
-    if (ins->n_operands < 1 || ins->unchecked) return;      // `unsafe` waives it, as for a divisor
+    if (ins->n_operands < 1 || ins->unchecked) return;      // a waived flag (not `unsafe`: uw1)
     int64_t lo, hi; vra_range(V, W, ins->operands[0], &lo, &hi);
     VraCheck c; memset(&c,0,sizeof c); c.kind=VRA_DIVZERO; c.at=ins; c.line=ins->line; c.col=ins->col;
     c.bitcount = true;
@@ -4166,7 +4209,7 @@ static void vra_check_bitcount(Vra *V, Octagon *W, IrInstr *ins, IrBlock *at) {
 // bounds iff 0 ≤ lo AND hi ≤ len(src). (The start elem_ptr is NOT an element access,
 // so it is skipped in vra_check_elem; the real obligation is checked here.)
 static void vra_check_subslice(Vra *V, Octagon *W, IrInstr *ms) {
-    if (ms->unchecked) return;                              // inside `unsafe`, as for vra_check_elem
+    if (ms->unchecked) return;                              // a slice over a raw pointer (uw1)
     if (ms->n_operands<2) return;
     IrInstr *ndd = V->def[ms->operands[0]->id];
     if (!ndd || ndd->op!=IR_ELEM_PTR || ndd->n_operands<2) return;    // array→slice decay, not a subslice
@@ -6588,8 +6631,8 @@ static Vra *vra_analyze(IrFunc *f) {
                     }
                     // Any CHECK-mode cast that may lose a value owes the proof — the kind says
                     // only how the bits move, and a same-width signedness change moves none, flagged
-                    // unchecked or not: inside `unsafe` an integer cast is modular (I.69), and the
-                    // `as?` lowering's is checked, its two range tests the proof.
+                    // unchecked or not: `unsafe` waives no integer cast (uw1), and the `as?`
+                    // lowering's is checked, its two range tests the proof.
                     if (ins->n_operands >= 1 && ins->wrap == IR_WRAP_CHECK
                         && ins->result && ins->result->type) {
                         oct_close(&W);
@@ -6861,12 +6904,10 @@ static Vra *vra_analyze(IrFunc *f) {
             for (IrInstr *ins=b->instrs; ins; ins=ins->next) vra_transfer_instr(V,&W,ins);
             oct_close(&W);
             int64_t lo,hi; vra_range(V,&W,b->term.cond,&lo,&hi);
-            // The returned value LANDS in the return type as itself. Inside `unsafe` a narrowing
-            // that wraps is a modular CAST before the return (lower.h ir_land_waived, I.69), so
-            // `unsafe { return p + q }` on u8 returns 4 for 200 + 60, the cast's range, and a
-            // waived operation's range is its wrap already (vra_wraps). A CHECKED narrowing that
-            // may not fit is refused, and its callers go on reading the value as if the check
-            // passed (vra_range meets it with the result's type): no second, cascading E086.
+            // The returned value LANDS in the return type as itself, inside `unsafe` too, which
+            // waives no narrowing (uw1). A narrowing that may not fit is refused, and its callers
+            // go on reading the value as if the check passed (vra_range meets it with the
+            // result's type): no second, cascading E086.
             if (lo<rlo) rlo=lo;
             if (hi>rhi) rhi=hi;
             any=true;

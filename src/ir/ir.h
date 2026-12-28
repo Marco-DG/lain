@@ -438,7 +438,7 @@ typedef struct IrInstr {
         struct { bool writes; const char *why; } opaque;
     } aux;
     IrPhiArg  *phi_args;    // IR_PHI
-    bool       unchecked;   // ELEM_PTR / arithmetic inside an `unsafe` block
+    bool       unchecked;   // its check is skipped: an operation `unsafe` waived (lower.h ir_waivable), or one stated elsewhere
     // Part of a loop's WRITTEN `decreasing` measure (lower.h): a claim for the proof, never code
     // that runs, so an enclosing `unsafe` block's waive pass leaves it checked and exact.
     bool       measure;
@@ -494,9 +494,9 @@ typedef struct IrTerm {
     struct IrBlock *b;      // BR_COND else
     IrSwitchCase   *cases;  // SWITCH
     isize           line, col;  // RET: the return's position (an obligation on it is reported there)
-    // Set inside `unsafe` (lower.h, STMT_UNSAFE), as IrInstr.unchecked is. Lowering alone reads
-    // it: a RET's value that narrows into the return type is cast there, modular (I.69, A2); the
-    // narrowing at the return itself is owed, as everywhere.
+    // Set by no lowering since uw1: `unsafe` waives no return's narrowing, and the modular cast
+    // lowering put before such a return (I.69, A2) is gone. A hand-built IR may set it; the
+    // narrowing at the return is owed all the same (src/tools/test_vra.c, test_judge_gen.c).
     bool            unchecked;
     // BR_COND: +1 when the edge to `a` is the expected one, -1 when the edge to `b` is, 0 with no
     // hint (`@likely`/`@unlikely`, lower.h ir_hint_br). A layout hint for the back end: no analysis

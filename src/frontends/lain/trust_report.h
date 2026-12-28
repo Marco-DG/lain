@@ -6,8 +6,10 @@
 //     taken as given (spec 17.2), and a row narrower than all effects is a belief, such as that the
 //     function ends;
 //   - an `assume`, a fact taken without proof, allowed only inside `unsafe` (spec 9);
-//   - an `unsafe` block's waived proofs: its arithmetic is defined modulo 2^N, its indexing and
-//     conversions are not proved, and every pointer it dereferences is believed valid (spec 18).
+//   - an `unsafe` block's operations through a raw pointer: every pointer it reads, writes or
+//     indexes through is believed valid, and a variant it reads directly is believed to be the
+//     one the value holds (spec 18). Nothing else is waived in it (uw1): its arithmetic, indexes
+//     into arrays and slices, conversions and divisions are proved as anywhere.
 // Everything else is an obligation the compiler proved, which the report counts. No mathematical
 // fact is believed anywhere: the contracts plan's acceptance for phase 5 is that this report lists
 // none, and it has no section for one.
@@ -54,23 +56,20 @@ static void tr_source_line(const char *path, isize line, char *buf, size_t cap) 
     fclose(fp);
 }
 
-// The proof a waived operation would have owed, or NULL when it owed none.
-static const char *tr_waived_kind(const IrInstr *i) {
-    const IrType *rt = i->result ? i->result->type : NULL;
+// What a waived operation is (lower.h ir_waivable, uw1): the index of tr_kinds, or -1.
+static const char *tr_kinds[][2] = {
+    { "dereference", "dereferences" },                       // a read or a write through a raw pointer
+    { "index into a raw pointer", "indexes into a raw pointer" },
+    { "pointer cast", "pointer casts" },
+    { "direct variant read", "direct variant reads" },
+};
+static int tr_waived_kind(const IrInstr *i) {
     switch (i->op) {
-        case IR_ADD: case IR_SUB: case IR_MUL: case IR_NEG: case IR_SHL:
-            return rt && rt->kind == IRT_INT ? "arithmetic" : NULL;
-        case IR_SDIV: case IR_UDIV: case IR_SREM: case IR_UREM:
-            return rt && rt->kind == IRT_INT ? "division" : NULL;
-        case IR_ELEM_PTR: case IR_SUBSLICE:
-            return "indexing";
-        case IR_CAST: {
-            const IrType *st = i->n_operands == 1 && i->operands[0] ? i->operands[0]->type : NULL;
-            if (!rt || !st || rt->kind != IRT_INT || st->kind != IRT_INT) return NULL;
-            bool fits = st->is_signed == rt->is_signed ? st->bits <= rt->bits : (!st->is_signed && st->bits < rt->bits);
-            return fits ? NULL : "conversion";
-        }
-        default: return NULL;
+        case IR_LOAD: case IR_STORE: case IR_CALL: return 0;      // a call: a volatile access
+        case IR_ELEM_PTR: case IR_MAKE_SLICE:      return 1;
+        case IR_CAST:                              return 2;
+        case IR_SUM_PAYLOAD:                       return 3;
+        default:                                   return -1;
     }
 }
 
@@ -121,9 +120,8 @@ static void ir_trust_report(IrFunc *mod, const char *file, long long proved, FIL
     }
     if (!nbel) fprintf(o, "  believed  nothing\n");
 
-    // waived: every `unsafe` block (its line), and how many of its operations owed a proof, by kind
+    // waived: every `unsafe` block that waived an operation (its line), and how many, by kind
     int nw = 0;
-    static const char *kinds[] = { "arithmetic", "division", "indexing", "conversion" };
     for (IrFunc *f = mod; f; f = f->next) {
         if (f->is_extern) continue;
         int32_t done[256]; int ndone = 0;
@@ -137,21 +135,24 @@ static void ir_trust_report(IrFunc *mod, const char *file, long long proved, FIL
                 int count[4] = { 0, 0, 0, 0 };
                 for (IrBlock *b2 = f->blocks; b2; b2 = b2->next)
                     for (IrInstr *j = b2->instrs; j; j = j->next) {
-                        const char *kj = j->waived == i->waived ? tr_waived_kind(j) : NULL;
-                        for (int k = 0; kj && k < 4; k++) if (!strcmp(kj, kinds[k])) count[k]++;
+                        int kj = j->waived == i->waived ? tr_waived_kind(j) : -1;
+                        if (kj >= 0) count[kj]++;
                     }
                 fprintf(o, "  %s unsafe at %s%sLn %ld in %.*s:", nw++ ? "         " : "waived   ",
                         f->src_file ? f->src_file : "", f->src_file ? " " : "", (long)i->waived,
                         (int)(f->src_name ? f->src_name : f->name)->length, (f->src_name ? f->src_name : f->name)->name);
                 int k2 = 0;
                 for (int k = 0; k < 4; k++)
-                    if (count[k]) fprintf(o, "%s %d %s", k2++ ? "," : "", count[k], kinds[k]);
-                fprintf(o, "%s%s; any pointer it dereferences is believed valid\n",
-                        k2 ? "" : " no checked operation", count[0] ? " (arithmetic defined modulo 2^N)" : "");
+                    if (count[k]) fprintf(o, "%s %d %s", k2++ ? "," : "", count[k], tr_kinds[k][count[k] > 1]);
+                bool ptr = count[0] || count[1] || count[2];
+                fprintf(o, ";%s%s%s\n", ptr ? " each pointer is believed valid" : "", ptr && count[3] ? "," : "",
+                        count[3] ? " each variant read is believed to be the one the value holds" : "");
             }
     }
     if (!nw) fprintf(o, "  waived    nothing\n");
-    fprintf(o, "  trusted code: the front end, the lowering, the obligation generator, the checker, and the C compiler\n");
+    fprintf(o, "  trusted code: the front end, the lowering, the analyses (linearity, borrow, definite initialisation, "
+               "effects, footprint, and VRA for the disjointness of two borrows), the obligation generator, the checker, "
+               "the layout and the C emitter, and the C compiler\n");
 }
 
 #endif /* LAIN_TRUST_REPORT_H */

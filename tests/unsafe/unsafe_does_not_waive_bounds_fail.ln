@@ -1,0 +1,15 @@
+// EXPECT: [E085]
+// EXPECT-TEXT: Error Ln 8, Col 16: index is not provably within bounds
+// spec: §18 — `unsafe` waives only what has no safe spelling (uw1). An index into an array has
+// one, an in-guard (`if i in 0..a.len`), so inside `unsafe` it is proved as outside it. Until uw1
+// the block waived it and `pick(a, 9)` read past the four elements.
+func pick(a i32[4], i usize) i32 {
+    unsafe {
+        return a[i]
+    }
+}
+
+func main() i32 {
+    var a i32[4] = [1, 2, 3, 4]
+    return pick(a, 2)
+}

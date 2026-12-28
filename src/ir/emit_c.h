@@ -247,8 +247,7 @@ static bool ir_c_odd_int(const IrType *t) {
     return t && t->kind == IRT_INT && t->bits > 0 && t->bits != 8 && t->bits != 16 && t->bits != 32 && t->bits != 64;
 }
 // A value landing in a slot of type `dst` (a field, a payload, a parameter): spelled as itself.
-// A narrowing there is proven to fit, or inside `unsafe` is a modular CAST before it (lower.h
-// ir_land_waived, I.69), whose spelling wraps an odd width (I.185).
+// A narrowing there is proven to fit, inside `unsafe` too (uw1).
 static void ir_emit_landed(const IrValue *v, const IrType *dst, FILE *o) {
     (void)dst;
     fprintf(o, "v%d", v->id);
