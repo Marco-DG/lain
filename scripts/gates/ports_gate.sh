@@ -65,7 +65,8 @@
 # env: PORTS_ROOT (the checkout holding local/; default .), PORTS_DIR, PORTS_EXPECT, PORTS_BASELINE
 # (defaults under PORTS_ROOT/local, below), LAIN_GATE_JOBS (default 4), PORTS_OUT (the run's
 # directory; default a new one under ${TMPDIR:-/tmp}, printed), PORTS_ONLY (a file of paths under
-# the ports directory: run those only, e.g. a probe's failing ports; the comparison then covers them).
+# the ports directory: run those only, e.g. a probe's failing ports; the comparison then covers them),
+# PORTS_CPU (default 600: the CPU seconds of one compile, and of one interpreter run).
 set -u
 export LC_ALL=C
 ROOT="${PORTS_ROOT:-.}"
@@ -195,7 +196,16 @@ SNAP="$OUTD/ports"; rm -rf "$SNAP"; cp -a "$PD" "$SNAP" || { echo "ports_gate: c
 find "$SNAP" -type l -name std | while read -r l; do ln -sfn "$PWD/std" "$l"; done
 nb=$(find "$SNAP" -xtype l | wc -l); [ "$nb" -eq 0 ] || echo "ports_gate: $nb broken links in the ports (find $SNAP -xtype l)"
 LAINX="$PWD/lain"
-export SNAP OUTD LAINX
+CPU="${PORTS_CPU:-600}"
+export SNAP OUTD LAINX CPU
+
+# CPU seconds, not wall seconds, with a wall backstop at five times them (see judge_gate.sh's lim): a
+# port of 27 CPU seconds took 112 s of wall time beside other jobs, and read as a timeout. The limit
+# is far above what any port needs, because load inflates CPU time too: pk22_keccak_locals ends
+# within 120 s alone and took 280 CPU seconds beside other jobs. Past the CPU limit the program dies
+# by SIGXCPU (rc 152) or SIGKILL (137), past the backstop by SIGKILL.
+lim() { local n="$1"; shift; timeout -s KILL $((n * 5)) prlimit --cpu="$n" --as=4000000000 "$@"; }
+export -f lim
 
 one() {   # one "N<TAB>FILE": write the record to $OUTD/r/N
   local n f key rel out rc code v ir msg sha
@@ -212,20 +222,20 @@ one() {   # one "N<TAB>FILE": write the record to $OUTD/r/N
     done
   fi
   local base="${f#"$dir"/}"
-  out=$(cd "$dir" && timeout -s KILL 120 prlimit --as=4000000000 "$LAINX" "$base" -o "$OUTD/c/$n.c" 2>&1); rc=$?
+  out=$(cd "$dir" && lim "$CPU" "$LAINX" "$base" -o "$OUTD/c/$n.c" 2>&1); rc=$?
   code=$(printf '%s\n' "$out" | grep -m1 -oE '\[E[0-9]+\]' | tr -d '[]')
   msg=$(printf '%s\n' "$out" | grep -m1 -E '\[E[0-9]+\]|internal error' | tr -s '\t ' '  ' | cut -c1-160)
   ir=-
   if printf '%s\n' "$out" | grep -q 'internal error'; then v=CRASH; code=internal
-  elif [ $rc -eq 137 ]; then v=TMO; code=-
+  elif [ $rc -eq 137 ] || [ $rc -eq 152 ]; then v=TMO; code=-
   elif [ $rc -ge 128 ]; then v=CRASH; code=sig$((rc - 128))
   elif [ $rc -ne 0 ]; then if [ -n "$code" ]; then v=REF; else v=CRASH; code=rc$rc; fi
   elif [ ! -s "$OUTD/c/$n.c" ]; then v=CRASH; code=no-c
   else
     v=ACC; code=-
-    ( cd "$dir" && timeout -s KILL 120 prlimit --as=4000000000 "$LAINX" "$base" --interpret ) > /dev/null 2> "$OUTD/c/$n.err"; ir=$?
+    ( cd "$dir" && lim "$CPU" "$LAINX" "$base" --interpret ) > /dev/null 2> "$OUTD/c/$n.err"; ir=$?
     if grep -q 'internal error' "$OUTD/c/$n.err"; then v=CRASH; code=internal-interp
-    elif [ $ir -eq 137 ]; then ir=TMO; fi
+    elif [ $ir -eq 137 ] || [ $ir -eq 152 ]; then ir=TMO; fi
   fi
   rm -f "$OUTD/c/$n.c" "$OUTD/c/$n.err"
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$key" "$v" "${code:--}" "$ir" "$msg" "$sha" > "$OUTD/r/$n"
