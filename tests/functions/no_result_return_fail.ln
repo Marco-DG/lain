@@ -1,0 +1,6 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: 'nothing' returns no value, so its call cannot be used as one
+func nothing() { }
+func main() i32 {
+    return nothing()
+}

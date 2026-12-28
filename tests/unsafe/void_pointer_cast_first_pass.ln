@@ -1,0 +1,11 @@
+// What the refusal says to write. Exits 7.
+func main() i32 {
+    var x i32 = 7
+    var r i32 = 0
+    unsafe {
+        p = &x as *void
+        q = p as *i32
+        r = *q
+    }
+    return r
+}

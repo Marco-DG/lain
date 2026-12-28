@@ -2734,7 +2734,7 @@ static void walk_stmt(Stmt *s) {
             }
             break;
         case STMT_IF: {
-            sema_infer_expr(s->as.if_stmt.cond);
+            sema_infer_condition(s->as.if_stmt.cond);
 
             // Save state
             RangeEntry *old_head = sema_ranges->head;
@@ -3007,7 +3007,7 @@ static void walk_stmt(Stmt *s) {
             break;
         }
         case STMT_WHILE: {
-            sema_infer_expr(s->as.while_stmt.cond);
+            sema_infer_condition(s->as.while_stmt.cond);
             sema_check_loop_invariants(s->as.while_stmt.invariants);
             if (s->as.while_stmt.measure_written) sema_check_written_measure(s->as.while_stmt.measure);
 
@@ -3443,7 +3443,7 @@ static void walk_stmt(Stmt *s) {
             }
             break;
         case STMT_EXPR:
-            sema_infer_expr(s->as.expr_stmt.expr);
+            sema_infer_stmt_expr(s->as.expr_stmt.expr);
             break;
         case STMT_RETURN:
             sema_infer_expr(s->as.return_stmt.value);
@@ -3513,7 +3513,7 @@ static void walk_stmt(Stmt *s) {
                     nv = s->as.match_stmt.value;
                 }
                 for (ExprList *p = c->patterns; p; p = p->next) {
-                    sema_infer_expr(p->expr);
+                    sema_infer_pattern(s->as.match_stmt.value, p->expr);
                 }
                 for (StmtList *b = c->body; b; b = b->next) {
                     sema_narrow_end_at(b->stmt, nv);     // a write ends it (nr1)

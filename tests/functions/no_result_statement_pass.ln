@@ -1,0 +1,12 @@
+// A call with no result stands as a statement, also through a function value and in a `defer`. Exits 3.
+func set(var x i32) { x = 3 }
+func nothing() { }
+func main() i32 {
+    var x = 0
+    defer nothing()
+    nothing()
+    f = nothing
+    f()
+    set(var x)
+    return x
+}

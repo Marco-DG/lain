@@ -1,0 +1,17 @@
+// A union and an `Option` are true when they hold a value, also when the value is 0. Exits 5.
+import std.option.{Option}
+type Small = i32 >= 0 and <= 9
+func g(n i32) Small | none {
+    if n >= 0 and n <= 9 { return n }
+    return none
+}
+func main() i32 {
+    var r = 0
+    a Small | none = g(0)
+    b Small | none = g(0 -% 1)
+    if a { r = r +% 1 }
+    if b { r = r +% 2 }
+    o Option(i32) = Option(i32).Some(0)
+    if o { r = r +% 4 }
+    return r
+}

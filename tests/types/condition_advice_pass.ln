@@ -1,0 +1,13 @@
+// What the refusals say to write compiles. Exits 7.
+func main() i32 {
+    x f64 = 1.5
+    n = 5
+    p = &n
+    a = [1, 2]
+    s = a[0..2]
+    var r = 0
+    if x != 0.0 { r = r +% 1 }
+    if p != 0 { r = r +% 2 }
+    if s.len != 0 { r = r +% 4 }
+    return r
+}

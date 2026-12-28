@@ -4719,6 +4719,15 @@ static IrValue *ir_lower_truth(LowerCtx *c, Expr *cond) {
         IrValue *tag = ir_sum_tag(c->f, c->cur, v);
         return ir_icmp(c->f, c->cur, IR_CMP_EQ, tag, ir_const_int(c->f, c->cur, 0, tag->type));
     }
+    // An integer is true when it is not 0, and says so: branching on the integer itself told the
+    // analyses nothing, and `while i { i = i - 1 }` was E086 where `while i != 0` is proved (vc1).
+    if (v && v->type && v->type->kind == IRT_INT) {
+        isize sv_line = ir_cur_line, sv_col = ir_cur_col;
+        if (cond->line > 0) { ir_cur_line = cond->line; ir_cur_col = cond->col; }
+        IrValue *r = ir_icmp(c->f, c->cur, IR_CMP_NE, v, ir_const_int(c->f, c->cur, 0, v->type));
+        ir_cur_line = sv_line; ir_cur_col = sv_col;
+        return r;
+    }
     return v;
 }
 

@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: 'nothing' returns no value, so its call cannot be used as one
+// Over an integer a pattern is a value to compare with.
+func nothing() { }
+func main() i32 {
+    n = 3
+    case n {
+        nothing(): return 1
+        else: return 0
+    }
+}

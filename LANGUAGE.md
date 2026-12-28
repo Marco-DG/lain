@@ -2816,7 +2816,9 @@ A comparison is a `bool`, not an integer — as are `true`, `false`, `x in lo..h
 operators below. A `bool` never converts to or from an integer implicitly (spec 07): returning
 `a < b` from an `i32` function, `n + (a < b)`, `take(1)` for a `bool` parameter and `flag == 1`
 are all [E012]. Convert explicitly: `(a < b) as i32`, `n as bool` (which is `n != 0`). An integer
-is still accepted as an `if` / `while` condition, where non-zero is true.
+is still accepted as an `if` / `while` condition, where non-zero is true, and so is a union or an
+`Option(T)`, true when it holds a value. A float, a pointer, an array, a slice or a struct is not
+([E012]): compare it.
 
 ### 7.3 Logical Operators
 

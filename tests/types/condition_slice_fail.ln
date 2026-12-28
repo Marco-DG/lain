@@ -1,0 +1,9 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: a condition is a `bool`, an integer or a union, and this is 'i32[]': test its length: `s.len != 0`
+// gcc refused the C.
+func main() i32 {
+    a = [1, 2]
+    s = a[0..2]
+    while s { return 1 }
+    return 0
+}

@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: 'nothing' returns no value, so its call cannot be used as one
+// It compiled, and z was 0.
+func nothing() { }
+func main() i32 {
+    var z i32 = nothing()
+    return z
+}

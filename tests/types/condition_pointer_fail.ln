@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: a condition is a `bool`, an integer or a union, and this is '*i32': compare it: `p != 0`
+func main() i32 {
+    x = 5
+    p = &x
+    if p { return 1 }
+    return 0
+}

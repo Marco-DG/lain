@@ -1,0 +1,7 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: 'nothing' returns no value, so its call cannot be used as one
+func nothing() { }
+func id(x i32) i32 { return x }
+func main() i32 {
+    return id(nothing())
+}

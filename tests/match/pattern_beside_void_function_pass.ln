@@ -1,0 +1,21 @@
+// `Full(v)` is a pattern, not a call of the function Full, which returns nothing. Exits 5.
+type Box { Empty
+    Full { v i32 } }
+func Full(var x i32) { x = 1 }
+func expr(b Box) i32 {
+    return case b {
+        Full(v): v
+        else: 0
+    }
+}
+func main() i32 {
+    b = Box.Full(5)
+    case b {
+        Full(v): return if_same(v, expr(b))
+        else: return 0
+    }
+}
+func if_same(a i32, b i32) i32 {
+    if a == b { return a }
+    return 1
+}

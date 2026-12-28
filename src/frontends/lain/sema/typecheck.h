@@ -2960,7 +2960,87 @@ static void sema_join(Type **joined, Expr *x, const char *ctx, const char *label
     }
 }
 
+// ★ A CALL WITH NO RESULT IS NOT A VALUE (vc1). `func nothing() { }` and `var z i32 = nothing()`
+// compiled: the call's type was NULL, the type checker's "not known", so every conversion check
+// skipped it, and lowering made up a 0 (or, for a struct or a slice, C that gcc refused). The call's
+// type is TYPE_NONE now, and sema_infer_expr, which types every operand, initialiser, argument,
+// condition and arm, refuses it. Only an expression STATEMENT may be such a call
+// (sema_infer_stmt_expr). A [noreturn] callee stands for any value: it never yields one, and the
+// path ends there.
+static Type *type_none(void) {
+    static Type none;
+    none.kind = TYPE_NONE; none.mode = MODE_SHARED;
+    return &none;
+}
+static Type *sema_no_result_type(Decl *callee) {
+    return callee && callee->as.function_decl.is_noreturn ? NULL : type_none();
+}
+static void sema_infer_expr_kind(Expr *e);
 void sema_infer_expr(Expr *e) {
+    sema_infer_expr_kind(e);
+    // What a `*void` points to has no type, so there is nothing to read or write through it: `r = *p`,
+    // `*p + 1` and `id(*p)` lowered a load of `void`, which gcc refused (hole 49).
+    if (e && e->kind == EXPR_DEREF && e->type && e->type->kind == TYPE_SIMPLE &&
+        e->type->base_type && e->type->base_type->length == 4 && !memcmp(e->type->base_type->name, "void", 4)) {
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: a `*void` points to no value: cast it to the type it "
+                "points to first, `p as *T`\n", (long)e->line, (long)e->col);
+        diagnostic_show_line(e->line, e->col);
+        exit(1);
+    }
+    if (!e || !e->type || e->type->kind != TYPE_NONE) return;
+    Expr *callee = e->kind == EXPR_CALL ? e->as.call_expr.callee : NULL;
+    Decl *cd = callee ? callee->decl : NULL;
+    Id *n = cd && (cd->kind == DECL_FUNCTION || cd->kind == DECL_EXTERN_FUNCTION) ? cd->as.function_decl.name : NULL;
+    if (n) fprintf(stderr, "[E012] Error Ln %li, Col %li: '%.*s' returns no value, so its call cannot be used as one\n",
+                   (long)e->line, (long)e->col, (int)n->length, n->name);
+    else fprintf(stderr, "[E012] Error Ln %li, Col %li: this call returns no value, so it cannot be used as one\n",
+                 (long)e->line, (long)e->col);
+    diagnostic_show_line(e->line, e->col);
+    exit(1);
+}
+// ★ WHAT AN `if` OR A `while` TESTS (vc1): a bool, an integer (true when not 0) or a union (true when it
+// holds a value). Nothing asked, so a float, a fixed array and a pointer went to C as they were, and a
+// struct or a slice gave C that gcc refuses; the interpreter ran none of them.
+static bool is_bool_type(Type *t);
+static bool type_is_union(Type *t);
+static void sema_infer_stmt_expr(Expr *e);
+// A sum with one variant that holds something and one that does not (`Option(T)`) is true when it holds
+// something: ir_sum_optional_shape is the lowering's half.
+static bool type_is_optional_sum(Type *t) {
+    if (!t || t->kind != TYPE_SIMPLE || !t->base_type || t->base_type->length <= 0 || t->base_type->length >= 255) return false;
+    char nm[256]; memcpy(nm, t->base_type->name, (size_t)t->base_type->length); nm[t->base_type->length] = '\0';
+    Symbol *s = sema_lookup(nm);
+    if (!s || !s->decl || s->decl->kind != DECL_ENUM) return false;
+    Variant *a = s->decl->as.enum_decl.variants, *b = a ? a->next : NULL;
+    return b && !b->next && !a->fields != !b->fields;
+}
+// A pattern of a sum names a variant: `Full(v)` beside a `func Full(..)` that returns nothing is no value,
+// and no call. Over an integer or a string it is a value to compare with.
+static void sema_infer_pattern(Expr *scrutinee, Expr *p) {
+    Type *t = scrutinee ? scrutinee->type : NULL;
+    if (t && (type_is_union(t) || find_enum_decl(t))) sema_infer_stmt_expr(p); else sema_infer_expr(p);
+}
+static void sema_infer_condition(Expr *e) {
+    sema_infer_expr(e);
+    Type *t = e ? e->type : NULL;
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    t = t ? resolve_type_alias(t) : NULL;
+    if (!t || is_bool_type(t) || is_integer_type(t) || type_is_union(t) || type_is_optional_sum(t)) return;
+    char tb[128]; type_describe(e->type, tb, sizeof tb);
+    const char *say = t->kind == TYPE_POINTER ? "compare it: `p != 0`"
+                    : t->kind == TYPE_SLICE || t->kind == TYPE_ARRAY ? "test its length: `s.len != 0`"
+                    : is_float_type(t) ? "compare it: `x != 0.0`" : "use `case`, or test one of its fields";
+    fprintf(stderr, "[E012] Error Ln %li, Col %li: a condition is a `bool`, an integer or a union, and this is '%s': "
+            "%s\n", (long)e->line, (long)e->col, tb, say);
+    diagnostic_show_line(e->line, e->col);
+    exit(1);
+}
+// An expression statement: the one place a call with no result may stand. Nothing reads its type.
+static void sema_infer_stmt_expr(Expr *e) {
+    sema_infer_expr_kind(e);
+    if (e && e->type && e->type->kind == TYPE_NONE) e->type = NULL;
+}
+static void sema_infer_expr_kind(Expr *e) {
   if (!e) return;
 // (removed debug print)
   switch (e->kind) {
@@ -3300,7 +3380,7 @@ void sema_infer_expr(Expr *e) {
                   "a function pointer.\n", (long)e->line, (long)e->col);
           diagnostic_show_line(e->line, e->col); exit(1);
         }
-        e->type = fnty->element_type;   // return type (NULL = void)
+        e->type = fnty->element_type ? fnty->element_type : type_none();
         break;
       }
     }
@@ -3728,6 +3808,9 @@ void sema_infer_expr(Expr *e) {
         // `Option_i32` — C that gcc rejects. Only annotated bindings ever worked. Resolve here.
         Type *rt = e->as.call_expr.callee->type;
         e->type = (rt && rt->kind == TYPE_SIMPLE && rt->type_args) ? mono_resolve_type_apps_at(rt, e->line, e->col) : rt;
+        if (callee_decl && (callee_decl->kind == DECL_FUNCTION || callee_decl->kind == DECL_EXTERN_FUNCTION) &&
+            !callee_decl->as.function_decl.return_type)
+            e->type = sema_no_result_type(callee_decl);
     }
     break;
   }
@@ -4654,7 +4737,7 @@ void sema_infer_expr(Expr *e) {
             ne->var = mv; ne->kill = false; ne->next = sema_narrows; sema_narrows = ne;
         }
         for (ExprList *p = c->patterns; p; p = p->next) {
-            sema_infer_expr(p->expr);
+            sema_infer_pattern(e->as.match_expr.value, p->expr);
         }
         sema_check_variant_patterns(e->as.match_expr.value ? e->as.match_expr.value->type : NULL,
                                     c->patterns);

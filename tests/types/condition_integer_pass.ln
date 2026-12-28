@@ -1,0 +1,12 @@
+// An integer condition is `!= 0`, and is known in the branch: `i - 1` and `10 / n` were refused. Exits 2.
+func main() i32 {
+    var i u32 = 5
+    while i {
+        i = i - 1
+    }
+    var n u32 = 5
+    if n {
+        return (10 / n + i) as i32
+    }
+    return 0
+}

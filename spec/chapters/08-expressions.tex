@@ -717,6 +717,12 @@ var e = xs[3..3]      // OK: empty sub-slice, length 0
 A function call expression \lain{f(args)} evaluates the arguments and
 transfers control to the callee.  Arguments are evaluated left-to-right.
 
+\begin{constraint}
+  A call whose callee declares no return type has no value.  It shall be an expression statement
+  (\lain{defer f()} defers one); where a value is needed it is \illformed{}~(\diagcode{E012}), unless
+  the callee is \tok{[noreturn]}.
+\end{constraint}
+
 \pnum
 Argument ownership modes shall be given explicitly at the call site:
 

@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: a `*void` points to no value
+// A store through a writable `*var void` has no type to store.
+func main() i32 {
+    var y i32 = 0
+    unsafe {
+        p = &y as *var void
+        *p = 5
+    }
+    return y
+}

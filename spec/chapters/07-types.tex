@@ -532,8 +532,8 @@ byte is a value of \lain{bool}: the other 254 patterns are niches that a sum may
 \end{constraint}
 
 \pnum
-The condition expression of \lain{if} and \lain{while} accepts either
-a value of type \lain{bool} or any integer type.  When an integer
+The condition expression of \lain{if} and \lain{while} accepts a value of type \lain{bool} or of any
+integer type, and a sum that may hold a value (\S\,\ref{sec:stmt.if}).  When an integer
 value is used in condition position, zero is treated as \lain{false}
 and any non-zero value is treated as \lain{true}.  This relaxation is
 ergonomic only and does not extend to other contexts.
@@ -559,7 +559,8 @@ in pointer types (\lain{*void}) for C interoperability (see
 
 \begin{constraint}
   A variable, parameter or field of type \lain{void} is
-  \illformed{}~(\diagcode{E012}).
+  \illformed{}~(\diagcode{E012}), and so is an expression that reads or writes through a \lain{*void}
+  (\lain{*p}): the pointer is cast to the type it points to first.
 \end{constraint}
 
 \section{Array types}

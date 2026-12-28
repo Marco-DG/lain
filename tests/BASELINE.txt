@@ -871,6 +871,10 @@ at=const 12
 rc=3
 out=
 at=const 12
+### tests/functions/no_result_statement_pass.ln
+rc=3
+out=
+at=nonnull 2
 ### tests/functions/noreturn_defer_panic_pass.ln
 rc=0
 out=
@@ -1419,6 +1423,12 @@ out=
 at=const 2
 at=pure 2
 ty=__U_ptr_u8_none scalar
+### tests/match/pattern_beside_void_function_pass.ln
+rc=5
+out=
+at=const 4
+at=nonnull 2
+ty=Box struct
 ### tests/match/range_pattern_exclusive_pass.ln
 rc=0
 out=
@@ -3814,6 +3824,19 @@ out=char as i32: 65
 out=newline as i32: 10
 out=tab as i32: 9
 ty=Slice_u8 scalar
+### tests/types/condition_advice_pass.ln
+rc=7
+out=
+ty=Slice_i32 scalar
+### tests/types/condition_integer_pass.ln
+rc=2
+out=
+### tests/types/condition_optional_pass.ln
+rc=5
+out=
+at=const 2
+ty=Option_i32 struct
+ty=__U_i32_r0_9_none scalar
 ### tests/types/count_binding_infers_usize_pass.ln
 rc=0
 out=
@@ -4129,6 +4152,9 @@ rc=0
 out=
 ### tests/unsafe/unsafe_valid_pass.ln
 rc=0
+out=
+### tests/unsafe/void_pointer_cast_first_pass.ln
+rc=7
 out=
 ### tests/verification/assert_bool_guarded_pass.ln
 rc=0

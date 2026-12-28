@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: a `*void` points to no value: cast it to the type it points to first, `p as *T`
+func main() i32 {
+    var x i32 = 7
+    var r i32 = 0
+    unsafe {
+        p = &x as *void
+        q = *p
+    }
+    return r -% x
+}

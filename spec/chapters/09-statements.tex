@@ -238,7 +238,9 @@ tests the \lain{else if} clauses in order; if none matches, executes the
 \begin{constraint}
   \textit{cond} shall have type \lain{bool}, or an integer type, or be a union, which is
   true when it holds a value (\S\,\ref{sec:types.union}).  An integer in condition position is false when
-  zero and true otherwise.
+  zero and true otherwise.  A sum of two variants of which exactly one has fields, such as
+  \lain{Option(T)}, is true when it is that variant.  A condition of any other type is
+  \illformed{}~(\diagcode{E012}).
 \end{constraint}
 
 \pnum
@@ -277,7 +279,9 @@ true, executes \textit{body}.
 \begin{constraint}
   \textit{cond} shall have type \lain{bool}, or an integer type, or be a union, which is
   true when it holds a value (\S\,\ref{sec:types.union}).  An integer in condition position is false when
-  zero and true otherwise.
+  zero and true otherwise.  A sum of two variants of which exactly one has fields, such as
+  \lain{Option(T)}, is true when it is that variant.  A condition of any other type is
+  \illformed{}~(\diagcode{E012}).
 \end{constraint}
 
 \pnum
