@@ -4140,6 +4140,10 @@ out=
 at=nonnull 2
 at=pure 2
 ty=Slice_u8 scalar
+### tests/types/simd_lane_equals_element_u32_pass.ln
+rc=0
+out=
+at=vector_size 1
 ### tests/types/sizeof_alignof_pass.ln
 rc=0
 out=

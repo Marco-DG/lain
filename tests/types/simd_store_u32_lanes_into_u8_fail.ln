@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: lanes and elements must have the same type
+// Lane k is element 12 + k, and 12 + 4 <= 16 held, but the C copied the vector's 16 bytes from
+// byte 12 of a 16-byte array: the next array's first byte became 7 (ASan: stack-buffer-overflow
+// WRITE of size 16). The lane type is now the element type.
+func main() i32 {
+    var buf u8[16] = [0 for i in 0..16]
+    var guard u8[16] = [5 for i in 0..16]
+    @store(buf, 12, @splat(u32x4, 7))
+    return guard[0] as i32
+}

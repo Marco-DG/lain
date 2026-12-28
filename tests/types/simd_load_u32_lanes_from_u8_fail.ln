@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: lanes and elements must have the same type
+// A load the same way: 16 bytes read from byte 12 of a 16-byte array (ASan: READ of size 16).
+func main() i32 {
+    var buf u8[16] = [1 for i in 0..16]
+    v = @load(u32x4, buf, 12)
+    return v[0] as i32
+}

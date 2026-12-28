@@ -5487,6 +5487,35 @@ static void sema_infer_expr_kind(Expr *e) {
                 diagnostic_show_line(e->line, e->col);
                 exit(1);
             }
+            // ★ ONE LANE IS ONE ELEMENT. The spec reads lane k as element i + k of the buffer
+            // (07, vector types), and the bounds obligation counts lanes in elements; the C copies
+            // the vector's bytes. With a lane wider than the element they disagree: `@store(buf, 12,
+            // @splat(u32x4, 7))` into a `u8[16]` proved 12 + 4 <= 16 and wrote 16 bytes from byte
+            // 12, a stack overflow in safe code, and a load read past the array the same way
+            // (hole 29). So the lane type is the element type.
+            {
+                Type *vt = bk == BUILTIN_LOAD ? e->as.builtin_expr.vec_type
+                         : (e->as.builtin_expr.arg3 ? e->as.builtin_expr.arg3->type : NULL);
+                while (vt && vt->kind == TYPE_COMPTIME) vt = vt->element_type;
+                vt = resolve_type_alias(vt);
+                Type *lane = vt && vt->kind == TYPE_VECTOR ? vt->element_type : NULL;
+                Type *el = bt ? bt->element_type : NULL;
+                while (el && el->kind == TYPE_COMPTIME) el = el->element_type;
+                el = resolve_type_alias(el);
+                lane = resolve_type_alias(lane);
+                if (lane && el && !core_identical_depth(lane, el, 0)) {
+                    char lb[96], eb[96];
+                    type_describe(lane, lb, sizeof lb);
+                    type_describe(el, eb, sizeof eb);
+                    const char *what = bt->kind == TYPE_ARRAY ? "an array" : bt->kind == TYPE_SLICE ? "a slice"
+                                     : "memory through a pointer";
+                    fprintf(stderr, "[E012] Error Ln %li, Col %li: a vector of %s lanes cannot be %s %s of %s: "
+                            "lanes and elements must have the same type\n", (long)e->line, (long)e->col, lb,
+                            bk == BUILTIN_LOAD ? "loaded from" : "stored into", what, eb);
+                    diagnostic_show_line(e->line, e->col);
+                    exit(1);
+                }
+            }
         }
         if (bk == BUILTIN_LOAD || bk == BUILTIN_SPLAT)
             e->type = e->as.builtin_expr.vec_type;                 // result is the vector T

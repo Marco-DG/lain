@@ -4766,6 +4766,16 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 }
                 if (vecty && vecty->kind==IRT_VECTOR && basev) {
                     IrType *lane = vecty->elem ? vecty->elem : ir_type_int(c->a,8,false);
+                    // The element pointer is typed with the BUFFER's element, which sema has made
+                    // the lane's type (one lane per element); it was the lane, `*u32` into a `u8`
+                    // array. The lane stays where the buffer's type does not say (a `*void`).
+                    {
+                        IrType *bty = basev->type, *bel = NULL;
+                        if (bty && (bty->kind == IRT_SLICE || bty->kind == IRT_ARRAY)) bel = bty->elem;
+                        else if (bty && bty->kind == IRT_PTR)
+                            bel = (bty->elem && bty->elem->kind == IRT_ARRAY) ? bty->elem->elem : bty->elem;
+                        if (bel && bel->kind == lane->kind) lane = bel;
+                    }
                     if (basev->type && basev->type->kind==IRT_SLICE)
                         basev = ir_slice_data(c->f, c->cur, basev, lane);
                     IrValue *p = ir_elem_ptr_wide(c->f, c->cur, basev, offv, lane, (int)vecty->array_len);

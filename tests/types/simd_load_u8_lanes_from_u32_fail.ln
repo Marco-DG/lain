@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: lanes and elements must have the same type
+// The other way round: 16 u8 lanes from a u32[4] are 16 bytes, but 16 elements of it.
+func main() i32 {
+    var buf u32[4] = [1, 2, 3, 4]
+    v = @load(u8x16, buf, 0)
+    return v[0] as i32
+}

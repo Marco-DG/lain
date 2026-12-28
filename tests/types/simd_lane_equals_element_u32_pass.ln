@@ -1,0 +1,8 @@
+// Lanes of the element type: lane k is element 4 + k, in the interpreter and in the C.
+func main() i32 {
+    var buf u32[8] = [0 for i in 0..8]
+    @store(buf, 4, @splat(u32x4, 7))
+    v = @load(u32x4, buf, 4)
+    if buf[5] != 7 or v[3] != 7 { return 1 }
+    return 0
+}

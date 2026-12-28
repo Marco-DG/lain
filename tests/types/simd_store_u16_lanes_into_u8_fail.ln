@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: lanes and elements must have the same type
+// The same with u16 lanes: 8 + 8 <= 16 elements, 16 bytes from byte 8.
+func main() i32 {
+    var buf u8[16] = [0 for i in 0..16]
+    @store(buf, 8, @splat(u16x8, 7))
+    return buf[8] as i32
+}

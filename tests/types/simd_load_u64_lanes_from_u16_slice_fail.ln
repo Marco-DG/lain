@@ -1,0 +1,15 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: lanes and elements must have the same type
+// Through a slice: two u64 lanes from a u16[] of length 2 are 16 bytes from a 4-byte buffer, and
+// `s.len >= 2` held (hole 39).
+func f(s u16[]) i32 {
+    if s.len >= 2 {
+        v = @load(u64x2, s, 0)
+        return (v[1] & 255) as i32
+    }
+    return 0
+}
+func main() i32 {
+    var buf u16[2] = [1, 2]
+    return f(buf[0..2])
+}
