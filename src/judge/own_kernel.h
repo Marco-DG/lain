@@ -550,7 +550,7 @@ static bool ok_hand_array(OkK *K, OkS *st, const IrType *slot, IrValue *a, const
 }
 static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
     IrValue *hand[16]; int nh = 0;                 // the places the CONSUMEs before a call hand over
-    IrValue *proj[16]; int npj = 0;                // the owned sums this block has taken a payload from
+    IrValue *proj[16]; int projv[16], npj = 0;     // the owned sums this block has taken a payload from, and the variant
     K->cur = b->id;
     K->pend_root = -1;
     for (const IrInstr *x = b->instrs; x && !(K->failed && K->check); x = x->next) {
@@ -651,13 +651,22 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                 }
                 break;
             case IR_SUM_PAYLOAD: {                 // R-MATCH: an owned payload takes the sum's ownership
-                if (!x->result || x->result->id < 0 || x->result->id >= K->nv || K->root[x->result->id].kind != OKR_OWNER) { ok_use(K, st, o0, x); break; }
+                if (!x->result || x->result->id < 0 || x->result->id >= K->nv || K->root[x->result->id].kind != OKR_OWNER) {
+                    // A plain field of the variant this block took the owned payloads of: the sum
+                    // moved into those payloads, and this field stays where it is, as a plain field
+                    // of a struct stays readable after its linear sibling is moved (`A(k, n)` with
+                    // `mov k`, then n).
+                    bool part = false;
+                    for (int h = 0; h < npj; h++) part |= proj[h] == o0 && projv[h] == x->aux.sum.variant;
+                    if (!part) ok_use(K, st, o0, x);
+                    break;
+                }
                 bool again = false;                // the arm's other payload fields project the same value
                 for (int h = 0; h < npj; h++) again |= proj[h] == o0;
                 if (again) break;
                 OkPlace p; ok_vsrc(K, o0, &p, 0);
                 ok_move(K, st, &p, x, 0);
-                if (npj < 16) proj[npj++] = o0;
+                if (npj < 16) { proj[npj] = o0; projv[npj++] = x->aux.sum.variant; }
                 // The sum moves into the payloads this block takes, so a payload field of the
                 // variant that owes a release and is never taken here is lost with it: `Both(a)`
                 // for `Both { mov a, mov b }` leaks b (rs1 hole 16, multi_field m3).

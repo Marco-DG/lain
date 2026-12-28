@@ -1,0 +1,92 @@
+// A case arm takes the owned payloads of a variant (the sum moves into them) and reads its plain
+// fields too: `A(k, n)` with `mov k`, then n, as a struct's plain field stays readable after its
+// linear sibling moves. The sum itself, moved whole before the case, is still a use after move,
+// and a linear field the arm does not bind still leaks.
+// KERNEL: read_after_release accepts
+// KERNEL: read_before_release accepts
+// KERNEL: moved_by_a_binding accepts
+// KERNEL: sum_moved_before refuses R-READ
+// KERNEL: released_twice refuses R-MOVE
+// KERNEL: unbound_linear_field refuses R-LEAK
+// KERNEL: main accepts
+extern func rel(p mov *u8) effects io
+type K { mov p *u8 }
+type E {
+    A { mov k K, n i32 }
+    B
+}
+type E2 {
+    A { mov k K, n i32, mov j K }
+    B
+}
+func eat(mov {p} K) effects io { rel(mov p) }
+func read_after_release(mov e E) i32 effects io {
+    var r i32 = 0
+    case e {
+        A(k, n):
+            eat(mov k)
+            r = n
+        B: r = 2
+    }
+    return r
+}
+func read_before_release(mov e E) i32 effects io {
+    var r i32 = 0
+    case e {
+        A(k, n):
+            r = n
+            eat(mov k)
+        B: r = 2
+    }
+    return r
+}
+func moved_by_a_binding(mov e E) i32 effects io {
+    var r i32 = 0
+    case e {
+        A(k, n):
+            y = mov k
+            eat(mov y)
+            r = n
+        B: r = 2
+    }
+    return r
+}
+func drop_e(mov e E) effects io {
+    case e {
+        A(k, n): eat(mov k)
+        B: return
+    }
+}
+func sum_moved_before(mov e E) i32 effects io {
+    var r i32 = 0
+    drop_e(mov e)
+    case e {
+        A(k, n):
+            eat(mov k)
+            r = n
+        B: r = 2
+    }
+    return r
+}
+func released_twice(mov e E) i32 effects io {
+    var r i32 = 0
+    case e {
+        A(k, n):
+            eat(mov k)
+            eat(mov k)
+            r = n
+        B: r = 2
+    }
+    return r
+}
+func unbound_linear_field(mov e E2) i32 effects io {
+    var r i32 = 0
+    case e {
+        A(k, n, _):
+            eat(mov k)
+            r = n
+        B: r = 2
+    }
+    return r
+}
+func main() i32 { return 0 }
