@@ -5504,7 +5504,9 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                   // variant 0, whenever `if x` holds (I.128); an optional sum's is its `some` variant.
                   // Only a sum is read here: `if b` on a bool rebinds nothing, and a read of it would
                   // be a dead load in the emitted C.
-                  IrType *ct = cx->type ? ir_lower_type(c, cx->type) : NULL;
+                  // And only a UNION is its value there (nb1; spec 7, `T | markers`): a declared sum is tested by
+                  // `if o` and stays a sum, as sema types it. Rebound too, `if o { return g(o) }` passed g the payload.
+                  IrType *ct = cx->type && type_is_union(cx->type) ? ir_lower_type(c, cx->type) : NULL;
                   IrValue *cv = (ct && ct->kind == IRT_SUM) ? ir_lower_expr(c, cx) : NULL;
                   int sk, nk;
                   if (cv && cv->type && ir_sum_optional_shape(cv->type, &sk, &nk))

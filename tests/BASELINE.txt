@@ -1447,6 +1447,14 @@ at=const 2
 at=nonnull 4
 at=pure 4
 ty=Slice_u8 scalar
+### tests/match/tested_sum_stays_a_sum_pass.ln
+rc=7
+out=
+at=const 12
+ty=G_i32 struct
+ty=O struct
+ty=R scalar
+ty=__U_ptr_i32_none scalar
 ### tests/match/union_case_runtime_pass.ln
 rc=0
 out=ok=hi
