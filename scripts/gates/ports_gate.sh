@@ -44,17 +44,21 @@
 # modelled) are UNDECIDED: no verdict on the run either way. FAIL (exit 1):
 #   - an `accept` port accepted in the baseline and now refused;
 #   - an accepted port whose exit changed, unless its must is `refuse`: on an `accept` port with an
-#     `exit`, a change TO that exit is IMPROVED;
+#     `exit`, a change TO that exit is IMPROVED; a change to 97 or 98 fails only where the baseline's
+#     run was right (a run that was wrong is no worse undecided: INFO);
 #   - an `accept` port newly accepted whose run stops (96, 99) or ends with another value than `exit`;
 #   - a `ub` port accepted whose run ends normally: the interpreter missed the undefined behaviour;
 #   - a `refuse` port refused in the baseline (or crashing) and now accepted: a new hole, or a wrong
 #     expectation;
 #   - a crash or a timeout the baseline does not have.
 # IMPROVED: a `refuse` port now refused; an `accept` port now accepted and right; an exit now the
-# original's; the interpreter now catching a `ub` port's undefined behaviour; a crash gone. INFO: a
+# original's; the interpreter now catching a `ub` port's undefined behaviour, or a `ub` port whose run
+# missed it now refused; a crash gone. INFO: a
 # code changed between two refusals, a new or removed port, undecided runs, changes on `none` ports.
 # EDITED: a port whose source changed since the baseline (its verdict is shown; only a new crash
-# fails). KNOWN (printed, not failed): accepted ports whose run is wrong in the baseline too. --accept takes a
+# fails). KNOWN (printed, not failed): accepted ports whose run is wrong in the baseline too, with the
+# same exit; on a `ub` port, any two runs that miss the undefined behaviour (their exit is arbitrary,
+# so a new value is the same miss). --accept takes a
 # results file into the baseline only if it has no FAIL, so the baseline moves at a landing and never
 # past a regression; --because takes it anyway and logs the failures with the reason.
 #
@@ -129,9 +133,14 @@ for k in sorted(set(b) | set(c)):
                 if now not in ("ok", "undecided"): put("KNOWN", now)
             elif m == "refuse": put("INFO", "exit changed (the original refuses it)")
             elif m == "none": put("FAIL", "exit changed")
-            elif now == "undecided": put("INFO" if was == "undecided" else "FAIL", "the interpreter no longer decides the run (exit %s)" % cr[3])
+            # undecided is a loss only where the run was right: a wrong run (a missed undefined
+            # behaviour, an exit the original does not give) that becomes undecided is no worse
+            elif now == "undecided": put("FAIL" if was == "ok" else "INFO", "the interpreter no longer decides the run (exit %s)" % cr[3] + ("" if was in ("ok", "undecided") else "; it was wrong: " + was))
             elif now == "ok" and (m == "ub" or k in want): put("IMPROVED" if was != "ok" else "INFO", "the run is now right (exit %s)" % cr[3])
             elif now == "ok": put("FAIL", "exit changed")
+            # a run that misses undefined behaviour ends with an arbitrary value: missed twice, it is
+            # the same known miss, whatever the exit (an accepted program's wrong exit is not arbitrary)
+            elif m == "ub" and was not in ("ok", "undecided"): put("KNOWN", now + " (the baseline's run missed it too, exit %s)" % br[3])
             else: put("FAIL", now + ("" if was == "ok" else ", and it changed"))
         elif m == "refuse": put("FAIL", "now accepted, the original refuses it: a new hole, or a wrong expectation")
         elif m in ("accept", "ub"):
@@ -143,7 +152,9 @@ for k in sorted(set(b) | set(c)):
         if bv == "ACC":
             if m == "accept": put("FAIL", "now refused, the original accepts it")
             elif m == "refuse": put("IMPROVED", "a hole port now refused")
-            elif m == "ub": put("INFO", "now refused (undefined behaviour in `unsafe`: accepted by design, a refusal is not wrong)")
+            elif m == "ub":   # accepted by design, but a refusal is not wrong: a wrong run gone is a gain
+                was = run_ok(k, m, br[3])
+                put("IMPROVED" if was not in ("ok", "undecided") else "INFO", "now refused (undefined behaviour in `unsafe`: accepted by design, a refusal is not wrong)" + ("" if was in ("ok", "undecided") else "; the run was wrong: " + was))
             else: put("INFO", "now refused (no claim)")
         elif bv in BAD: put("IMPROVED", "refused, was a crash")
         elif br[2] != cr[2]: put("INFO", "code changed")
