@@ -1,5 +1,5 @@
 {
- "compiler": "9ccf6174",
+ "compiler": "d080e2e8",
  "keywords": [
   "and",
   "as",
@@ -110,7 +110,7 @@
         },
         {
          "rule": "parameter",
-         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
+         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | identifier moded-type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the last form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
         }
        ],
        "specimens": [
@@ -350,7 +350,7 @@
        "grammar": [
         {
          "rule": "parameter",
-         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
+         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | identifier moded-type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the last form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
         }
        ],
        "specimens": [
@@ -961,7 +961,7 @@
        "grammar": [
         {
          "rule": "variable-declaration",
-         "text": "variable-declaration ::= ( \"var\" | \"mov\" ) identifier [ type ]\n                         [ \"in\" expression ] [ \"=\" expression ]\n                         % var: mutable; mov: owned. Without \"=\", the type is required."
+         "text": "variable-declaration ::= ( \"var\" | \"mov\" ) identifier [ type ]\n                         [ \"in\" expression ] [ \"=\" expression ]\n                         % var: mutable; mov: owned. Without \"=\", the type is\n                         % required, and the variable is assigned before it is read."
         }
        ],
        "specimens": [
@@ -1429,9 +1429,9 @@
          "expect": "E011",
          "verdict": {
           "rc": 1,
-          "text": "[E011] Error Ln 3, Col 6: `func` 'greet' has an unacknowledged effect (io) — a `func` is pure and total by default.\n       write `effects io` on it to say so.\n  --> greet_silent.ln:3:6\n   |\n 3 | func greet() {\n   |      ^",
+          "text": "[E011] Error Ln 4, Col 5: `func` 'greet' has an unacknowledged effect (io) — a `func` is pure and total by default.\n       write `effects io` on it to say so.\n  --> greet_silent.ln:4:5\n   |\n 4 |     libc_printf(\"hello\\n\")\n   |     ^",
           "code": "E011",
-          "line": 3
+          "line": 4
          },
          "modes": []
         },
@@ -1455,9 +1455,9 @@
          "expect": "E130",
          "verdict": {
           "rc": 1,
-          "text": "[E130] Error Ln 4, Col 6: 'save' declares `effects` that do not cover what its body does — it also has: raises, alloc.\n  --> fn_row_short.ln:4:6\n   |\n 4 | func save(s u8[:0]) effects io {\n   |      ^",
+          "text": "[E130] Error Ln 5, Col 9: 'save' declares `effects` that do not cover what its body does — it also has: raises, alloc.\n  --> fn_row_short.ln:5:9\n   |\n 5 |     f = open_file(\"log.txt\", \"w\")\n   |         ^",
           "code": "E130",
-          "line": 4
+          "line": 5
          },
          "modes": [],
          "changes": [
@@ -1494,9 +1494,9 @@
          "expect": "E011",
          "verdict": {
           "rc": 1,
-          "text": "[E011] Error Ln 4, Col 6: `func` 'next_char' has an unacknowledged effect (io, diverge, raises, alloc) — a `func` is pure and total by default.\n       write `effects io, diverge, raises, alloc` on it to say so.\n  --> fn_terminate_extern.ln:4:6\n   |\n 4 | func next_char() i32 {\n   |      ^",
+          "text": "[E011] Error Ln 5, Col 12: `func` 'next_char' has an unacknowledged effect (io, diverge, raises, alloc) — a `func` is pure and total by default.\n       write `effects io, diverge, raises, alloc` on it to say so.\n  --> fn_terminate_extern.ln:5:12\n   |\n 5 |     return getchar()\n   |            ^",
           "code": "E011",
-          "line": 4
+          "line": 5
          },
          "modes": []
         }
@@ -2619,7 +2619,7 @@
        "grammar": [
         {
          "rule": "variable-declaration",
-         "text": "variable-declaration ::= ( \"var\" | \"mov\" ) identifier [ type ]\n                         [ \"in\" expression ] [ \"=\" expression ]\n                         % var: mutable; mov: owned. Without \"=\", the type is required."
+         "text": "variable-declaration ::= ( \"var\" | \"mov\" ) identifier [ type ]\n                         [ \"in\" expression ] [ \"=\" expression ]\n                         % var: mutable; mov: owned. Without \"=\", the type is\n                         % required, and the variable is assigned before it is read."
         }
        ],
        "prose": [
@@ -2671,7 +2671,7 @@
         },
         {
          "rule": "variable-declaration",
-         "text": "variable-declaration ::= ( \"var\" | \"mov\" ) identifier [ type ]\n                         [ \"in\" expression ] [ \"=\" expression ]\n                         % var: mutable; mov: owned. Without \"=\", the type is required."
+         "text": "variable-declaration ::= ( \"var\" | \"mov\" ) identifier [ type ]\n                         [ \"in\" expression ] [ \"=\" expression ]\n                         % var: mutable; mov: owned. Without \"=\", the type is\n                         % required, and the variable is assigned before it is read."
         }
        ],
        "prose": [
@@ -3028,7 +3028,7 @@
        "grammar": [
         {
          "rule": "core-type",
-         "text": "core-type        ::=\n    named-type { array-suffix }\n  | \"Vec\" \"(\" integer-literal \",\" core-type \")\"     % a SIMD vector of N lanes\n  | \"*\" [ \"volatile\" ] [ \"var\" ] core-type          % raw pointer; *var T is writable,\n                                                    % *volatile T keeps every access\n  | \"*\" \"func\" \"(\" [ core-type { \",\" core-type } ] \")\" [ core-type ]\n    [ effects-clause ]                              % function pointer\n  | \"mov\" core-type                                 % owned\n  | \"var\" core-type                                 % mutable borrow\n  | \"type\"                                          % the type of a type parameter"
+         "text": "core-type        ::=\n    named-type { array-suffix }\n  | \"Vec\" \"(\" integer-literal \",\" core-type \")\"     % a SIMD vector of N lanes\n  | \"*\" [ \"volatile\" ] [ \"var\" ] core-type          % raw pointer; *var T is writable,\n                                                    % *volatile T keeps every access\n  | \"*\" \"func\" \"(\" [ moded-core { \",\" moded-core } ] \")\" [ moded-core ]\n    [ effects-clause ]                              % function pointer\n  | \"type\"                                          % the type of a type parameter"
         }
        ],
        "prose": [
@@ -3503,7 +3503,7 @@
        "grammar": [
         {
          "rule": "extern-declaration",
-         "text": "extern-declaration   ::= \"extern\" \"func\" identifier \"(\" [ extern-parameters ] \")\"\n                         [ type [ \"in\" identifier ] ] [ effects-clause ]\n                       | \"extern\" \"type\" identifier               % an opaque C type"
+         "text": "extern-declaration   ::= \"extern\" \"func\" identifier \"(\" [ extern-parameters ] \")\"\n                         [ moded-type [ \"in\" identifier ] ] [ effects-clause ]\n                       | \"extern\" \"type\" identifier               % an opaque C type"
         }
        ],
        "prose": [
@@ -5055,7 +5055,7 @@
        "grammar": [
         {
          "rule": "parameter",
-         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
+         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | identifier moded-type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the last form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
         }
        ],
        "prose": [
@@ -5365,7 +5365,7 @@
        "grammar": [
         {
          "rule": "parameter",
-         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
+         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | identifier moded-type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the last form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
         }
        ],
        "prose": [
@@ -5406,7 +5406,7 @@
        "grammar": [
         {
          "rule": "return-type",
-         "text": "return-type          ::= type [ \"in\" identifier ] [ comparison-list ]\n                       | type range-refinement [ \"and\" comparison-list ]\n                         % in p, a name with no range after it: the returned reference\n                         % borrows parameter p. In a function with a body, the return\n                         % type may start the line after the \")\"."
+         "text": "return-type          ::= moded-type [ \"in\" identifier ] [ comparison-list ]\n                       | moded-type range-refinement [ \"and\" comparison-list ]\n                         % in p, a name with no range after it: the returned reference\n                         % borrows parameter p. In a function with a body, the return\n                         % type may start the line after the \")\"."
         }
        ],
        "prose": [
@@ -5594,9 +5594,9 @@
          "expect": "E011",
          "verdict": {
           "rc": 1,
-          "text": "[E011] Error Ln 7, Col 6: `func` 'add' has an unacknowledged effect (io) — a `func` is pure and total by default.\n       write `effects io` on it to say so.\n  --> fn_pure_io.ln:7:6\n   |\n 7 | func add(a i32 in 0..=1000,\n   |      ^",
+          "text": "[E011] Error Ln 9, Col 5: `func` 'add' has an unacknowledged effect (io) — a `func` is pure and total by default.\n       write `effects io` on it to say so.\n  --> fn_pure_io.ln:9:5\n   |\n 9 |     log_line(\"add\")\n   |     ^",
           "code": "E011",
-          "line": 7
+          "line": 9
          },
          "modes": []
         }
@@ -5639,9 +5639,9 @@
          "expect": "E130",
          "verdict": {
           "rc": 1,
-          "text": "[E130] Error Ln 4, Col 6: 'save' declares `effects` that do not cover what its body does — it also has: raises, alloc.\n  --> fn_row_short.ln:4:6\n   |\n 4 | func save(s u8[:0]) effects io {\n   |      ^",
+          "text": "[E130] Error Ln 5, Col 9: 'save' declares `effects` that do not cover what its body does — it also has: raises, alloc.\n  --> fn_row_short.ln:5:9\n   |\n 5 |     f = open_file(\"log.txt\", \"w\")\n   |         ^",
           "code": "E130",
-          "line": 4
+          "line": 5
          },
          "modes": [],
          "changes": [
@@ -5659,7 +5659,7 @@
        "grammar": [
         {
          "rule": "return-type",
-         "text": "return-type          ::= type [ \"in\" identifier ] [ comparison-list ]\n                       | type range-refinement [ \"and\" comparison-list ]\n                         % in p, a name with no range after it: the returned reference\n                         % borrows parameter p. In a function with a body, the return\n                         % type may start the line after the \")\"."
+         "text": "return-type          ::= moded-type [ \"in\" identifier ] [ comparison-list ]\n                       | moded-type range-refinement [ \"and\" comparison-list ]\n                         % in p, a name with no range after it: the returned reference\n                         % borrows parameter p. In a function with a body, the return\n                         % type may start the line after the \")\"."
         }
        ],
        "prose": [
@@ -5914,7 +5914,7 @@
        "grammar": [
         {
          "rule": "extern-declaration",
-         "text": "extern-declaration   ::= \"extern\" \"func\" identifier \"(\" [ extern-parameters ] \")\"\n                         [ type [ \"in\" identifier ] ] [ effects-clause ]\n                       | \"extern\" \"type\" identifier               % an opaque C type"
+         "text": "extern-declaration   ::= \"extern\" \"func\" identifier \"(\" [ extern-parameters ] \")\"\n                         [ moded-type [ \"in\" identifier ] ] [ effects-clause ]\n                       | \"extern\" \"type\" identifier               % an opaque C type"
         }
        ],
        "prose": [
@@ -5941,9 +5941,9 @@
          "expect": "E011",
          "verdict": {
           "rc": 1,
-          "text": "[E011] Error Ln 4, Col 6: `func` 'next_char' has an unacknowledged effect (io, diverge, raises, alloc) — a `func` is pure and total by default.\n       write `effects io, diverge, raises, alloc` on it to say so.\n  --> fn_terminate_extern.ln:4:6\n   |\n 4 | func next_char() i32 {\n   |      ^",
+          "text": "[E011] Error Ln 5, Col 12: `func` 'next_char' has an unacknowledged effect (io, diverge, raises, alloc) — a `func` is pure and total by default.\n       write `effects io, diverge, raises, alloc` on it to say so.\n  --> fn_terminate_extern.ln:5:12\n   |\n 5 |     return getchar()\n   |            ^",
           "code": "E011",
-          "line": 4
+          "line": 5
          },
          "modes": []
         }
@@ -6010,7 +6010,7 @@
        "grammar": [
         {
          "rule": "return-type",
-         "text": "return-type          ::= type [ \"in\" identifier ] [ comparison-list ]\n                       | type range-refinement [ \"and\" comparison-list ]\n                         % in p, a name with no range after it: the returned reference\n                         % borrows parameter p. In a function with a body, the return\n                         % type may start the line after the \")\"."
+         "text": "return-type          ::= moded-type [ \"in\" identifier ] [ comparison-list ]\n                       | moded-type range-refinement [ \"and\" comparison-list ]\n                         % in p, a name with no range after it: the returned reference\n                         % borrows parameter p. In a function with a body, the return\n                         % type may start the line after the \")\"."
         }
        ],
        "prose": [
@@ -6346,7 +6346,7 @@
        "grammar": [
         {
          "rule": "parameter",
-         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the second form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
+         "text": "parameter            ::= [ \"var\" | \"mov\" ] identifier type [ refinement ]\n                       | identifier moded-type [ refinement ]\n                       | [ \"mov\" ] \"{\" identifier { \",\" identifier } \"}\" type\n                         % the last form destructures the argument into its fields;\n                         % a `var` parameter is not destructured (E100)"
         }
        ],
        "prose": [
@@ -7355,7 +7355,7 @@
        "grammar": [
         {
          "rule": "extern-declaration",
-         "text": "extern-declaration   ::= \"extern\" \"func\" identifier \"(\" [ extern-parameters ] \")\"\n                         [ type [ \"in\" identifier ] ] [ effects-clause ]\n                       | \"extern\" \"type\" identifier               % an opaque C type"
+         "text": "extern-declaration   ::= \"extern\" \"func\" identifier \"(\" [ extern-parameters ] \")\"\n                         [ moded-type [ \"in\" identifier ] ] [ effects-clause ]\n                       | \"extern\" \"type\" identifier               % an opaque C type"
         }
        ],
        "prose": [
@@ -7397,7 +7397,7 @@
        "grammar": [
         {
          "rule": "extern-declaration",
-         "text": "extern-declaration   ::= \"extern\" \"func\" identifier \"(\" [ extern-parameters ] \")\"\n                         [ type [ \"in\" identifier ] ] [ effects-clause ]\n                       | \"extern\" \"type\" identifier               % an opaque C type"
+         "text": "extern-declaration   ::= \"extern\" \"func\" identifier \"(\" [ extern-parameters ] \")\"\n                         [ moded-type [ \"in\" identifier ] ] [ effects-clause ]\n                       | \"extern\" \"type\" identifier               % an opaque C type"
         }
        ],
        "prose": [
@@ -7444,7 +7444,7 @@
        "grammar": [
         {
          "rule": "extern-parameters",
-         "text": "extern-parameters    ::= identifier type { \",\" identifier type } [ \",\" \"...\" ]\n                       | \"...\""
+         "text": "extern-parameters    ::= identifier moded-type { \",\" identifier moded-type } [ \",\" \"...\" ]\n                       | \"...\""
         }
        ],
        "prose": [
@@ -8215,9 +8215,9 @@
          "expect": "E130",
          "verdict": {
           "rc": 1,
-          "text": "[E130] Error Ln 3, Col 6: 'save' declares `effects` that do not cover what its body does — it also has: raises.\n  --> std_fs_row.ln:3:6\n   |\n 3 | func save(s u8[:0]) effects io, alloc {\n   |      ^",
+          "text": "[E130] Error Ln 4, Col 9: 'save' declares `effects` that do not cover what its body does — it also has: raises.\n  --> std_fs_row.ln:4:9\n   |\n 4 |     f = fs.open_file(\"log.txt\", \"w\")\n   |         ^",
           "code": "E130",
-          "line": 3
+          "line": 4
          },
          "modes": [],
          "changes": [
@@ -8279,9 +8279,9 @@
          "expect": "E011",
          "verdict": {
           "rc": 1,
-          "text": "[E011] Error Ln 3, Col 6: `func` 'greet' has an unacknowledged effect (io) — a `func` is pure and total by default.\n       write `effects io` on it to say so.\n  --> std_io_row.ln:3:6\n   |\n 3 | func greet() {\n   |      ^",
+          "text": "[E011] Error Ln 4, Col 5: `func` 'greet' has an unacknowledged effect (io) — a `func` is pure and total by default.\n       write `effects io` on it to say so.\n  --> std_io_row.ln:4:5\n   |\n 4 |     io.println(\"hello\")\n   |     ^",
           "code": "E011",
-          "line": 3
+          "line": 4
          },
          "modes": []
         }
