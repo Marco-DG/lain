@@ -368,6 +368,23 @@ static int64_t ir_fixed_size(IrType *t) {
     }
 }
 
+// Whether a C object of the type may have no bytes: a struct with no fields, or with only such
+// fields, and an array of them or of no elements. Every other object has at least one. The proofs
+// ask this before they take `@sizeof` to be at least 1; an unknown type answers yes.
+static bool ir_may_have_no_bytes(const IrType *t) {
+    if (!t) return true;
+    switch (t->kind) {
+        case IRT_INT: case IRT_BOOL: case IRT_FLOAT: case IRT_FUNC: case IRT_VECTOR:
+        case IRT_PTR: case IRT_SLICE: case IRT_SUM: return false;
+        case IRT_ARRAY: return t->array_len <= 0 || ir_may_have_no_bytes(t->elem);
+        case IRT_STRUCT:
+            if (!t->sname && t->n_fields == 0) return false;     // an `extern type`: a `void *` in C
+            for (int k = 0; k < t->n_fields; k++) if (!ir_may_have_no_bytes(t->fields[k])) return false;
+            return true;
+        default: return true;
+    }
+}
+
 // ── DECIDE-U: A STRUCT'S STORAGE ORDER IS THE COMPILER'S ─────────────────────────────────────
 // `type Token { kind TokenKind  pos u32  len u16 }` was 12 bytes in declaration order and is 8
 // with its fields by decreasing alignment; nothing in the source said which, and a lexer had

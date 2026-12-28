@@ -1,0 +1,7 @@
+// EXPECT: [E015]
+// The size of a struct whose only field has no fields is 0 too, and a division by it was proved to
+// divide by at least 1.
+type E { }
+type Holder { e E }
+func f(n usize) usize { return n / @sizeof(Holder) }
+func main() i32 { return (f(100) & 1) as i32 }

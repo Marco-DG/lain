@@ -1,0 +1,16 @@
+// A step over a type of size 0 does not move, and pointers to a struct with a byte still subtract.
+type E { }
+type Holder { e E, b u8 }
+func apart(p *Holder, q *Holder) isize {
+    unsafe { return q - p }
+}
+func main() i32 {
+    e = E()
+    h = Holder(e, 1)
+    p = &e
+    unsafe {
+        if p + 3 != p { return 1 }
+    }
+    if apart(&h, &h) != 0 { return 2 }
+    return 0
+}

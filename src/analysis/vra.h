@@ -2375,7 +2375,9 @@ static void vra_transfer_instr(Vra *V, Octagon *W, IrInstr *ins) {
             break;
         }
         case IR_SIZEOF: case IR_ALIGNOF: {
-            // A complete C object type has size >= 1 and alignment >= 1. Where the type's C
+            // An alignment is >= 1, and so is a size, except that of a type that may have no bytes
+            // (a struct with no fields): claimed for it too, it put `a[@sizeof(E) - 1]` in bounds
+            // and made `n / @sizeof(E)` a division by at least 1. Where the type's C
             // spelling has an exact size (ir_fixed_size: an integer, an enumeration, a [packed]
             // struct, a vector, an array of those) @sizeof IS that constant, and its alignment
             // is at most the size (C sizes every type in whole multiples of its alignment).
@@ -2385,7 +2387,7 @@ static void vra_transfer_instr(Vra *V, Octagon *W, IrInstr *ins) {
             oct_forget(W, r);
             int64_t sz = ir_fixed_size(ins->aux.alloca_ty);
             if (sz > 0 && ins->op == IR_SIZEOF) { oct_add_const(W, r, sz); break; }
-            oct_add_lb(W, r, 1);
+            oct_add_lb(W, r, ins->op == IR_SIZEOF && ir_may_have_no_bytes(ins->aux.alloca_ty) ? 0 : 1);
             if (sz > 0) oct_add_ub(W, r, sz);
             break;
         }

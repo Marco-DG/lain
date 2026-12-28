@@ -1,0 +1,6 @@
+// EXPECT: [E100]
+// An array's length is greater than zero, in an instance as where it is written: `B(0)` made a
+// `u8[0]`, whose size is 0.
+type B(N usize) { d u8[N] }
+func size(b B(0)) i32 { return 1 }
+func main() i32 { return 0 }

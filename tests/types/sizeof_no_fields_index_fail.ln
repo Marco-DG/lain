@@ -1,0 +1,13 @@
+// EXPECT: [E086]
+// A struct with no fields has size 0. The proofs took every size to be at least 1, so `n - 1` was
+// taken for an index of 0 or more, and safe code read before the array.
+type E { }
+func f(a u8[8]) u8 {
+    n = @sizeof(E)
+    if n > 8 { return 0 }
+    return a[n - 1]
+}
+func main() i32 {
+    a u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    return f(a) as i32
+}

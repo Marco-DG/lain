@@ -637,7 +637,8 @@ struct (`var l`) instead.
 
 **Layout, and asserting it:**
 `@sizeof(T)` and `@alignof(T)` are the size and alignment of `T` as the C compiler lays it out
-(`usize`). A layout claim belongs in the program, not in a comment — a module-scope `assert`
+(`usize`). The size of a struct with no fields is 0, so `n / @sizeof(T)` needs a test that it is not
+where `T` may be one (`[E015]`). A layout claim belongs in the program, not in a comment — a module-scope `assert`
 states it where the type is declared, and a constant with no layout in it is checked by Lain
 at once:
 

@@ -1,0 +1,7 @@
+// A value argument of 0 is refused only where it is an array's length: a bound of 0, and a
+// parameter that sizes nothing, take it.
+type Upto(N usize) { d u8[<= N] }
+type Tag(N usize) { v i32 }
+func len(u Upto(0)) usize { return u.d.len }
+func value(t Tag(0)) i32 { return t.v }
+func main() i32 { return 0 }

@@ -234,6 +234,12 @@ written as a comment is not checked; one written as a module-scope
 \lain{assert @sizeof(Token) == 8} (\S\,\ref{sec:decl.static-assert}) is, every time the program
 is built.
 
+\pnum
+The size of a struct with no fields is 0, and so is the size of a struct whose fields all have
+size 0 and of an array of them. An alignment is at least 1, and so is every other size. A proof
+that needs \lain{@sizeof(T)} to be greater than zero, a divisor or an index one below it, holds for
+such a type only after a test: \lain{100 / @sizeof(Empty)} is \illformed{}~(\diagcode{E015}).
+
 \section{ADT and enum layout}
 \label{sec:mem.adt-layout}
 \index{ADT layout}

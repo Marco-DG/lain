@@ -1,0 +1,22 @@
+// The size of any type that has a byte is at least 1, and an alignment always is: these indices and
+// divisions need no check. A struct with a field that has no bytes and one that has some is such a
+// type.
+type E { }
+type Holder { e E, b bool }
+type Pair { a f64, b bool }
+type Shape { Circle { r f64 }
+    Point }
+func last(a u8[], n usize >= 1) u8 {
+    if n > a.len { return 0 }
+    return a[n - 1]
+}
+func main() i32 {
+    a u8[16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    if last(a[0..16], @sizeof(Holder)) != 1 { return 1 }
+    if last(a[0..16], @sizeof(Pair)) != 16 { return 2 }
+    if last(a[0..16], @sizeof(Shape)) != 16 { return 3 }
+    if last(a[0..16], @sizeof(f64)) != 8 { return 4 }
+    if last(a[0..16], @alignof(E)) != 1 { return 5 }
+    if 32 / @sizeof(Pair) != 2 { return 6 }
+    return 0
+}

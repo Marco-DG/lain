@@ -59,6 +59,12 @@ proofs they owe outside it (\S\,\ref{sec:13-vra}), and each has a safe spelling 
 proof: an in-guard, the operators \lain{+\%} \lain{+|} \lain{+?}, the casts \lain{as\%}
 \lain{as|} \lain{as?} (\S\,\ref{sec:expr.cast}), and a guard on a divisor.
 
+\begin{constraint}
+  The difference of two raw pointers, \lain{q - p}, counts elements, so the type they point to shall
+  not have size 0 (\S\,\ref{sec:mem.alignment}; \diagcode{E012}).  \lain{p + n} on such a pointer
+  is \lain{p}.
+\end{constraint}
+
 \pnum
 A narrowing that may not fit is \illformed{} inside the block as it is outside it, and the
 wrapping cast says what is meant:

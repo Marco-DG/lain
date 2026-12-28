@@ -107,7 +107,8 @@ func main() i32 {
 
 \begin{constraint}
   The argument for a value parameter shall be a non-negative constant expression;
-  otherwise the program is \illformed{}~(\diagcode{E124}). An array given for a field the
+  otherwise the program is \illformed{}~(\diagcode{E124}). One that is the length of an array in the
+  type shall be greater than zero, as a written length shall (\diagcode{E100}). An array given for a field the
   parameter sizes shall have that length (\diagcode{E012}).
 \end{constraint}
 

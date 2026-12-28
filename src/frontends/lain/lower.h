@@ -4126,6 +4126,16 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 return ir_cmp_value(c, e->as.binary_expr.op, x, y, ir_nonneg_lit(L), ir_nonneg_lit(R), sgn);
             }
             if (ir_bin_op(e->as.binary_expr.op, sgn, &op, &wrap)) {
+                // `q - p` is the bytes between them divided by the size of what they point to. (`p + n`
+                // multiplies by it: at size 0 it is p.)
+                if (op == IR_SUB && x && y && x->type && y->type && x->type->kind == IRT_PTR && y->type->kind == IRT_PTR &&
+                    x->type->elem && ir_may_have_no_bytes(x->type->elem)) {
+                    fprintf(stderr, "[E012] Error Ln %li, Col %li: these pointers point to a type of size 0, and a "
+                            "difference of pointers counts elements: it divides by the size.\n",
+                            (long)e->line, (long)e->col);
+                    diagnostic_show_line(e->line, e->col);
+                    exit(1);
+                }
                 // ★ A DIVISION OR REMAINDER OF MIXED SIGNEDNESS IS COMPUTED IN i64 (I.198). The IR's
                 // `/` and `%` are exact on the operands' values (interp.h treats SDIV and UDIV
                 // alike), and their C spelling `v0 / v1` is not: C converts an int32_t beside a

@@ -4458,13 +4458,15 @@ static void jb_state(JB *B, int32_t x) {
         // SIZEOF and ALIGNOF (P2.4), as VRA states them (vra.h, IR_SIZEOF): a type whose C spelling
         // has an exact size (an integer at its storage width, an enumeration, a [packed] struct or
         // sum, a vector, an array of those: ir_fixed_size) has that size, and its alignment is at
-        // most it; any other type is the C ABI's, and only `>= 1` is claimed. layout.h is trusted
+        // most it; any other type is the C ABI's, and only `>= 1` is claimed, or `>= 0` for the
+        // size of a type that may have no bytes (a struct with no fields). layout.h is trusted
         // input; I.192 has the emitted C assert the fixed size against the C compiler.
         case IR_SIZEOF: case IR_ALIGNOF: {
             int64_t sz = d->aux.alloca_ty ? ir_fixed_size(d->aux.alloca_ty) : 0;
             const char *o = jb_str(B, d->op == IR_SIZEOF ? "def %%v%lld sizeof" : "def %%v%lld alignof", id, 0, 0);
             if (sz > 0 && d->op == IR_SIZEOF) { jb_defk(B, x, NULL, 0, sz, o); break; }
-            t[0].var = x; t[0].c = -1; jb_atom(B, o, t, 1, J_LE, -1);
+            bool none = d->op == IR_SIZEOF && ir_may_have_no_bytes(d->aux.alloca_ty);
+            t[0].var = x; t[0].c = -1; jb_atom(B, o, t, 1, J_LE, none ? 0 : -1);
             if (sz > 0) { t[0].var = x; t[0].c = 1; jb_atom(B, o, t, 1, J_LE, sz); }
             break;
         }

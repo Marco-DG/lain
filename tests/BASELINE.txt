@@ -1300,6 +1300,14 @@ rc=0
 out=300 1 7 0
 ty=Slice_u8 scalar
 ty=Two_i32_bool struct
+### tests/generics/value_argument_zero_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+ty=Tag_0 struct
+ty=Upto_0 struct
 ### tests/ir/adt_sum1.ln
 rc=0
 out=
@@ -4167,6 +4175,17 @@ rc=0
 out=
 ty=Only struct
 ty=Slice_u8 scalar
+### tests/types/sizeof_at_least_one_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=E struct
+ty=Holder struct
+ty=Pair struct
+ty=Shape struct
+ty=Slice_u8 scalar
 ### tests/types/sizeof_slice_and_vector_fields_pass.ln
 rc=0
 out=40 8
@@ -4359,6 +4378,12 @@ at=pure 2
 rc=7
 out=
 at=pure 2
+### tests/unsafe/pointer_step_no_fields_pass.ln
+rc=0
+out=
+at=pure 2
+ty=E struct
+ty=Holder struct
 ### tests/unsafe/ptr_var_write_pass.ln
 rc=0
 out=111

@@ -25,6 +25,10 @@ static bool mono_id_eq(Id *a, Id *b) {
            strncmp(a->name, b->name, (size_t)a->length) == 0;
 }
 
+// Where the type being resolved is written (mono_resolve_type_apps_at), or the call that
+// instantiates; every refusal below names it.
+static isize mono_at_line = 0, mono_at_col = 0;
+
 // Substitution context: type-param names → concrete types.
 typedef struct {
     Id   *names[MONO_MAX_TPARAMS];
@@ -80,7 +84,18 @@ static Type *mono_subst_type(Type *t, SubstCtx *ctx) {
             if (!c || c->kind != TYPE_CONST || !mono_id_eq(t->size_expr->as.identifier_expr.id, ctx->names[i]))
                 continue;
             if (t->size_relop != TOKEN_EQUAL_EQUAL) t->size_expr = expr_literal(sema_arena, (long long)c->array_len);
-            else { t->array_len = c->array_len; t->size_expr = NULL; }
+            else {
+                // `d u8[N]` in `B(0)` is `d u8[0]`, refused as that is when it is written (spec 07, I.84).
+                if (c->array_len <= 0) {
+                    fprintf(stderr, "[E100] Error Ln %li, Col %li: an array's length is a constant greater than "
+                            "zero, and this instance makes '%.*s' %lld. For no elements, use an empty slice.\n",
+                            (long)mono_at_line, (long)mono_at_col, (int)ctx->names[i]->length, ctx->names[i]->name,
+                            (long long)c->array_len);
+                    diagnostic_show_line(mono_at_line, mono_at_col);
+                    exit(1);
+                }
+                t->array_len = c->array_len; t->size_expr = NULL;
+            }
             break;
         }
     }
@@ -502,9 +517,6 @@ static bool mono_args_same(Type **a, int na, Type **b, int nb) {
     for (int i = 0; i < na; i++) if (!mono_arg_same(a[i], b[i], 0)) return false;
     return true;
 }
-// Where the type being resolved is written (mono_resolve_type_apps_at), or the call that
-// instantiates; every refusal below names it.
-static isize mono_at_line = 0, mono_at_col = 0;
 // ★ THE LIMITS ARE JUDGED AT THE DECLARATION. The instantiation paths keep at most
 // MONO_MAX_TPARAMS type parameters and 64 value parameters, and a generic FUNCTION's path dropped
 // the rest without a word (`if (ntp < MONO_MAX_TPARAMS) tp_names[ntp++] = …`): with nine, the

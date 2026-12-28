@@ -109,7 +109,8 @@ type File {
 
 \begin{note}
   A struct with zero fields (a \textit{unit} struct, \lain{type Empty \{\}})
-  is permitted: it is a zero-sized marker type, constructed as \lain{Empty()}.
+  is permitted: it is a zero-sized marker type, constructed as \lain{Empty()}, and
+  \lain{@sizeof(Empty)} is 0 (\S\,\ref{sec:mem.alignment}).
 \end{note}
 
 \section{Enum and ADT declarations}

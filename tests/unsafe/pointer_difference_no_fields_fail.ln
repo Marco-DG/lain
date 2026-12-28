@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// A difference of pointers counts elements, so it divides by their size, and a struct with no
+// fields has size 0. The C compiler refused the emitted code.
+type E { }
+func apart(p *E, q *E) usize {
+    unsafe { return q - p }
+}
+func main() i32 {
+    e = E()
+    return (apart(&e, &e) & 1) as i32
+}
