@@ -4836,6 +4836,7 @@ static void sema_infer_expr_kind(Expr *e) {
         count++;
     }
     if (sema_is_fixed_array(elem_type)) sema_nested_array_error(e->line, e->col);
+    if (sema_is_vector(elem_type)) sema_array_of_vectors_error(e->line, e->col);
     e->type = type_array(sema_arena, elem_type, count);
     break;
   }
@@ -4879,6 +4880,7 @@ static void sema_infer_expr_kind(Expr *e) {
         diagnostic_show_line(e->line, e->col); exit(1);
     }
     if (sema_is_fixed_array(body->type)) sema_nested_array_error(e->line, e->col);
+    if (sema_is_vector(body->type)) sema_array_of_vectors_error(e->line, e->col);
     e->type = type_array(sema_arena, body->type, n);
     break;
   }

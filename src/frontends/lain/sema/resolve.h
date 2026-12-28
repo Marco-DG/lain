@@ -550,6 +550,19 @@ static void sema_nested_array_error(isize line, isize col) {
     diagnostic_show_line(line, col);
     exit(1);
 }
+// ★ NOR IS THERE AN ARRAY OF VECTORS (nv1, hole 71). No type a program can write is one, and a literal or a
+// comprehension made one: `[d, e]`. Its elements were placed one LANE apart, so e overwrote most of d.
+static void sema_array_of_vectors_error(isize line, isize col) {
+    fprintf(stderr, "[E100] Error Ln %li, Col %li: an array of vectors is not supported: use an array of a struct that "
+            "holds the vector, `type Row { v Vec(4, i32) }`, or one longer vector.\n", (long)line, (long)col);
+    diagnostic_show_line(line, col);
+    exit(1);
+}
+static bool sema_is_vector(Type *t) {
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    t = t ? resolve_type_alias(t) : NULL;
+    return t && t->kind == TYPE_VECTOR;
+}
 static bool sema_is_fixed_array(Type *t) {
     while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
     t = t ? resolve_type_alias(t) : NULL;
