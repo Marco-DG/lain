@@ -1,0 +1,11 @@
+// A call through a function value does not write a struct it is lent: an immutable one may be passed.
+type P { a i32, b i32 }
+func g(p P) i32 { return p.a }
+func call(f *func(P) i32) i32 {
+    d = P(3, 4)
+    return f(d)
+}
+func main() i32 {
+    if call(g) != 3 { return 1 }
+    return 0
+}

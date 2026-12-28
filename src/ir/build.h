@@ -81,6 +81,11 @@ IrValue *ir_new_value(IrFunc *f, IrType *t) {
     }
     return v;
 }
+// A parameter of a function type that LENDS a struct: written `P`, it travels as an address (fa2). `*P`
+// (raw) and `var P` (mut) are addresses in C too, and are not this.
+static maybe_unused bool ir_lent_struct(const IrType *p) {
+    return p && p->kind == IRT_PTR && p->borrowed && !p->ptr_mut && !p->is_raw && p->elem && p->elem->kind == IRT_STRUCT;
+}
 // The exact-integer type of contract arithmetic (IRT_ZINT, ghost-only).
 static IrType *ir_type_zint(Arena *a);
 IrBlock *ir_new_block(IrFunc *f) {

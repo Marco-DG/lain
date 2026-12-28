@@ -292,4 +292,74 @@ static int ir_check_readonly_args(IrFunc *mod, const char *file) {
     return n;
 }
 
+// A FUNCTION THAT CROSSES INTO C with a struct lent in its type: `extern func each(f *func(P) i32)`. C passes
+// the struct itself, a Lain function reads an address, and the call back crashed. A function NAMED at the
+// call is adapted (emit_c.h, lain_b_NAME). Refused: a value made at run time, which may have either
+// convention; such a function inside a struct or a result; and one that also takes a slice. The way out is
+// C's own: `*func(*P) i32`.
+static const IrType *ir_func_lends(const IrType *t, bool *slice) {
+    if (t && t->kind == IRT_PTR) t = t->elem;
+    if (!t || t->kind != IRT_FUNC) return NULL;
+    const IrType *s = NULL;
+    for (int k = 0; k < t->n_fields; k++) {
+        if (!s && ir_lent_struct(t->fields[k])) s = t->fields[k]->elem;
+        if (slice && t->fields[k] && t->fields[k]->kind == IRT_SLICE) *slice = true;
+    }
+    return s;
+}
+static const IrType *ir_func_lends_inside(const IrType *t, int d) {   // anywhere in a type
+    if (!t || d > 8) return NULL;
+    const IrType *s = ir_func_lends(t, NULL);
+    if (s) return s;
+    if (t->kind == IRT_STRUCT || t->kind == IRT_SUM)
+        for (int k = 0; k < t->n_fields && !s; k++) s = ir_func_lends_inside(t->fields[k], d + 1);
+    else if (t->kind == IRT_PTR || t->kind == IRT_ARRAY || t->kind == IRT_SLICE) s = ir_func_lends_inside(t->elem, d + 1);
+    return s;
+}
+static void ir_callback_error(const char *file, long long ln, long long co, const IrFunc *e, const IrType *s, const char *what) {
+    int nl = s->sname ? (int)s->sname->length : 1; const char *nm = s->sname ? s->sname->name : "?";
+    fprintf(stderr, "[E122] Error Ln %lld, Col %lld: %s '%.*s': C passes a '%.*s' itself, and a Lain function is given its "
+            "address. Write that parameter of the function type as `*%.*s`.\n", ln, co, what,
+            e->name ? (int)e->name->length : 1, e->name ? e->name->name : "?", nl, nm, nl, nm);
+    if (file && ln) fprintf(stderr, "  --> %s:%lld:%lld\n", file, ln, co);
+}
+static int ir_check_extern_callbacks(IrFunc *mod, const char *file) {
+    int n = 0;
+    for (IrFunc *e = mod; e; e = e->next) {                    // what no call can put right
+        if (!e->is_extern) continue;
+        const IrType *s = ir_func_lends_inside(e->ret_type, 0);
+        for (IrParam *p = e->params; p && !s; p = p->next) {
+            const IrType *pt = p->value ? p->value->type : NULL; bool sl = false;
+            const IrType *d = ir_func_lends(pt, &sl);
+            if (d ? sl : (s = ir_func_lends_inside(pt, 0)) != NULL) { if (!s) s = d; }
+        }
+        if (!s) continue;
+        ir_callback_error(file, (long long)e->src_line, (long long)e->src_col, e, s, "a function lent a struct cannot cross into extern");
+        n++;
+    }
+    for (IrFunc *f = mod; f; f = f->next) {
+        if (f->is_extern || n) continue;
+        IrInstr **def = calloc((size_t)(f->next_value_id > 0 ? f->next_value_id : 1), sizeof *def);
+        if (!def) { fprintf(stderr, "internal error: out of memory checking calls into C\n"); exit(70); }
+        for (IrBlock *b = f->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next) if (i->result) def[i->result->id] = i;
+        for (IrBlock *b = f->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next) {
+                IrFunc *e = (i->op == IR_CALL || i->op == IR_FUNC_REF) && i->aux.callee ? ireff_find(mod, i->aux.callee) : NULL;
+                if (!e || !e->is_extern) continue;
+                int k = 0;
+                for (IrParam *p = e->params; p; p = p->next, k++) {
+                    const IrType *s = ir_func_lends(p->value ? p->value->type : NULL, NULL);
+                    if (!s) continue;
+                    if (i->op == IR_CALL && k < i->n_operands && i->operands[k] && def[i->operands[k]->id] && def[i->operands[k]->id]->op == IR_FUNC_REF) continue;
+                    ir_callback_error(file, (long long)i->line, (long long)i->col, e, s,
+                                      i->op == IR_CALL ? "name the function here, not a value holding one, for extern" : "this extern is not a function value, as it takes a function lent a struct:");
+                    n++;
+                }
+            }
+        free(def);
+    }
+    return n;
+}
+
 #endif // LAIN_FOOTPRINT_H

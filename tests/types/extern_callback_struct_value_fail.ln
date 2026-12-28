@@ -1,0 +1,10 @@
+// EXPECT: [E122]
+// EXPECT-TEXT: name the function here
+// A function value made at run time has Lain's convention, and C would pass it the struct itself.
+type P { a i32, b i32 }
+extern func each(f *func(P) i32) i32 effects io
+func g(p P) i32 { return p.a }
+func main() i32 effects io {
+    f *func(P) i32 = g
+    unsafe { return each(f) }
+}

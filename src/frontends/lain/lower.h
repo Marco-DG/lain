@@ -4361,7 +4361,11 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 if (ap) ap = ap->next;
                 if (pdt) {
                     IrType *plt = ir_lower_type(c, pdt);
-                    if (ir_shared_agg_by_address(plt, pdt) && a->expr) {
+                    // An EXTERN keeps C's convention: its parameter is the struct itself (its declaration is
+                    // lowered so), and the argument is the value, loaded below. Given the address, the C
+                    // called `take_p(P)` with a `P *` and gcc refused it.
+                    bool ext = !indirect && callee && callee->kind == DECL_EXTERN_FUNCTION;
+                    if (!ext && ir_shared_agg_by_address(plt, pdt) && a->expr) {
                         // ★ ONLY A PLACE HAS AN ADDRESS. `name(Color.Green)` passes an RVALUE —
                         // a freshly constructed sum — and `ir_lower_addr` answers a
                         // non-addressable expression with an OPAQUE pointer, which is honest
@@ -6463,6 +6467,7 @@ static IrFunc *ir_lower_module(DeclList *program, Arena *a) {
             f = ir_func_new(a, nm ? ir_intern(a, nm->name, nm->length) : NULL, NULL,
                             k==DECL_EXTERN_FUNCTION ? IR_FUNC_PURE : IR_FUNC_PROC);
             f->is_extern = true; f->src_decl = d->decl;
+            f->src_line = d->decl->line; f->src_col = d->decl->col;
             f->is_cold      = d->decl->as.function_decl.is_cold;       // believed, as the row is
             f->is_hot       = d->decl->as.function_decl.is_hot;
             f->is_allocator = d->decl->as.function_decl.is_allocator;

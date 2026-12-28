@@ -123,6 +123,48 @@ static void ir_emit_fname(const IrName *n, FILE *o) {
     fprintf(o, "%.*s%s", (int)n->length, n->name, ir_name_is_c_keyword(n) ? "_" : "");
 }
 
+// AN EXTERN AS A FUNCTION VALUE. A function value has Lain's convention, whoever made it: a struct
+// lent to it travels as its address (its type says so, `P *`). An extern takes the struct itself. So
+// the value of such an extern is an adapter, `lain_c_NAME`, that is given the address and passes what
+// is there. Which parameters: those the value's type has as an address and the extern as a struct.
+static bool ir_ref_by_value(const IrType *ft, const IrParam *p, int k) {
+    return ft && k < ft->n_fields && ft->fields[k] && ft->fields[k]->kind == IRT_PTR && p && p->value && p->value->type &&
+           p->value->type->kind == IRT_STRUCT;
+}
+static const IrType *ir_ref_type(const IrInstr *i) {
+    const IrType *t = i->result ? i->result->type : NULL;
+    if (t && t->kind == IRT_PTR) t = t->elem;
+    return t && t->kind == IRT_FUNC ? t : NULL;
+}
+static IrFunc *ir_ref_adapted(IrFunc *mod, const IrInstr *i) {   // the extern i names, if it needs one
+    if (i->op != IR_FUNC_REF || !i->aux.callee) return NULL;
+    for (IrFunc *g = mod; g; g = g->next) {
+        if (!g->is_extern || !g->name || g->name->length != i->aux.callee->length ||
+            memcmp(g->name->name, i->aux.callee->name, (size_t)g->name->length)) continue;
+        int k = 0;
+        for (IrParam *p = g->params; p; p = p->next, k++) if (ir_ref_by_value(ir_ref_type(i), p, k)) return g;
+        return NULL;
+    }
+    return NULL;
+}
+static IrFunc *ir_ref_mod = NULL;                 // the module being emitted
+// ...AND A FUNCTION HANDED TO C. An extern's parameter `f *func(P) i32` is C's `int32_t (*)(P)`: C passes
+// the struct. A Lain function named there goes as an adapter, `lain_b_NAME`, that is given the struct and
+// lends its address; an extern named there goes as itself. Any other value was refused
+// (ir_check_extern_callbacks): made at run time, nothing says whose convention it has.
+static const IrType *ir_c_callback(const IrType *t) {   // the function type, if it lends a struct
+    if (t && t->kind == IRT_PTR) t = t->elem;
+    if (!t || t->kind != IRT_FUNC) return NULL;
+    for (int k = 0; k < t->n_fields; k++) if (ir_lent_struct(t->fields[k])) return t;
+    return NULL;
+}
+static const IrInstr *ir_ref_of(const IrValue *v) {     // the FUNC_REF that makes v
+    for (IrFunc *f = ir_ref_mod; v && f; f = f->next)
+        for (IrBlock *b = f->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next) if (i->result == v) return i->op == IR_FUNC_REF ? i : NULL;
+    return NULL;
+}
+
 // value-table: id → IrValue* (ids are dense per function)
 typedef struct { IrValue **v; int n; } IrValTab;
 static void ir_vt_put(IrValTab *t, IrValue *v) { if (v && v->id < t->n) t->v[v->id] = v; }
@@ -865,7 +907,7 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
             fputs("#endif\n", o);
             break;
         }
-        case IR_FUNC_REF: fprintf(o, "  v%d = ", i->result->id);
+        case IR_FUNC_REF: fprintf(o, "  v%d = %s", i->result->id, ir_ref_adapted(ir_ref_mod, i) ? "lain_c_" : "");
                           ir_emit_fname(i->aux.callee, o); fputs(";\n", o); break;
         // Two slices are equal iff same length and same bytes. `memcmp` is the C spelling of
         // the primitive; the length test comes first so a zero-length compare never reads.
@@ -1039,7 +1081,13 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
                         if (ft->kind == IRT_PTR && ft->elem) ft = ft->elem;
                         if (ft->kind == IRT_FUNC && pi < ft->n_fields) pt = ft->fields[pi];
                     }
-                    ir_emit_landed(av, pt, o);
+                    const IrInstr *fr = i->aux.callee && ir_c_callback(pt) && ir_emit_find(i->aux.callee) &&
+                                        ir_emit_find(i->aux.callee)->is_extern ? ir_ref_of(av) : NULL;
+                    if (fr) {
+                        IrFunc *g = ir_emit_find(fr->aux.callee);
+                        if (!g || !g->is_extern) fputs("lain_b_", o);
+                        ir_emit_fname(fr->aux.callee, o);
+                    } else ir_emit_landed(av, pt, o);
                 }
             }
             fputs(");\n", o);
@@ -1631,6 +1679,12 @@ static void ir_emit_decl_attrs(const IrFunc *f, FILE *o) {
     if (f->is_noreturn)  fputs("__attribute__((noreturn)) ", o);
 }
 
+static void ir_emit_c_callback(const IrType *ft, FILE *o) {   // `R (*)(A, P)`: C's own type of it
+    if (!ft->elem || ft->elem->kind == IRT_UNIT) fputs("void", o); else ir_ctype(ft->elem, o);
+    fputs(" (*)(", o);
+    for (int k = 0; k < ft->n_fields; k++) { if (k) fputs(", ", o); ir_ctype(ir_lent_struct(ft->fields[k]) ? ft->fields[k]->elem : ft->fields[k], o); }
+    fputc(')', o);
+}
 static void ir_emit_proto_c(IrFunc *f, IrFunc *mod, FILE *o) {
     // A volatile intrinsic (lower.h, ir_volatile_access) is DEFINED where the prototypes go: one
     // volatile access, through a typedef so that `volatile` qualifies the pointee even when the
@@ -1673,6 +1727,7 @@ static void ir_emit_proto_c(IrFunc *f, IrFunc *mod, FILE *o) {
             if (ir_param_c_restrict(f, p->value)) fputs(" restrict", o);
             continue;
         }
+        if (f->is_extern && ir_c_callback(pt)) { ir_emit_c_callback(ir_c_callback(pt), o); continue; }
         ir_ctype(pt,o);
         if (pt && (pt->kind==IRT_PTR || pt->kind==IRT_ARRAY) && ir_param_c_restrict(f, p->value))
             fputs(" restrict", o);
@@ -2271,6 +2326,53 @@ static void ir_emit_sa_expr(IrSAExpr *x, FILE *o) {
     }
 }
 
+static void ir_emit_callback_adapters(IrFunc *funcs, FILE *o) {
+    for (IrFunc *g = funcs; g; g = g->next) {
+        if (g->is_extern) continue;
+        const IrType *ft = NULL;
+        for (IrFunc *f = funcs; f && !ft; f = f->next)
+            for (IrBlock *b = f->blocks; b && !ft; b = b->next)
+                for (IrInstr *i = b->instrs; i && !ft; i = i->next) {
+                    IrFunc *e = i->op == IR_CALL && i->aux.callee ? ir_emit_find(i->aux.callee) : NULL;
+                    if (!e || !e->is_extern) continue;
+                    int k = 0;
+                    for (IrParam *p = e->params; p && k < i->n_operands && !ft; p = p->next, k++) {
+                        const IrType *cb = ir_c_callback(p->value ? p->value->type : NULL);
+                        const IrInstr *r = cb ? ir_ref_of(i->operands[k]) : NULL;
+                        if (r && ir_emit_find(r->aux.callee) == g) ft = cb;
+                    }
+                }
+        if (!ft) continue;
+        bool none = !ft->elem || ft->elem->kind == IRT_UNIT;
+        fputs("static ", o);
+        if (none) fputs("void", o); else ir_ctype(ft->elem, o);
+        fputs(" lain_b_", o); ir_emit_fname(g->name, o); fputc('(', o);
+        for (int k = 0; k < ft->n_fields; k++) { if (k) fputs(", ", o); ir_ctype(ir_lent_struct(ft->fields[k]) ? ft->fields[k]->elem : ft->fields[k], o); fprintf(o, " a%d", k); }
+        fprintf(o, ") { %s", none ? "" : "return "); ir_emit_fname(g->name, o); fputc('(', o);
+        for (int k = 0; k < ft->n_fields; k++) fprintf(o, "%s%sa%d", k ? ", " : "", ir_lent_struct(ft->fields[k]) ? "&" : "", k);
+        fputs("); }\n", o);
+    }
+}
+static void ir_emit_ref_adapters(IrFunc *funcs, FILE *o) {
+    for (IrFunc *g = funcs; g; g = g->next) {
+        const IrType *ft = NULL;                  // one adapter an extern: its value's type is its declaration's
+        for (IrFunc *f = funcs; g->is_extern && f && !ft; f = f->next)
+            for (IrBlock *b = f->blocks; b && !ft; b = b->next)
+                for (IrInstr *i = b->instrs; i && !ft; i = i->next)
+                    if (ir_ref_adapted(funcs, i) == g) ft = ir_ref_type(i);
+        if (!ft) continue;
+        bool none = !g->ret_type || g->ret_type->kind == IRT_UNIT || g->ret_type->kind == IRT_NEVER;
+        fputs("static ", o);
+        if (none) fputs("void", o); else ir_ctype(g->ret_type, o);
+        fputs(" lain_c_", o); ir_emit_fname(g->name, o); fputc('(', o);
+        for (int k = 0; k < ft->n_fields; k++) { if (k) fputs(", ", o); ir_ctype(ft->fields[k], o); fprintf(o, " a%d", k); }
+        fprintf(o, ") { %s", none ? "" : "return "); ir_emit_fname(g->name, o); fputc('(', o);
+        int k = 0;
+        for (IrParam *p = g->params; p && k < ft->n_fields; p = p->next, k++)
+            fprintf(o, "%s%sa%d", k ? ", " : "", ir_ref_by_value(ft, p, k) ? "*" : "", k);
+        fputs("); }\n", o);
+    }
+}
 void ir_emit_module_c(IrFunc *funcs, FILE *o, Arena *a) {
     ir_rd_build(funcs, a);
     fputs("#include <stdint.h>\n#include <stddef.h>\n\n", o);
@@ -2399,7 +2501,10 @@ void ir_emit_module_c(IrFunc *funcs, FILE *o, Arena *a) {
             fputs(" m) { (void)m; lain_rt_write(2, \"panic\\n\", 6); abort(); }\n\n", o);
         }
       } }
+    ir_ref_mod = ir_emit_mod = funcs;
     for (IrFunc *f=funcs; f; f=f->next) ir_emit_proto_c(f, funcs, o);
+    ir_emit_ref_adapters(funcs, o);
+    ir_emit_callback_adapters(funcs, o);
     fputc('\n', o);
     // An EXTERN has no body: emitting one would define printf locally and collide with libc.
     for (IrFunc *f=funcs; f; f=f->next) if (!f->is_extern) ir_emit_func_c(f, funcs, o, a);

@@ -1,0 +1,7 @@
+// EXPECT: [E122]
+// EXPECT-TEXT: cannot cross into extern
+// Inside a struct that C reads, nothing names the function at the call.
+type P { a i32, b i32 }
+type Hooks { f *func(P) i32 }
+extern func install(h Hooks) effects io
+func main() i32 { return 0 }

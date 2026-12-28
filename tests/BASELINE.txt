@@ -3884,6 +3884,12 @@ ty=Slice_u8 scalar
 rc=0
 out=
 at=const 2
+### tests/types/lent_struct_through_function_value_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=P struct
 ### tests/types/local_array_pass.ln
 rc=58
 out=

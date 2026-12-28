@@ -857,6 +857,13 @@ static void bor_tg_union(BorTargets *a, const BorTargets *b) {
 }
 // Which operand of a call holds argument 0 (an indirect call's op[0] is the callee).
 static int bor_call_arg0(IrInstr *call) { return call->aux.callee ? 0 : 1; }
+// Operand k of a call through a function value: does the value's type take it as a lent struct?
+static bool bor_arrow_lends(const IrInstr *call, int k) {
+    const IrType *ft = call->n_operands >= 1 && call->operands[0] ? call->operands[0]->type : NULL;
+    if (ft && ft->kind == IRT_PTR) ft = ft->elem;
+    const IrType *p = ft && ft->kind == IRT_FUNC && k >= 1 && k - 1 < ft->n_fields ? ft->fields[k - 1] : NULL;
+    return ir_lent_struct(p);
+}
 static IrFunc *bor_callee(BorEsc *E, IrInstr *call) {
     return call->aux.callee && E->mod ? ireff_find(E->mod, call->aux.callee) : NULL;
 }
@@ -1237,6 +1244,10 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, uint64_t *ret, ui
                     IrValue *a = i->operands[k]; int ak = k - a0;
                     if (!a) continue;
                     bool sh = ak >= 64 || ((ws >> ak) & 1u), dp = ak >= 64 || ((wd >> ak) & 1u);
+                    // Through a function value nothing is known of the body, but its type says a struct is
+                    // LENT (`P`, not `var P`), and no function of that type writes it: an immutable one may be
+                    // passed. What the struct's own references reach stays counted as written (dp).
+                    if (!callee && sh && !i->aux.callee && bor_arrow_lends(i, k)) sh = false;
                     if (sh) bor_write_params(&E, a, false, wsh, wdp);
                     if (dp) bor_write_params(&E, a, true, wsh, wdp);
                     // ee32cee reports an immutable array passed straight to a writing parameter

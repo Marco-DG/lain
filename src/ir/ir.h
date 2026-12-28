@@ -579,6 +579,7 @@ typedef struct IrFunc {
     int32_t   *ghost_ids; int32_t n_ghost_ids, cap_ghost_ids;
     int32_t    next_block_id;
     void      *src_decl;    // OPAQUE provenance handle (front-end's; the IR never derefs it)
+    int64_t    src_line, src_col;   // where an EXTERN is declared, for a diagnostic (it has no instruction); else 0
     // The function's name as the program wrote it, for a diagnostic that has no line to give
     // (ir_diag_locus): `name` is qualified by its module (`tests_x_f`), which read as noise.
     IrName    *src_name;

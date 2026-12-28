@@ -1,0 +1,9 @@
+// `*func(*P) i32` is C's own type: a pointer on both sides, so any value may cross.
+type P { a i32, b i32 }
+extern func each(f *func(*P) i32) i32 effects io
+func g(p *P) i32 { unsafe { return p.a } }
+func main() i32 effects io {
+    f *func(*P) i32 = g
+    unsafe { r = each(f) }
+    return 0
+}
