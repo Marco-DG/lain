@@ -653,10 +653,17 @@ static bool ir_mut_by_address(const IrType *t) {
         // The list is "types that are COPIED", and a sum was omitted because the predicate was
         // written when sums were not yet modelled — the same omission shape as the fixed-array
         // decay and the returned borrow: a case that simply was not there when the rule was.
-        case IRT_SUM:
+        // ★ AND A VECTOR, AND A FUNCTION POINTER (mb1), the omission a third time: `func f(var v Vec(4, f32))
+        // { v[2] = 9.0 }` wrote its own copy, on every leg alike, so nothing that compares them could see it. The
+        // list is of every kind now, and a kind it does not name does not build.
+        case IRT_SUM: case IRT_VECTOR: case IRT_FUNC:
         case IRT_STRUCT: case IRT_INT: case IRT_BOOL: case IRT_FLOAT: return true;
-        default: return false;   // slice / array / ptr / unit — already reference-like
+        // A slice, an array and a pointer carry an address, through which their elements are written; to assign a
+        // whole `var` slice (E009) or a `var` pointer parameter (E100) is refused where it is written.
+        case IRT_SLICE: case IRT_ARRAY: case IRT_PTR: return false;
+        case IRT_UNIT: case IRT_NEVER: case IRT_ZINT: return false;   // no value to lend
     }
+    return false;
 }
 static bool ir_name_int(const char *nm, int len, int *bits, bool *sgn);  // fwd
 static IrType *ir_resolve_alias_base(LowerCtx *c, Decl *ad) {

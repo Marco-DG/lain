@@ -1,0 +1,8 @@
+// EXPECT: [E004]
+// Lent twice as `var`, a vector is one place under two names.
+func two(var a Vec(4, f32), var b Vec(4, f32)) { a[0] = b[1] }
+func main() i32 {
+    var v Vec(4, f32) = [1.0, 2.0, 3.0, 4.0]
+    two(var v, var v)
+    return 0
+}

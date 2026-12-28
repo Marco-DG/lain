@@ -1108,6 +1108,14 @@ ty=Slice_u8 scalar
 rc=0
 out=
 at=const 2
+### tests/functions/var_vector_and_function_pointer_pass.ln
+rc=7
+out=
+at=const 4
+at=nonnull 14
+at=vector_size 2
+ty=G struct
+ty=S struct
 ### tests/functions/while_const_decrease_pass.ln
 rc=0
 out=

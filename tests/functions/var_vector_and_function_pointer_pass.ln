@@ -1,0 +1,47 @@
+// A write through a `var` vector or a `var` function pointer reaches the caller: directly, through a function
+// pointer, handed on, a field, an element, a binding. Exits 7.
+type S { v Vec(4, f32), n i32 }
+type G { f *func(i32) i32, n i32 }
+func inc(k i32) i32 { return k +% 1 }
+func dec(k i32) i32 { return k -% 1 }
+func lane(var v Vec(4, f32)) { v[2] = 9.0 }
+func whole(var v Vec(4, f32)) { v = [5.0, 6.0, 7.0, 8.0] }
+func on(var v Vec(4, f32)) { lane(var v) }
+func turn(var f *func(i32) i32) { f = dec }
+func turn_on(var f *func(i32) i32) { turn(var f) }
+func apply(g *func(var *func(i32) i32), var f *func(i32) i32) { g(var f) }
+func doubled(var v Vec(4, u8)) {
+    v = v + v
+    v[0] = v[1]
+}
+func main() i32 {
+    var v Vec(4, f32) = [1.0, 2.0, 3.0, 4.0]
+    lane(var v)
+    if v[2] != 9.0 or v[3] != 4.0 { return 1 }
+    whole(var v)
+    if v[2] != 7.0 { return 2 }
+    on(var v)
+    if v[2] != 9.0 or v[0] != 5.0 { return 3 }
+    var s = S([1.0, 2.0, 3.0, 4.0], 3)
+    lane(var s.v)
+    if s.v[2] != 9.0 or s.n != 3 { return 4 }
+    var r = var v
+    r[1] = 8.5
+    if v[1] != 8.5 { return 5 }
+    var b Vec(4, u8) = [1, 2, 3, 4]
+    doubled(var b)
+    if b[0] != 4 or b[3] != 8 { return 6 }
+    var f *func(i32) i32 = inc
+    turn(var f)
+    if f(5) != 4 { return 8 }
+    f = inc
+    turn_on(var f)
+    if f(5) != 4 { return 9 }
+    f = inc
+    apply(turn, var f)
+    if f(5) != 4 { return 10 }
+    var g = G(inc, 1)
+    turn(var g.f)
+    if (g.f)(5) != 4 or g.n != 1 { return 11 }
+    return 7
+}
