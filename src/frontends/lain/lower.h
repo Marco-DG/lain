@@ -4097,6 +4097,21 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                     ir_emit(c->cur, ct);
                     return ct->result;
                 }
+                // ★ AN OPERAND OF `& | ^` IS CONVERTED TO THE OPERATION'S TYPE BY AN INSTRUCTION (wi1). Of a u64 and
+                // an i64 the result is a u64, and the i64 went into it as it was: C converted it, and each
+                // engine had to know that. A negative one enters modulo 2^N, which is what the cast says.
+                if (bitw && ty && ty->kind == IRT_INT) {
+                    IrValue **xy[2] = { &x, &y };
+                    for (int k = 0; k < 2; k++) {
+                        IrType *ot = *xy[k] ? (*xy[k])->type : NULL;
+                        if (!ot || ot->kind != IRT_INT || ir_int_holds(ty, ot) || ir_nonneg_lit(k ? R : L)) continue;
+                        IrInstr *cv = ir_instr(c->f, IR_CAST, ty, 1); cv->operands[0] = *xy[k];
+                        cv->aux.cast_kind = ot->bits > ty->bits ? IR_CAST_TRUNC : ot->bits < ty->bits
+                                          ? (ot->is_signed ? IR_CAST_SEXT : IR_CAST_ZEXT) : IR_CAST_BITCAST;
+                        cv->wrap = IR_WRAP_MODULAR;
+                        ir_emit(c->cur, cv); *xy[k] = cv->result;
+                    }
+                }
                 // DECIDE-M: a SIGNED remainder never overflows mathematically, but C's `%` is
                 // undefined at TYPE_MIN % -1 (because TYPE_MIN / -1 is). Below 64 bits it is
                 // computed in i64, where that case is an ordinary 0, and narrowed back — exact,

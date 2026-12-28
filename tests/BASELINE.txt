@@ -3836,6 +3836,31 @@ at=nonnull 6
 at=pure 6
 ty=Slice_u8 scalar
 ty=W struct
+### tests/types/bitwise_inferred_variable_pass.ln
+rc=7
+out=
+at=const 6
+at=nonnull 2
+### tests/types/bitwise_mixed_widths_pass.ln
+rc=7
+out=
+at=const 12
+### tests/types/bitwise_negated_operand_pass.ln
+rc=7
+out=
+at=const 16
+### tests/types/bitwise_order_i32_u32_pass.ln
+rc=0
+out=
+at=const 4
+### tests/types/bitwise_order_i64_u64_pass.ln
+rc=0
+out=
+at=const 4
+### tests/types/bitwise_width_boundaries_pass.ln
+rc=7
+out=
+at=const 32
 ### tests/types/bool_pass.ln
 rc=0
 out=x is true
@@ -4010,6 +4035,16 @@ ty=GpioModer scalar
 ### tests/types/paradigm_b_widening_pass.ln
 rc=0
 out=
+### tests/types/quotient_largest_divisor_pass.ln
+rc=7
+out=
+at=const 8
+at=nonnull 2
+at=pure 2
+### tests/types/quotient_mixed_signs_pass.ln
+rc=7
+out=
+at=const 10
 ### tests/types/range_refinement_cursor_pass.ln
 rc=0
 out=
@@ -4313,6 +4348,26 @@ at=access 2
 at=nonnull 2
 at=pure 2
 ty=Slice_i32 scalar
+### tests/vra/bitwise_and_i32_u32_index_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/bitwise_and_i64_u64_far_index_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/bitwise_and_i64_u64_index_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/bitwise_and_isize_usize_index_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
 ### tests/vra/bitwise_or_xor_range_pass.ln
 rc=0
 out=

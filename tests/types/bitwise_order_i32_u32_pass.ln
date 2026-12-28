@@ -1,0 +1,7 @@
+// `x | y` and `y | x` are both a u32, and both are accepted. Exits 0.
+func a(x i32, y u32) i64 { return x | y }
+func b(x i32, y u32) i64 { return y | x }
+func main() i32 {
+    if a(-1, 0) != b(-1, 0) { return 1 }
+    return 0
+}

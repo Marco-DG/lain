@@ -1,0 +1,17 @@
+// The result of `|`, `&` and `^` has the type of the operand with more bits, on either side. A signed
+// operand beside an unsigned one of a width C does not have gives a signed result. Exits 7.
+func wide(a i32, b i32, y i64) i64 { return (a + b) | y }
+func swapped(a i32, b i32, y i64) i64 { return y | (a + b) }
+func narrow(a u4, b u8) u8 { return a | b }
+func odd(a u5, b i3) i32 { return a | b }
+func flip(a u32, b u32, d i8) i64 { return (a + b) ^ d }
+func low(a u40) u40 { return a & 255 }
+func main() i32 {
+    if wide(1, 2, 4611686018427387904) != 4611686018427387907 { return 1 }
+    if swapped(1, 2, 4611686018427387904) != 4611686018427387907 { return 2 }
+    if narrow(1, 200) != 201 { return 3 }
+    if odd(1, -1) != -1 { return 4 }
+    if flip(1, 2, -1) != -4 { return 5 }
+    if low(1099511627775) != 255 { return 6 }
+    return 7
+}

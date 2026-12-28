@@ -7,6 +7,7 @@ static bool is_integer_type(Type *t);
 static void type_describe(Type *t, char *buf, size_t cap);
 static Type *resolve_type_alias(Type *t);
 static Type *sema_unwrap_type(Type *t);            // typecheck.h
+static Type *sema_unbounded(Type *t);              // typecheck.h: a type without its bounds
 static bool sa_is_const(Expr *e, bool *layout);   // typecheck.h: the constant evaluator
 static bool sa_eval(Expr *e, __int128 *v);
 static Type *resolve_type_alias(Type *t);         // typecheck.h: peels a type alias
@@ -1266,7 +1267,7 @@ void sema_resolve_stmt(Stmt *s) {
       }
       if (!ty) {
           sema_check_ref_binding(rhs, s->line, s->col);
-          ty = rhs->type;           // infer from initializer
+          ty = sema_unbounded(rhs->type);   // infer from initializer, not its bounds: `var m = 3` is an i32 (wi1)
           // A function NAMED as the initialiser is a function-pointer value, `*func(...)` with the
           // function's own row. A function name's type is its RETURN type, so `var g = noisy`
           // made `g` an i32 and `g(0)` was refused as "call to undeclared function 'g'" (I.55).

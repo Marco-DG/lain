@@ -385,8 +385,58 @@ int integer_rank(Type *t) {
     return 0;
 }
 
-static Type *wider_integer_type(Type *a, Type *b) {
-    return integer_rank(a) >= integer_rank(b) ? a : b;
+// ★ THE COMMON TYPE OF TWO INTEGERS (wi1), of `& | ^`, and of `+ - *` when the exact result would not fit 64
+// bits. f(a, b) and f(b, a) are one type: nothing here asks which operand is on the left. It compared RANKS,
+// and a rank is a container: every width from 33 to 64 is one. `(a + b) | y` with an i64 y took the i33 of
+// the sum, `|` owes no overflow check, and `z >> 32` was proved to be at most 0 while the C had all of y; and
+// at a tie the left type won, so `x & y` with x an i64 and y a u64 was an i64 the proofs took for y's sign.
+// Each indexed out of bounds, in safe code.
+//
+//   - one sign: the wider;
+//   - a signed type wider than the unsigned one holds both, and is it;
+//   - else, at a width C has, the unsigned type: C converts there;
+//   - else no C type wraps at that width (`u5 | i3` with -1 was 255 in the C and 31 in the IR): the signed type
+//     of one more bit holds both, or the unsigned one if the signed operand cannot be negative (`nna`, `nnb`),
+//     by its type's bounds or as a constant. Never by what a branch proved: an expression has one type wherever
+//     it stands. One more bit is at most 64, as 64 is a width C has.
+//
+// The result carries no bounds: `5 | x` is an i32, not the 5 its left operand is.
+static Type *make_int_type(int width, bool is_signed);
+static bool sema_int_shape(Type *t, int *bits, bool *sgn);
+static Type *sema_unbounded(Type *t) {
+    if (!t || !t->refine.known) return t;
+    Type *u = arena_push_aligned(sema_arena, Type);
+    *u = *t; u->refine.known = false;
+    return u;
+}
+static Type *common_integer_type(Type *a, Type *b, bool nna, bool nnb) {
+    int wa, wb; bool sa, sb;
+    if (!sema_int_shape(a, &wa, &sa) || !sema_int_shape(b, &wb, &sb))
+        return sema_unbounded(integer_rank(a) >= integer_rank(b) ? a : b);
+    if (sa == sb) {
+        Type *ra = resolve_type_alias(a);                // at one width `usize` beside a u64 is a usize, the higher rank
+        bool a_size = ra->base_type->length == 5 && !memcmp(ra->base_type->name + 1, "size", 4);
+        return sema_unbounded(wa > wb || (wa == wb && a_size) ? a : b);
+    }
+    Type *s = sa ? a : b, *u = sa ? b : a;
+    int ws = sa ? wa : wb, wu = sa ? wb : wa;
+    if (ws > wu) return sema_unbounded(s);
+    if (wu == 8 || wu == 16 || wu == 32 || wu >= 64 || (sa ? nna : nnb)) return sema_unbounded(u);
+    return make_int_type(wu + 1, true);
+}
+static bool sema_type_nonneg(Type *t) { return t && t->refine.known && t->refine.lo >= 0; }
+// `/` and `%` are not symmetric: a remainder, and a quotient by an unsigned divisor, fit the DIVIDEND's type
+// whatever the divisor's sign (-7 % 3 is -1). Of mixed signs they are computed in i64 and land checked in the
+// type of the higher rank, the dividend's at a tie (I.198).
+static Type *quotient_integer_type(Type *a, Type *b) {
+    int wa, wb; bool sa, sb;
+    if (sema_int_shape(a, &wa, &sa) && sema_int_shape(b, &wb, &sb) && sa != sb)
+        return sema_unbounded(integer_rank(a) >= integer_rank(b) ? a : b);
+    return common_integer_type(a, b, false, false);
+}
+static Type *wider_integer_type(Type *a, Type *b, TokenKind op) {
+    if (op == TOKEN_SLASH || op == TOKEN_PERCENT) return quotient_integer_type(a, b);
+    return common_integer_type(a, b, sema_type_nonneg(a), sema_type_nonneg(b));
 }
 
 // Contracts plan, Phase 7: the operands of a comparison are exact up to 128 bits (sema_exact_operand).
@@ -438,7 +488,7 @@ static Type *path_f_result_type(Type *a, Type *b, TokenKind op) {
     // that integer, and must widen like one — or its TYPE_MIN / -1 case stays at native width.
     if (op == TOKEN_SLASH) { a = resolve_type_alias(a); b = resolve_type_alias(b); }
     if (!parse_iN_uN(a, &wa, &sa) || !parse_iN_uN(b, &wb, &sb))
-        return wider_integer_type(a, b);
+        return wider_integer_type(a, b, op);
     bool rsigned = (op == TOKEN_MINUS) || sa || sb;
     int w;
     if (op == TOKEN_SLASH) {
@@ -446,7 +496,7 @@ static Type *path_f_result_type(Type *a, Type *b, TokenKind op) {
         // TYPE_MIN / -1 uses it, and that is exactly the case C leaves undefined. Computed in
         // the widened type the operation has no UB; the question moves to the narrowing, where
         // the quotient's range decides it. An unsigned quotient never exceeds its dividend.
-        if (!(sa && sb)) return wider_integer_type(a, b);
+        if (!(sa && sb)) return wider_integer_type(a, b, op);
         w = (wa > wb ? wa : wb) + 1;
     } else if (op == TOKEN_ASTERISK) {
         w = wa + wb;                                   // product: sum of widths
@@ -462,7 +512,7 @@ static Type *path_f_result_type(Type *a, Type *b, TokenKind op) {
     // The ceiling. Past 64 bits: max(operands), and the op-level check guards it. For an operand of
     // a comparison (Phase 7, sema_exact_now), `+ - *` are exact up to 128 bits, and past 128 there
     // is no type: NULL, and the operand keeps the 64-bit rule. A quotient always keeps the 64.
-    if (w > 64 && (!sema_exact_now || op == TOKEN_SLASH)) return wider_integer_type(a, b);
+    if (w > 64 && (!sema_exact_now || op == TOKEN_SLASH)) return wider_integer_type(a, b, op);
     if (w > 128) return NULL;
     if (w < 1) w = 1;
     // Fresh per-occurrence node (not the interned core) so the Path-F marker does
@@ -4312,7 +4362,7 @@ static void sema_infer_expr_kind(Expr *e) {
                         }
                     }
                 }
-                e->type = opty;
+                e->type = sema_unbounded(opty);                   // `x -% 7` is not in x's bounds (wi1)
                 // Q1: a checked op (`+?`/`-?`/`*?`) must be handled inline by `else`
                 // — a bare one would abort implicitly, and abort is explicit-only.
                 // The enclosing `else` sets checked_ok before this runs.
@@ -4362,7 +4412,7 @@ static void sema_infer_expr_kind(Expr *e) {
                     // shifted by a u32 `k` was computed as a u32: -3 << 3 was 4294967272, not
                     // -24, and the interpreter and the C agreed on the wrong value. The amount
                     // only counts positions.
-                    e->type = lt;
+                    e->type = sema_unbounded(lt);
                     // ★ ...and a LITERAL shifted left by a constant is typed by its VALUE, as a
                     // constant sum already is (`200 + 100` is an i33). `1 << 40` shifted an i32
                     // literal by 40 and was refused wherever it was a value (E086), while a module
@@ -4387,8 +4437,19 @@ static void sema_infer_expr_kind(Expr *e) {
                             e->type = et;
                         }
                     }
-                } else
-                    e->type = wider_integer_type(lt, rt);
+                } else if (aop == TOKEN_PERCENT) {
+                    e->type = quotient_integer_type(lt, rt);
+                } else {
+                    // the bounds of the types as written (an alias's too), or a constant's value (wi1)
+                    bool nn[2];
+                    for (int k = 0; k < 2; k++) {
+                        Expr *o = k ? e->as.binary_expr.right : e->as.binary_expr.left;
+                        Refinement iv = type_interval(k ? rat : lat);
+                        bool lay = false; __int128 cv = -1;
+                        nn[k] = (iv.known && iv.lo >= 0) || (sa_is_const(o, &lay) && !lay && sa_eval(o, &cv) && cv >= 0);
+                    }
+                    e->type = common_integer_type(lt, rt, nn[0], nn[1]);
+                }
             } else {
                 bool l_flt = lt && is_float_type(lt), r_flt = rt && is_float_type(rt);
                 bool l_int = lt && is_integer_type(lt), r_int = rt && is_integer_type(rt);
@@ -4580,7 +4641,7 @@ static void sema_infer_expr_kind(Expr *e) {
             while (ot && ot->kind == TYPE_COMPTIME) ot = ot->element_type;
             Type *rt = resolve_type_alias(ot), *el = rt && rt->kind == TYPE_VECTOR ? rt->element_type : rt;
             if (ot) {
-                if (is_integer_type(el) || (!tilde && is_float_type(el))) e->type = sema_operand_type(ot);   // `~x` is not in x's bounds
+                if (is_integer_type(el) || (!tilde && is_float_type(el))) e->type = sema_unbounded(sema_operand_type(ot));   // `~x` is not in x's bounds, nor `-2` in 2's
                 else {
                     char tb[128]; type_describe(e->as.unary_expr.right->type, tb, sizeof tb);
                     fprintf(stderr, "[E012] Error Ln %li, Col %li: %s, and its operand is '%s'.\n",

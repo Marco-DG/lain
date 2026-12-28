@@ -409,7 +409,7 @@ Lain allows **implicit widening**: a value of lower rank can be used where a hig
 | 4 | `u64`, `i64` |
 | 5 | `usize`, `isize` |
 
-In a binary expression, the result type is the type of the higher-rank operand. **Narrowing** (high rank to low rank), `float`/`int` conversions, and pointer casts always require an explicit `as` cast.
+In a binary expression, the result type is the type of the higher-rank operand, and of an unsigned and a signed operand of one width the unsigned one, whichever is on the left (`/` and `%` keep the left operand's). **Narrowing** (high rank to low rank), `float`/`int` conversions, and pointer casts always require an explicit `as` cast.
 
 ```lain
 var x u8 = 42

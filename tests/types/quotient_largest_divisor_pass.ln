@@ -1,0 +1,16 @@
+// A divisor above the dividend's type is the number it is, never read as a negative one. Exits 7.
+func q(x i32, y u32 != 0) i64 { return x / y }
+func r(x i32, y u32 != 0) i64 { return x % y }
+func q33(x i33, y u33 != 0) i64 { return x / y }
+func r33(x i33, y u33 != 0) i64 { return x % y }
+func index(a u32, y u64 != 0, t u8[8]) i32 {
+    k = (a as i64) % y
+    if k < 8 { return t[k] as i32 }
+    return 9
+}
+func main() i32 {
+    t u8[8] = [7, 7, 7, 7, 7, 7, 7, 7]
+    if q(-7, 4294967295) != 0 or r(-7, 4294967295) != -7 { return 1 }
+    if q33(-7, 8589934591) != 0 or r33(-7, 8589934591) != -7 { return 2 }
+    return index(5, 18446744073709551615, t)
+}

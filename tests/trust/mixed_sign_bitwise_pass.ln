@@ -1,10 +1,11 @@
-// I.199, the allowed side: a `&`, `|` or `^` of an i8 and a u8 into an i8 is accepted where both
-// operands are proven to fit an i8, and an unsigned result wraps as the IR defines it, so mixing
+// I.199, the allowed side: a `&`, `|` or `^` of an i8 and a u8 is a u8 (wi1); a u8 proven to fit an i8
+// converts, and the operation is an i8's. And an unsigned result wraps as the IR defines it, so mixing
 // signedness there owes nothing. Run natively (ASan + UBSan) against the line below and with
 // --interpret.
 extern func libc_printf(fmt *u8, ...) i32 effects io
 func both(x i8, d u8 <= 127) i8 {
-    return (x & d) | (x ^ d)
+    e i8 = d
+    return (x & e) | (x ^ e)
 }
 func wide(x i8, d u16) u16 {
     return x | d

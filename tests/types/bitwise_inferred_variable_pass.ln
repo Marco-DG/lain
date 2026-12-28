@@ -1,0 +1,22 @@
+// A variable's type is not in the bounds of its first value: m may be negative after `m = k`. Exits 7.
+func first(y u40, k i32) i64 {
+    var m = 3
+    m = k
+    return y | m
+}
+func bounded(y u33, x i32 >= 1 and <= 5) i64 {
+    var m = x
+    m -= 7
+    return m ^ y
+}
+func set(var m i32, k i32) { m = k }
+func lent(y u40, k i32) i64 {
+    var m = 3
+    set(var m, k)
+    return y | m
+}
+func main() i32 {
+    if first(1, -2) != -1 or lent(1, -2) != -1 { return 1 }
+    if bounded(1, 5) != -1 { return 2 }
+    return 7
+}

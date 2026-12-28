@@ -1,0 +1,8 @@
+// The order of the operands changes nothing: both are a u64, and neither is below 0. Exits 0.
+func a(x i64, y u64) bool { return (x | y) < 0 }
+func b(x i64, y u64) bool { return (y | x) < 0 }
+func main() i32 {
+    if a(-1, 0) { return 1 }
+    if b(-1, 0) { return 2 }
+    return 0
+}

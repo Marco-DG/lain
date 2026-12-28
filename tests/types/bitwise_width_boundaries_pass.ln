@@ -1,0 +1,34 @@
+// An unsigned and a signed operand around the widths C has, in both orders. Exits 7.
+type N = i8 >= 0 and <= 100
+K = 3
+func u5i3(x u5, d i3) i32 { return x | d }
+func i3u5(d i3, x u5) i32 { return d | x }
+func u32i32(x u32, d i32) u32 { return x | d }
+func i8u32(d i8, x u32) u32 { return d | x }
+func u33i33(x u33, d i33) i64 { return x ^ d }
+func i33u33(d i33, x u33) i64 { return d ^ x }
+func u40i8(x u40, d i8) i64 { return x | d }
+func i8u40(d i8, x u40) i64 { return d | x }
+func u63i63(x u63, d i63) i64 { return x | d }
+func i63u63(d i63, x u63) i64 { return d | x }
+func u64i40(x u64, d i40) u64 { return x | d }
+func i40u64(d i40, x u64) u64 { return d | x }
+func u64i64(x u64, d i64) u64 { return x ^ d }
+func constant(x u40) u40 { return x & K }
+func bounded(x u40, d N) u40 { return x | d }
+func branch(x u5, d i3) i32 {
+    if d >= 0 { return x | d }
+    return x | d
+}
+func main() i32 {
+    if u5i3(1, -1) != -1 or i3u5(-1, 1) != -1 { return 1 }
+    if u32i32(1, -1) != 4294967295 or i8u32(-1, 1) != 4294967295 { return 2 }
+    if u33i33(8589934591, -1) != -8589934592 or i33u33(-1, 8589934591) != -8589934592 { return 3 }
+    if u40i8(1, -1) != -1 or i8u40(-1, 1) != -1 { return 4 }
+    if u63i63(1, -1) != -1 or i63u63(-1, 1) != -1 { return 5 }
+    if u64i40(1, -1) != 18446744073709551615 or i40u64(-1, 1) != 18446744073709551615 { return 6 }
+    if u64i64(1, -1) != 18446744073709551614 { return 8 }
+    if constant(1099511627775) != 3 or bounded(8, 5) != 13 { return 9 }
+    if branch(1, -1) != -1 or branch(1, 2) != 3 { return 10 }
+    return 7
+}

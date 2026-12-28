@@ -1,0 +1,9 @@
+// EXPECT: [E085]
+// The wide operand on the left: refused as it is on the right.
+func f(a i32, b i32, y i64, t u8[8]) i32 {
+    z = y | (a + b)
+    k = z >> 32
+    if k >= 0 { return t[k] as i32 }
+    return 0
+}
+func main() i32 { return 0 }

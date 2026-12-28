@@ -1,0 +1,7 @@
+// EXPECT: [E086]
+// z is any i64, so z + z can overflow; as an i33 it could not.
+func f(a i32, b i32, y i64) i64 {
+    z = (a + b) | y
+    return z + z
+}
+func main() i32 { return 0 }

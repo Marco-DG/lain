@@ -1,0 +1,17 @@
+// The result of an operator is not in its operand's bounds: `-2` is not 2, nor `x -% 7` in x's. Beside
+// a u40 each may be negative, so the result is an i41. Exits 7.
+type P = i32 >= 1 and <= 5
+func lit(y u40) i64 { return y | -2 }
+func xor(y u33) i64 { return y ^ -2 }
+func sum(a u32, b u32) i64 { return (a + b) | -2 }
+func minus(y u40, x i32 >= 1 and <= 5) i64 { return y | -x }
+func not(y u40, x i32 >= 1 and <= 5) i64 { return y | ~x }
+func wrap(y u40, x i32 >= 1 and <= 5) i64 { return y | (x -% 7) }
+func sat(y u40, x i32 >= 1 and <= 5) i64 { return y | (0 -| x) }
+func alias(y u40, x P) i64 { return y | (x -% 7) }
+func main() i32 {
+    if lit(1) != -1 or xor(1) != -1 or sum(1, 0) != -1 { return 1 }
+    if minus(1, 2) != -1 or not(1, 1) != -1 { return 2 }
+    if wrap(1, 5) != -1 or sat(1, 2) != -1 or alias(1, 5) != -1 { return 3 }
+    return 7
+}

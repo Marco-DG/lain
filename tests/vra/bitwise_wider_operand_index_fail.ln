@@ -1,0 +1,9 @@
+// EXPECT: [E085]
+// k is the high half of y. It was taken to be at most 0: the `|` had the i33 of `a + b`.
+func f(a i32, b i32, y i64, t u8[8]) i32 {
+    z = (a + b) | y
+    k = z >> 32
+    if k >= 0 { return t[k] as i32 }
+    return 0
+}
+func main() i32 { return 0 }

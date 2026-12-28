@@ -39,9 +39,9 @@ precedence.  All operators listed on the same row have equal precedence.
 4        & \lain{*} \lain{/} \lain{\%} and their \lain{\%}/\lain{|}/\lain{?} forms & left  & \S\,\ref{sec:types.rank} \\
 5        & \lain{+} \lain{-} and their \lain{\%}/\lain{|}/\lain{?} forms & left  & \S\,\ref{sec:types.rank} \\
 6        & \lain{<<} \lain{>>}                        & left  & left operand type \\
-7        & \lain{\&}                                  & left  & wider operand type \\
-8        & \texttt{\textasciicircum}                                & left  & wider operand type \\
-9        & \lain{|}                                   & left  & wider operand type \\
+7        & \lain{\&}                                  & left  & common type \\
+8        & \texttt{\textasciicircum}                                & left  & common type \\
+9        & \lain{|}                                   & left  & common type \\
 10       & \lain{<} \lain{>} \lain{<=} \lain{>=} \lain{in} & left & \lain{bool} \\
 11       & \lain{==} \lain{!=}                        & left  & \lain{bool} \\
 12       & \lain{and}                                 & left  & \lain{bool} \\
@@ -187,12 +187,30 @@ is not evaluated if the result is determined by the left operand alone.
 
 \pnum
 The bitwise operators \lain{\&}, \lain{|}, \texttt{\textasciicircum}, \lain{<<}, \lain{>>}
-operate on integer operands.  The result type is the wider operand type for
-\lain{\&}, \lain{|}, \texttt{\textasciicircum}; for shift operators, the result type is
-the left operand type.  A \emph{literal} shifted left by a constant expression is typed by its
+operate on integer operands.  The result type of
+\lain{\&}, \lain{|}, \texttt{\textasciicircum} is the \emph{common type} of the operands' types, and each
+operand is converted to it.  For shift operators, the result type is the left operand type.  A \emph{literal} shifted left by a constant expression is typed by its
 value, as a constant sum is: the literal and the shift take the narrowest of its type,
 \lain{i64} and \lain{u64} that holds the result, so \lain{1 << 40} is an \lain{i64} holding
 \(2^{40}\), in a module assertion and in code alike.
+
+\pnum
+\label{par:expr.common-type}
+\index{common type}
+The \emph{common type} of two integer types does not depend on their order:
+\begin{itemize}
+\item of two types of one signedness, it is the one with more bits;
+\item of a signed type with more bits than the unsigned one, it is the signed type, which holds every
+  value of both;
+\item otherwise, if the unsigned type has 8, 16, 32 or 64 bits, it is the unsigned type, and a
+  negative operand is converted modulo \(2^N\): for an \lain{x i64} and a \lain{y u64}, \lain{x | y}
+  and \lain{y | x} are \lain{u64};
+\item otherwise, for an unsigned type of \(N\) bits, it is the signed type of \(N + 1\) bits, which
+  holds every value of both, or the unsigned type if the signed operand cannot be negative, by the
+  bounds of its type or because it is a constant.
+\end{itemize}
+An alias is its underlying type here, and \lain{usize} and \lain{isize} have the width of a pointer.
+What a condition proves about an operand does not change the type.
 
 \begin{constraint}
   Operands of bitwise operators shall be integer types.

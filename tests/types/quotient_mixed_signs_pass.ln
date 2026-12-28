@@ -1,0 +1,11 @@
+// A remainder, and a quotient by an unsigned divisor, fit the dividend's type. Exits 7.
+func a(x i3, y u8 != 0) i32 { return x / y }
+func b(x i3, y u8 != 0) i32 { return x % y }
+func c(p u8, q u8, y u16 != 0) i32 { return (p - q) / y }
+func d(p u8, q u8, y u16 != 0) i32 { return (p - q) % y }
+func e(x i32, y u32 != 0) i64 { return x % y }
+func main() i32 {
+    if a(-4, 3) != -1 or b(-4, 3) != -1 { return 1 }
+    if c(1, 8, 3) != -2 or d(1, 8, 3) != -1 or e(-7, 3) != -1 { return 2 }
+    return 7
+}

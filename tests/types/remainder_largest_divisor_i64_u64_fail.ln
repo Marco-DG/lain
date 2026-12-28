@@ -1,0 +1,4 @@
+// EXPECT: [E086]
+// No signed type of C holds both, so the divisor owes that it fits: 2^64 - 1 is not read as -1.
+func f(x i64, y u64 != 0) i64 { return x % y }
+func main() i32 { return 0 }
