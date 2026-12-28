@@ -3866,6 +3866,12 @@ out=
 rc=0
 out=44 4 255 -128 -1 0 4
 ty=Slice_u8 scalar
+### tests/trust/wrapping_division_narrow_dividend_pass.ln
+rc=0
+out=
+at=const 14
+at=nonnull 2
+at=pure 2
 ### tests/trust/wrapping_literals_destination_type_pass.ln
 rc=0
 out=4 -128 255 3 4 44

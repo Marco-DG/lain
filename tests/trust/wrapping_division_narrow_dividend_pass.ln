@@ -1,0 +1,31 @@
+// `/%` and `/|` with a dividend narrower than the divisor: the result has the divisor's type, so
+// MIN / -1 fits it. The C negated the dividend before widening it: an i32 minimum gave
+// -2147483648, undefined in C, and at -O2 the test below let that value through as an index.
+func wrap64(x i32, y i64 != 0) i64 { return x /% y }
+func clamp64(x i32, y i64 != 0) i64 { return x /| y }
+func wrap33(x i32, y i33 != 0) i33 { return x /% y }
+func wrap16(x i8, y i16 != 0) i16 { return x /% y }
+func clamp32(x i16, y i32 != 0) i32 { return x /| y }
+// at the result's own minimum the policy still answers
+func own_wrap(x i64, y i64 != 0) i64 { return x /% y }
+func own_clamp(x i64, y i64 != 0) i64 { return x /| y }
+
+func pick(t u8[4], x i32 < 0, y i64 < 0) i32 {
+    k = wrap64(x, y)
+    if k < 0 { return 7 }
+    if k < 4 { return t[k] as i32 }
+    return 0
+}
+
+func main() i32 {
+    t u8[4] = [1, 2, 3, 4]
+    if wrap64(-2147483648, -1) != 2147483648 { return 1 }
+    if clamp64(-2147483648, -1) != 2147483648 { return 2 }
+    if wrap33(-2147483648, -1) != 2147483648 { return 3 }
+    if wrap16(-128, -1) != 128 { return 4 }
+    if clamp32(-32768, -1) != 32768 { return 5 }
+    if wrap64(-7, 2) != -3 { return 6 }
+    if own_wrap(-9223372036854775807 - 1, -1) >= 0 { return 8 }
+    if own_clamp(-9223372036854775807 - 1, -1) != 9223372036854775807 { return 9 }
+    return pick(t, -2147483648, -1)
+}

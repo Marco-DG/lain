@@ -1106,7 +1106,9 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
         default:
             // `/%` and `/|` (DECIDE-M): the divisor -1 is the only one that can overflow, and it
             // is spelled out — a negation, except at TYPE_MIN, which wraps to itself or saturates
-            // to MAX. No C division ever sees TYPE_MIN / -1.
+            // to MAX. No C division ever sees TYPE_MIN / -1. An operand narrower than the result is
+            // widened BEFORE the negation: `(int64_t)-v0` negates an int32_t in `int`, and at the
+            // minimum of an i32 that is undefined, though the i64 result holds 2147483648.
             if (i->n_operands == 2 && i->result && i->op == IR_SDIV && i->wrap != IR_WRAP_CHECK &&
                 i->result->type && i->result->type->kind == IRT_INT) {
                 int64_t tlo, thi; irtype_int_range(i->result->type, &tlo, &thi);
@@ -1117,7 +1119,12 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
                 else snprintf(at, sizeof at, "%s", mn);
                 fprintf(o, "  v%d = (v%d == -1) ? ((v%d == %s) ? (", r, b, a, mn);
                 ir_ctype(i->result->type, o); fprintf(o, ")%s : (", at);
-                ir_ctype(i->result->type, o); fprintf(o, ")-v%d) : (", a);
+                ir_ctype(i->result->type, o); fputs(")-", o);
+                IrType *dt = i->operands[0]->type;
+                if (dt && dt->kind == IRT_INT && ir_int_storage_bits(dt->bits) < ir_int_storage_bits(i->result->type->bits)) {
+                    fputc('(', o); ir_ctype(i->result->type, o); fputc(')', o);
+                }
+                fprintf(o, "v%d) : (", a);
                 ir_ctype(i->result->type, o); fprintf(o, ")(v%d / v%d);\n", a, b);
                 break;
             }
