@@ -1,0 +1,10 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 8, Col 12: read of an uninitialised value
+// The callee is a parameter: its type says that it reads its argument.
+type P { a i32, b i32 }
+func tk(p P) i32 { return p.a +% p.b }
+func call(f *func(P) i32) i32 {
+    var d P
+    return f(d)
+}
+func main() i32 { return call(tk) }

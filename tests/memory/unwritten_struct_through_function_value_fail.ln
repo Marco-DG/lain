@@ -1,0 +1,12 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 11, Col 12: read of an uninitialised value
+// A struct lent to a call is read by it, whatever names the callee: `tk(d)` was refused, and the same
+// call through a function value was accepted and read d's storage.
+type P { a i32, b i32 }
+func tk(p P) i32 { return p.a +% p.b }
+func main() i32 {
+    var d P
+    g = tk
+    // the next line lends d, which nothing wrote
+    return g(d)
+}

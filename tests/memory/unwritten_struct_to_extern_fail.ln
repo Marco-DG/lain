@@ -1,0 +1,12 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 9, Col 20: read of an uninitialised value
+// An extern reads the struct it is lent, as any callee does.
+type P { a i32, b i32 }
+extern func take_p(p P) i32 effects io
+func main() i32 effects io {
+    var d P
+    unsafe {
+        r = take_p(d)
+        return r
+    }
+}

@@ -1,0 +1,11 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 10, Col 12: read of an uninitialised value
+// The callee is read from a struct's field.
+type P { a i32, b i32 }
+func tk(p P) i32 { return p.a +% p.b }
+type Ops { run *func(P) i32 }
+func main() i32 {
+    var d P
+    o = Ops(tk)
+    return o.run(d)
+}

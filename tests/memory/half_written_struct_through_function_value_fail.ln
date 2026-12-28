@@ -1,0 +1,11 @@
+// EXPECT: [E019]
+// EXPECT-TEXT: Error Ln 10, Col 12: this value is only partially initialised
+// Only d.a is written when d is lent to a call through a function value.
+type P { a i32, b i32 }
+func tk(p P) i32 { return p.a +% p.b }
+func main() i32 {
+    var d P
+    d.a = 1
+    g = tk
+    return g(d)
+}

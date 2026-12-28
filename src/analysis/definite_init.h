@@ -36,6 +36,21 @@ static IrFunc *di_find_func(const IrName *n) {
     return NULL;
 }
 
+// The declared type of the parameter that operand `k` of a call meets. A named callee declares it, a
+// call through a function value reads it from the value's type (operand 0 is the function itself,
+// the arguments follow). NULL for that operand, a variadic extra and an unknown target.
+static IrType *di_param_type(const IrInstr *call, int k) {
+    if (call->aux.callee) {
+        IrFunc *g = di_find_func(call->aux.callee);
+        IrParam *p = g ? g->params : NULL;
+        for (int i = 0; p && i < k; i++) p = p->next;
+        return (p && p->value) ? p->value->type : NULL;
+    }
+    IrType *ft = (k >= 1 && call->operands[0]) ? call->operands[0]->type : NULL;
+    if (ft && ft->kind == IRT_PTR) ft = ft->elem;
+    return (ft && ft->kind == IRT_FUNC && k - 1 < ft->n_fields) ? ft->fields[k - 1] : NULL;
+}
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -270,21 +285,23 @@ static void di_run_block(Di *D, IrBlock *b, uint64_t *st, bool report) {
         // argument is the caller's local SLOT, and an alloca is always `*var T` — so reading
         // the convention off the argument says "mutable" for every call and the rule never
         // fires. Only the callee's signature knows whether the place is being LENT for reading
-        // or handed over to be filled.
-        if (report && ins->op==IR_CALL && ins->aux.callee) {
-            IrFunc *cal = di_find_func(ins->aux.callee);
-            if (cal) {
-                IrParam *pp = cal->params; int k = 0;
-                for (; pp && k < ins->n_operands; pp = pp->next, k++) {
-                    IrType *pt = pp->value ? pp->value->type : NULL;
-                    if (!pt || pt->kind!=IRT_PTR || !pt->borrowed || pt->ptr_mut || pt->is_raw) continue;
-                    if (!pt->elem || pt->elem->kind!=IRT_STRUCT) continue;
-                    IrValue *av = ins->operands[k];
-                    if (!av) continue;
-                    IrPlace q = ir_place_of(D->def, D->nvar, av);
-                    int c = di_check_read(D, st, &q);
-                    if (c) { di_add(D, q.base_id, ins->line, ins->col, c); D->finds[D->nfinds-1].cap = D->last_cap; }
-                }
+        // or handed over to be filled, and a function VALUE has a signature too: asked of named
+        // callees only, `g = tk; g(d)` read an unwritten d once a call through a value passed
+        // its struct by address, as a direct call does.
+        if (report && ins->op==IR_CALL) {
+            for (int k = 0; k < ins->n_operands; k++) {
+                IrType *pt = di_param_type(ins, k);
+                IrValue *av = ins->operands[k];
+                if (!pt || !av) continue;
+                // An extern's shared struct is declared as the struct itself; the address still travels.
+                bool lent = pt->kind==IRT_STRUCT
+                          ? av->type && av->type->kind==IRT_PTR
+                          : pt->kind==IRT_PTR && pt->borrowed && !pt->ptr_mut && !pt->is_raw
+                            && pt->elem && pt->elem->kind==IRT_STRUCT;
+                if (!lent) continue;
+                IrPlace q = ir_place_of(D->def, D->nvar, av);
+                int c = di_check_read(D, st, &q);
+                if (c) { di_add(D, q.base_id, ins->line, ins->col, c); D->finds[D->nfinds-1].cap = D->last_cap; }
             }
         }
     }

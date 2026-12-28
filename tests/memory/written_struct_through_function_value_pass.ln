@@ -1,0 +1,18 @@
+// A struct written field by field is lent through a function value, shared and `var`. Exits 0.
+type P { a i32, b i32 }
+func tk(p P) i32 { return p.a +% p.b }
+func fill(var p P) i32 {
+    p.a = 0
+    p.b = 0
+    return 0
+}
+func main() i32 {
+    var d P
+    d.a = 1
+    d.b = 2
+    g = tk
+    if g(d) != 3 { return 1 }
+    f = fill
+    r = f(var d)
+    return g(d) +% r
+}

@@ -1594,6 +1594,12 @@ out=
 rc=0
 out=
 at=vector_size 1
+### tests/memory/written_struct_through_function_value_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+ty=P struct
 ### tests/modules/declared_range_crosses_module_pass.ln
 rc=0
 out=
