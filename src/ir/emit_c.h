@@ -255,6 +255,11 @@ static void ir_emit_landed(const IrValue *v, const IrType *dst, FILE *o) {
 static void ir_emit_modular(IrInstr *i, FILE *o) {
     IrType *rt = i->result->type;
     int n = rt->bits > 0 ? rt->bits : 32;
+    if (n > 64) {                        // the exact sum or difference of a comparison: its type holds every result.
+        fprintf(o, "  v%d = (", i->result->id); ir_ctype(rt, o);           // Masked in 64 bits, 1 - 2 was above 3
+        fprintf(o, ")((unsigned __int128)v%d %s (unsigned __int128)v%d);\n", i->operands[0]->id, ir_arith_c(i->op), i->operands[1]->id);
+        return;
+    }
     const char *U = n > 32 ? "uint64_t" : "uint32_t";
     bool std_w = (n == 8 || n == 16 || n == 32 || n == 64);
     unsigned long long mask = (n >= 64) ? ~0ULL : ((1ULL << n) - 1);
@@ -284,6 +289,10 @@ static void ir_emit_cast_policy(IrInstr *i, FILE *o) {
     int sb = st->bits > 0 ? st->bits : 32, db = dt->bits > 0 ? dt->bits : 32;
     int v = i->operands[0]->id, r = i->result->id;
     if (i->wrap == IR_WRAP_MODULAR) {
+        if (db > 64) {                   // an operand widened for an exact comparison: C's own conversion keeps its value
+            fprintf(o, "  v%d = (", r); ir_ctype(dt, o); fprintf(o, ")v%d;\n", v);
+            return;
+        }
         bool std_w = (db == 8 || db == 16 || db == 32 || db == 64);
         unsigned long long mask = db >= 64 ? ~0ULL : ((1ULL << db) - 1), sbit = 1ULL << (db - 1);
         fprintf(o, "  v%d = (", r); ir_ctype(dt, o); fputs(")", o);
@@ -988,8 +997,9 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
                 bool s_left = lt->is_signed, lessish = (i->aux.cmp == IR_CMP_SLT || i->aux.cmp == IR_CMP_SLE);
                 // a negative signed side is below every unsigned value
                 bool neg_makes_true = (s_left == lessish);
-                fprintf(o, "(v%d %s 0) %s ((uint64_t)v%d %s (uint64_t)v%d));\n", sa, neg_makes_true ? "<" : ">=",
-                        neg_makes_true ? "||" : "&&", i->operands[0]->id, ir_cmp_c(i->aux.cmp), i->operands[1]->id);
+                const char *U = lt->bits > 64 || rt2->bits > 64 ? "unsigned __int128" : "uint64_t";
+                fprintf(o, "(v%d %s 0) %s ((%s)v%d %s (%s)v%d));\n", sa, neg_makes_true ? "<" : ">=",
+                        neg_makes_true ? "||" : "&&", U, i->operands[0]->id, ir_cmp_c(i->aux.cmp), U, i->operands[1]->id);
             } else if (i->aux.cmp >= IR_CMP_ULT && lt && rt2 && lt->kind==IRT_INT && rt2->kind==IRT_INT &&
                        (lt->is_signed || rt2->is_signed)) {   // two unsigned operands compare unsigned in C already
                 // ★ AN UNSIGNED PREDICATE COMPARES AS uint64, as the interpreter does (interp.h,

@@ -4439,6 +4439,10 @@ out=
 ### tests/unsafe/void_pointer_cast_first_pass.ln
 rc=7
 out=
+### tests/unsafe/wide_comparison_pass.ln
+rc=0
+out=
+at=const 12
 ### tests/verification/assert_bool_guarded_pass.ln
 rc=0
 out=

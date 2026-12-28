@@ -347,7 +347,7 @@ static bool it_fits(__int128 x, const IrType *t) { return x >= it_min(t) && x <=
 static __int128 it_wrap_bits(__int128 x, int b, bool sgn) {
     unsigned __int128 u = (unsigned __int128)x;
     if (b < 128) u &= (((unsigned __int128)1) << b) - 1;
-    if (sgn && b > 0 && ((u >> (b - 1)) & 1)) return (__int128)u - ((__int128)1 << b);
+    if (sgn && b > 0 && b < 128 && ((u >> (b - 1)) & 1)) return (__int128)u - ((__int128)1 << b);
     return (__int128)u;
 }
 static __int128 it_wrap(__int128 x, const IrType *t) { return it_wrap_bits(x, it_bits(t), it_signed(t)); }
