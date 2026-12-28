@@ -1,0 +1,37 @@
+// Exits 0. The excluded value is excluded by a guard, by the source's range, or by the source's type.
+type NonZero = i32 != 0
+type NonZero64 = i64 != 0
+type Odd = i32 >= 0 and <= 100 and != 50
+type Far = i32 >= 0 and <= 10 and != 50
+
+func per(n i32, d Odd) i32 { return n /% (d - 50) }
+func guarded(x i32) i32 {
+    if x != 0 { return 100 /% (x as NonZero) }
+    return 1
+}
+func returned(x i32) i32 {
+    if x == 0 { return 1 }
+    return 100 /% (x as NonZero)
+}
+func positive(x i64) i32 {
+    if x > 0 and x < 1000 { return 100 /% (x as NonZero) }
+    return 1
+}
+func both(x i64) i32 {
+    if x >= 0 and x <= 100 and x != 50 { return per(100, x as Odd) }
+    return 1
+}
+func outside(x i32) i32 {
+    if x >= 0 and x <= 10 { return x as Far }
+    return 1
+}
+func kept(d NonZero) i64 { return 100 /% (d as NonZero64) }
+
+func main() i32 {
+    if guarded(0) != 1 or guarded(50) != 2 or returned(0) != 1 or returned(-50) != -2 { return 1 }
+    if positive(0) != 1 or positive(25) != 4 { return 2 }
+    if both(50) != 1 or both(0) != -2 or both(100) != 2 { return 3 }
+    if outside(7) != 7 or outside(50) != 1 { return 4 }
+    if kept(-4) != -25 { return 5 }
+    return 0
+}

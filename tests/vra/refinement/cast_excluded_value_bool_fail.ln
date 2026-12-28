@@ -1,0 +1,7 @@
+// EXPECT: [E086]
+// `false` is 0, which the type excludes.
+type NonZero = i32 != 0
+
+func f(b bool) i32 { return 100 /% (b as NonZero) }
+
+func main() i32 { return f(false) }

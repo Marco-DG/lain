@@ -5985,7 +5985,15 @@ static bool jg_obligations(JG *g, JObls *L) {
                     if (!jg_is_int(i->operands[0]->type)) {               // a float: its integral part fits
                         // waived where flagged (`as?` from a float, its two tests the proof; `unsafe`);
                         // an integer cast's flag waives nothing (I.69)
-                        if (i->unchecked || !i->operands[0]->type || i->operands[0]->type->kind != IRT_FLOAT || !jg_range(i->result->type, &rr)) break;
+                        if (!jg_range(i->result->type, &rr)) break;
+                        // Neither the two tests nor `jgk_f2i` speaks of an excluded value, and an address has no
+                        // range at all: a target that states more than its width is outside, flagged or not.
+                        bool fl = i->operands[0]->type && i->operands[0]->type->kind == IRT_FLOAT;
+                        if (rr.has_ne || ((i->unchecked || !fl) && i->result->type->has_refine)) {
+                            if (!jg_outside(g, L, i, b->id, k, "narrow.ne", fl ? "a float converted to a refined integer type" : "an address read as a refined integer type")) return false;
+                            break;
+                        }
+                        if (i->unchecked || !fl) break;
                         JNarrowArg flo = { rr.lo, false, i->operands[0] }, fhi = { rr.hi, true, i->operands[0] };
                         if (!jg_goal(g, L, i, b->id, k, -1, "narrow.lo", 0, jgk_f2i, &flo)) return false;
                         if (!jg_goal(g, L, i, b->id, k, -1, "narrow.hi", 0, jgk_f2i, &fhi)) return false;
@@ -5996,6 +6004,13 @@ static bool jg_obligations(JG *g, JObls *L) {
                     JNarrowArg lo = { rr.lo, false, i->operands[0] }, hi = { rr.hi, true, i->operands[0] };
                     if (!jg_goal(g, L, i, b->id, k, -1, "narrow.lo", 0, jgk_narrow, &lo)) return false;
                     if (!jg_goal(g, L, i, b->id, k, -1, "narrow.hi", 0, jgk_narrow, &hi)) return false;
+                    // ...and the value the target EXCLUDES, as a landing owes it (jg_land). It was owed nowhere, and the
+                    // result's type states it: `100 /% (x as NonZero)` was proved for every x.
+                    JRange vr;
+                    if (rr.has_ne && !(jg_range(i->operands[0]->type, &vr) && ((vr.has_ne && vr.ne == rr.ne) || rr.ne < vr.lo || rr.ne > vr.hi))) {
+                        JNeArg ne = { rr.ne, i->operands[0] };
+                        if (!jg_goal(g, L, i, b->id, k, -1, "narrow.ne", 0, jgk_ne, &ne)) return false;
+                    }
                     break;
                 }
                 case IR_SHL: case IR_LSHR: case IR_ASHR: {

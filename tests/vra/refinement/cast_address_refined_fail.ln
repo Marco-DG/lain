@@ -1,0 +1,12 @@
+// EXPECT: [E086]
+// An address has no known range, so it is not provably a value of a refined type.
+type Low = usize <= 10
+
+func f(p *i32) usize {
+    unsafe { return (p as Low) }
+}
+
+func main() i32 {
+    x i32 = 1
+    unsafe { return f(&x) as% i32 }
+}

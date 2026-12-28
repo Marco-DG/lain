@@ -1,0 +1,12 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: (and not the excluded value)
+// `unsafe` waives no refinement.
+type NonZero = i32 != 0
+
+func f(x i32) i32 {
+    var d NonZero = 1
+    unsafe { d = x as NonZero }
+    return 100 /% d
+}
+
+func main() i32 { return f(0) }

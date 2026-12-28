@@ -5190,6 +5190,10 @@ at=access 4
 at=nonnull 4
 at=pure 4
 ty=Slice_i32 scalar
+### tests/vra/refinement/cast_excluded_value_pass.ln
+rc=0
+out=
+at=const 14
 ### tests/vra/refinement/composed_constraints_pass.ln
 rc=0
 out=

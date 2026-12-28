@@ -1,0 +1,9 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: (and not the excluded value)
+// A cast into a type that excludes a value owes that the value is not that one. Every x was accepted
+// here, and f(0) divided by zero.
+type NonZero = i32 != 0
+
+func f(x i32) i32 { return 100 /% (x as NonZero) }
+
+func main() i32 { return f(0) }

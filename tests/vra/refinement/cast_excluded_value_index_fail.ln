@@ -1,0 +1,14 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: (and not the excluded value)
+// The type leaves out 7, and the array has 7 elements: t[7] was read past its end.
+type Below = i32 >= 0 and <= 7 and != 7
+
+func f(t i32[7], x i32) i32 {
+    if x >= 0 and x <= 7 { return t[(x as Below) as usize] }
+    return 0
+}
+
+func main() i32 {
+    t i32[7] = [1, 2, 3, 4, 5, 6, 7]
+    return f(t, 7)
+}
