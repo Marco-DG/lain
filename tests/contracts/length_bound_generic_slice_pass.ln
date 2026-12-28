@@ -1,0 +1,10 @@
+// A slice made at the call gives a type parameter its length, `2 - 0`; two lengths are two instances. Exits 7.
+func pass(T type, x T) T { return x }
+func main() i32 {
+    a u8[4] = [1, 2, 3, 4]
+    b u8[2] = [5, 6]
+    y = pass(a[0..2])
+    z = pass(b[0..1])
+    if y.len != 2 or z.len != 1 { return 1 }
+    return (y[1] as i32) + (z[0] as i32)
+}

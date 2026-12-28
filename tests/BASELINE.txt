@@ -295,6 +295,20 @@ at=access 2
 at=nonnull 2
 at=pure 2
 ty=Slice_u8 scalar
+### tests/contracts/length_bound_constant_part_pass.ln
+rc=7
+out=
+at=access 20
+at=nonnull 20
+at=pure 20
+ty=Slice_u8 scalar
+### tests/contracts/length_bound_generic_slice_pass.ln
+rc=7
+out=
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
 ### tests/contracts/names_destructured_field_pass.ln
 rc=4
 out=

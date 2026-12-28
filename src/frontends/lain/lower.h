@@ -1313,10 +1313,30 @@ static IrValue *ir_lower_refinement_rhs_at(LowerCtx *c, Expr *rhs) {
 #define IR_CT_REF 4      /* a parameter refinement: index = parameter << 8 | constraint */
 #define IR_CT_LEN 5      /* a dependent length: index = parameter, conjunct 0 len <= e, 1 len >= e, 2 len relop e */
 #define IR_CT_POS(kind, i) ((int32_t)(((kind) << 24) | (((i) & 0xffff) << 8)))
+static bool ir_contract_const(Expr *e, int64_t *v);
+// A length bound with each constant part as its value, folded by what folds it at the call (ir_contract_const, in
+// ir_resolve_len_expr): `u8[>= n + (1 + 3)]` was `n + 4` there and `n + (1 + 3)` here, and the two statements of one
+// contract did not agree (ck2). A part that names a parameter is none; a value its type cannot hold is not folded.
+static Expr *ir_len_folded(LowerCtx *c, Expr *e) {
+    int64_t v; IrType *t = e && e->type ? ir_lower_type(c, e->type) : NULL;
+    if (!e || !c->fdecl || e->kind == EXPR_LITERAL) return e;
+    if (t && t->kind == IRT_INT && !sema_expr_names_param(e, c->fdecl->as.function_decl.params, 0) &&
+        ir_contract_const(e, &v) && ir_int_const_fits(v, t)) {
+        Expr *k = expr_literal(c->a, v);
+        k->type = e->type; k->line = e->line; k->col = e->col;
+        return k;
+    }
+    if (e->kind != EXPR_BINARY) return e;
+    Expr *w = arena_push_aligned(c->a, Expr);
+    *w = *e;
+    w->as.binary_expr.left = ir_len_folded(c, e->as.binary_expr.left);
+    w->as.binary_expr.right = ir_len_folded(c, e->as.binary_expr.right);
+    return w;
+}
 static void ir_lower_slice_len_refinement(LowerCtx *c, IrValue *pv, Type *pty, int pk) {
     if (!pv || !pty || pty->kind!=TYPE_ARRAY || pty->array_len>=0 || !pty->size_expr) return;
     IrValue *L  = ir_slice_len(c->f, c->cur, pv);
-    IrValue *rv = ir_lower_refinement_rhs(c, pty->size_expr, ir_type_int(c->a,64,false));
+    IrValue *rv = ir_lower_refinement_rhs(c, ir_len_folded(c, pty->size_expr), ir_type_int(c->a,64,false));
     if (!rv || !rv->type || rv->type->kind!=IRT_INT) return;
     int32_t mk = pk >= 0 && pk < 0xffff ? IR_CT_POS(IR_CT_LEN, pk) : 0;   // ck1: the caller's statement is this one
     if (pty->size_relop == TOKEN_EQUAL_EQUAL) {           // len == expr

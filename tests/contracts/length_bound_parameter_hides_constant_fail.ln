@@ -1,0 +1,11 @@
+// EXPECT: [E087]
+// `K` in the bound is the parameter, 6 here, and not the module's 4: it is not folded.
+K = 4
+func f(K usize, a u8[>= K + (1 - 1)]) i32 {
+    if K > 5 { return a[5] as i32 }
+    return 7
+}
+func main() i32 {
+    a u8[4] = [1, 2, 3, 4]
+    return f(6, a[0..4])
+}

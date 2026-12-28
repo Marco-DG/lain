@@ -161,6 +161,41 @@ int main(void) {
         ir_set_ret(e, ir_load(f, e, slot, arr));
         judge_case("an i32[4] loaded through an i64 slot", f, "TV-LOAD");
     }
+    // TV-CONTRACT: `func g(n u64, a u8[>= F])` states its bound at entry, and its caller before the call. The two must be
+    // one statement as they are WRITTEN: the check computes nothing, so lowering folds a constant part in both (ck2).
+    {
+        IrType *u64 = ir_type_int(&A, 64, false), *sl = ir_type_new(&A, IRT_SLICE);
+        sl->elem = ir_type_int(&A, 8, false);
+        enum { K4, K5, N4, N5, D };                            // 4; 5; n + 4; n + 5; 6 - 2, not folded
+        static const struct { const char *what; int own, call; bool one; } C[] = {
+            {"a bound of 4, called with 4", K4, K4, true},        {"a bound of 4, called with 5", K4, K5, false},
+            {"a bound of 5, called with 4", K5, K4, false},       {"n + 4, called with n + 4", N4, N4, true},
+            {"n + 5, called with n + 4", N5, N4, false},          {"n + 4, called with 4", N4, K4, false},
+            {"6 - 2 unfolded, called with 4", D, K4, false},      {"6 - 2 unfolded, called with 5", D, K5, false},
+        };
+        for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
+            IrFunc *fn[2]; IrInstr *call = NULL;
+            for (int s = 0; s < 2; s++) {                      // 0 the function, 1 its caller
+                IrFunc *f = fn[s] = ir_func_new(&A, nm(s ? "caller" : "g"), i32, IR_FUNC_PURE);
+                IrBlock *e = f->entry;
+                IrValue *n = ir_add_param(f, u64, nm("n")), *a = ir_add_param(f, sl, nm("a"));
+                if (s) { call = ir_instr(f, IR_CALL, i32, 2); call->aux.callee = nm("g"); call->operands[0] = n; call->operands[1] = a; }
+                int k = s ? C[c].call : C[c].own;
+                IrValue *b = k == K4 || k == K5 ? ir_const_int(f, e, k == K4 ? 4 : 5, u64)
+                           : ir_binop(f, e, k == D ? IR_SUB : IR_ADD, k == D ? ir_const_int(f, e, 6, u64) : n, ir_const_int(f, e, k == D ? 2 : k == N4 ? 4 : 5, u64), u64);
+                IrValue *ge = ir_icmp(f, e, IR_CMP_UGE, ir_slice_len(f, e, a), b);
+                if (s) ir_assert_coded(f, e, ge, 87); else ir_assume(f, e, ge);
+                e->instrs_tail->ct = 5 << 24 | 1 << 8 | 2; e->instrs_tail->ct_call = call;
+                if (s) ir_emit(e, call);
+                ir_set_ret(e, ir_const_int(f, e, 0, i32)); ir_finalize_cfg(f);
+            }
+            fn[1]->next = fn[0];
+            int bad = tv_contracts(fn[1], true);
+            cases++;
+            if (bad != !C[c].one) { fails++; printf("  FAIL %s: %d refused\n", C[c].what, bad); }
+            else printf("  ok   %s%s\n", C[c].what, C[c].one ? "" : ": TV-CONTRACT");
+        }
+    }
     printf("%d of %d cases\n", cases - fails, cases);
     return fails ? 1 : 0;
 }

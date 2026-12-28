@@ -1,0 +1,7 @@
+// EXPECT: [E087]
+// The bound is 5 and the slice has 4.
+func f(a u8[>= 2 + 3]) i32 { return a[4] as i32 }
+func main() i32 {
+    a u8[4] = [1, 2, 3, 4]
+    return f(a[0..4])
+}
