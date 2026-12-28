@@ -1,0 +1,17 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 15, Col 9: conflicting borrows of the same value
+// spec: §4.4 — self-recursion: f writes `x.q` only at the bottom of its own recursion.
+// Found 2026-12-21 by the ownership kernel's cross-check of the borrow checker.
+type Bar { p i64, q i64 }
+func f(var x Bar, y Bar, n u8) i64 {
+    if n > 0 {
+        return f(var x, y, n - 1)
+    }
+    x.q = 9
+    return y.q
+}
+func main() i32 {
+    var a = Bar(1, 2)
+    r = f(var a, a, 2)
+    return (r -% 2) as i32
+}

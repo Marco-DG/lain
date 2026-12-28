@@ -1,3 +1,11 @@
+### tests/borrow/recursion_footprint_pass.ln
+rc=0
+out=f writes
+out=f writes
+out=11 11 11
+at=nonnull 4
+ty=Bar struct
+ty=Slice_u8 scalar
 ### tests/borrow/ref_binding_array_elements_pass.ln
 rc=12
 out=

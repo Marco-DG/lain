@@ -48,7 +48,7 @@ static int ireff_param_index(IrFunc *f, IrValue *v) {
 static IrRetainFootprint ireff_addr_mask(IrFunc *f, IrInstr **def, int nvar, IrValue *v, int depth) {
     if (!v || v->id<0 || v->id>=nvar || depth>64) return 0;
     IrInstr *d = def[v->id];
-    if (!d) { int k = ireff_param_index(f, v); return (k>=0 && k<64) ? (IrRetainFootprint)1<<k : 0; }
+    if (!d) { int k = ireff_param_index(f, v); return k<0 ? 0 : k<64 ? (IrRetainFootprint)1<<k : ~(IrRetainFootprint)0; }   // no bit for it: all of them
     switch (d->op) {
         case IR_ELEM_PTR: case IR_FIELD_PTR:
         case IR_SLICE_DATA: case IR_MAKE_SLICE: case IR_SUBSLICE: case IR_CAST:
@@ -84,11 +84,31 @@ static IrInstr *ireff_own_slot(IrInstr **def, int nvar, IrValue *v) {
     }
     return NULL;
 }
+// ★ ONE ANSWER PER VALUE. The walk follows a load to every store into its slot, and a store's value
+// back to loads: in a loop that writes a slot from its own value (`x = x + 1` through a local) it
+// revisited the same pair of values down to depth 64, scanning the function at each step, and
+// tests/expressions/exact_compare_64bit_pass.ln did not finish in hours once every call argument
+// was walked (the summaries above). A value's roots are kept once known (ireff_memo, set up by
+// the caller with def); a value met again while its own walk is still running is a cycle, and
+// answers every parameter, as the depth cap made the recursion answer for any value that reaches
+// one. The answers are the walk's own, found once.
+static IrWriteFootprint *ireff_memo;   // per value of the function being summarised
+static uint8_t          *ireff_mstate; // 0 not asked, 1 being walked, 2 known
+static IrWriteFootprint ireff_write_roots_raw(IrFunc *f, IrInstr **def, int nvar, IrValue *v, int depth);
 static IrWriteFootprint ireff_write_roots(IrFunc *f, IrInstr **def, int nvar, IrValue *v, int depth) {
+    if (!ireff_memo || !v || v->id<0 || v->id>=nvar) return ireff_write_roots_raw(f, def, nvar, v, depth);
+    if (ireff_mstate[v->id] == 2) return ireff_memo[v->id];
+    if (ireff_mstate[v->id] == 1) return ~(IrWriteFootprint)0;
+    ireff_mstate[v->id] = 1;
+    IrWriteFootprint r = ireff_write_roots_raw(f, def, nvar, v, depth);
+    ireff_memo[v->id] = r; ireff_mstate[v->id] = 2;
+    return r;
+}
+static IrWriteFootprint ireff_write_roots_raw(IrFunc *f, IrInstr **def, int nvar, IrValue *v, int depth) {
     if (depth > 64) return ~(IrWriteFootprint)0;
     if (!v || v->id<0 || v->id>=nvar) return 0;
     IrInstr *d = def[v->id];
-    if (!d) { int k = ireff_param_index(f, v); return (k>=0 && k<64) ? (IrWriteFootprint)1<<k : 0; }
+    if (!d) { int k = ireff_param_index(f, v); return k<0 ? 0 : k<64 ? (IrWriteFootprint)1<<k : ~(IrWriteFootprint)0; }   // no bit for it: all of them
     IrWriteFootprint m = 0;
     switch (d->op) {
         case IR_ELEM_PTR: case IR_FIELD_PTR: case IR_SLICE_DATA: case IR_MAKE_SLICE:
@@ -122,37 +142,109 @@ static IrWriteFootprint ireff_write_roots(IrFunc *f, IrInstr **def, int nvar, Ir
         default: return 0;
     }
 }
+// ★ A SUMMARY IN PROGRESS IS NOT A SUMMARY (ft1). Both footprints were memoised by marking the
+// function done with an EMPTY value before its body was read, so a function that recursion reached
+// meanwhile read "writes nothing" for its partner and CACHED its own result: with g calling f and
+// f writing `x.q`, analysing f first gave g the footprint 0, `g(var a, a, 1)` was accepted (no
+// write, so no conflict), g was emitted `pure` with both pointers `restrict`, and -O2 returned 1
+// where -O0 returned 0. In the other order the same program was E004. Each footprint is now a
+// least fixpoint over the module: a function's own part (its stores, its unmodelled writes, its
+// calls to what has no visible body) and, per call to a function with a body, the roots of each
+// argument, which count when the callee writes (retains) that parameter. From all-empty, the
+// summaries only grow, so the iteration ends, and nothing is marked done before it has.
+typedef struct { IrFunc *callee; int arg; uint64_t roots; } IreffEdge;
+typedef struct { IrFunc **fs; uint64_t *base; IreffEdge **e; int *ne; int n; } IreffSys;
+static void ireff_sys_free(IreffSys *S) {
+    for (int k = 0; S->e && k < S->n; k++) free(S->e[k]);
+    free(S->fs); free(S->base); free(S->e); free(S->ne);
+}
+// The functions to solve: those with a body not yet done (`done_of` reads the flag), and `want`.
+static bool ireff_sys_init(IreffSys *S, IrFunc *mod, IrFunc *want, bool (*done_of)(IrFunc *)) {
+    memset(S, 0, sizeof *S);
+    int n = 0; bool in = false;
+    for (IrFunc *g = mod; g; g = g->next) { if (g == want) in = true; if (!g->is_extern && !done_of(g)) n++; }
+    if (!in) n++;
+    S->fs = calloc((size_t)n, sizeof *S->fs); S->base = calloc((size_t)n, sizeof *S->base);
+    S->e = calloc((size_t)n, sizeof *S->e); S->ne = calloc((size_t)n, sizeof *S->ne);
+    if (!S->fs || !S->base || !S->e || !S->ne) { ireff_sys_free(S); return false; }
+    for (IrFunc *g = mod; g; g = g->next) if (!g->is_extern && !done_of(g)) S->fs[S->n++] = g;
+    if (!in) S->fs[S->n++] = want;
+    return true;
+}
+static bool ireff_sys_edge(IreffSys *S, int k, IrFunc *callee, int arg, uint64_t roots) {
+    IreffEdge *ne = realloc(S->e[k], (size_t)(S->ne[k] + 1) * sizeof *ne);
+    if (!ne) return false;
+    S->e[k] = ne; ne[S->ne[k]++] = (IreffEdge){ callee, arg, roots };
+    return true;
+}
+static IrInstr **ireff_defs(IrFunc *f, int *nvar) {
+    *nvar = f->next_value_id>0?f->next_value_id:1;
+    IrInstr **def = calloc((size_t)*nvar, sizeof(IrInstr*));
+    if (!def) return NULL;
+    for (IrBlock *b=f->blocks;b;b=b->next)
+        for (IrInstr *i=b->instrs;i;i=i->next)
+            if (i->result && i->result->id>=0 && i->result->id<*nvar) def[i->result->id]=i;
+    return def;
+}
+static bool ireff_writes_done_of(IrFunc *g) { return g->param_writes_done; }
+static void ireff_solve_writes(IrFunc *mod, IrFunc *want) {
+    IreffSys S;
+    if (!ireff_sys_init(&S, mod, want, ireff_writes_done_of)) {
+        want->param_writes = ~(IrWriteFootprint)0; want->param_writes_done = true; return;
+    }
+    bool ok = true;
+    for (int k = 0; k < S.n && ok; k++) {
+        IrFunc *f = S.fs[k];
+        int nvar; IrInstr **def = ireff_defs(f, &nvar);
+        if (!def) { ok = false; break; }
+        ireff_memo = calloc((size_t)nvar, sizeof *ireff_memo);
+        ireff_mstate = calloc((size_t)nvar, 1);
+        if (!ireff_memo || !ireff_mstate) {
+            free(ireff_memo); free(ireff_mstate); ireff_memo = NULL; ireff_mstate = NULL;
+            free(def); ok = false; break;
+        }
+        IrWriteFootprint w = 0;
+        for (IrBlock *b=f->blocks;b;b=b->next)
+            for (IrInstr *i=b->instrs;i;i=i->next) {
+                if (i->op == IR_STORE && i->n_operands>=1) {
+                    w |= ireff_write_roots(f, def, nvar, i->operands[0], 0);
+                } else if (i->op == IR_OPAQUE && i->aux.opaque.writes) {
+                    w = ~(IrWriteFootprint)0;              // unmodelled ⇒ may write anything
+                } else if (i->op == IR_CALL) {
+                    IrFunc *callee = ireff_find(mod, i->aux.callee);
+                    bool seen = callee && !callee->is_extern;  // no body ⇒ it writes everything
+                    for (int a=0; a<i->n_operands; a++) {
+                        IrWriteFootprint r = ireff_write_roots(f, def, nvar, i->operands[a], 0);
+                        if (!r) continue;
+                        if (!seen || a >= 64) w |= r;
+                        else if (!ireff_sys_edge(&S, k, callee, a, r)) ok = false;
+                    }
+                }
+            }
+        free(ireff_memo); free(ireff_mstate); ireff_memo = NULL; ireff_mstate = NULL;
+        free(def);
+        S.base[k] = w;
+    }
+    for (int k = 0; k < S.n; k++) S.fs[k]->param_writes = ok ? S.base[k] : ~(IrWriteFootprint)0;
+    for (bool ch = ok; ch; ) {
+        ch = false;
+        for (int k = 0; k < S.n; k++) {
+            IrWriteFootprint w = S.fs[k]->param_writes;
+            for (int q = 0; q < S.ne[k]; q++) {
+                IreffEdge *e = &S.e[k][q];
+                if ((e->callee->param_writes >> e->arg) & 1u) w |= e->roots;
+            }
+            if (w != S.fs[k]->param_writes) { S.fs[k]->param_writes = w; ch = true; }
+        }
+    }
+    for (int k = 0; k < S.n; k++) S.fs[k]->param_writes_done = true;
+    ireff_sys_free(&S);
+}
 static IrWriteFootprint ir_param_writes(IrFunc *f, IrFunc *mod) {
     if (!f) return ~(IrWriteFootprint)0;
     if (f->is_extern) return ~(IrWriteFootprint)0;    // no body ⇒ assume it writes everything
-    if (f->param_writes_done) return f->param_writes;
-    f->param_writes_done = true;                       // recursion: the in-progress value is 0,
-    f->param_writes = 0;                               // refined below (a fixpoint would only add)
-    int nvar = f->next_value_id>0?f->next_value_id:1;
-    IrInstr **def = calloc(nvar, sizeof(IrInstr*));
-    if (!def) { f->param_writes = ~(IrWriteFootprint)0; return f->param_writes; }
-    for (IrBlock *b=f->blocks;b;b=b->next)
-        for (IrInstr *i=b->instrs;i;i=i->next)
-            if (i->result && i->result->id>=0 && i->result->id<nvar) def[i->result->id]=i;
-    IrWriteFootprint w = 0;
-    for (IrBlock *b=f->blocks;b;b=b->next)
-        for (IrInstr *i=b->instrs;i;i=i->next) {
-            if (i->op == IR_STORE && i->n_operands>=1) {
-                w |= ireff_write_roots(f, def, nvar, i->operands[0], 0);
-            } else if (i->op == IR_OPAQUE && i->aux.opaque.writes) {
-                w = ~(IrWriteFootprint)0;              // unmodelled ⇒ may write anything
-            } else if (i->op == IR_CALL) {
-                IrFunc *callee = ireff_find(mod, i->aux.callee);
-                IrWriteFootprint cw = callee ? ir_param_writes(callee, mod) : ~(IrWriteFootprint)0;
-                for (int a=0; a<i->n_operands; a++) {
-                    if (a<64 && !((cw>>a)&1u)) continue;      // callee does not write there
-                    w |= ireff_write_roots(f, def, nvar, i->operands[a], 0);
-                }
-            }
-        }
-    free(def);
-    f->param_writes = w;
-    return w;
+    if (!f->param_writes_done) ireff_solve_writes(mod, f);
+    return f->param_writes;
 }
 
 // ── OWNED-ONLY WRITES: can this function write memory it was NOT handed? ──────────────────
@@ -220,44 +312,66 @@ static maybe_unused bool ir_func_writes_nothing_visible(IrFunc *f, IrFunc *mod) 
 // A parameter is RETAINED if a pointer derived from it is STORED into memory, RETURNED, or
 // passed to a callee that retains it. Storing an integer derived from it is not retention:
 // `bump(var x) { x = x + 1 }` retains nothing, `stash(var h, var x) { h.r = var x }` retains x.
+// Solved as ir_param_writes is (ft1): a least fixpoint over the module, never read in progress.
+static bool ireff_retains_done_of(IrFunc *g) { return g->param_retains_done; }
+static void ireff_solve_retains(IrFunc *mod, IrFunc *want) {
+    IreffSys S;
+    if (!ireff_sys_init(&S, mod, want, ireff_retains_done_of)) {
+        want->param_retains = ~(IrRetainFootprint)0; want->param_retains_done = true; return;
+    }
+    bool ok = true;
+    for (int k = 0; k < S.n && ok; k++) {
+        IrFunc *f = S.fs[k];
+        int nvar; IrInstr **def = ireff_defs(f, &nvar);
+        if (!def) { ok = false; break; }
+        IrRetainFootprint r = 0;
+        for (IrBlock *b=f->blocks;b;b=b->next) {
+            for (IrInstr *i=b->instrs;i;i=i->next) {
+                if (i->op == IR_STORE && i->n_operands>=2) {
+                    // The VALUE stored. No type filter: the walk itself is the filter — it
+                    // reaches a parameter only through address-forming ops and casts, so a stored
+                    // `x + 1` roots nowhere while a stored `&x` (however disguised) roots at x.
+                    r |= ireff_addr_mask(f, def, nvar, i->operands[1], 0);
+                } else if (i->op == IR_OPAQUE) {
+                    r = ~(IrRetainFootprint)0;         // unmodelled ⇒ assume it keeps everything
+                } else if (i->op == IR_CALL) {
+                    IrFunc *callee = ireff_find(mod, i->aux.callee);
+                    bool seen = callee && !callee->is_extern;  // no body ⇒ it keeps everything
+                    for (int a=0; a<i->n_operands; a++) {
+                        IrRetainFootprint m = ireff_addr_mask(f, def, nvar, i->operands[a], 0);
+                        if (!m) continue;
+                        if (!seen || a >= 64) r |= m;
+                        else if (!ireff_sys_edge(&S, k, callee, a, m)) ok = false;
+                    }
+                }
+            }
+            // a RETURNED pointer outlives the call by definition
+            if (b->term.kind==IR_TERM_RET && b->term.cond)
+                r |= ireff_addr_mask(f, def, nvar, b->term.cond, 0);
+        }
+        free(def);
+        S.base[k] = r;
+    }
+    for (int k = 0; k < S.n; k++) S.fs[k]->param_retains = ok ? S.base[k] : ~(IrRetainFootprint)0;
+    for (bool ch = ok; ch; ) {
+        ch = false;
+        for (int k = 0; k < S.n; k++) {
+            IrRetainFootprint r = S.fs[k]->param_retains;
+            for (int q = 0; q < S.ne[k]; q++) {
+                IreffEdge *e = &S.e[k][q];
+                if ((e->callee->param_retains >> e->arg) & 1u) r |= e->roots;
+            }
+            if (r != S.fs[k]->param_retains) { S.fs[k]->param_retains = r; ch = true; }
+        }
+    }
+    for (int k = 0; k < S.n; k++) S.fs[k]->param_retains_done = true;
+    ireff_sys_free(&S);
+}
 static IrRetainFootprint ir_param_retains(IrFunc *f, IrFunc *mod) {
     if (!f) return ~(IrRetainFootprint)0;
     if (f->is_extern) return ~(IrRetainFootprint)0;   // no body ⇒ assume it keeps everything
-    if (f->param_retains_done) return f->param_retains;
-    f->param_retains_done = true;                     // recursion: 0 in progress, refined below
-    f->param_retains = 0;
-    int nvar = f->next_value_id>0?f->next_value_id:1;
-    IrInstr **def = calloc(nvar, sizeof(IrInstr*));
-    if (!def) { f->param_retains = ~(IrRetainFootprint)0; return f->param_retains; }
-    for (IrBlock *b=f->blocks;b;b=b->next)
-        for (IrInstr *i=b->instrs;i;i=i->next)
-            if (i->result && i->result->id>=0 && i->result->id<nvar) def[i->result->id]=i;
-    IrRetainFootprint r = 0;
-    for (IrBlock *b=f->blocks;b;b=b->next) {
-        for (IrInstr *i=b->instrs;i;i=i->next) {
-            if (i->op == IR_STORE && i->n_operands>=2) {
-                // The VALUE stored. No type filter: the walk itself is the filter — it
-                // reaches a parameter only through address-forming ops and casts, so a stored
-                // `x + 1` roots nowhere while a stored `&x` (however disguised) roots at x.
-                r |= ireff_addr_mask(f, def, nvar, i->operands[1], 0);
-            } else if (i->op == IR_OPAQUE) {
-                r = ~(IrRetainFootprint)0;             // unmodelled ⇒ assume it keeps everything
-            } else if (i->op == IR_CALL) {
-                IrFunc *callee = ireff_find(mod, i->aux.callee);
-                IrRetainFootprint cr = callee ? ir_param_retains(callee, mod) : ~(IrRetainFootprint)0;
-                for (int a=0; a<i->n_operands; a++) {
-                    if (a<64 && !((cr>>a)&1u)) continue;
-                    r |= ireff_addr_mask(f, def, nvar, i->operands[a], 0);
-                }
-            }
-        }
-        // a RETURNED pointer outlives the call by definition
-        if (b->term.kind==IR_TERM_RET && b->term.cond)
-            r |= ireff_addr_mask(f, def, nvar, b->term.cond, 0);
-    }
-    free(def);
-    f->param_retains = r;
-    return r;
+    if (!f->param_retains_done) ireff_solve_retains(mod, f);
+    return f->param_retains;
 }
 
 // ★ AN IMMUTABLE ARRAY HANDED TO A PARAMETER THE CALLEE WRITES. An array parameter is an

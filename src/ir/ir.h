@@ -629,6 +629,7 @@ typedef struct IrFunc {
     bool       writes_loaded;                  // may write through an address loaded from memory (annot.h)
     bool       handed_loaded;                  // called with such an address beside another reference
     bool       param_writes_done;              // C5: which parameters this function may write
+    int        ireff_mark;                     // the summary solvers' scratch: 1 + its index, in a solve
     // B5 region info: does the RETURN borrow from a parameter, and from WHICH? Lain has no
     // lifetime syntax, so the relationship must be recovered, or `r = get_ref(var d)` looks
     // like a plain value and the loan on `d` is invisible across statements.
