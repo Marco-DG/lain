@@ -1,0 +1,14 @@
+// EXPECT: [E122]
+// EXPECT-TEXT: its parameter 1 is `var` and the pointer type's is plain
+extern func libc_malloc(n usize) mov *void effects io, alloc
+extern func libc_free(p mov *void) effects io
+func set(var k i32) { k = 9 }
+func get(k i32) i32 { return k }
+func look(p *void) i32 { return 0 }
+func rel(mov p *void) effects io { libc_free(mov p) }
+type Hook { run *func(i32) }
+func main() i32 effects io, alloc {
+    h *func(i32) = set
+    h(1)
+    return 0
+}

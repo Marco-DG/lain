@@ -1,0 +1,15 @@
+// EXPECT: [E122]
+// EXPECT-TEXT: and the pointer type's is `mov`
+extern func libc_malloc(n usize) mov *void effects io, alloc
+extern func libc_free(p mov *void) effects io
+func set(var k i32) { k = 9 }
+func get(k i32) i32 { return k }
+func look(p *void) i32 { return 0 }
+func rel(mov p *void) effects io { libc_free(mov p) }
+type Hook { run *func(i32) }
+func main() i32 effects io, alloc {
+    h *func(mov *void) i32 = look
+    p = libc_malloc(8)
+    return h(mov p)
+    return 0
+}

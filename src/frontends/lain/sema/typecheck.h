@@ -2537,35 +2537,6 @@ static Type *fnptr_ret(Type *t) {
 // Can a value of function-pointer type `from` stand where `to` is expected, refinements included?
 // The structure (arity, base types, row) is fnptr_types_assignable's; this reads only what it
 // cannot see. On failure, `why` says which parameter or return, and what each side states.
-// ★ A `var` INTEGER PARAMETER IS A REFERENCE, so its refinement is INVARIANT, as an element's
-// behind a pointer is (types_equal_refined, I.191). check_conversion reads the argument as a VALUE
-// narrowing into the parameter, which is the wrong question for a place: the callee READS it under
-// the parameter's refinement and WRITES it under the same, and the caller then reads it under its
-// own. Both must be the same set. `var y Small` lent to `var x i32` came back -5; `var y i32 = 50`
-// lent to `var x Small` was read as at most 10 and indexed past an array's end (both accepted).
-// A call through a pointer owes it too (vi1, hole 69): `f(var z)` through `*func(var Small) i32` lent an
-// i32 holding 0 to a function dividing by it. `label` names the parameter in the message.
-static void sema_check_var_refined_arg(Type *ptype, ExprList *constraints, Expr *parg, const char *label) {
-    Type *pr = ptype; while (pr && pr->kind == TYPE_COMPTIME) pr = pr->element_type;
-    if (!(pr && parg && pr->mode == MODE_MUTABLE && is_integer_type(resolve_type_alias(pr)) && parg->type)) return;
-    SemaRefine rp, ra;
-    bool ip = sema_refine_of(pr, constraints, &rp);
-    bool ia = sema_refine_of(parg->type, NULL, &ra);
-    if (ip && ia && !(rp.lo == ra.lo && rp.hi == ra.hi && rp.has_ne == ra.has_ne &&
-                      (!rp.has_ne || rp.ne == ra.ne))) {
-        char pb[96], ab[96];
-        sema_refine_text(&rp, pb, sizeof pb); sema_refine_text(&ra, ab, sizeof ab);
-        fprintf(stderr,
-            "[E012] Error Ln %li, Col %li: argument to `var` parameter %s is refined "
-            "differently: the parameter holds %s and the place lent holds %s. The callee "
-            "reads and writes the place under its parameter's refinement and the caller "
-            "under its own, so they must be the same set; declare the place with the "
-            "parameter's type.\n",
-            (long)parg->line, (long)parg->col, label, pb, ab);
-        diagnostic_show_line(parg->line, parg->col);
-        exit(1);
-    }
-}
 static bool fnptr_refines_ok(Type *to, Type *from, ExprList *from_ret, char *why, size_t cap) {
     char ts[96], fs[96], d1[64], d2[64];   // a refinement's text is at most 56 bytes
     TypeList *a = to->func_params, *b = from->func_params;
@@ -2596,6 +2567,36 @@ static bool fnptr_refines_ok(Type *to, Type *from, ExprList *from_ret, char *why
         return false;
     }
     return true;
+}
+
+// ★ A `var` INTEGER PARAMETER IS A REFERENCE, so its refinement is INVARIANT, as an element's
+// behind a pointer is (types_equal_refined, I.191). check_conversion reads the argument as a VALUE
+// narrowing into the parameter, which is the wrong question for a place: the callee READS it under
+// the parameter's refinement and WRITES it under the same, and the caller then reads it under its
+// own. Both must be the same set. `var y Small` lent to `var x i32` came back -5; `var y i32 = 50`
+// lent to `var x Small` was read as at most 10 and indexed past an array's end (both accepted).
+// A call through a pointer owes it too (vi1, hole 69): `f(var z)` through `*func(var Small) i32` lent an
+// i32 holding 0 to a function dividing by it. `label` names the parameter in the message.
+static void sema_check_var_refined_arg(Type *ptype, ExprList *constraints, Expr *parg, const char *label) {
+    Type *pr = ptype; while (pr && pr->kind == TYPE_COMPTIME) pr = pr->element_type;
+    if (!(pr && parg && pr->mode == MODE_MUTABLE && is_integer_type(resolve_type_alias(pr)) && parg->type)) return;
+    SemaRefine rp, ra;
+    bool ip = sema_refine_of(pr, constraints, &rp);
+    bool ia = sema_refine_of(parg->type, NULL, &ra);
+    if (ip && ia && !(rp.lo == ra.lo && rp.hi == ra.hi && rp.has_ne == ra.has_ne &&
+                      (!rp.has_ne || rp.ne == ra.ne))) {
+        char pb[96], ab[96];
+        sema_refine_text(&rp, pb, sizeof pb); sema_refine_text(&ra, ab, sizeof ab);
+        fprintf(stderr,
+            "[E012] Error Ln %li, Col %li: argument to `var` parameter %s is refined "
+            "differently: the parameter holds %s and the place lent holds %s. The callee "
+            "reads and writes the place under its parameter's refinement and the caller "
+            "under its own, so they must be the same set; declare the place with the "
+            "parameter's type.\n",
+            (long)parg->line, (long)parg->col, label, pb, ab);
+        diagnostic_show_line(parg->line, parg->col);
+        exit(1);
+    }
 }
 
 // ★ A PRECONDITION A POINTER TYPE CANNOT STATE (I.187). A parameter refined where it is declared
