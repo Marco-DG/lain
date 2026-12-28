@@ -1,0 +1,8 @@
+// EXPECT: [E063]
+// EXPECT-TEXT: the value may be a marker
+func no() i32 | Err(code i32) { return Err(1) }
+func g() i32 {
+    z = no() else return no()
+    return 1
+}
+func main() i32 { return g() }

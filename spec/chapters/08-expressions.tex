@@ -511,8 +511,10 @@ that value, and on any marker it is decided by \lain{h}, in one of three forms:
   \item \lain{u else f}: the result is \lain{f}, which shall have the value type
         (\diagcode{E012}).
   \item \lain{u else return v}: the enclosing function returns \lain{v}, converted to its
-        return type, running its pending \lain{defer}s as any \lain{return} does.  This is how
-        one union's markers become another's.
+        return type, running its pending \lain{defer}s as any \lain{return} does.  \lain{v} and
+        the function owe there what they owe at a \lain{return}: the result's refinement
+        (\S\,\ref{sec:fn.return}) and each \lain{ensures}.  This is how one union's markers
+        become another's.
   \item \lain{u else panic(m)}: the program aborts with the message \lain{m}.  The \lain{panic}
         gives the enclosing function the \lain{raises} effect (\S\,\ref{sec:12-functions}).
 \end{itemize}
@@ -558,7 +560,8 @@ func main() i32 {
 \textbf{Propagation, \lain{try}.}  \lain{try u} evaluates \lain{u}; on a value, the result is that
 value, and on a marker the enclosing function returns that marker, with its fields, running its
 pending \lain{defer}s.  The enclosing function's return type shall therefore be a union that
-lists every marker of \lain{u}; it may list more.  \lain{try} binds as tightly as the other
+lists every marker of \lain{u}; it may list more.  The function owes each of its
+\lain{ensures} there, as at any return.  \lain{try} binds as tightly as the other
 prefix operators: \lain{try f() + 1} is \lain{(try f()) + 1}.
 
 \begin{laincode}

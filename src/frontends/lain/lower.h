@@ -2391,7 +2391,9 @@ static void ir_lower_return_ensures_assert(LowerCtx *c, IrValue *v) {
         Expr *rhs = con->as.binary_expr.right;
         IrValue *rv = ir_contract_rhs_in_callee(c, rhs, rt);
         IrCmp cmp;
-        if (!ir_tok_cmp(con->as.binary_expr.op, rt->is_signed, &cmp)) continue;
+        if (con->as.binary_expr.op == TOKEN_EQUAL_EQUAL) cmp = IR_CMP_EQ;             // no caller assumes these two
+        else if (con->as.binary_expr.op == TOKEN_BANG_EQUAL) cmp = IR_CMP_NE;
+        else if (!ir_tok_cmp(con->as.binary_expr.op, rt->is_signed, &cmp)) continue;
         if (rv && rv->type && rv->type->kind==IRT_INT) {
             IrValue *cv = ir_icmp(c->f, c->cur, cmp, v, rv);
             ir_ct_mark = IR_CT_POS(IR_CT_RES, rci); ir_ct_mark_call = NULL;
@@ -3037,6 +3039,34 @@ static void ir_lower_range_member(LowerCtx *c, Expr *e, IrBlock *tb, IrBlock *fb
 static void ir_range_member_br(LowerCtx *c, Expr *R, IrValue *x, IrBlock *tb, IrBlock *fb);
 static void ir_list_member_br(LowerCtx *c, Expr *R, IrValue *x, IrBlock *tb, IrBlock *fb);
 
+// ★ EVERY WAY OUT OF A FUNCTION OWES WHAT A `return` OWES (er1). `else return X` and a `try` that propagates
+// set the `ret` themselves: neither owed the `ensures`, and `else return X` neither the result's refinement nor its
+// representation. `func k(a u8[], n usize) usize <= a.len { z = no() else return n ... }` was accepted, and
+// its caller cut `b[0..k(b, 9)]` out of two bytes. All three leave through here.
+static void ir_leave(LowerCtx *c, IrValue *rv) {
+    if (ir_is_set_term(c->cur)) return;
+    // The `ensures` hold of the state the caller sees: after the defers.
+    if (rv) ir_lower_return_ensures_assert(c, rv);   // callee proves its own ensures
+    ir_ct_return(c);                                 // …and its `ensures` clauses (spec 12)
+    ir_set_ret(c->cur, rv);
+}
+static void ir_return_expr(LowerCtx *c, Expr *val) {
+    IrValue *rv = val ? ir_lower_expr(c, val) : NULL;
+    // `return buf` from a function returning `u8[]`: the declared return type's
+    // representation (see ir_coerce_repr) — a bare base pointer was returned as a slice.
+    if (rv) rv = ir_coerce_repr(c, rv, c->f->ret_type, val);
+    // The value's own lowering may have left the function (a `try` inside it).
+    if (ir_is_set_term(c->cur)) return;
+    // The `ret` is placed where the value was written, not at the last deferred
+    // statement: the position a report about the returned value names.
+    isize rv_line = ir_cur_line, rv_col = ir_cur_col;
+    ir_lower_flush_defers(c);
+    ir_cur_line = rv_line; ir_cur_col = rv_col;
+    // A deferred `panic` or [noreturn] call ends the path here: the return never happens,
+    // and setting it would overwrite the block's `unreachable` with a reachable `ret`.
+    ir_leave(c, rv);
+}
+
 // D-49's seam. While a loop CONDITION is lowered, every pure subexpression's value is
 // remembered; while its MEASURE is lowered, a structurally identical one is reused rather than
 // recomputed, so `while i < n / 2 decreasing n / 2 - i` mentions ONE `n / 2` in the IR.
@@ -3442,9 +3472,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                     ir_set_br(c->cur, jn2);
                     c->cur = bad2;
                     if (e->as.else_expr.arm_is_return) {
-                        IrValue *rv = e->as.else_expr.arm ? ir_lower_expr(c, e->as.else_expr.arm) : NULL;
-                        ir_lower_flush_defers(c);
-                        if (!ir_is_set_term(c->cur)) ir_set_ret(c->cur, rv);   // a defer may end it
+                        ir_return_expr(c, e->as.else_expr.arm);
                     } else {
                         IrValue *av = e->as.else_expr.arm ? ir_lower_expr(c, e->as.else_expr.arm) : NULL;
                         if (e->as.else_expr.is_panic) ir_set_unreachable(c->cur);
@@ -3485,9 +3513,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                     ir_set_br(c->cur, jn2);
                     c->cur = bad2;
                     if (e->as.else_expr.arm_is_return) {
-                        IrValue *rv = e->as.else_expr.arm ? ir_lower_expr(c, e->as.else_expr.arm) : NULL;
-                        ir_lower_flush_defers(c);
-                        if (!ir_is_set_term(c->cur)) ir_set_ret(c->cur, rv);   // a defer may end it
+                        ir_return_expr(c, e->as.else_expr.arm);
                     } else {
                         IrValue *av = e->as.else_expr.arm ? ir_lower_expr(c, e->as.else_expr.arm) : NULL;
                         if (e->as.else_expr.is_panic) ir_set_unreachable(c->cur);
@@ -3569,17 +3595,15 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                             IrType *wft = wp->kind == IRT_STRUCT ? wp->fields[fi] : wp;
                             pf[fi] = ir_coerce_repr(c, ir_sum_payload(c->f, c->cur, uv, k, fi, nft), wft, e);
                         }
-                        ir_set_ret(c->cur, ir_sum_new(c->f, c->cur, rt, w, pf, nn));
+                        ir_leave(c, ir_sum_new(c->f, c->cur, rt, w, pf, nn));
                         c->cur = nxt;
                     }
                     ir_set_unreachable(c->cur);     // the tag was a marker: one arm always hits
                 } else {
-                    ir_set_ret(c->cur, uv);                // same union: propagate unchanged
+                    ir_leave(c, uv);                       // same union: propagate unchanged
                 }
             } else if (e->as.else_expr.arm_is_return) {
-                IrValue *rv = e->as.else_expr.arm ? ir_lower_expr(c, e->as.else_expr.arm) : NULL;
-                ir_lower_flush_defers(c);
-                if (!ir_is_set_term(c->cur)) ir_set_ret(c->cur, rv);   // a defer may end it
+                ir_return_expr(c, e->as.else_expr.arm);
             } else {
                 IrValue *av = ir_arm_value(c, e->as.else_expr.arm, pty);
                 if (e->as.else_expr.is_panic) {
@@ -5654,24 +5678,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             //     return fputs("x", f.h)      // the C closed the FILE, then wrote to it
             // A defer that writes a variable the return reads no longer changes the result:
             // `var acc = 5; defer acc = acc + 1; return acc` returns 5.
-            IrValue *rv = s->as.return_stmt.value ? ir_lower_expr(c, s->as.return_stmt.value) : NULL;
-            // `return buf` from a function returning `u8[]`: the declared return type's
-            // representation (see ir_coerce_repr) — a bare base pointer was returned as a slice.
-            if (rv) rv = ir_coerce_repr(c, rv, c->f->ret_type, s->as.return_stmt.value);
-            // The value's own lowering may have left the function (a `try` inside it).
-            if (ir_is_set_term(c->cur)) break;
-            // The `ret` is placed where the value was written, not at the last deferred
-            // statement: the position a report about the returned value names.
-            isize rv_line = ir_cur_line, rv_col = ir_cur_col;
-            ir_lower_flush_defers(c);
-            ir_cur_line = rv_line; ir_cur_col = rv_col;
-            // A deferred `panic` or [noreturn] call ends the path here: the return never happens,
-            // and setting it would overwrite the block's `unreachable` with a reachable `ret`.
-            if (ir_is_set_term(c->cur)) break;
-            // The `ensures` hold of the state the caller sees: after the defers.
-            if (rv) ir_lower_return_ensures_assert(c, rv);   // callee proves its own ensures
-            ir_ct_return(c);                                 // …and its `ensures` clauses (spec 12)
-            ir_set_ret(c->cur, rv);
+            ir_return_expr(c, s->as.return_stmt.value);
             break;
         }
         case STMT_IF: {

@@ -1,0 +1,17 @@
+// EXPECT: [E144]
+// EXPECT-TEXT: this function's `ensures` is not established here
+type C { n i32 }
+func no() i32 | Err(code i32) { return Err(1) }
+func g(c var C) i32 | Two | Err(code i32)
+    ensures c.n >= 10
+{
+    c.n = 3
+    z = try no()
+    c.n = 16
+    return 20
+}
+func main() i32 {
+    var c = C(13)
+    k = g(var c) else 0
+    return 100 / (c.n - 3)
+}

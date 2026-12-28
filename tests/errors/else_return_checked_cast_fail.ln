@@ -1,0 +1,7 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: return value cannot be proven to satisfy the function's return refinement
+func g(a i32) i32 >= 10 {
+    z = a as? u8 else return 3
+    return 20
+}
+func main() i32 { return g(999) }

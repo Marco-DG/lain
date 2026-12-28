@@ -1,0 +1,56 @@
+// `else return X` and a `try` that propagates leave as `return X` does: X is converted to the result's type, the
+// refinement and the `ensures` hold there, after the defers, and `var` lends a place. Exits 7.
+type C { n i32 }
+func no() i32 | Err(code i32) { return Err(1) }
+type Big = i32 >= 10
+func big(a i32) Big {
+    if a > 10 { y = no() else return a }
+    z = a +? 1 else return 99
+    return 30
+}
+func kept(c var C) i32
+    ensures c.n >= 10
+{
+    defer c.n = 14
+    c.n = 3
+    z = no() else return 7
+    return 20
+}
+func passed(c var C) i32 | Two | Err(code i32)
+    ensures c.n >= 10
+{
+    c.n = 13
+    z = try no()
+    return 20
+}
+func whole(b u8[4]) u8[] {
+    z = no() else return b
+    return b[0..1]
+}
+func text() *u8 {
+    z = no() else return "abc"
+    return "x"
+}
+func wide(x f32) f64 {
+    z = no() else return x
+    return 1.0
+}
+func lent(c var C) var i32 {
+    z = no() else return var c.n
+    return var c.n
+}
+func main() i32 {
+    var c = C(1)
+    if big(50) != 50 { return 1 }
+    if kept(var c) != 7 or c.n != 14 { return 2 }
+    if (passed(var c) else 5) != 5 { return 3 }
+    b u8[4] = [1, 2, 3, 4]
+    if whole(b).len != 4 { return 4 }
+    p = text()
+    unsafe { if *p != 97 { return 5 } }
+    if wide(2.5) != 2.5 { return 6 }
+    var r = lent(var c)
+    r = 40
+    if c.n != 40 { return 8 }
+    return 7
+}

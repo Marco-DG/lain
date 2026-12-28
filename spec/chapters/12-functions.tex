@@ -496,8 +496,8 @@ ill-formed~(\diagcode{E143}): it is a refinement, and is written on the paramete
 
 \pnum
 \lain{ensures P} is a postcondition about the state the function leaves.  It is owed at every
-return, including the end of the body~(\diagcode{E144}), and each call assumes it after the
-call.  Inside P, \lain{old e} is the value \lain{e} had when the function was entered, read at
+return, including an \lain{else return}, a \lain{try} that returns a marker and the end of the
+body~(\diagcode{E144}), and each call assumes it after the call.  Inside P, \lain{old e} is the value \lain{e} had when the function was entered, read at
 entry by the function and just before the call by its caller; \lain{e} is an integer or a
 \lain{bool}, and \lain{old} appears nowhere else~(\diagcode{E142}).  A fact about the
 returned value is the return type's refinement (\S\,\ref{sec:fn.return}), not an

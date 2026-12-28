@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: function 'g' returns no value, and this `return` gives one
+func no() i32 | Err(code i32) { return Err(1) }
+func g() {
+    z = no() else return 3
+}
+func main() i32 {
+    g()
+    return 0
+}

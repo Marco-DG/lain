@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: implicit conversion between float and integer in return from function
+func no() i32 | Err(code i32) { return Err(1) }
+func g() i32 {
+    z = no() else return 2.5
+    return 1
+}
+func main() i32 { return g() }

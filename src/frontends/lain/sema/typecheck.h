@@ -5538,9 +5538,10 @@ static void sema_infer_expr_kind(Expr *e) {
     sema_infer_expr(op);
     if (e->as.else_expr.arm) sema_infer_expr(e->as.else_expr.arm);
     // `else return X`: X is a return value — coerce it to the enclosing return type
-    // (a bare marker → the return union's constructor), exactly as a `return` does.
-    if (e->as.else_expr.arm_is_return && sema_walk_phase && current_return_type && e->as.else_expr.arm) {
-        sema_union_coerce(&e->as.else_expr.arm, current_return_type);
+    // (a bare marker → the return union's constructor) and check it, exactly as a `return` does.
+    if (e->as.else_expr.arm_is_return && sema_walk_phase && e->as.else_expr.arm) {
+        Expr *rv = e->as.else_expr.arm;
+        sema_check_returned(&e->as.else_expr.arm, (long)(rv->line ? rv->line : e->line), (long)(rv->line ? rv->col : e->col));
         sema_infer_expr(e->as.else_expr.arm);
     }
     // Q1 inline-checked recovery: `a +? b else X` / `x as? T else X`. The operand

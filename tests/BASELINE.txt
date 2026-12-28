@@ -515,6 +515,17 @@ out=z
 at=pure 2
 ty=Slice_u8 scalar
 ty=__U_ptr_u8_NotFound_Denied scalar
+### tests/errors/else_return_owes_as_return_pass.ln
+rc=7
+out=
+at=const 8
+at=nonnull 8
+at=pure 4
+at=returns_nonnull 2
+ty=C struct
+ty=Slice_u8 scalar
+ty=__U_i32_Err_code_i32 struct
+ty=__U_i32_Two_Err_code_i32 struct
 ### tests/errors/else_return_pass.ln
 rc=0
 out=TooBig
@@ -5209,6 +5220,10 @@ rc=0
 out=80 -> 40
 at=const 2
 ty=Slice_u8 scalar
+### tests/vra/refinement/result_equal_pass.ln
+rc=7
+out=
+at=const 6
 ### tests/vra/refinement/return_refinement_proven_pass.ln
 rc=0
 out=

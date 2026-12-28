@@ -221,14 +221,13 @@ static Id *mw_owner_of(Expr *arg) {
    Accepted: `return var <place>`, and a call that itself returns `var T` (passing a borrow on).
    A slice, array or pointer already travels as its data pointer, so `var` there is not an
    address-of and the rule does not apply. */
-static void mw_check_return(Stmt *s, Type *rt) {
-    Expr *v  = s->as.return_stmt.value;
+static void mw_check_return(Expr *v, long line, long col, Type *rt) {
     if (!rt || rt->mode != MODE_MUTABLE || !v) return;
     if (rt->kind == TYPE_SLICE || rt->kind == TYPE_ARRAY || rt->kind == TYPE_POINTER) return;
     if (v->kind == EXPR_MUT) return;
     if (v->kind == EXPR_CALL && v->type && v->type->mode == MODE_MUTABLE) return;
     Id *own = mw_owner_of(v);
-    long ln = (long)(v->line ? v->line : s->line), cl = (long)(v->line ? v->col : s->col);
+    long ln = (long)(v->line ? v->line : line), cl = (long)(v->line ? v->col : col);
     if (own && v->kind == EXPR_IDENTIFIER)
         fprintf(stderr, "[E017] Error Ln %li, Col %li: returning '%.*s' from a function that "
                 "returns a mutable reference ('var') requires explicit 'var' — write "
@@ -274,6 +273,7 @@ typedef struct { Id *param; Id *callee; int pmode; int index; const char *value_
 // element's base): a `var T` call result stays the reference there, and no annotation is allowed.
 enum { MW_VALUE = 0, MW_VAR = 1, MW_MOV = 2, MW_REF = 4 };
 static Type *mw_ret_type = NULL;
+static void mw_returned(Expr *v, long line, long col);
 static void mw_expr(Expr *e, int ok, const MwArg *at);
 static void mw_stmt(Stmt *s);
 static void mw_list(StmtList *l) { for (StmtList *sl = l; sl; sl = sl->next) mw_stmt(sl->stmt); }
@@ -503,7 +503,10 @@ static void mw_expr(Expr *e, int ok, const MwArg *at) {
                       mw_expr(e->as.try_expr.operand, ok & ~MW_VAR, &v); break; }
     case EXPR_ELSE: { MwArg v = { NULL, NULL, -1, 0, "an `else`", false };
                       mw_expr(e->as.else_expr.operand, ok & ~MW_VAR, &v);
-                      mw_expr(e->as.else_expr.arm, ok & ~MW_VAR, &v); break; }
+                      if (e->as.else_expr.arm_is_return)         // a returned value, not this expression's
+                          mw_returned(e->as.else_expr.arm, (long)e->line, (long)e->col);
+                      else mw_expr(e->as.else_expr.arm, ok & ~MW_VAR, &v);
+                      break; }
     case EXPR_BUILTIN:
         mw_expr(e->as.builtin_expr.arg, MW_VALUE, NULL);
         mw_expr(e->as.builtin_expr.arg2, MW_VALUE, NULL);
@@ -546,8 +549,7 @@ static void mw_stmt(Stmt *s) {
                       mw_expr(s->as.assign_stmt.expr, MW_MOV, NULL); break;
     case STMT_EXPR:   mw_expr(s->as.expr_stmt.expr, MW_VALUE, NULL); break;
     case STMT_RETURN:
-        mw_expr(s->as.return_stmt.value, MW_MOV | (mw_ret_type && mw_ret_type->mode == MODE_MUTABLE ? MW_VAR : 0), NULL);
-        mw_check_return(s, mw_ret_type);
+        mw_returned(s->as.return_stmt.value, (long)s->line, (long)s->col);
         break;
     case STMT_IF:     mw_expr(s->as.if_stmt.cond, MW_VALUE, NULL);
                       mw_list(s->as.if_stmt.then_body); mw_list(s->as.if_stmt.else_branch); break;
@@ -571,6 +573,11 @@ static void mw_stmt(Stmt *s) {
     case STMT_CONTINUE: case STMT_BREAK: case STMT_MATCH_CASE: case STMT_USE:
         break;
     }
+}
+
+static void mw_returned(Expr *v, long line, long col) {
+    mw_expr(v, MW_MOV | (mw_ret_type && mw_ret_type->mode == MODE_MUTABLE ? MW_VAR : 0), NULL);
+    mw_check_return(v, line, col, mw_ret_type);
 }
 
 static void sema_check_call_spelling(Decl *d) {

@@ -1,0 +1,9 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: this reference would outlive the value it borrows
+func no() i32 | Err(code i32) { return Err(1) }
+func g() u8[] {
+    b u8[4] = [1, 2, 3, 4]
+    z = no() else return b
+    return "x"
+}
+func main() i32 { return g()[0] as i32 }

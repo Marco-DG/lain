@@ -1,0 +1,13 @@
+// EXPECT: [E017]
+// EXPECT-TEXT: requires explicit
+type C { n i32 }
+func no() i32 | Err(code i32) { return Err(1) }
+func g(c var C) var i32 {
+    z = no() else return c.n
+    return var c.n
+}
+func main() i32 {
+    var c = C(5)
+    var r = g(var c)
+    return r
+}

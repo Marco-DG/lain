@@ -92,6 +92,7 @@ static bool sema_is_narrowed(Expr *e);
 // Union (`T | markers`) construction coercion — defined below (after the includes);
 // forward-declared here so the call-argument check in typecheck.h can reach it.
 static void sema_union_coerce(Expr **slot, Type *target);
+static void sema_check_returned(Expr **slot, long line, long col);
 
 // If `t` is a union enum (`T | markers`), the payload type T (the `some`
 // variant's field); else NULL. Forward-declared so check_conversion (typecheck.h)
@@ -2314,6 +2315,55 @@ static void sema_check_written_measure(Expr *m) {
     exit(1);
 }
 
+// What a returned value owes, for `return X` and for `else return X` alike (er1): the second checked only
+// that a marker is one of the function's.
+static void sema_check_returned(Expr **slot, long line, long col) {
+    // ★ A FUNCTION THAT RETURNS NOTHING RETURNS NOTHING (I.151). `func f(x i32) { return x }`
+    // was accepted, and its C, `return v0;` in a `void` function, is a constraint violation
+    // (C11 6.8.6.4) that gcc only warns about.
+    if ((*slot) && !current_return_type && current_function_decl &&
+        current_function_decl->kind == DECL_FUNCTION && current_function_decl->as.function_decl.name) {
+        Id *fn = current_function_decl->as.function_decl.name;
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: function '%.*s' returns no value, and this "
+                "`return` gives one.\n", line, col, (int)fn->length, fn->name);
+        diagnostic_show_line(line, col);
+        exit(1);
+    }
+    // ★ AND A FUNCTION THAT RETURNS A VALUE RETURNS ONE (br1), I.151's other direction. A bare
+    // `return` in `func g() i32 >= 0 and <= 3` was accepted: it counted as a return for E018,
+    // every caller took the declared refinement as established, and the C was `return;` in an
+    // `int32_t` function (C99 6.8.6.4), an indeterminate value: `t[g()]` read out of bounds, a
+    // `mov *void` result was freed as garbage, a `var i32` result was written through (hole 31).
+    // A [noreturn] function has no result, so it never reaches here.
+    if (!(*slot) && current_return_type && current_function_decl &&
+        current_function_decl->kind == DECL_FUNCTION && current_function_decl->as.function_decl.name) {
+        Id *fn = current_function_decl->as.function_decl.name;
+        char tb[128]; type_describe(current_return_type, tb, sizeof tb);
+        const char *md = current_return_type->mode == MODE_OWNED ? "mov "
+                       : current_return_type->mode == MODE_MUTABLE ? "var " : "";
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: '%.*s' returns %s%s, so this `return` needs a "
+                "value\n", line, col, (int)fn->length, fn->name, md, tb);
+        diagnostic_show_line(line, col);
+        exit(1);
+    }
+    sema_union_coerce(slot, current_return_type);  // `T | markers` construction
+    // Q-002 Phase 5: overflow-at-boundary check (return).
+    if (sema_ranges && (*slot) && current_return_type) {
+        Range r = sema_eval_range((*slot), sema_ranges);
+        const char *fname = "?";
+        int fn_len = 1;
+        if (current_function_decl && current_function_decl->as.function_decl.name) {
+            fname = current_function_decl->as.function_decl.name->name;
+            fn_len = (int)current_function_decl->as.function_decl.name->length;
+        }
+        char buf[160];
+        if (fn_len > 159) fn_len = 159;
+        memcpy(buf, fname, fn_len);
+        buf[fn_len] = '\0';
+        check_conversion((*slot)->type, current_return_type, r,
+            (*slot), line, col, "return from function", buf);
+    }
+}
 static void walk_stmt(Stmt *s) {
     if (!s) return;
     switch (s->kind) {
@@ -3439,51 +3489,7 @@ static void walk_stmt(Stmt *s) {
             break;
         case STMT_RETURN:
             sema_infer_expr(s->as.return_stmt.value);
-            // ★ A FUNCTION THAT RETURNS NOTHING RETURNS NOTHING (I.151). `func f(x i32) { return x }`
-            // was accepted, and its C, `return v0;` in a `void` function, is a constraint violation
-            // (C11 6.8.6.4) that gcc only warns about.
-            if (s->as.return_stmt.value && !current_return_type && current_function_decl &&
-                current_function_decl->kind == DECL_FUNCTION && current_function_decl->as.function_decl.name) {
-                Id *fn = current_function_decl->as.function_decl.name;
-                fprintf(stderr, "[E012] Error Ln %li, Col %li: function '%.*s' returns no value, and this "
-                        "`return` gives one.\n", (long)s->line, (long)s->col, (int)fn->length, fn->name);
-                diagnostic_show_line(s->line, s->col);
-                exit(1);
-            }
-            // ★ AND A FUNCTION THAT RETURNS A VALUE RETURNS ONE (br1), I.151's other direction. A bare
-            // `return` in `func g() i32 >= 0 and <= 3` was accepted: it counted as a return for E018,
-            // every caller took the declared refinement as established, and the C was `return;` in an
-            // `int32_t` function (C99 6.8.6.4), an indeterminate value: `t[g()]` read out of bounds, a
-            // `mov *void` result was freed as garbage, a `var i32` result was written through (hole 31).
-            // A [noreturn] function has no result, so it never reaches here.
-            if (!s->as.return_stmt.value && current_return_type && current_function_decl &&
-                current_function_decl->kind == DECL_FUNCTION && current_function_decl->as.function_decl.name) {
-                Id *fn = current_function_decl->as.function_decl.name;
-                char tb[128]; type_describe(current_return_type, tb, sizeof tb);
-                const char *md = current_return_type->mode == MODE_OWNED ? "mov "
-                               : current_return_type->mode == MODE_MUTABLE ? "var " : "";
-                fprintf(stderr, "[E012] Error Ln %li, Col %li: '%.*s' returns %s%s, so this `return` needs a "
-                        "value\n", (long)s->line, (long)s->col, (int)fn->length, fn->name, md, tb);
-                diagnostic_show_line(s->line, s->col);
-                exit(1);
-            }
-            sema_union_coerce(&s->as.return_stmt.value, current_return_type);  // `T | markers` construction
-            // Q-002 Phase 5: overflow-at-boundary check (return).
-            if (sema_ranges && s->as.return_stmt.value && current_return_type) {
-                Range r = sema_eval_range(s->as.return_stmt.value, sema_ranges);
-                const char *fname = "?";
-                int fn_len = 1;
-                if (current_function_decl && current_function_decl->as.function_decl.name) {
-                    fname = current_function_decl->as.function_decl.name->name;
-                    fn_len = (int)current_function_decl->as.function_decl.name->length;
-                }
-                char buf[160];
-                if (fn_len > 159) fn_len = 159;
-                memcpy(buf, fname, fn_len);
-                buf[fn_len] = '\0';
-                check_conversion(s->as.return_stmt.value->type, current_return_type, r,
-                    s->as.return_stmt.value, s->line, s->col, "return from function", buf);
-            }
+            sema_check_returned(&s->as.return_stmt.value, (long)s->line, (long)s->col);
             
             break;
         case STMT_MATCH: {

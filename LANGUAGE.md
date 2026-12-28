@@ -1860,8 +1860,9 @@ carry is a **contract**, written after the effect row:
 
 - `requires P`: the function assumes P on entry, and every call must establish it (`[E012]`
   otherwise);
-- `ensures P`: the function must establish P at every return (`[E144]`), and every caller
-  learns it after the call. Inside it, `old e` is the value `e` had on entry.
+- `ensures P`: the function must establish P at every return, an `else return` and a `try` that
+  returns a marker included (`[E144]`), and every caller learns it after the call. Inside it,
+  `old e` is the value `e` had on entry.
 
 A contract is a `bool` over the parameters, their fields and `.len`, with exact `+`, `-` and `*`
 (they never narrow, so they never overflow). It may convert between integer types and name `@sizeof` and
@@ -4652,7 +4653,7 @@ func main() i32 {
 | Form | On a marker |
 |:-----|:------------|
 | `u else f` | the result is `f`, which must have the value type |
-| `u else return v` | the function returns `v` (its `defer`s run, as for any `return`) |
+| `u else return v` | the function returns `v`: its `defer`s run, and `v` must satisfy the result type, as for any `return` |
 | `u else panic("why")` | the program aborts; the function's row must include `raises` |
 
 ```lain

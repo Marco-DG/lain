@@ -1,0 +1,9 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: return value cannot be proven to satisfy the function's return refinement
+func no() i32 | Err(code i32) { return Err(1) }
+func one(x i32) i32 { return x }
+func g() i32 >= 10 {
+    z = one(no() else return 3)
+    return 20
+}
+func main() i32 { return g() }

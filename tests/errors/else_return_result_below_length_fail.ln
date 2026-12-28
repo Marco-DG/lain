@@ -1,0 +1,11 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: return value cannot be proven to satisfy the function's return refinement
+func no() i32 | Err(code i32) { return Err(1) }
+func g(a u8[], n usize) usize <= a.len {
+    z = no() else return n
+    return 0
+}
+func main() i32 {
+    b u8[2] = [1, 2]
+    return b[0..g(b, 9)].len as i32
+}

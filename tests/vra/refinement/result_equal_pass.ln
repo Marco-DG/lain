@@ -1,0 +1,11 @@
+// A result refined by `==` or `!=` is checked at each return. Exits 7.
+func five(k i32) i32 == 5 { return 5 }
+func same(k i32) i32 == k { return k }
+func other(k i32) i32 != 0 {
+    if k > 0 { return k }
+    return -1
+}
+func main() i32 {
+    if five(1) != 5 or same(3) != 3 or other(0) != -1 { return 1 }
+    return 7
+}

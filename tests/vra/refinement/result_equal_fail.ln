@@ -1,0 +1,4 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: return value cannot be proven to satisfy the function's return refinement
+func f(k i32) i32 == 5 { return 4 }
+func main() i32 { return f(1) }
