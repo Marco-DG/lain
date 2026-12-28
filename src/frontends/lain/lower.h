@@ -1154,7 +1154,14 @@ static IrValue *ir_coerce_repr(LowerCtx *c, IrValue *v, IrType *want, Expr *src)
 // An array-typed IR value is the elements, as a struct's is its fields; an address has a pointer type.
 // Lowering a local array or an array literal gives its storage, so an arm `d` stored d's ADDRESS into
 // the cell: the C read the pointer's bytes as elements. The arm reads the array here.
+// `*p` lowers to its first element's address, which does not say how many there are: the array is read through p.
 static IrValue *ir_arm_value(LowerCtx *c, Expr *arm, IrType *want) {
+    if (arm && arm->kind==EXPR_DEREF && want && want->kind==IRT_ARRAY) {
+        IrValue *p = ir_lower_expr(c, arm->as.deref_expr.expr);
+        if (p && p->type && p->type->kind==IRT_PTR && p->type->elem && p->type->elem->kind==IRT_ARRAY)
+            return ir_load(c->f, c->cur, p, want);
+        return ir_opaque_expr(c, want, false, "array-arm-through-pointer", NULL, NULL);
+    }
     IrValue *v = arm ? ir_coerce_repr(c, ir_lower_expr(c, arm), want, arm) : NULL;
     if (v && v->type && want && want->kind==IRT_ARRAY && v->type->kind==IRT_PTR)
         v = ir_load(c->f, c->cur, v, want);

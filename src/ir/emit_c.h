@@ -1989,6 +1989,7 @@ static void ir_emit_struct_body_deps(IrTypeSet *ts, int i, bool *done, FILE *o) 
         if (t->kind == IRT_SUM) {            // a variant payload is inlined, so ITS fields
             for (int g=0; g<ft->n_fields; g++) {
                 IrType *gt = ft->fields[g];
+                while (gt && gt->kind==IRT_ARRAY) gt = gt->elem;   // as a struct's field below
                 if (!gt || (gt->kind!=IRT_STRUCT && gt->kind!=IRT_SUM)) continue;
                 for (int k=0;k<ts->n_struct;k++) if (ts->structs[k]==gt) ir_emit_struct_body_deps(ts,k,done,o);
             }

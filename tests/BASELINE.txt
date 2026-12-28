@@ -1409,6 +1409,14 @@ ty=Slice_i32 scalar
 rc=0
 out=
 at=const 4
+### tests/match/arm_array_through_pointer_pass.ln
+rc=7
+out=
+at=const 6
+ty=K scalar
+ty=P struct
+ty=__U_arr2_P_Err_code_i32 struct
+ty=__U_arr4_f32_Err_code_i32 struct
 ### tests/match/arm_binding_reused_pass.ln
 rc=21
 out=
