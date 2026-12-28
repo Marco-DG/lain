@@ -5068,6 +5068,12 @@ at=const 4
 ### tests/vra/refinement/equal_constraint_pass.ln
 rc=0
 out=
+### tests/vra/refinement/fnptr_var_same_refinement_pass.ln
+rc=7
+out=
+at=const 2
+at=nonnull 8
+at=pure 2
 ### tests/vra/refinement/ifguard_chains_to_refinement_pass.ln
 rc=6
 out=

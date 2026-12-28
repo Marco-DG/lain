@@ -1,0 +1,14 @@
+// EXPECT: [E122]
+// EXPECT-TEXT: its `var` parameter 1 (`i32`) may be left holding any of
+type K = i32 >= 0 and < 4
+type Nz = i32 != 0
+func set(var k i32) { k = 100000 }
+func reset(var k K) { k = 3 }
+func third(var d Nz) i32 { return 9 / d }
+func main() i32 {
+    t i32[4] = [1, 2, 3, 4]
+    var k K = 1
+    h *func(var K) = set
+    h(var k)
+    return t[k]
+}

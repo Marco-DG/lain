@@ -1,0 +1,14 @@
+// EXPECT: [E122]
+// EXPECT-TEXT: a place lent is written as well as read
+type K = i32 >= 0 and < 4
+type Nz = i32 != 0
+func set(var k i32) { k = 100000 }
+func reset(var k K) { k = 3 }
+func third(var d Nz) i32 { return 9 / d }
+func apply(h *func(var K), var k K) { h(var k) }
+func main() i32 {
+    t i32[4] = [1, 2, 3, 4]
+    var k K = 1
+    apply(set, var k)
+    return t[k]
+}

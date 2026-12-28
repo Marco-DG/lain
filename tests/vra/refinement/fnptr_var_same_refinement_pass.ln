@@ -1,0 +1,29 @@
+// A `var` place refined as the parameter is may be lent through a function value, and a value parameter may be
+// wider than the pointer states. Exits 7.
+type K = i32 >= 0 and < 4
+type Nz = i32 != 0
+func set(var k i32) { k = 100000 }
+func reset(var k K) { k = 3 }
+func third(var d Nz) i32 { return 9 / d }
+func wide(k i32) i32 { return k }
+func apply(h *func(var K), var k K) { h(var k) }
+func main() i32 {
+    t i32[4] = [1, 2, 3, 4]
+    var k K = 1
+    h = reset
+    h(var k)
+    if t[k] != 4 { return 1 }
+    k = 0
+    apply(reset, var k)
+    if k != 3 { return 2 }
+    var n = 1
+    g = set
+    g(var n)
+    if n != 100000 { return 3 }
+    v *func(K) i32 = wide
+    if v(2) != 2 { return 4 }
+    var d Nz = 3
+    q = third
+    if q(var d) != 3 { return 5 }
+    return 7
+}

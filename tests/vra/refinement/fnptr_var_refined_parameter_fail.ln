@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: argument to `var` parameter 1 of the function pointer is refined differently
+type K = i32 >= 0 and < 4
+type Nz = i32 != 0
+func set(var k i32) { k = 100000 }
+func reset(var k K) { k = 3 }
+func third(var d Nz) i32 { return 9 / d }
+func main() i32 {
+    t i32[4] = [1, 2, 3, 4]
+    var k = 100000
+    h = reset
+    h(var k)
+    return t[0]
+}
