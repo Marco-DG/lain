@@ -17,9 +17,10 @@ set -u
 cd "$(dirname "$0")/../.."
 FATAL='-Wreturn-type -Wuninitialized -Wimplicit-function-declaration -Wint-conversion -Wincompatible-pointer-types'
 UNITS="src/frontends/lain/main.c src/tools/vra_driver.c src/tools/linearity_driver.c
-       src/tools/incomplete_driver.c src/tools/lower_driver.c
+       src/tools/incomplete_driver.c src/tools/lower_driver.c src/tools/soundness_driver.c src/tools/fuzz_vra.c
+       src/frontends/cmin/cmin.c
        src/tools/test_vra.c src/tools/test_linearity.c src/tools/test_borrow.c
-       src/tools/test_definite_init.c src/tools/test_place.c src/tools/test_ir.c src/tools/test_callgraph.c
+       src/tools/test_definite_init.c src/tools/test_place.c src/tools/test_ir.c src/tools/test_ir_verify.c src/tools/test_callgraph.c
        src/tools/test_octagon.c src/tools/test_judge_format.c src/tools/solve_vc.c src/tools/test_rank.c
        src/tools/test_judge_gen.c src/tools/judge_vc_driver.c
        src/tools/test_judge_kernel.c src/tools/judge_check.c src/tools/test_judge_module.c
@@ -33,11 +34,12 @@ check_unit() {
     # checking at -O0 checked a build nobody runs and saw fewer of the bugs it exists for.
     all=$(gcc -std=c99 -O2 -Wall -Wextra $FATAL -c -o /dev/null "$u" -I src 2>&1)
     rc=$?
+    : > "$T/$n.ran"
     # A compile ERROR must fail the gate too. Grepping only for the warning list made
     # errors INVISIBLE — a unit that does not build reports "no warnings", which is the
     # same silent-skip flaw this script exists to prevent elsewhere.
     if [ $rc -ne 0 ]; then
-        { echo "── $u  DOES NOT COMPILE"; echo "$all" | grep -E "error" | head -4; } > "$T/$n.out"
+        { echo "── $u  DOES NOT COMPILE"; echo "$all" | grep -E "error" | bash scripts/gates/first_lines.sh 4 'lines about errors'; } > "$T/$n.out"
         echo 1 > "$T/$n.bad"; return
     fi
     # ...and the warnings that ARE undefined behaviour in the compiler itself (I.171): a format
@@ -52,7 +54,7 @@ check_unit() {
     # value passed as another's (test_linearity built some other opcode than its equality).
     out=$(echo "$all" | grep -E "\[-W(return-type|uninitialized|maybe-uninitialized|implicit-function-declaration|int-conversion|incompatible-pointer-types|format=|format-extra-args|format-security|overflow|shift-count-overflow|shift-count-negative|shift-overflow=?[0-9]*|shift-negative-value|div-by-zero|switch|misleading-indentation|enum-conversion)\]")
     if [ -n "$out" ]; then
-        { echo "── $u"; echo "$out" | head -8; } > "$T/$n.out"
+        { echo "── $u"; echo "$out" | bash scripts/gates/first_lines.sh 8 warnings; } > "$T/$n.out"
         echo "$out" | wc -l > "$T/$n.bad"
     fi
 }
@@ -66,6 +68,14 @@ bad=0
 for (( i = 1; i <= $(echo $UNITS | wc -w); i++ )); do
     [ -f "$T/$i.out" ] && cat "$T/$i.out"
     [ -f "$T/$i.bad" ] && bad=$((bad + $(cat "$T/$i.bad")))
+done
+# A unit on the list that is gone was passed over without a word: every one must have been compiled.
+listed=$(echo $UNITS | wc -w); ran=$(ls "$T" | grep -c '\.ran$')
+for u in $UNITS; do [ -f "$u" ] || echo "── $u  IS ON THE LIST AND NOT IN THE TREE"; done
+# ...and a unit in the tree that is not on the list is not judged: three were missing until 2026-12-28.
+nmissing=0
+for u in src/tools/*.c src/frontends/*/*.c; do
+    case " $(echo $UNITS) " in *" $u "*) ;; *) echo "── $u  IS IN THE TREE AND NOT ON THE LIST"; nmissing=$((nmissing + 1));; esac
 done
 # ── A REMOVED KEYWORD IN DIAGNOSTIC PROSE ────────────────────────────────────────────────
 # Diagnostic text is the documentation a user reads when stuck, and no other gate reads it:
@@ -84,7 +94,7 @@ prose=$(grep -rnE '"[^"]*(\b('"$REMOVED_KEYWORDS"')\b|@('"$REMOVED_ATTRS"')\b)[^
         | grep -vE '^src/ir/(dump|exchange)\.h:|^src/frontends/lain/token\.h:')
 nprose=0
 if [ -n "$prose" ]; then
-    echo "── diagnostic prose names a removed keyword ($REMOVED_KEYWORDS, @$REMOVED_ATTRS):"; echo "$prose" | head -8
+    echo "── diagnostic prose names a removed keyword ($REMOVED_KEYWORDS, @$REMOVED_ATTRS):"; echo "$prose" | bash scripts/gates/first_lines.sh 8 lines
     nprose=$(echo "$prose" | wc -l)
 fi
 # ── AN ERROR WITHOUT A CODE ──────────────────────────────────────────────────────────────
@@ -98,7 +108,7 @@ fi
 uncoded=$(grep -rnE 'fprintf\(stderr, *"(sema error|[Ee]rror|Compile [Ee]rror|[Ff]atal|FATAL)' src --include=*.h --include=*.c | grep -vE '^[^:]+:[0-9]+:\s*//')
 nuncoded=0
 if [ -n "$uncoded" ]; then
-    echo "── an error message with no diagnostic code:"; echo "$uncoded" | head -8
+    echo "── an error message with no diagnostic code:"; echo "$uncoded" | bash scripts/gates/first_lines.sh 8 lines
     nuncoded=$(echo "$uncoded" | wc -l)
 fi
 # ── AN ERROR WITHOUT A POSITION ──────────────────────────────────────────────────────────
@@ -130,10 +140,11 @@ idiom=$(for f in $(grep -rlE 'fprintf\(stderr, *"\[E[0-9]+\] Error"' src --inclu
 }$idiom"
 nnoloc=0
 if [ -n "$noloc" ]; then
-    echo "── a coded error with no position (or not spelled [E###] Error):"; echo "$noloc" | head -8
+    echo "── a coded error with no position (or not spelled [E###] Error):"; echo "$noloc" | bash scripts/gates/first_lines.sh 8 lines
     nnoloc=$(echo "$noloc" | wc -l)
 fi
 echo "=================================================================="
+echo "units compiled: $ran of $listed"
 if [ $bad -eq 0 ]; then echo "build warnings (correctness class): NONE"; else
     echo "build warnings (correctness class): $bad  ← each of these is undefined behaviour"; fi
 if [ $nprose -eq 0 ]; then echo "removed keywords in diagnostic prose: NONE"; else
@@ -143,4 +154,4 @@ if [ $nuncoded -eq 0 ]; then echo "errors without a diagnostic code: NONE"; else
 if [ $nnoloc -eq 0 ]; then echo "coded errors without a position: NONE"; else
     echo "coded errors without a position: $nnoloc  ← the user is not told where"; fi
 echo "=================================================================="
-[ $bad -eq 0 ] && [ $nprose -eq 0 ] && [ $nuncoded -eq 0 ] && [ $nnoloc -eq 0 ]
+[ "$ran" -gt 0 ] && [ "$ran" -eq "$listed" ] && [ $nmissing -eq 0 ] && [ $bad -eq 0 ] && [ $nprose -eq 0 ] && [ $nuncoded -eq 0 ] && [ $nnoloc -eq 0 ]

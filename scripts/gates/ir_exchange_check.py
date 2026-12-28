@@ -231,6 +231,7 @@ if __name__ == '__main__':
         if isinstance(r, list): errs = r
         else: errs, a, b = r; nt += a; nf += b
         for e in errs[:20]: print('  ' + e)
+        if len(errs) > 20: print('  (20 of %d errors in %s shown)' % (len(errs), p))
         bad += bool(errs)
     print('ir_exchange_check: %d files, %d types, %d functions, %d files with errors' % (len(sys.argv) - 1, nt, nf, bad))
     sys.exit(1 if bad or len(sys.argv) < 2 else 0)

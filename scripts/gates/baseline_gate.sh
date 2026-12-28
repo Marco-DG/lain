@@ -38,6 +38,6 @@ fi
 echo "=================================================="
 echo "BASELINE GATE FAILS — the compiler's output moved"
 echo "=================================================="
-diff "$BASE" "$TMP/now.txt" | head -40
+diff "$BASE" "$TMP/now.txt" | bash scripts/gates/first_lines.sh 40 'lines of the diff'
 echo "--- (a 'ty=' line means a TYPE changed shape: a niche packing gained or lost)"
 exit 1

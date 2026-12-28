@@ -61,4 +61,8 @@ echo "  C did not link                   : $(n CFAIL)   (externs the harness doe
 echo "  rejected by the compiler         : $(n REJ)"
 echo "=================================================================="
 if [ $bad -gt 0 ] || [ $VERBOSE -eq 1 ]; then grep -E "^(DIFF|PROOF|INVARIANT|UB|BUDGET|CRASH|UNSUP)" "$OUT/res.txt" | sed 's/^/  /'; fi
+# A refused program is not a disagreement, but it was not compared either: name it.
+grep '^REJ ' "$OUT/res.txt" | sed 's/^REJ /  refused, or out of time: /'
+# With no gcc every program would be `C did not link`, and nothing above would be wrong.
+[ "$(n AGREE)" -ge 700 ] || { echo "interp gate: FAILS, only $(n AGREE) programs compared (903 on 2026-12-28)"; exit 1; }
 [ $bad -eq 0 ]

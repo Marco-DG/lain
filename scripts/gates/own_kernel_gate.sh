@@ -133,7 +133,7 @@ for f in "$PROBES"/*.ln tests/ownership/*.ln tests/borrow/*.ln tests/generics/*.
     nc=$((nc+1))
     "$T/okd" "$f" > /dev/null 2> "$T/d"
     if ! diff <(grep '^own-kernel: ' "$T/c") <(grep '^own-kernel: ' "$T/d") > "$T/diff"; then
-        echo "  ★ $f: lain --own-kernel=shadow and the driver differ:"; sed 's/^/      /' "$T/diff" | head -6
+        echo "  ★ $f: lain --own-kernel=shadow and the driver differ:"; bash scripts/gates/first_lines.sh 6 'lines of the diff' '      ' < "$T/diff"
         cbad=$((cbad+1))
     fi
 done

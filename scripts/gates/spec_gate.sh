@@ -100,8 +100,8 @@ if command -v latexmk >/dev/null 2>&1 || command -v pdflatex >/dev/null 2>&1; th
     nref=$(grep -aE "[Rr]eference .* undefined|Citation .* undefined|multiply.defined" "$LOG" 2>/dev/null | grep -vc 'There were'); nref=${nref:-0}
     if [ "$brc" -ne 0 ] || [ "$nerr" -gt 0 ] || [ "$nref" -gt 0 ] || [ ! -f "$STMP/spec/lain-spec.pdf" ]; then
       bfail=1; bs="FAILS (make rc=$brc, $nerr LaTeX errors, $nref undefined/duplicate references)"
-      grep -aE -A3 '^! ' "$LOG" 2>/dev/null | head -12 | sed 's/^/  /'
-      grep -aE "[Rr]eference .* undefined|multiply.defined" "$LOG" 2>/dev/null | grep -v 'There were' | head -6 | sed 's/^/  /'
+      grep -aE -A3 '^! ' "$LOG" 2>/dev/null | bash scripts/gates/first_lines.sh 12 'lines about errors' '  '
+      grep -aE "[Rr]eference .* undefined|multiply.defined" "$LOG" 2>/dev/null | grep -v 'There were' | bash scripts/gates/first_lines.sh 6 references '  '
     elif command -v pdftotext >/dev/null 2>&1; then
       D='^(January|February|March|April|May|June|July|August|September|October|November|December) [0-9]{1,2}, [0-9]{4}$'
       pdftotext -q "$STMP/spec/lain-spec.pdf" - | grep -vE "$D" > "$STMP/built.txt"
@@ -128,7 +128,7 @@ if command -v latexmk >/dev/null 2>&1 || command -v pdflatex >/dev/null 2>&1; th
         mkdir -p "$BCACHE" && printf '%s\n' "$bs" > "$BCACHE/$bkey.$$" && mv -f "$BCACHE/$bkey.$$" "$BCACHE/$bkey"
       else
         bfail=1; bs="STALE — spec/lain-spec.pdf is not the build of the sources: run make -C spec"
-        diff "$STMP/committed.txt" "$STMP/built.txt" | head -8 | sed 's/^/  /'
+        diff "$STMP/committed.txt" "$STMP/built.txt" | bash scripts/gates/first_lines.sh 8 'lines of the diff' '  '
       fi
     else
       bs="builds clean (0 errors, 0 undefined references); PDF comparison SKIPPED (no pdftotext)"

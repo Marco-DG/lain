@@ -401,6 +401,7 @@ def run_wide_property(exe):
         diff = [i for i in cmp if a[i] != b[i]]
         print(f"  seed {seed}, {mode}: {len(cmp)} finished at 128 bits, the wide search's the same on {len(cmp) - len(diff)}")
         for i in diff[:3]: print("  WRONG: differs:\n" + a[i] + "\n--- wide:\n" + b[i])
+        if len(diff) > 3: print(f"  (3 of {len(diff)} wrong answers shown)")
         if diff: rc = 1
     return rc
 def gen_big(rng, idx, B, e):

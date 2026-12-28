@@ -21,9 +21,10 @@ fail=0
 
 # ── analyses: file  expected-code ("none" = must be clean) ────────────────────
 check() {  # $1 file  $2 expected
-  out=$("$CMIN" "tests/cmin/$1" 2>&1)
+  out=$("$CMIN" "tests/cmin/$1" 2>&1); rc=$?
   if [ "$2" = none ]; then
-    if echo "$out" | grep -q '^\[E'; then echo "  FAIL $1: expected clean, got:"; echo "$out" | sed 's/^/       /'; fail=$((fail+1));
+    # rc: a crash, or a file it could not open, prints no [E either
+    if [ $rc -ne 0 ] || echo "$out" | grep -q '^\[E'; then echo "  FAIL $1: expected clean, got (exit $rc):"; echo "$out" | sed 's/^/       /'; fail=$((fail+1));
     else echo "  ok   $1  (clean)"; fi
   else
     if echo "$out" | grep -q "^\[$2\]"; then echo "  ok   $1  ($2 caught)";
@@ -45,7 +46,7 @@ echo "behaviour — a C program compiled THROUGH Lain-IR:"
 for f in tests/cmin/exec.c tests/cmin/falls_off.c; do
   "$CMIN" "$f" --emit-c > "$TMP/a.c" 2>/dev/null || { echo "  FAIL $f: cmin could not emit"; fail=$((fail+1)); continue; }
   $CC -std=c99 -w -o "$TMP/a" "$TMP/a.c" 2>/dev/null || { echo "  FAIL $f: emitted C does not compile"; fail=$((fail+1)); continue; }
-  $CC -std=c99 -w -o "$TMP/ref" "$f" 2>/dev/null
+  $CC -std=c99 -w -o "$TMP/ref" "$f" 2>/dev/null || { echo "  FAIL $f: $CC does not compile the original"; fail=$((fail+1)); continue; }
   "$TMP/a"   >/dev/null 2>&1; a=$?
   "$TMP/ref" >/dev/null 2>&1; r=$?
   if [ "$a" = "$r" ]; then echo "  ok   $f  (Lain-IR $a == gcc $r)";
@@ -83,7 +84,9 @@ if [ "$bad" -ne 0 ]; then
   echo "=================================================================="
   exit 1
 fi
-echo "layering: ir/ and analysis/ include no front end ($(ls src/ir/*.h src/analysis/*.h | wc -l) files checked)"
+core=$(ls src/ir/*.h src/analysis/*.h 2>/dev/null | wc -l)
+echo "layering: ir/ and analysis/ include no front end ($core files checked)"
+[ "$core" -ge 20 ] || { echo "  FAIL: only $core core headers found, so the layering was not checked"; fail=$((fail+1)); }
 
 echo "=================================================================="
 [ $fail -eq 0 ] && echo "SOVEREIGNTY GATE HOLDS — a non-Lain front end gets the same guarantees" \

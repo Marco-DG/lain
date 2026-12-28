@@ -225,5 +225,5 @@ awk -F'\t' '{print $1"|"$2}' "$SC/base.txt" | sort > "$SC/kb.txt"
 awk -F'\t' '{print $1"|"$2}' "$SC/cur.txt"  | sort > "$SC/kc.txt"
 comm -23 "$SC/kb.txt" "$SC/kc.txt" | sed 's/^/  GONE from the census:  /'
 comm -13 "$SC/kb.txt" "$SC/kc.txt" | sed 's/^/  NEW, needs blessing:   /'
-diff "$SC/base.txt" "$SC/cur.txt" | head -20 | sed 's/^/  | /'
+diff "$SC/base.txt" "$SC/cur.txt" | bash scripts/gates/first_lines.sh 20 'lines of the diff' '  | '
 exit 1

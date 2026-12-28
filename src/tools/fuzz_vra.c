@@ -149,7 +149,8 @@ int main(void) {
         __int128 tmin=(__int128)1<<100, tmax=-((__int128)1<<100);
         for (int a=alo;a<=ahi;a++) for (int b=blo;b<=bhi;b++) {
             __int128 v = op==IR_ADD? (__int128)a+b : op==IR_SUB? (__int128)a-b : (__int128)a*b;
-            if (v<tmin) tmin=v; if (v>tmax) tmax=v;
+            if (v<tmin) tmin=v;
+            if (v>tmax) tmax=v;
         }
         if (!(rlo<=tmin && rhi>=tmax)) {   // abstract range failed to contain the real one
             ov_bad++;

@@ -73,6 +73,9 @@ done
 echo "=========================================="
 echo "TRUST: $PASS trusted, $FAIL violations"
 echo "=========================================="
+if (( PASS + FAIL < 200 )); then      # the loop passes over a missing file, so an empty folder was a pass
+    echo "  only $((PASS + FAIL)) programs judged (256 on 2026-12-28)"; FAIL=$((FAIL+1))
+fi
 if (( FAIL > 0 )); then
     printf '  %s\n' "${VIOL[@]}"
     exit 1

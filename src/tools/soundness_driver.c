@@ -364,6 +364,7 @@ static void trial(void) {
         }
         case K_CMP: r = ir_icmp(f, e, c.pred, x, y); break;
         case K_GUARD: ir_assume(f, e, ir_icmp(f, e, c.pred, x, y)); break;
+        case K_ARRAY: case K_SLICE: case K_SUBSLICE: break;      // trial_mem's: it has returned above
     }
     opins = e->instrs_tail;
     if (c.o->k == K_UN && op != IR_NEG && op != IR_BNOT) c.rt = r->type;

@@ -61,9 +61,11 @@ find tests std -name '*.ln' -type f | sort | grep -vE '_fail\.ln$|/_tmp/' | awk 
   | sort -n > "$T/res.txt"
 n=$(grep -cvP '\tSKIP ' "$T/res.txt"); bad=$(grep -cvP '\tok$|\tTIMEOUT$|\tSKIP ' "$T/res.txt"); to=$(grep -cP '\tTIMEOUT$' "$T/res.txt")
 sr=$(grep -cP '\tSKIP refused$' "$T/res.txt"); sl=$(grep -cP '\tSKIP no-link$' "$T/res.txt")
-grep -vP '\tok$|\tSKIP ' "$T/res.txt" | cut -f2- | sed 's/^/  /' | head -40
+grep -vP '\tok$|\tSKIP ' "$T/res.txt" | cut -f2- | bash scripts/gates/first_lines.sh 40 programs '  '
 echo "=================================================================="
 echo "hint gate: $n programs run at -O2 and under ASan+UBSan; $bad failing; $to did not end in 10 s"
 echo "           not run: $sr refused by the compiler, $sl without a main (libraries)"
 echo "=================================================================="
-[ "$bad" -eq 0 ] && [ "$n" -gt 0 ]
+# A run that judged few programs proved little: with no gcc, or no compiler, every program is skipped.
+[ "$n" -ge 700 ] || { echo "hint gate: FAILS, only $n programs run (934 on 2026-12-28)"; exit 1; }
+[ "$bad" -eq 0 ]
