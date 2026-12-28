@@ -64,7 +64,8 @@ static void ir_ctype(const IrType *t, FILE *o) {
             fprintf(o, "Vec_%d_%s", (int)t->array_len, tag);
             break;
         }
-        case IRT_PTR:  ir_ctype(t->elem, o); fputc('*', o); break;
+        // A pointer to an array is the address of its first element, which is how an array's own type is spelled.
+        case IRT_PTR:  ir_ctype(t->elem, o); if (!t->elem || t->elem->kind != IRT_ARRAY) fputc('*', o); break;
         case IRT_SLICE:{ char tag[128]; ir_slice_tag(t->elem, tag, sizeof tag); fprintf(o, "Slice_%s", tag); } break;
         case IRT_STRUCT: case IRT_SUM:
             if (t->sname) { IrName *n = t->sname;
@@ -2155,6 +2156,10 @@ static int ir_refuse_byte_views(IrFunc *funcs, const char *file) {
                 IrType *dp = (dst->kind == IRT_PTR || dst->kind == IRT_ARRAY || dst->kind == IRT_SLICE) ? dst->elem : NULL;
                 if (!sp && !dp) continue;
                 if (sp && dp && ir_same_pointee(sp, dp)) continue;   // `*S` to `*var S`
+                { const IrType *se = sp, *de = dp;                   // `*S[2]` to `*S`: an array's first element (ad1)
+                  while (se && se->kind == IRT_ARRAY) se = se->elem;
+                  while (de && de->kind == IRT_ARRAY) de = de->elem;
+                  if (se && de && ir_same_pointee(se, de)) continue; }
                 IrType *s = sp ? ir_reorderable_in(sp, 0) : NULL;
                 if (!s && dp) s = ir_reorderable_in(dp, 0);
                 if (!s) continue;

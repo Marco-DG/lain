@@ -4107,6 +4107,13 @@ at=const 2
 rc=0
 out=
 at=const 2
+### tests/unsafe/address_of_array_pass.ln
+rc=7
+out=
+at=nonnull 4
+at=pure 4
+ty=P struct
+ty=S struct
 ### tests/unsafe/callee_lends_without_keeping_pass.ln
 rc=0
 out=

@@ -2893,6 +2893,13 @@ static IrValue *ir_lower_addr(LowerCtx *c, Expr *e) {
       return ir_opaque(c->f, c->cur, pt, true, "unlowered-lvalue", NULL, 0); }
 }
 
+// The same address, as a pointer of type t.
+static IrValue *ir_ptr_as(LowerCtx *c, IrValue *v, IrType *t) {
+    IrInstr *i = ir_instr(c->f, IR_CAST, t, 1);
+    i->operands[0] = v; i->aux.cast_kind = IR_CAST_BITCAST; i->unchecked = c->unsafe;
+    ir_emit(c->cur, i);
+    return i->result;
+}
 static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e);
 static void ir_lower_range_member(LowerCtx *c, Expr *e, IrBlock *tb, IrBlock *fb);
 static void ir_range_member_br(LowerCtx *c, Expr *R, IrValue *x, IrBlock *tb, IrBlock *fb);
@@ -4528,9 +4535,23 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             return ir_lower_expr(c, inner);
         }
         case EXPR_ADDR:                                 // &lvalue
+            // ★ `&` OF AN ARRAY IS A POINTER TO THE ARRAY (ad1). An array expression lowers to the address of its
+            // first element, so that is the address, and the cast says what it points to. It was stored as it
+            // was, a `*u8` in a `*u8[5]` slot, or, for a field, an array where a pointer goes: `(*p)[1]` through
+            // `p = &s.v` read another place.
+            // Of a PLACE: a temporary has no address to keep (E100, below).
+            if (ty && ty->kind == IRT_PTR && ty->elem && ty->elem->kind == IRT_ARRAY && e->as.addr_expr.expr &&
+                (e->as.addr_expr.expr->kind == EXPR_IDENTIFIER || e->as.addr_expr.expr->kind == EXPR_MEMBER ||
+                 e->as.addr_expr.expr->kind == EXPR_INDEX || e->as.addr_expr.expr->kind == EXPR_DEREF))
+                return ir_ptr_as(c, ir_lower_expr(c, e->as.addr_expr.expr), ty);
             return ir_lower_addr(c, e->as.addr_expr.expr);
         case EXPR_DEREF: {                              // *ptr
             IrValue *p = ir_lower_expr(c, e->as.deref_expr.expr);
+            if (ty && ty->kind == IRT_ARRAY && ty->elem && p && p->type && p->type->kind == IRT_PTR &&
+                p->type->elem && p->type->elem->kind == IRT_ARRAY) {       // the array: its first element's address
+                IrType *et = ir_type_new(c->a, IRT_PTR); *et = *p->type; et->elem = ty->elem;
+                return ir_ptr_as(c, p, et);
+            }
             return ir_load(c->f, c->cur, p, ty);
         }
         case EXPR_BUILTIN: {

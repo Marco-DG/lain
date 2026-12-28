@@ -1,0 +1,39 @@
+// `&` of an array is a pointer to the array: a local, a field, a parameter, a module constant, an array of
+// structs. A write through it reaches the array. Exits 7.
+type S { a i32, v i32[3] }
+type P { x i32, y i32 }
+C u8[3] = [7, 8, 9]
+func same(T type, x T) T { return x }
+func shared(d u8[5]) i32 {
+    p = &d
+    unsafe { return (*p)[3] as i32 }
+}
+func lent(var d u8[5]) {
+    unsafe {
+        p = &d
+        (*p)[3] = 80
+    }
+}
+func main() i32 {
+    var d u8[5] = [1, 2, 3, 4, 5]
+    var s = S(1, [4, 5, 6])
+    var q P[2] = [P(1, 2), P(3, 4)]
+    e u8[5] = [6, 7, 8, 9, 10]
+    if shared(d) != 4 { return 1 }
+    lent(var d)
+    if d[3] != 80 { return 2 }
+    unsafe {
+        pf = &s.v
+        if (*pf)[1] != 5 { return 3 }
+        (*pf)[1] = 50
+        ps = &q
+        (*ps)[1].y = 9
+        pc = &C
+        if (*pc)[1] != 8 { return 4 }
+        pd = same(&d)
+        if (*pd)[4] != 5 or *(pd as *u8) != 1 { return 5 }
+        *pd = e
+    }
+    if s.v[1] != 50 or q[1].y != 9 or d[0] != 6 { return 6 }
+    return 7
+}

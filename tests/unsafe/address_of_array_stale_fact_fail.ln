@@ -1,0 +1,12 @@
+// EXPECT: [E012]
+// The write through p changes s.v[1]: what was known of it is gone.
+type S { a i32, v i32[3] }
+func main() i32 {
+    var s = S(1, [4, 5, 6])
+    unsafe {
+        p = &s.v
+        (*p)[1] = 50
+    }
+    assert s.v[1] == 5
+    return 0
+}
