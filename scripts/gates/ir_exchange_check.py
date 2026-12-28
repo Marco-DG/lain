@@ -41,6 +41,10 @@ def row(t):
     if t == '-': return
     for e in t.split(','):
         if e not in EFFS: raise Bad('an effect expected, got %r' % e)
+def modes(t):                              # a function type's parameter modes (fm1)
+    if t == '-': return
+    for m in t.split(','):
+        if m not in ('mov', 'shared', 'var'): raise Bad('a parameter mode expected, got %r' % m)
 
 def check(path):
     lines = open(path, encoding='utf-8', errors='strict').read().split('\n')
@@ -75,6 +79,7 @@ def check(path):
                     if a == 'refine': num(t[j]); num(t[j + 1]); j += 2; continue
                     if a == 'elem': type_refs.append((n, ref(t[j], 't'))); j += 1; continue
                     if a == 'row': row(t[j]); j += 1; continue
+                    if a == 'modes': modes(t[j]); j += 1; continue
                     if a == 'name': unstr(t[j]); j += 1; continue
                     if a == 'fields':
                         m = num(t[j]); j += 1

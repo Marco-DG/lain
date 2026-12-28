@@ -34,6 +34,48 @@ static void bor_add(Borrow *B, isize line, isize col, int code) {
     if (B->nfinds==B->cap){ B->cap=B->cap?B->cap*2:4; B->finds=realloc(B->finds,B->cap*sizeof*B->finds); }
     B->finds[B->nfinds++] = (BorrowFinding){line,col,code};
 }
+// ★ A CALL THROUGH A FUNCTION VALUE HAS A SIGNATURE (fm1): its type's. The checks below ask a callee which
+// arguments it borrows, moves and writes, and looked it up by NAME: with none they returned, so
+// `h = f; h(var x, var x)` was accepted (6 at -O0, 5 at -O2) where `f(var x, var x)` is E004. This is that
+// signature as a function: parameter 0 stands for the function value (operand 0) and lends nothing, and
+// `var` and `mov` parameters are written, for there is no body to say they are not.
+typedef struct { const IrType *ft; IrFunc *fn; } BorSig;
+static BorSig *bor_sigs; static int bor_nsigs, bor_csigs; static IrFunc *bor_sigs_mod;
+static IrFunc *bor_find_func(IrFunc *mod, const IrName *n);
+static const IrType *bor_call_type(const IrInstr *call) {
+    const IrType *ft = !call->aux.callee && call->n_operands >= 1 && call->operands[0] ? call->operands[0]->type : NULL;
+    if (ft && ft->kind == IRT_PTR && ft->elem) ft = ft->elem;
+    return ft && ft->kind == IRT_FUNC ? ft : NULL;
+}
+static IrFunc *bor_call_target(IrFunc *mod, const IrInstr *call) {
+    if (call->aux.callee) return bor_find_func(mod, call->aux.callee);
+    const IrType *ft = bor_call_type(call);
+    if (!ft) return NULL;
+    if (bor_sigs_mod != mod) {                                // types are the module's
+        for (int i = 0; i < bor_nsigs; i++) free(bor_sigs[i].fn);
+        bor_nsigs = 0; bor_sigs_mod = mod;
+    }
+    for (int i = 0; i < bor_nsigs; i++) if (bor_sigs[i].ft == ft) return bor_sigs[i].fn;
+    if (bor_nsigs == bor_csigs) {
+        bor_csigs = bor_csigs ? 2 * bor_csigs : 16;
+        bor_sigs = realloc(bor_sigs, sizeof *bor_sigs * (size_t)bor_csigs);
+        if (!bor_sigs) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    }
+    int n = ft->n_fields;
+    IrFunc *g = calloc(1, sizeof *g + (size_t)(n + 1) * (sizeof(IrParam) + sizeof(IrValue)));
+    if (!g) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    IrParam *p = (IrParam *)(g + 1); IrValue *v = (IrValue *)(p + n + 1);
+    for (int k = 0; k <= n; k++) {
+        p[k].next = k < n ? &p[k + 1] : NULL; v[k].id = -1;
+        if (!k) continue;
+        IrParamMode m = ir_fn_param_mode(ft, k - 1);
+        p[k].value = &v[k]; v[k].type = ft->fields[k - 1]; v[k].owns = m == IR_PMODE_MOV;
+        if (k < 64 && m != IR_PMODE_SHARED) g->param_writes |= (IrWriteFootprint)1 << k;
+    }
+    g->params = p; g->ret_type = ft->elem; g->param_writes_done = true;
+    bor_sigs[bor_nsigs++] = (BorSig){ ft, g };
+    return g;
+}
 static IrFunc *bor_find_func(IrFunc *mod, const IrName *n) {
     if (!n) return NULL;
     for (IrFunc *f=mod; f; f=f->next)
@@ -242,13 +284,13 @@ static void bor_collect_loans(Borrow *B, IrFunc *mod, IrInstr *call, IrFunc *cal
         if (depth >= BOR_ARG_DEPTH || !arg || arg->id<0 || arg->id>=B->nvar) continue;
         IrInstr *d = B->def[arg->id];
         if (!d || d->op != IR_CALL) continue;
-        IrFunc *inner = bor_find_func(mod, d->aux.callee);
+        IrFunc *inner = bor_call_target(mod, d);
         if (inner) bor_collect_loans(B, mod, d, inner, pl, mut, arr, mv, n, cap, depth+1);
     }
 }
 
 static void bor_check_call(Borrow *B, IrFunc *mod, IrInstr *call) {
-    IrFunc *callee = bor_find_func(mod, call->aux.callee);
+    IrFunc *callee = bor_call_target(mod, call);
     if (!callee || call->n_operands < 2) return;
     IrPlace pl[16]; bool mut[16]; bool arr[16]; bool mv[16]; int n = 0;
     bor_collect_loans(B, mod, call, callee, pl, mut, arr, mv, &n, 16, 0);
@@ -451,7 +493,7 @@ static void bor_check_scoped(Borrow *B, IrFunc *mod, IrFunc *f) {
                     IrPlace t = ir_place_of(B->def, B->nvar, o->operands[0]);
                     if (ir_place_overlaps(&src, &t)) { bor_add(B, o->line, o->col, 4); reported=true; }
                 } else if (o->op==IR_CALL && mod) {
-                    IrFunc *oc = bor_find_func(mod, o->aux.callee);
+                    IrFunc *oc = bor_call_target(mod, o);
                     if (oc) for (int a=0;a<o->n_operands;a++) {
                         IrPlace p; bool m;
                         if (!bor_arg_loan(B, oc, a, o->operands[a], &p, &m)) continue;
@@ -756,7 +798,7 @@ static void bor_check_regions(Borrow *B, IrFunc *mod, IrFunc *f) {
                 continue;
             }
             if (other->op != IR_CALL) continue;
-            IrFunc *oc = bor_find_func(mod, other->aux.callee);
+            IrFunc *oc = bor_call_target(mod, other);
             if (!oc) continue;
             for (int a=0;a<other->n_operands;a++) {
                 IrPlace p; bool m;
@@ -863,6 +905,22 @@ static bool bor_arrow_lends(const IrInstr *call, int k) {
     if (ft && ft->kind == IRT_PTR) ft = ft->elem;
     const IrType *p = ft && ft->kind == IRT_FUNC && k >= 1 && k - 1 < ft->n_fields ? ft->fields[k - 1] : NULL;
     return ir_lent_struct(p);
+}
+// ★ A CALL THROUGH A FUNCTION VALUE WRITES NOTHING THROUGH A SHARED PARAMETER (fm1). The value's type says
+// which are shared, and a shared parameter is read-only: `c(a[0..3], a[1..4])` with `a` immutable and a
+// comparator in `c` was E009. *flat: those whose memory holds no reference either, so nothing is written
+// through one. A struct that holds a raw pointer keeps its deep write: unsafe code may use it. A raw
+// pointer argument is written through whatever its mode, as in a direct call.
+static uint64_t bor_indirect_shared(const IrInstr *call, uint64_t *flat) {
+    const IrType *ft = bor_call_type(call); uint64_t m = 0; *flat = 0;
+    for (int k = 0; ft && k < ft->n_fields && k < 64; k++) {
+        const IrType *pt = ft->fields[k];
+        if (!pt || (pt->kind == IRT_PTR && pt->is_raw) || ir_fn_param_mode(ft, k) != IR_PMODE_SHARED) continue;
+        m |= 1ull << k;
+        bool ref = pt->kind == IRT_PTR || pt->kind == IRT_SLICE || pt->kind == IRT_ARRAY;
+        if (!bor_holds_ref(ref ? pt->elem : pt, 0)) *flat |= 1ull << k;
+    }
+    return m;
 }
 static IrFunc *bor_callee(BorEsc *E, IrInstr *call) {
     return call->aux.callee && E->mod ? ireff_find(E->mod, call->aux.callee) : NULL;
@@ -1246,6 +1304,7 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, uint64_t *ret, ui
                 IrFunc *callee = bor_callee(&E, i);
                 uint64_t ws = ~(uint64_t)0, wd = ~(uint64_t)0;
                 if (callee) bor_summary_w(callee, mod, &ws, &wd);
+                else { uint64_t flat, ro = bor_indirect_shared(i, &flat); ws &= ~ro; wd &= ~flat; }   // the value's type says (fm1)
                 int a0 = bor_call_arg0(i);
                 bool reported = false;
                 for (int k = a0; k < i->n_operands; k++) {

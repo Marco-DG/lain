@@ -964,9 +964,11 @@ static bool types_equal_exact(Type *a, Type *b) {
             Type *ra = fnptr_ret(a), *rb = fnptr_ret(b);
             if ((ra == NULL) != (rb == NULL)) return false;
             if (ra && !types_equal_refined(ra, rb)) return false;
+            if (ra && ra->mode != rb->mode) return false;              // and modes (fm1)
             TypeList *x = a->func_params, *y = b->func_params;
             for (; x && y; x = x->next, y = y->next)
-                if (!x->type || !y->type || !types_equal_refined(x->type, y->type)) return false;
+                if (!x->type || !y->type || !types_equal_refined(x->type, y->type)
+                    || x->type->mode != y->type->mode) return false;
             return x == NULL && y == NULL;
         }
         default:
@@ -2634,8 +2636,28 @@ static void fnptr_refuse_unstatable(Decl *d, Expr *at) {
     }
 }
 
+// ★ A PARAMETER'S MODE IS PART OF THE ARROW (fm1). A `var` parameter, and a borrowed struct,
+// cross as an ADDRESS, a `mov` one hands over ownership, and a call through a pointer passes each
+// argument as the POINTER's type says. The modes were not compared, so `*func(i32)` held
+// `func bump(var a i32)` and its call passed 1 where bump wrote through an address, and
+// `*func(var i32)` held `func pick(a i32)` and passed an address where pick read an integer.
+// The same mode on each parameter and on the return, or the types differ. Which one differs:
+// a parameter's number from 1, -1 for the return, 0 for none.
+static int fnptr_mode_mismatch(Type *to, Type *from) {
+    TypeList *a = to->func_params, *b = from->func_params;
+    for (int k = 1; a && b; a = a->next, b = b->next, k++)
+        if (a->type && b->type && a->type->mode != b->type->mode) return k;
+    Type *tr = fnptr_ret(to), *fr = fnptr_ret(from);
+    if (tr && fr && tr->mode != fr->mode) return -1;
+    return 0;
+}
+static const char *fnptr_mode_word(Type *t) {
+    OwnershipMode m = t ? t->mode : MODE_SHARED;
+    return m == MODE_MUTABLE ? "`var`" : m == MODE_OWNED ? "`mov`" : "plain (neither `var` nor `mov`)";
+}
 static bool fnptr_types_assignable(Type *to, Type *from) {
     if (!to || !from || to->kind != TYPE_FUNC || from->kind != TYPE_FUNC) return false;
+    if (fnptr_mode_mismatch(to, from)) return false;
     if (from->func_effects & ~to->func_effects) return false;
     Type *tr = fnptr_ret(to), *fr = fnptr_ret(from);
     if ((tr == NULL) != (fr == NULL)) return false;
@@ -2660,6 +2682,21 @@ static void fnptr_assign_check(Type *target, Expr *rhs, isize line, isize col) {
                 "a matching function or function-pointer.\n", (long)line, (long)col);
         diagnostic_show_line(line, col); exit(1);
     }
+    { int k = fnptr_mode_mismatch(target, from);
+      if (k) {
+        Type *ft = NULL, *tt = NULL;
+        if (k < 0) { ft = fnptr_ret(from); tt = fnptr_ret(target); }
+        else { TypeList *a = target->func_params, *b = from->func_params;
+               for (int j = 1; j < k && a && b; j++) { a = a->next; b = b->next; }
+               tt = a ? a->type : NULL; ft = b ? b->type : NULL; }
+        char what[32]; if (k < 0) snprintf(what, sizeof what, "return"); else snprintf(what, sizeof what, "parameter %d", k);
+        fprintf(stderr, "[E122] Error Ln %li, Col %li: function does not match the function-pointer type: "
+                "its %s is %s and the pointer type's is %s. A `var` parameter is passed by address and "
+                "written through, a `mov` one is handed over, and a call through the pointer passes "
+                "each argument as the pointer type says.\n",
+                (long)line, (long)col, what, fnptr_mode_word(ft), fnptr_mode_word(tt));
+        diagnostic_show_line(line, col); exit(1);
+      } }
     if (!fnptr_types_assignable(target, from)) {
         fprintf(stderr, "[E122] Error Ln %li, Col %li: function does not match the function-pointer "
                 "type — arity, parameter/return types, or the effect row differ (the function may "

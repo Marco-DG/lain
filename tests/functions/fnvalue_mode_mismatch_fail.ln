@@ -1,0 +1,13 @@
+// EXPECT: [E122]
+// EXPECT-TEXT: Error Ln 11, Col 5: function does not match the function-pointer type: its parameter 1 is `var` and the pointe
+// spec: a call through a function value is checked as a call by name: a function whose parameters are `var` in a type where they are not: its calls could not be checked. Was accepted.
+func f(var i i32, var j i32) i32 {
+    i = 5
+    j = j +% 1
+    return i
+}
+func main() i32 {
+    var x = 1
+    h *func(i32, i32) i32 = f
+    return h(x, x)
+}

@@ -1,0 +1,14 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 13, Col 12: conflicting borrows of the same value
+// spec: a call through a function value is checked as a call by name: the value is a struct field. Was accepted.
+func f(var i i32, var j i32) i32 {
+    i = 5
+    j = j +% 1
+    return i
+}
+type Tb { op *func(var i32, var i32) i32 }
+func main() i32 {
+    var x = 1
+    t = Tb(f)
+    return t.op(var x, var x)
+}

@@ -841,6 +841,21 @@ at=pure 2
 ty=A scalar
 ty=B scalar
 ty=C scalar
+### tests/functions/fnvalue_args_apart_pass.ln
+rc=0
+out=two 5
+out=fields 5
+out=elems 5
+out=ranges 3
+out=ref_after 10
+out=shared_twice 1
+out=shared_slices 1
+out=init 1
+at=access 8
+at=nonnull 10
+at=pure 4
+ty=S struct
+ty=Slice_u8 scalar
 ### tests/functions/func_proc_pass.ln
 rc=0
 out=Result: 30

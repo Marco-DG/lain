@@ -152,6 +152,18 @@ typedef struct IrType {
     // builder that does not say otherwise.
     // The arrow's effect ROW (was `fn_is_total`, a two-point bound spelled by a keyword).
     IrEffect fn_row;
+    // IRT_FUNC. Which parameters are BORROWS: bit k set when parameter k is shared or `var`, so a
+    // call through the pointer LENDS that argument and the caller keeps it (fm1). A parameter's
+    // mode is part of the function pointer's type (sema refuses a function whose modes differ,
+    // E122), and linearity reads it here at an indirect call as it reads IrParam.owns at a direct
+    // one. It cannot be read off the field types: a `mov` sum and a shared one both travel by
+    // value. 0, the default for any builder that does not say, means every argument MOVES: the
+    // strict side for use after move, which is what an indirect call meant before.
+    uint64_t fn_lent;
+    // ...and bit k of fn_var set when parameter k is a `var` borrow: the callee may write it, and
+    // borrow.h lends it mutably at an indirect call. A `var` array or slice travels as itself,
+    // as a shared one does, so this too cannot be read off the field types.
+    uint64_t fn_var;
     int64_t array_len;      // IRT_ARRAY fixed length (>= 0)
     // ── B4: a STATIC REFINEMENT carried ON the type ─────────────────────────
     // The interval a value of this type is known to inhabit, tighter than its width allows.
@@ -216,6 +228,16 @@ bool irtype_int_range(const IrType *t, int64_t *lo, int64_t *hi);
 // inside the expression that computes it (ir/wide.h verifies the shape), and its type has no int64
 // range, so a site that owes an obligation on one decides it by this first, never by the lookup.
 static inline bool ir_type_is_wide(const IrType *t) { return t && t->kind == IRT_INT && t->bits > 64; }
+// ★ THE MODE OF A FUNCTION TYPE'S PARAMETER k (fm1): what a call through a pointer of type `ft`
+// does with argument k. `mov` hands it over; shared and `var` lend it, `var` mutably. Every
+// reader of an indirect call asks this (linearity.h, borrow.h), rather than the masks it is
+// stored in (IrType.fn_lent, fn_var). Past 64 parameters, or for a type no builder gave modes,
+// the answer is `mov`: the strict reading for use after move.
+typedef enum { IR_PMODE_MOV = 0, IR_PMODE_SHARED, IR_PMODE_VAR } IrParamMode;
+static inline IrParamMode ir_fn_param_mode(const IrType *ft, int k) {
+    if (!ft || ft->kind != IRT_FUNC || k < 0 || k >= 64 || !((ft->fn_lent >> k) & 1u)) return IR_PMODE_MOV;
+    return ((ft->fn_var >> k) & 1u) ? IR_PMODE_VAR : IR_PMODE_SHARED;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Values (local/internal/design/ir.md §3). Every value is defined exactly once (SSA) and

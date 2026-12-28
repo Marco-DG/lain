@@ -1,0 +1,84 @@
+// spec: a call through a function value lends each argument as the value's type says: two places, two fields, two
+// elements, two ranges, a place whose `var` binding is done, and one place shared twice are all legal.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+func f(var i i32, var j i32) i32 {
+    i = 5
+    j = j +% 1
+    return i
+}
+type S { a i32, b i32 }
+func two(var d u8[], s u8[]) u8 {
+    if d.len > 0 and s.len > 0 {
+        d[0] = 9
+        return s[0]
+    }
+    return 0
+}
+func eq(a S, b S) bool { return a.a == b.a }
+func same(a u8[], b u8[]) bool { return a.len == b.len }
+func k(s S, var x i32) i32 {
+    x = 9
+    return s.a
+}
+func t_two() i32 {
+    var x = 1
+    var y = 2
+    h = f
+    return h(var x, var y)
+}
+func t_fields() i32 {
+    var s = S(1, 2)
+    h = f
+    return h(var s.a, var s.b)
+}
+func t_elems() i32 {
+    var a i32[4] = [1, 2, 3, 4]
+    h = f
+    return h(var a[1], var a[2])
+}
+func t_ranges() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    h = two
+    return h(var a[0..2], a[2..4]) as i32
+}
+func t_ref_after() i32 {
+    var s = S(1, 2)
+    h = f
+    var y = 1
+    var r = var s.a
+    r = 3
+    z = h(var s.a, var y)
+    return s.a +% z
+}
+func t_shared_twice() i32 {
+    x = 7
+    c *func(S, S) bool = eq
+    s = S(x, 2)
+    if c(s, s) { return 1 }
+    return 0
+}
+func t_shared_slices() i32 {
+    a u8[4] = [1, 2, 3, 4]
+    c *func(u8[], u8[]) bool = same
+    if c(a[0..3], a[1..4]) { return 1 }
+    return 0
+}
+func t_init() i32 {
+    var s S
+    s.a = 1
+    s.b = 2
+    var x = 1
+    h = k
+    return h(s, var x)
+}
+func main() i32 effects io {
+    libc_printf("two %d\n", t_two())
+    libc_printf("fields %d\n", t_fields())
+    libc_printf("elems %d\n", t_elems())
+    libc_printf("ranges %d\n", t_ranges())
+    libc_printf("ref_after %d\n", t_ref_after())
+    libc_printf("shared_twice %d\n", t_shared_twice())
+    libc_printf("shared_slices %d\n", t_shared_slices())
+    libc_printf("init %d\n", t_init())
+    return 0
+}

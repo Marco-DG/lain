@@ -1,0 +1,13 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 12, Col 12: conflicting borrows of the same value
+// spec: a call through a function value is checked as a call by name: a struct lent shared beside its field lent `var`. Was accepted.
+type S { a i32, b i32 }
+func k(s S, var x i32) i32 {
+    x = 9
+    return s.a
+}
+func main() i32 {
+    var s = S(1, 2)
+    h = k
+    return h(s, var s.a)
+}

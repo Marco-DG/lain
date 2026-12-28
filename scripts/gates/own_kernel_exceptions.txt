@@ -22,3 +22,10 @@ tests/ownership/dependent_size_negative_fail.ln kernel-only run   R-COARG is rig
 # table says (Consumed, write: ill-formed). No resource is lost and nothing undefined happens, so
 # the kernel, which checks safety, accepts it. The rule stays linearity.h's.
 tests/ownership/moved_struct_plain_field_write_fail.ln analysis-only main   mw1: a plain field of a moved struct written; a language rule, no resource lost
+
+# ── a call through a function value: the kernel does not read the value's modes yet ─────────────
+# fm1: a function type says which parameters are shared, `var` and `mov` (IrType.fn_lent, fn_var), and
+# borrow.h compares the arguments of a call through a value by them. The kernel's R-COARG looks for a
+# callee and finds none. Reading the two masks closes both; the entries go with it.
+tests/functions/fnvalue_same_element_fail.ln analysis-only main   fm1: E139 through a function value, by its modes; the kernel's R-COARG needs a callee
+tests/functions/fnvalue_slices_fail.ln analysis-only main   fm1: E139 through a function value, by its modes; the kernel's R-COARG needs a callee

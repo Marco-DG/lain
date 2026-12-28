@@ -23,12 +23,16 @@
 //     KIND := int | bool | float | ptr | slice | array | struct | sum | func | vector | unit
 //           | never | zint
 //     tattr:= "bits" N | "signed" | "fbits" N | "elem" T | "mut" | "raw" | "volatile"
-//           | "borrowed" | "linear" | "sentinel" | "row" ROW | "len" N | "refine" N N | "ne" N
+//           | "borrowed" | "linear" | "sentinel" | "row" ROW | "modes" MODES | "len" N
+//           | "refine" N N | "ne" N
 //           | "name" STR | "packed" | "ordered" | "backing" N | "niche"
 //           | "fields" N (STR|-) (T|-) ...       (struct: its fields; sum: its variants and each
 //                                                 variant's payload struct, `-` for none; func:
 //                                                 its parameter types, names `-`)
 //     ROW  := "-" | EFF ("," EFF)*,  EFF := write | diverge | raises | io | alloc
+//     MODES:= "-" | MODE ("," MODE)*,  MODE := mov | shared | var   (func: each parameter's mode,
+//                                                 in order; a call through the pointer moves or
+//                                                 lends each argument as it says: fm1)
 //   data   := "data" STR T "lo" N "hi" N "vals" N N*      (a static array: its name, its type,
 //                                                          the least and greatest element, then
 //                                                          the count and the elements)
@@ -109,6 +113,14 @@ static void ir_x_row(FILE *o, IrEffect r) {
     for (size_t i = 0; i < sizeof E / sizeof E[0]; i++)
         if (r & E[i].bit) { fprintf(o, "%s%s", first ? "" : ",", E[i].name); first = false; }
 }
+// A function type's parameter modes (fm1, ir_fn_param_mode), one per parameter: `-` for none.
+static void ir_x_modes(FILE *o, const IrType *t) {
+    if (t->n_fields <= 0) { fputc('-', o); return; }
+    for (int k = 0; k < t->n_fields; k++) {
+        IrParamMode m = ir_fn_param_mode(t, k);
+        fprintf(o, "%s%s", k ? "," : "", m == IR_PMODE_VAR ? "var" : m == IR_PMODE_SHARED ? "shared" : "mov");
+    }
+}
 static void ir_x_type_ref(FILE *o, IrXTypes *T, const IrType *t) {
     int32_t k = ir_x_type_id(T, t);
     if (k < 0) fputc('-', o); else fprintf(o, "t%d", k);
@@ -135,7 +147,7 @@ static void ir_x_type_line(FILE *o, IrXTypes *T, int32_t k) {
     if (t->borrowed) fputs(" borrowed", o);
     if (t->linear) fputs(" linear", o);
     if (t->sentinel) fputs(" sentinel", o);
-    if (t->kind == IRT_FUNC) { fputs(" row ", o); ir_x_row(o, t->fn_row); }
+    if (t->kind == IRT_FUNC) { fputs(" row ", o); ir_x_row(o, t->fn_row); fputs(" modes ", o); ir_x_modes(o, t); }
     if (t->kind == IRT_ARRAY || t->kind == IRT_VECTOR) fprintf(o, " len %lld", (long long)t->array_len);
     if (t->has_refine) fprintf(o, " refine %lld %lld", (long long)t->refine_lo, (long long)t->refine_hi);
     if (t->has_ne) fprintf(o, " ne %lld", (long long)t->refine_ne);

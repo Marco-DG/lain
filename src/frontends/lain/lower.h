@@ -810,8 +810,13 @@ static IrType *ir_lower_type_impl(LowerCtx *c, Type *t) {
         int n = 0; for (TypeList *p = t->func_params; p; p = p->next) n++;
         ft->n_fields = n;
         ft->fields = arena_push_many_aligned(c->a, IrType*, n > 0 ? n : 1);
-        int k = 0; for (TypeList *p = t->func_params; p; p = p->next, k++)
+        // each parameter's MODE too (fm1): a shared or `var` parameter is lent, and a call through
+        // the pointer leaves the argument with the caller (IrType.fn_lent)
+        int k = 0; for (TypeList *p = t->func_params; p; p = p->next, k++) {
             ft->fields[k] = ir_param_type(c, p->type);
+            if (k < 64 && p->type && p->type->mode != MODE_OWNED) ft->fn_lent |= 1ull << k;
+            if (k < 64 && p->type && p->type->mode == MODE_MUTABLE) ft->fn_var |= 1ull << k;
+        }
         return ft;
     }
     if (t->kind == TYPE_VECTOR) {
@@ -3746,12 +3751,15 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                     if (np > 0) {
                         fty->fields = arena_push_many_aligned(c->a, IrType*, np);
                         int qi = 0;
-                        for (DeclList *q = e->decl->as.function_decl.params; q; q = q->next, qi++)
-                            fty->fields[qi] = (q->decl && q->decl->kind==DECL_VARIABLE)
-                                            ? ir_param_type(c, q->decl->as.variable_decl.type)
-                                            : q->decl && q->decl->kind==DECL_DESTRUCT
-                                            ? ir_param_type(c, q->decl->as.destruct_decl.type)
-                                            : ir_type_int(c->a, 32, true);
+                        for (DeclList *q = e->decl->as.function_decl.params; q; q = q->next, qi++) {
+                            Type *qt = (q->decl && q->decl->kind==DECL_VARIABLE) ? q->decl->as.variable_decl.type
+                                     : (q->decl && q->decl->kind==DECL_DESTRUCT) ? q->decl->as.destruct_decl.type
+                                     : NULL;
+                            fty->fields[qi] = qt ? ir_param_type(c, qt) : ir_type_int(c->a, 32, true);
+                            // ...and its mode (fm1): which arguments the function only borrows
+                            if (qi < 64 && qt && qt->mode != MODE_OWNED) fty->fn_lent |= 1ull << qi;
+                            if (qi < 64 && qt && qt->mode == MODE_MUTABLE) fty->fn_var |= 1ull << qi;
+                        }
                         fty->n_fields = np;
                     }
                     // The arrow's effect bound is the referenced function's own ROW: what it

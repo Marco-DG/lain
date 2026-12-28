@@ -1,0 +1,18 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 15, Col 9: conflicting borrows of the same value
+// spec: a call through a function value is checked as a call by name: a place that a live `var` binding holds. Was accepted.
+type S { a i32, b i32 }
+func f(var i i32, var j i32) i32 {
+    i = 5
+    j = j +% 1
+    return i
+}
+func main() i32 {
+    var s = S(1, 2)
+    h = f
+    var y = 1
+    var r = var s.a
+    z = h(var s.a, var y)
+    r = 3
+    return s.a +% z
+}

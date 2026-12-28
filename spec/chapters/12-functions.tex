@@ -532,9 +532,16 @@ A function used as a value has a function-pointer type, \lain{*func(P) R} with t
 effect row (\S\,\ref{sec:fn.distinction}).  It converts to a function-pointer type wherever a
 value converts: an initializer, an assignment, an argument, a return value, a struct field or a
 sum payload.  The function shall have as many parameters as the pointer type, the same parameter
-and return types apart from their refinements, and an effect row contained in the pointer type's,
-so that it does no more than the pointer admits; otherwise the program is
-\illformed{}~(\diagcode{E122}).
+and return types apart from their refinements, the same mode (shared, \lain{var} or \lain{mov}) on
+each parameter and on the result, and an effect row contained in the pointer type's, so that it
+does no more than the pointer admits; otherwise the program is \illformed{}~(\diagcode{E122}).
+
+\pnum
+A call through a function pointer passes each argument by the mode the pointer's type gives its
+parameter, and owes what the same call by name owes: the borrows of its arguments shall not
+conflict with each other or with a borrow still in use (\S\,\ref{sec:own.diag}), and a value lent
+to it shall be initialized.  A \lain{var} or \lain{mov} parameter is taken to be written, since the
+pointer names no body that says otherwise, and a shared one is only read.
 
 \pnum
 The function assumes its parameters' constraints on entry, and a call through the pointer relies on
