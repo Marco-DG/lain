@@ -199,6 +199,12 @@ ty=Slice_u8 scalar
 rc=0
 out=
 at=const 4
+### tests/contracts/bound_across_integer_types_pass.ln
+rc=0
+out=
+at=const 8
+at=nonnull 2
+ty=Counter struct
 ### tests/contracts/contract_u64_literal_pass.ln
 rc=0
 out=
@@ -281,6 +287,10 @@ ty=Slice_i32 scalar
 rc=0
 out=
 at=const 4
+### tests/contracts/refinement_bound_subtracts_parameter_pass.ln
+rc=0
+out=
+at=const 2
 ### tests/contracts/requires_conjuncts_pass.ln
 rc=0
 out=1

@@ -1,0 +1,8 @@
+// A bound that subtracts a parameter: the function computes `100 - a` wider than u16 and signed,
+// the call computes it as a checked u16, and the two are one statement (src/ir/verify.h,
+// TV-CONTRACT). The call owes that the subtraction does not go below zero, and 40 <= 100 - 60.
+func f(a u16, b u16 <= 100 - a) u16 { return b }
+func main() i32 {
+    if f(60, 40) == 40 { return 0 }
+    return 1
+}

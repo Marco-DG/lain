@@ -537,6 +537,283 @@ static int ir_type_verify(const IrFunc *f, const IrFunc *mod, bool report_only) 
     free(T.def); free(seen); free(work);
     return T.nbad;
 }
+// ── TV-CONTRACT (ck1): each caller's statement of a contract is the function's own ─────────────
+// A function contract is stated twice in the IR: by the function (it assumes a `requires` at entry,
+// asserts an `ensures` or a result bound at each return) and by each caller (it asserts the
+// `requires` before the call, assumes the rest after it). The lowering marks both (IrInstr.ct,
+// .ct_call). Each instance is written in a canonical form that names a parameter by its POSITION,
+// read here from the IR alone: the function's parameter k, or a slot whose one store, in the entry
+// block, holds a canonical value; the call's operand k at a call. `R` is the returned value, the
+// call's result at a call. A value of the body (a case arm's binding, a local) stays itself, so it
+// matches nothing. Each caller's instance must be the function's, and an `ensures` or a result
+// bound a caller assumes must be one the function asserts. This check shares nothing with the
+// lowering's name resolution (hole 53: the function compared a case arm's `v` with itself while
+// every caller assumed the result <= its argument).
+typedef struct {
+    const IrFunc *f; const IrInstr *call; const IrFunc *g;   // g: the contract's function
+    const IrValue *ret;                                      // R in the function's own instance
+    const IrInstr **def; int32_t nv;
+    const IrValue *q[8]; int nq;
+    char *b; size_t cap, n; bool over;
+} TvCt;
+static void tvc_put(TvCt *C, const char *s) {
+    size_t l = strlen(s);
+    if (C->n + l + 1 >= C->cap) { C->over = true; return; }
+    memcpy(C->b + C->n, s, l); C->n += l; C->b[C->n] = 0;
+}
+// The one store into an entry-block slot that nothing else writes (a parameter's home), or NULL.
+static const IrValue *tvc_home(const TvCt *C, const IrValue *slot) {
+    const IrValue *v = NULL; int n = 0;
+    for (const IrBlock *b = C->f->blocks; b; b = b->next)
+        for (const IrInstr *x = b->instrs; x; x = x->next) {
+            if (x->op == IR_STORE && x->n_operands >= 2 && x->operands[0] == slot) {
+                if (b != C->f->entry) return NULL;
+                v = x->operands[1]; n++;
+            } else if (x->op == IR_CALL || x->op == IR_CONSUME)
+                for (int k = 0; k < x->n_operands; k++) if (x->operands[k] == slot) return NULL;   // may write it
+        }
+    return n == 1 ? v : NULL;
+}
+static void tvc_val(TvCt *C, const IrValue *v, int d) {
+    char t[64];
+    if (C->over) return;
+    if (!v || d > 24) { tvc_put(C, "?"); return; }
+    if (C->call) {                                             // a caller's instance
+        if (v == C->call->result) { tvc_put(C, "R"); return; }
+        for (int k = 0; k < C->call->n_operands; k++)
+            if (C->call->operands[k] == v) { snprintf(t, sizeof t, "P%d", k); tvc_put(C, t); return; }
+    } else {
+        int k = 0;                                             // `return n` of a parameter: either
+        for (const IrParam *p = C->f->params; p; p = p->next, k++)
+            if (p->value == v) { snprintf(t, sizeof t, v == C->ret ? "@%d" : "P%d", k); tvc_put(C, t); return; }
+        if (v == C->ret) { tvc_put(C, "R"); return; }
+    }
+    const IrInstr *x = (v->id >= 0 && v->id < C->nv) ? C->def[v->id] : NULL;
+    if (!x) { snprintf(t, sizeof t, "X%d", v->id); tvc_put(C, t); return; }
+    switch (x->op) {
+        case IR_CONST: snprintf(t, sizeof t, "#%lld", (long long)x->aux.imm); tvc_put(C, t); return;
+        case IR_QVAR:
+            for (int i = 0; i < C->nq; i++) if (C->q[i] == v) { snprintf(t, sizeof t, "Q%d", i); tvc_put(C, t); return; }
+            if (C->nq < 8) { C->q[C->nq] = v; snprintf(t, sizeof t, "Q%d", C->nq++); tvc_put(C, t); return; }
+            tvc_put(C, "?"); return;
+        case IR_LOAD: {                                        // a parameter's home reads as the parameter
+            const IrInstr *a = x->n_operands >= 1 && x->operands[0] && x->operands[0]->id >= 0 && x->operands[0]->id < C->nv
+                             ? C->def[x->operands[0]->id] : NULL;
+            const IrValue *h = a && a->op == IR_ALLOCA ? tvc_home(C, x->operands[0]) : NULL;
+            if (h) { tvc_val(C, h, d + 1); return; }
+            break;
+        }
+        case IR_CAST: {
+            // a value-preserving cast is the value: into the exact integers, or widened by its own sign
+            const IrType *st = x->n_operands == 1 && x->operands[0] ? x->operands[0]->type : NULL;
+            bool keep = x->aux.cast_kind == IR_CAST_EXACT ||
+                        (st && st->kind == IRT_INT && ((x->aux.cast_kind == IR_CAST_ZEXT && !st->is_signed) ||
+                                                       (x->aux.cast_kind == IR_CAST_SEXT && st->is_signed))) ||
+                        (st && st->kind == IRT_BOOL && x->aux.cast_kind == IR_CAST_ZEXT);
+            if (keep) { tvc_val(C, x->operands[0], d + 1); return; }
+            // a caller's argument cast to the parameter's type
+            if (C->call && x->n_operands == 1 && C->g) {
+                int k = 0;
+                for (const IrParam *p = C->g->params; p; p = p->next, k++)
+                    if (k < C->call->n_operands && C->call->operands[k] == x->operands[0] && p->value &&
+                        tv_same(p->value->type, x->result->type, 0)) { snprintf(t, sizeof t, "P%d", k); tvc_put(C, t); return; }
+            }
+            break;
+        }
+        case IR_ALLOCA: snprintf(t, sizeof t, "X%d", v->id); tvc_put(C, t); return;   // a slot of the body
+        default: break;
+    }
+    if (!x->ghost && x->op != IR_LOAD && x->op != IR_CAST && x->op != IR_FIELD_PTR && x->op != IR_ELEM_PTR &&
+        x->op != IR_SLICE_LEN && x->op != IR_SLICE_DATA && x->op != IR_ICMP && x->op != IR_SUM_PAYLOAD && x->op != IR_SUM_TAG &&
+        !(x->op >= IR_ADD && x->op <= IR_BNOT)) {
+        snprintf(t, sizeof t, "X%d", v->id); tvc_put(C, t); return;                  // computed by the body
+    }
+    // a comparison whose predicate's sign is its operands' own is the mathematical relation (an
+    // unsigned `<` of two u64 and a `<` of their exact values are one statement)
+    // The returned value is read at the function's result type: the return converts it, and the
+    // fit is owed there (E086).
+    if (x->op == IR_ICMP && x->n_operands == 2 && x->operands[0] && x->operands[1]) {
+        IrCmp c = x->aux.cmp;
+        bool sp = c >= IR_CMP_SLT && c <= IR_CMP_SGE, up = c >= IR_CMP_ULT && c <= IR_CMP_UGE;
+        bool math = sp || up, maybe_neg = false;
+        for (int k = 0; k < 2; k++) {
+            const IrValue *o = x->operands[k];
+            const IrType *ot = (!C->call && o == C->ret && C->f->ret_type) ? C->f->ret_type
+                             : (C->call && o == C->call->result && C->g && C->g->ret_type) ? C->g->ret_type : o->type;
+            if (C->call && C->g) {                             // an argument, at its parameter's type
+                int pk = 0;
+                for (const IrParam *p = C->g->params; p; p = p->next, pk++)
+                    if (pk < C->call->n_operands && C->call->operands[pk] == o && p->value) ot = p->value->type;
+            }
+            if (!ot) { math = false; break; }
+            const IrInstr *od = (o->id >= 0 && o->id < C->nv) ? C->def[o->id] : NULL;
+            if (od && od->op == IR_CONST && od->aux.imm >= 0 && ot->kind == IRT_INT &&
+                (ot->bits >= 64 || od->aux.imm < ((int64_t)1 << (ot->bits - 1)))) continue;   // the same either way
+            // a SIGNED order compares each side's own value, whatever its type's sign (interp.h: only an
+            // unsigned one reads its operands again): `r <= n`, r i32 and n u16, is the exact relation
+            if (sp) math = math && (ot->kind == IRT_ZINT || ot->kind == IRT_INT || ot->kind == IRT_BOOL);
+            // not negative where either type says so: a u16 argument of an i32 parameter, or the reverse,
+            // is one value of both (its landing is owed)
+            if (up && ot->kind == IRT_INT && ot->is_signed && !(o->type && o->type->kind == IRT_INT && !o->type->is_signed)) maybe_neg = true;
+            else if (up) math = math && (ot->kind == IRT_BOOL || ot->kind == IRT_INT);
+        }
+        if (math || c == IR_CMP_EQ || c == IR_CMP_NE) {
+            static const char *rel[] = { "eq", "ne", "lt", "le", "gt", "ge", "lt", "le", "gt", "ge" };
+            // how the order is read: ^s signed, ^u of values that cannot be negative, ^? an unsigned
+            // order of a signed operand, the exact one only where that operand is not negative
+            snprintf(t, sizeof t, "%s%s(", rel[c], sp ? "^s" : !up ? "" : maybe_neg ? "^?" : "^u"); tvc_put(C, t);
+            tvc_val(C, x->operands[0], d + 1); tvc_put(C, ","); tvc_val(C, x->operands[1], d + 1); tvc_put(C, ")");
+            return;
+        }
+    }
+    int64_t aux = x->op == IR_ICMP ? (int64_t)x->aux.cmp : x->op == IR_CAST ? (int64_t)x->aux.cast_kind
+                : x->op == IR_FIELD_PTR ? (int64_t)x->aux.field_idx
+                : (x->op == IR_SUM_PAYLOAD) ? (int64_t)x->aux.sum.variant * 256 + x->aux.sum.field : 0;
+    // Arithmetic (and a narrowing cast) by its overflow mode: a CHECKED operation is read as its
+    // mathematical value (overflow is an obligation; the judge reads it so), and so is an EXACT one,
+    // so their width is not part of the statement: `~c` / `~x`. A MODULAR or SATURATING one wraps
+    // at its width: `~m32`. tvc_match relates the two (one width, the function checking).
+    bool ar = (x->op >= IR_ADD && x->op <= IR_BNOT) || (x->op == IR_CAST && x->aux.cast_kind == IR_CAST_TRUNC);
+    int bits = x->result && x->result->type ? x->result->type->bits : 0;
+    if (ar) {
+        char w = x->wrap == IR_WRAP_EXACT ? 'x' : x->wrap == IR_WRAP_MODULAR ? 'm' : x->wrap == IR_WRAP_SATURATE ? 's' : 'c';
+        snprintf(t, sizeof t, "%s.%lld~%c%d(", tv_opname(x->op), (long long)aux, w, bits);
+    } else
+        snprintf(t, sizeof t, "%s.%lld.%d(", tv_opname(x->op), (long long)aux,
+                 x->result && x->result->type ? (int)x->result->type->kind * 1000 + bits : 0);
+    tvc_put(C, t);
+    for (int k = 0; k < x->n_operands; k++) { if (k) tvc_put(C, ","); tvc_val(C, x->operands[k], d + 1); }
+    tvc_put(C, ")");
+}
+// The value a return in block b gives: the RET it reaches through unconditional branches.
+// Do the operands of the order at s (`^s(`...) hold no arithmetic, which each side may do at its own width?
+static bool tvc_plain(const char *s) {
+    int d = 0;
+    for (s += 2; *s; s++) {
+        if (*s == '(') d++;
+        else if (*s == ')') { if (--d == 0) return true; }
+        else if (*s == '~') return false;
+    }
+    return false;
+}
+// The function's form f against a caller's c: equal, but where f has `@k` (the returned value,
+// which is parameter k) c may have `R` or `Pk`.
+// `~` tokens: checked (c) or exact (x) meet each other at any width; a caller's modular (m) meets
+// the function's checked at one width, and only where the function owes each read's definedness
+// (E148: a `requires` at entry, an `ensures` at a return), so that its value cannot wrap there.
+static bool tvc_match(const char *f, const char *c, int kind) {
+    while (*f && *c) {
+        // An order: signed and unsigned readings of exact values are one relation. `b <= 65535 - a`
+        // on u16 is `^?` in the function (its bound is an i33) and `^u` at the call (a checked u16):
+        // the caller's values are not negative, so both orders are the exact one. Only for what the
+        // caller proves (requires, refinement, length): there its reading is the one established.
+        if (*f == '^' && *c == '^') {
+            // Between operands without arithmetic, `^?` and `^u` are one unsigned order of the same
+            // values, for what the caller assumes too: `Al >= n` (Al a u16, n an i32), called with 4.
+            bool ok = f[1] == c[1] || (f[1] != '?' && c[1] != '?') ||
+                      (f[1] == '?' && c[1] == 'u' && (kind == 1 || kind == 4 || kind == 5 || (tvc_plain(f) && tvc_plain(c))));
+            if (!ok) return false;
+            f += 2; c += 2; continue;
+        }
+        if (*f == '~' && *c == '~') {
+            char fw = f[1], cw = c[1];
+            char *fe, *ce; long fb = strtol(f + 2, &fe, 10), cb = strtol(c + 2, &ce, 10);
+            bool fm = fw == 'c' || fw == 'x', cm = cw == 'c' || cw == 'x';
+            bool ok = (fm && cm) || (fw == cw && fb == cb) ||
+                      (fw == 'c' && cw == 'm' && fb == cb && (kind == 1 || kind == 2));
+            if (!ok) return false;
+            f = fe; c = ce; continue;
+        }
+        if (*f == '@') {
+            char *e; long k = strtol(f + 1, &e, 10);
+            if (*c == 'R') { c++; f = e; continue; }
+            if (*c == 'P') { char *e2; long k2 = strtol(c + 1, &e2, 10); if (k2 != k || e2 == c + 1) return false; c = e2; f = e; continue; }
+            return false;
+        }
+        if (*f != *c) return false;
+        f++; c++;
+    }
+    return *f == *c;
+}
+static const IrValue *tvc_ret_of(const IrBlock *b) {
+    for (int i = 0; b && i < 16; i++, b = b->term.a) {
+        if (b->term.kind == IR_TERM_RET) return b->term.cond;
+        if (b->term.kind != IR_TERM_BR) return NULL;
+    }
+    return NULL;
+}
+static const IrFunc *tvc_func(const IrFunc *mod, const IrName *n) {
+    for (const IrFunc *g = mod; n && g; g = g->next)
+        if (g->name && g->name->length == n->length && memcmp(g->name->name, n->name, (size_t)n->length) == 0) return g;
+    return NULL;
+}
+static const IrInstr **tvc_defs(const IrFunc *f, int32_t *nv) {
+    *nv = f->next_value_id > 0 ? f->next_value_id : 1;
+    const IrInstr **d = calloc((size_t)*nv, sizeof *d);
+    if (!d) return NULL;
+    for (const IrBlock *b = f->blocks; b; b = b->next)
+        for (const IrInstr *x = b->instrs; x; x = x->next)
+            if (x->result && x->result->id >= 0 && x->result->id < *nv) d[x->result->id] = x;
+    return d;
+}
+static bool tvc_form(const IrFunc *f, const IrInstr **def, int32_t nv, const IrFunc *g, const IrInstr *call,
+                     const IrBlock *at, const IrInstr *x, char *b, size_t cap) {
+    TvCt C; memset(&C, 0, sizeof C);
+    C.f = f; C.call = call; C.g = g; C.def = def; C.nv = nv; C.b = b; C.cap = cap; b[0] = 0;
+    if (!call) C.ret = tvc_ret_of(at);
+    tvc_put(&C, x->op == IR_ASSERT ? "A:" : "S:");
+    tvc_val(&C, x->n_operands >= 1 ? x->operands[0] : NULL, 0);
+    return !C.over;
+}
+static int tv_contracts(const IrFunc *mod, bool report_only) {
+    int bad = 0, seen = 0, matched = 0;
+    char fb[1024], cb[1024];
+    for (const IrFunc *f = mod; f; f = f->next) {                          // f: a caller
+        if (f->is_extern || f->incomplete) continue;
+        int32_t nv; const IrInstr **def = NULL;
+        for (const IrBlock *b = f->blocks; b; b = b->next)
+            for (const IrInstr *x = b->instrs; x; x = x->next) {
+                if (!x->ct || !x->ct_call || (x->op != IR_ASSERT && x->op != IR_ASSUME)) continue;
+                const IrFunc *g = tvc_func(mod, x->ct_call->aux.callee);
+                if (!g || g->is_extern || g->incomplete) continue;           // an extern's contract is believed
+                if (!def && !(def = tvc_defs(f, &nv))) return bad;
+                if (!tvc_form(f, def, nv, g, x->ct_call, b, x, cb, sizeof cb)) cb[0] = 0;
+                // the function's own instances of the same contract position
+                int32_t gnv; const IrInstr **gdef = tvc_defs(g, &gnv);
+                int own = 0, same = 0;
+                const char *want = NULL;
+                for (const IrBlock *gb = g->blocks; gdef && gb; gb = gb->next)
+                    for (const IrInstr *y = gb->instrs; y; y = y->next) {
+                        if (y->ct != x->ct || y->ct_call || (y->op != IR_ASSERT && y->op != IR_ASSUME)) continue;
+                        own++;
+                        if (tvc_form(g, gdef, gnv, g, NULL, gb, y, fb, sizeof fb) && cb[0] &&
+                            tvc_match(fb + 2, cb + 2, x->ct >> 24)) same++;
+                        else if (!want) { static char keep[1024]; memcpy(keep, fb, sizeof keep); want = keep; }
+                    }
+                free(gdef);
+                // a `requires` the function does not assume is safe (it assumes less); an `ensures` or
+                // a result bound a caller assumes must be asserted by the function, at every return
+                bool assumes = x->op == IR_ASSUME;
+                bool ok = own == 0 ? !assumes : same == own;
+                seen++; matched += own > 0 && same == own;
+                if (!ok) {
+                    bad++;
+                    if (bad <= 20 || report_only)
+                        fprintf(stderr, "%s: TV-CONTRACT in %.*s, %s at line %ld: contract %d.%d.%d of %.*s is not "
+                                "the function's own (caller %s, function %s)\n",
+                                report_only ? "ir-verify" : "internal error: ir type check",
+                                f->name ? (int)f->name->length : 1, f->name ? f->name->name : "?",
+                                tv_opname(x->op), (long)x->line, x->ct >> 24, (x->ct >> 8) & 0xffff, x->ct & 0xff,
+                                (int)g->name->length, g->name->name, cb[0] ? cb : "(too long)",
+                                own == 0 ? "(none)" : want ? want : "?");
+                }
+            }
+        free(def);
+    }
+    if (getenv("LAIN_TV_CT_STATS") && seen)        // a measurement: how many instances were compared
+        fprintf(stderr, "ir-verify: contracts: %d caller instances, %d matched the function's own, %d refused\n", seen, matched, bad);
+    return bad;
+}
 // After lowering, and after the last pass that rewrites instructions (before the C backend): true
 // when any function breaks the judgement (exit 70). LAIN_TV=report prints every violation and
 // refuses nothing (the measurement mode).
@@ -550,6 +827,7 @@ static bool ir_type_verify_module(const IrFunc *mod) {
     if (off) return false;
     int n = 0;
     for (const IrFunc *f = mod; f; f = f->next) if (!f->is_extern) n += ir_type_verify(f, mod, report);
+    n += tv_contracts(mod, report);
     return n > 0 && !report;
 }
 #endif

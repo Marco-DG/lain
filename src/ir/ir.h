@@ -443,6 +443,13 @@ typedef struct IrInstr {
     // analysis keeps reading it as an array of known length; the emitter points at a
     // `static const` array, and the interpreter at one read-only object.
     struct IrData *data;
+    // A FUNCTION CONTRACT'S STATEMENT (ck1): on an ASSERT or ASSUME that states one conjunct of one
+    // contract, which: kind << 24 | index << 8 | conjunct, kind 1 `requires`, 2 `ensures`, 3 a
+    // result bound (`usize <= v`); 0 on everything else. ct_call is the call a caller's instance
+    // belongs to, NULL in the function's own. Nothing but the contract check reads them: it
+    // compares each caller's instance with the function's, position by position (verify.h).
+    int32_t ct;
+    struct IrInstr *ct_call;
     // IR_CALL: bit k = argument k is the storage of an IMMUTABLE binding (an immutable local
     // array, a module constant), handed to an array parameter, which the callee may write as an
     // output reference. Refused when the callee's write footprint includes k (ir_check_readonly_args).

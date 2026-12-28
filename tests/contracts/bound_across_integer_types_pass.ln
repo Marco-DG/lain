@@ -1,0 +1,29 @@
+// A bound, a refinement or a `requires` may relate two integer types of different width and sign. The
+// function and its callers state the same relation, though each compares at its own types: this stopped
+// with an internal error (TV-CONTRACT) when the types' signs differed.
+type Small = u16 <= 100
+
+func at_most(n u16) i32 <= n { return n }
+func at_least(n i32 >= 0 and <= 100) Small >= n {
+    return n as Small
+}
+func below(n u32, m i64 <= n) i32 { return 0 }
+func ordered(n u8, m i32, z i32) i32
+    requires m < n or z == 0
+{ return 0 }
+
+type Counter { v u16 }
+func reset(n i32, var c Counter)
+    ensures c.v <= n or n < 0
+{ c.v = 0 }
+
+func main() i32 {
+    k u8 = 9
+    m u16 = 4
+    var c = Counter(3)
+    reset(m, var c)
+    if c.v != 0 { return 3 }
+    if at_most(4) != 4 or at_most(k) != 9 { return 1 }
+    if at_least(4) < 4 { return 2 }
+    return below(7, -3) + ordered(k, 3, 1)
+}

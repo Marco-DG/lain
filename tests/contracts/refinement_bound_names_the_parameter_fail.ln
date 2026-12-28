@@ -1,0 +1,12 @@
+// EXPECT: [E012]
+// The bound `i usize < n` names get's parameter `n`, never the caller's own: the call owes
+// 4 < 4, and is refused, though main's `n` is 100. The two statements of the precondition, the
+// caller's assert and get's entry assume, are one (src/ir/verify.h, TV-CONTRACT); a caller that
+// read `n` in its own scope would owe 4 < 100 while get proves t[i] from i < 4.
+func get(t i32[m], m usize, n usize <= m, i usize < n) i32 { return t[i] }
+func main() i32 {
+    a i32[4] = [1, 2, 3, 4]
+    n usize = 100
+    if n == 7 { return 1 }
+    return get(a, 4, 4, 4)
+}

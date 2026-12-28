@@ -189,9 +189,14 @@ IrValue *ir_binop(IrFunc *f, IrBlock *b, IrOp op, IrValue *x, IrValue *y, IrType
 // `assume(cond)` — cond (a bool) holds from here on. No result. The verification
 // substrate: guards, param refinements, and callee ensures all become assumes, so
 // analyses read facts from the IR, never from the AST.
+// The contract statement being emitted (ck1, IrInstr.ct): set by the lowering around one
+// conjunct's ASSERT or ASSUME, stamped by the three builders below, 0 otherwise.
+static int32_t ir_ct_mark;
+static IrInstr *ir_ct_mark_call;
 void ir_assume(IrFunc *f, IrBlock *b, IrValue *cond) {
     IrInstr *ins = ir_instr(f, IR_ASSUME, NULL, 1);
     ins->operands[0] = cond;
+    ins->ct = ir_ct_mark; ins->ct_call = ir_ct_mark_call;
     ir_emit(b, ins);
 }
 // A TRUSTED assume: a fact the PROGRAMMER states (`assume` in `unsafe`, an extern's declared
@@ -201,6 +206,7 @@ void ir_assume_trusted(IrFunc *f, IrBlock *b, IrValue *cond) {
     IrInstr *ins = ir_instr(f, IR_ASSUME, NULL, 1);
     ins->operands[0] = cond;
     ins->aux.imm = 1;
+    ins->ct = ir_ct_mark; ins->ct_call = ir_ct_mark_call;
     ir_emit(b, ins);
 }
 // `assert(cond)` — cond (a bool) is an OBLIGATION the analysis must discharge here
@@ -209,6 +215,7 @@ void ir_assert(IrFunc *f, IrBlock *b, IrValue *cond) {
     IrInstr *ins = ir_instr(f, IR_ASSERT, NULL, 1);
     ins->operands[0] = cond;
     ins->aux.imm = 0;                 // the obligation's diagnostic class; 0 = a precondition (E012)
+    ins->ct = ir_ct_mark; ins->ct_call = ir_ct_mark_call;
     ir_emit(b, ins);
 }
 // An assert that states a SPECIFIC obligation the spec gives its own code: an index bound (85),

@@ -1300,17 +1300,30 @@ static IrValue *ir_lower_refinement_rhs_at(LowerCtx *c, Expr *rhs) {
     return ir_lower_expr(c, rhs);
 }
 
-static void ir_lower_slice_len_refinement(LowerCtx *c, IrValue *pv, Type *pty) {
+// A contract's position, as IrInstr.ct records it on each of its statements (src/ir/verify.h,
+// TV-CONTRACT): kind << 24 | index << 8 | conjunct.
+#define IR_CT_REQ 1
+#define IR_CT_ENS 2
+#define IR_CT_RES 3
+#define IR_CT_REF 4      /* a parameter refinement: index = parameter << 8 | constraint */
+#define IR_CT_LEN 5      /* a dependent length: index = parameter, conjunct 0 len <= e, 1 len >= e, 2 len relop e */
+#define IR_CT_POS(kind, i) ((int32_t)(((kind) << 24) | (((i) & 0xffff) << 8)))
+static void ir_lower_slice_len_refinement(LowerCtx *c, IrValue *pv, Type *pty, int pk) {
     if (!pv || !pty || pty->kind!=TYPE_ARRAY || pty->array_len>=0 || !pty->size_expr) return;
     IrValue *L  = ir_slice_len(c->f, c->cur, pv);
     IrValue *rv = ir_lower_refinement_rhs(c, pty->size_expr, ir_type_int(c->a,64,false));
     if (!rv || !rv->type || rv->type->kind!=IRT_INT) return;
+    int32_t mk = pk >= 0 && pk < 0xffff ? IR_CT_POS(IR_CT_LEN, pk) : 0;   // ck1: the caller's statement is this one
     if (pty->size_relop == TOKEN_EQUAL_EQUAL) {           // len == expr
-        ir_assume(c->f, c->cur, ir_icmp(c->f, c->cur, IR_CMP_ULE, L, rv));
-        ir_assume(c->f, c->cur, ir_icmp(c->f, c->cur, IR_CMP_UGE, L, rv));
+        IrValue *le = ir_icmp(c->f, c->cur, IR_CMP_ULE, L, rv);
+        ir_ct_mark = mk ? mk | 0 : 0; ir_assume(c->f, c->cur, le); ir_ct_mark = 0;
+        IrValue *ge = ir_icmp(c->f, c->cur, IR_CMP_UGE, L, rv);
+        ir_ct_mark = mk ? mk | 1 : 0; ir_assume(c->f, c->cur, ge); ir_ct_mark = 0;
     } else { IrCmp cmp;
-        if (ir_tok_cmp(pty->size_relop, false, &cmp))     // len relop expr (len is usize)
-            ir_assume(c->f, c->cur, ir_icmp(c->f, c->cur, cmp, L, rv));
+        if (ir_tok_cmp(pty->size_relop, false, &cmp)) {   // len relop expr (len is usize)
+            IrValue *cv = ir_icmp(c->f, c->cur, cmp, L, rv);
+            ir_ct_mark = mk ? mk | 2 : 0; ir_assume(c->f, c->cur, cv); ir_ct_mark = 0;
+        }
     }
 }
 
@@ -2067,6 +2080,11 @@ static int ir_ct_conjuncts(Expr *e, Expr **out, int n, int cap) {
 // of two as one bool it could not relate to them, so `requires x > 0 and y > 0` was refused at
 // `f(1, 5)` (E012). Where owe_wd, each conjunct's reads are owed first (E148), under the
 // conjuncts before it, which is what `and` means.
+// The function contract ir_ct_state states (ck1): kind << 24 | index << 8, and the call for a
+// caller's instance. Its callers set them; each conjunct's own ASSERT or ASSUME is marked, never
+// the reads owed before it (those are owed on one side only).
+static int32_t ir_ct_pos;
+static IrInstr *ir_ct_pos_call;
 static void ir_ct_state(LowerCtx *c, IrCtEnv *E, Expr *e, int code, bool owe_wd) {
     Expr *cj[IR_CT_MAXG];
     int n = ir_ct_conjuncts(e, cj, 0, IR_CT_MAXG);
@@ -2087,9 +2105,11 @@ static void ir_ct_state(LowerCtx *c, IrCtEnv *E, Expr *e, int code, bool owe_wd)
         }
         IrValue *v = ir_ct_bool(c, E, cj[j]);
         ir_ghost_mode++;
+        if (ir_ct_pos) { ir_ct_mark = ir_ct_pos | (j & 0xff); ir_ct_mark_call = ir_ct_pos_call; }
         if (code > 0) ir_assert_coded(c->f, c->cur, v, code);
         else if (code < 0) ir_assume_trusted(c->f, c->cur, v);          // the programmer's `assume`
         else ir_assume(c->f, c->cur, v);
+        ir_ct_mark = 0; ir_ct_mark_call = NULL;
         ir_ghost_mode--;
         gd[j].e = cj[j]; gd[j].holds = true;
     }
@@ -2161,7 +2181,11 @@ static int ir_ct_olds(LowerCtx *c, IrCtEnv *E, Decl *fn, Expr ***oe, IrValue ***
 // Callee entry: assume each `requires`; read each `old e` of the ensures.
 static void ir_ct_entry(LowerCtx *c, Decl *fn) {
     IrCtEnv E; memset(&E, 0, sizeof E); E.fn = fn; E.own = true;
-    for (ExprList *q = fn->as.function_decl.pre_contracts; q; q = q->next) ir_ct_state(c, &E, q->expr, 0, true);
+    { int i = 0;
+      for (ExprList *q = fn->as.function_decl.pre_contracts; q; q = q->next, i++) {
+          ir_ct_pos = IR_CT_POS(IR_CT_REQ, i); ir_ct_pos_call = NULL;
+          ir_ct_state(c, &E, q->expr, 0, true);
+          ir_ct_pos = 0; } }
     c->ens_n_old = ir_ct_olds(c, &E, fn, &c->ens_old_e, &c->ens_old_v);
 }
 // Each return of the callee: owe each `ensures` (E144).
@@ -2172,7 +2196,11 @@ static void ir_ct_return(LowerCtx *c) {
     E.old_e = c->ens_old_e; E.old_v = c->ens_old_v; E.n_old = c->ens_n_old;
     IrLocal *live = c->locals;
     c->locals = c->params;                                   // the contract's names, not the return's (hole 53)
-    for (ExprList *q = fn->as.function_decl.post_contracts; q; q = q->next) ir_ct_state(c, &E, q->expr, 144, true);
+    { int i = 0;
+      for (ExprList *q = fn->as.function_decl.post_contracts; q; q = q->next, i++) {
+          ir_ct_pos = IR_CT_POS(IR_CT_ENS, i); ir_ct_pos_call = NULL;
+          ir_ct_state(c, &E, q->expr, 144, true);
+          ir_ct_pos = 0; } }
     c->locals = live;
 }
 // A call, before it is emitted: owe each `requires` over the arguments (E012); read each `old e`.
@@ -2181,7 +2209,11 @@ static int ir_ct_call_pre(LowerCtx *c, Decl *callee, IrInstr *call, Expr ***oe, 
     if (!callee || (callee->kind != DECL_FUNCTION && callee->kind != DECL_EXTERN_FUNCTION)) return 0;
     if (!callee->as.function_decl.pre_contracts && !callee->as.function_decl.post_contracts) return 0;
     IrCtEnv E; memset(&E, 0, sizeof E); E.fn = callee; E.call = call;
-    for (ExprList *q = callee->as.function_decl.pre_contracts; q; q = q->next) ir_ct_state(c, &E, q->expr, 12, false);
+    { int i = 0;
+      for (ExprList *q = callee->as.function_decl.pre_contracts; q; q = q->next, i++) {
+          ir_ct_pos = IR_CT_POS(IR_CT_REQ, i); ir_ct_pos_call = call;
+          ir_ct_state(c, &E, q->expr, 12, false);
+          ir_ct_pos = 0; ir_ct_pos_call = NULL; } }
     return ir_ct_olds(c, &E, callee, oe, ov);
 }
 // A loop's `invariant P` clauses (spec 09), after the loop is lowered. Every edge into the header
@@ -2223,7 +2255,11 @@ static void ir_ct_loop(LowerCtx *c, IrBlock *pre, IrBlock *head, ExprList *invs)
 static void ir_ct_call_post(LowerCtx *c, Decl *callee, IrInstr *call, Expr **oe, IrValue **ov, int n_old) {
     if (!callee || (callee->kind != DECL_FUNCTION && callee->kind != DECL_EXTERN_FUNCTION)) return;
     IrCtEnv E; memset(&E, 0, sizeof E); E.fn = callee; E.call = call; E.old_e = oe; E.old_v = ov; E.n_old = n_old;
-    for (ExprList *q = callee->as.function_decl.post_contracts; q; q = q->next) ir_ct_state(c, &E, q->expr, 0, false);
+    { int i = 0;
+      for (ExprList *q = callee->as.function_decl.post_contracts; q; q = q->next, i++) {
+          ir_ct_pos = IR_CT_POS(IR_CT_ENS, i); ir_ct_pos_call = call;
+          ir_ct_state(c, &E, q->expr, 0, false);
+          ir_ct_pos = 0; ir_ct_pos_call = NULL; } }
 }
 
 // B2 (contracts): a callee's return refinement `result OP rhs` (`func f(..) usize <= m`)
@@ -2233,8 +2269,10 @@ static void ir_ct_call_post(LowerCtx *c, Decl *callee, IrInstr *call, Expr **oe,
 static IrValue *ir_resolve_contract_rhs(LowerCtx *c, Decl *callee, IrInstr *call, Expr *rhs, IrType *ty);  // fwd
 static void ir_lower_return_ensures(LowerCtx *c, Decl *callee, IrValue *v, IrInstr *call) {
     if (!callee || callee->kind==DECL_STRUCT || !v || !v->type || v->type->kind!=IRT_INT) return;
+    int rci = -1;
     for (ExprList *rc = callee->as.function_decl.return_constraints; rc; rc = rc->next) {
         Expr *con = rc->expr;
+        rci++;
         if (!con || con->kind!=EXPR_BINARY) continue;
         Expr *rhs = con->as.binary_expr.right;
         IrValue *rv = ir_resolve_contract_rhs(c, callee, call, rhs, v->type);
@@ -2244,8 +2282,10 @@ static void ir_lower_return_ensures(LowerCtx *c, Decl *callee, IrValue *v, IrIns
             // A Lain callee PROVES its return refinement (E086 at each return); an extern's is
             // believed, so the fact is the programmer's word, not the compiler's.
             IrValue *cv = ir_icmp(c->f, c->cur, cmp, v, rv);
+            ir_ct_mark = IR_CT_POS(IR_CT_RES, rci); ir_ct_mark_call = call;
             if (callee->as.function_decl.body) ir_assume(c->f, c->cur, cv);
             else                               ir_assume_trusted(c->f, c->cur, cv);
+            ir_ct_mark = 0; ir_ct_mark_call = NULL;
         }
     }
 }
@@ -2307,15 +2347,21 @@ static void ir_lower_return_ensures_assert(LowerCtx *c, IrValue *v) {
     // compared the payload with itself, while each caller assumed the result <= its argument.
     IrLocal *live = c->locals;
     c->locals = c->params;
+    int rci = -1;
     for (ExprList *rc = fn->as.function_decl.return_constraints; rc; rc = rc->next) {
         Expr *con = rc->expr;
+        rci++;
         if (!con || con->kind!=EXPR_BINARY) continue;
         Expr *rhs = con->as.binary_expr.right;
         IrValue *rv = ir_contract_rhs_in_callee(c, rhs, rt);
         IrCmp cmp;
         if (!ir_tok_cmp(con->as.binary_expr.op, rt->is_signed, &cmp)) continue;
-        if (rv && rv->type && rv->type->kind==IRT_INT)
-            ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur, cmp, v, rv), 86);   // return refinement
+        if (rv && rv->type && rv->type->kind==IRT_INT) {
+            IrValue *cv = ir_icmp(c->f, c->cur, cmp, v, rv);
+            ir_ct_mark = IR_CT_POS(IR_CT_RES, rci); ir_ct_mark_call = NULL;
+            ir_assert_coded(c->f, c->cur, cv, 86);                                   // return refinement
+            ir_ct_mark = 0;
+        }
         else
             // A right-hand side this cannot resolve (a name that is not a parameter, `.len` of a
             // non-slice): refuse it at every return rather than let it stand unchecked. The call
@@ -2357,7 +2403,25 @@ static IrValue *ir_resolve_contract_rhs(LowerCtx *c, Decl *callee, IrInstr *call
     int idx = ir_param_resolve(callee, nm, &pd, &field);
     if (idx < 0 || field || idx >= call->n_operands) return NULL;   // a field: refused, as in the function
     IrValue *av = call->operands[idx];
-    if (!is_len) return av;
+    if (!is_len) {
+        // ★ A PARAMETER AT ITS OWN TYPE, as the function reads it (ck1). The argument can still be in
+        // its own type (the literal `4`, an i32, for `n usize`), and `n - 2` was computed in that
+        // type: an i32 subtraction compared unsigned with i, where the function compares in usize.
+        // The call converts the argument anyway, and its fit is the call's to prove.
+        IrType *pty = pd && pd->kind == DECL_VARIABLE ? ir_lower_type(c, pd->as.variable_decl.type) : NULL;
+        if (pty && pty->kind == IRT_INT && av && av->type && av->type->kind == IRT_INT &&
+            (pty->bits != av->type->bits || pty->is_signed != av->type->is_signed)) {
+            IrInstr *cv = ir_instr(c->f, IR_CAST, pty, 1);
+            cv->operands[0] = av;
+            cv->aux.cast_kind = av->type->bits > pty->bits ? IR_CAST_TRUNC
+                              : av->type->bits < pty->bits ? (av->type->is_signed ? IR_CAST_SEXT : IR_CAST_ZEXT)
+                              : IR_CAST_BITCAST;
+            cv->wrap = IR_WRAP_CHECK;
+            ir_emit(c->cur, cv);
+            av = cv->result;
+        }
+        return av;
+    }
     // A fixed-array parameter's length is in its declared type (the argument was checked against it),
     // the same constant the callee resolves.
     Type *pt = pd->as.variable_decl.type;
@@ -2398,8 +2462,10 @@ static void ir_lower_call_requires(LowerCtx *c, Decl *callee, IrInstr *call) {
                 arg = cv->result;
             }
         }
+        int cj = -1;
         for (ExprList *cn=p->decl->as.variable_decl.constraints; cn; cn=cn->next) {
             Expr *con=cn->expr;
+            cj++;
             if (!con || con->kind!=EXPR_BINARY) continue;
             IrCmp cmp;
             // `==` and `!=` are preconditions too. Skipping them left the callee's entry
@@ -2410,8 +2476,12 @@ static void ir_lower_call_requires(LowerCtx *c, Decl *callee, IrInstr *call) {
             else if (con->as.binary_expr.op == TOKEN_BANG_EQUAL) cmp = IR_CMP_NE;
             else if (!ir_tok_cmp(con->as.binary_expr.op, arg->type->is_signed, &cmp)) continue;
             IrValue *rv = ir_resolve_contract_rhs(c, callee, call, con->as.binary_expr.right, arg->type);
-            if (rv && rv->type && rv->type->kind==IRT_INT)
-                ir_assert(c->f, c->cur, ir_icmp(c->f, c->cur, cmp, arg, rv));
+            if (rv && rv->type && rv->type->kind==IRT_INT) {
+                IrValue *cv = ir_icmp(c->f, c->cur, cmp, arg, rv);
+                if (idx < 256 && cj < 256) { ir_ct_mark = IR_CT_POS(IR_CT_REF, (idx << 8) | cj); ir_ct_mark_call = call; }
+                ir_assert(c->f, c->cur, cv);
+                ir_ct_mark = 0; ir_ct_mark_call = NULL;
+            }
             else ir_assert_unresolvable(c);                      // never an unlicensed entry assume
         }
     }
@@ -2704,13 +2774,22 @@ static void ir_lower_call_slice_len_requires(LowerCtx *c, Decl *callee, IrInstr 
         // Fail-CLOSED means refused. This said `continue // fail-closed` and emitted nothing, while
         // the callee's entry still assumed the length: an unlicensed assume (see ir_contract_const).
         if (!rv || !rv->type || rv->type->kind!=IRT_INT) { ir_assert_unresolvable(c); continue; }
+        int32_t mk = idx < 0xffff ? IR_CT_POS(IR_CT_LEN, idx) : 0;   // ck1: the function's own statement
         if (pty->size_relop == TOKEN_EQUAL_EQUAL) {                 // len == expr ⇒ both dirs
-            ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur, IR_CMP_UGE, L, rv), 87);
-            ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur, IR_CMP_ULE, L, rv), 87);
+            IrValue *ge = ir_icmp(c->f, c->cur, IR_CMP_UGE, L, rv);
+            ir_ct_mark = mk ? mk | 1 : 0; ir_ct_mark_call = mk ? call : NULL;
+            ir_assert_coded(c->f, c->cur, ge, 87);
+            IrValue *le = ir_icmp(c->f, c->cur, IR_CMP_ULE, L, rv);
+            ir_ct_mark = mk ? mk | 0 : 0;
+            ir_assert_coded(c->f, c->cur, le, 87);
         } else { IrCmp cmp;
-            if (ir_tok_cmp(pty->size_relop, false, &cmp))
-                ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur, cmp, L, rv), 87);
+            if (ir_tok_cmp(pty->size_relop, false, &cmp)) {
+                IrValue *cv = ir_icmp(c->f, c->cur, cmp, L, rv);
+                ir_ct_mark = mk ? mk | 2 : 0; ir_ct_mark_call = mk ? call : NULL;
+                ir_assert_coded(c->f, c->cur, cv, 87);
+            }
         }
+        ir_ct_mark = 0; ir_ct_mark_call = NULL;
     }
 }
 
@@ -5977,12 +6056,15 @@ static void ir_lower_narrowed(LowerCtx *c, StmtList *body, Id *id, IrLocal *orig
 // Emit `assume(param OP const)` for a scalar param's refinement (`n u32 < 4096`).
 // This is where a front-end refinement ENTERS the IR as a verifiable fact — the IR
 // then owns it; no analysis re-reads the AST. (Sovereignty: lowering is the adapter.)
-static void ir_lower_param_refinements(LowerCtx *c, IrValue *pv, Type *pty, Decl *pdecl) {
+static void ir_lower_param_refinements(LowerCtx *c, IrValue *pv, Type *pty, Decl *pdecl, int pk) {
     if (!pv || !pv->type || pv->type->kind != IRT_INT || !pdecl) return;
     (void)pty;
     bool sgn = pv->type->is_signed;
+    int cj = -1;
     for (ExprList *cn = pdecl->as.variable_decl.constraints; cn; cn = cn->next) {
         Expr *con = cn->expr;
+        cj++;
+        int32_t mk = (pk >= 0 && pk < 256 && cj < 256) ? IR_CT_POS(IR_CT_REF, (pk << 8) | cj) : 0;
         if (!con || con->kind != EXPR_BINARY) continue;
         Expr *rhs = con->as.binary_expr.right;
         IrCmp cmp;
@@ -5994,19 +6076,22 @@ static void ir_lower_param_refinements(LowerCtx *c, IrValue *pv, Type *pty, Decl
         if (con->as.binary_expr.op == TOKEN_BANG_EQUAL) {
             IrValue *rvn = ir_lower_refinement_rhs(c, rhs, pv->type);
             if (rvn && rvn->type && rvn->type->kind==IRT_INT)
-                ir_assume(c->f, c->cur, ir_icmp(c->f, c->cur, IR_CMP_NE, pv, rvn));
+                { IrValue *cv = ir_icmp(c->f, c->cur, IR_CMP_NE, pv, rvn);
+                  ir_ct_mark = mk; ir_assume(c->f, c->cur, cv); ir_ct_mark = 0; }
             continue;
         }
         if (con->as.binary_expr.op == TOKEN_EQUAL_EQUAL) {           // `n u32 == 4`: the dual of
             IrValue *rve = ir_lower_refinement_rhs(c, rhs, pv->type);   // the call-site EQ assert
             if (rve && rve->type && rve->type->kind==IRT_INT)
-                ir_assume(c->f, c->cur, ir_icmp(c->f, c->cur, IR_CMP_EQ, pv, rve));
+                { IrValue *cv = ir_icmp(c->f, c->cur, IR_CMP_EQ, pv, rve);
+                  ir_ct_mark = mk; ir_assume(c->f, c->cur, cv); ir_ct_mark = 0; }
             continue;
         }
         if (!ir_tok_cmp(con->as.binary_expr.op, sgn, &cmp)) continue;
         IrValue *rv = ir_lower_refinement_rhs(c, rhs, pv->type);   // literal / a.len / param
         if (rv && rv->type && rv->type->kind==IRT_INT)
-            ir_assume(c->f, c->cur, ir_icmp(c->f, c->cur, cmp, pv, rv));
+            { IrValue *cv = ir_icmp(c->f, c->cur, cmp, pv, rv);
+              ir_ct_mark = mk; ir_assume(c->f, c->cur, cv); ir_ct_mark = 0; }
     }
 }
 
@@ -6274,9 +6359,9 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
         IrLocal *l = ir_env_find(&cc, p->decl->as.variable_decl.name);
         IrValue *pv = l ? l->param : NULL;
         if (pv && pv->type && pv->type->kind==IRT_INT)
-            ir_lower_param_refinements(&cc, pv, pty, p->decl);
+            ir_lower_param_refinements(&cc, pv, pty, p->decl, l->param_at);
         if (pv && pty && pty->kind==TYPE_ARRAY && pty->array_len<0 && pty->size_expr) {
-            ir_lower_slice_len_refinement(&cc, pv, pty);
+            ir_lower_slice_len_refinement(&cc, pv, pty, l ? l->param_at : -1);
             ir_lower_region_shape(&cc, pv, pty);      // S2: rank-N shape when len is a product
         }
     }
