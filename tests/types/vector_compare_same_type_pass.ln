@@ -1,0 +1,20 @@
+// spec 07: a comparison of two vectors of one type is a mask of the same lanes (all ones where it
+// held), and of float lanes a mask of integer lanes of their width (uw1c keeps both). Compared
+// by value, signed lanes as signed: -1 < 1 holds.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+func lt(a i32x4, b i32x4) i32x4 {
+    return a < b
+}
+func ge(a f32x4, b f32x4) i32x4 {
+    return a >= b
+}
+func main() i32 effects io {
+    var a i32x4 = [-1, 2, 3, -4]
+    var b i32x4 = [1, 2, -3, 4]
+    m = lt(a, b)
+    var x f32x4 = [1.0, 2.0, 3.0, 4.0]
+    var y f32x4 = [1.0, 3.0, 2.0, 4.0]
+    n = ge(x, y)
+    libc_printf("%d %d %d %d / %d %d %d %d\n", m[0], m[1], m[2], m[3], n[0], n[1], n[2], n[3])
+    return 0
+}

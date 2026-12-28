@@ -1,0 +1,15 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 7, Col 12: the two vector operands of a comparison must have the same vector type, and here they are 'Vec(4, i32)' and 'Vec(4, u32)'.
+// spec 07: the two vector operands of a comparison have one vector type, the other signedness
+// too. gcc takes i32 lanes compared with u32 lanes, as unsigned: -1 < 1 was false natively and
+// true interpreted, two answers for one program.
+func lt(a i32x4, b u32x4) i32x4 {
+    return a < b
+}
+
+func main() i32 {
+    var a i32x4 = @splat(i32x4, -1)
+    var b u32x4 = @splat(u32x4, 1)
+    m = lt(a, b)
+    return m[0] & 1
+}

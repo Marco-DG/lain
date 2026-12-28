@@ -4270,8 +4270,10 @@ static void sema_infer_expr_kind(Expr *e) {
             // @splat(i32x4, -1)` gave 0 natively and 4294967290 interpreted. A shift's amount is
             // not a lane value (spec 07): it may have the other signedness, as many lanes of the
             // same width, which gcc takes and whose amounts [0, w-1] are the same values in both.
-            // A comparison is not an operation on lanes' values and is left as it was.
-            if (ltv && rtv && ltv->kind == TYPE_VECTOR && rtv->kind == TYPE_VECTOR && !is_comparison_op(op)) {
+            // A comparison's operands too (uw1c): `u8x16 == u32x16` gave C that gcc refuses, and
+            // `i32x4 < u32x4` compared -1 with 1 as unsigned natively, by value interpreted. Its
+            // result is the lanes' mask (below).
+            if (ltv && rtv && ltv->kind == TYPE_VECTOR && rtv->kind == TYPE_VECTOR) {
                 bool shift = op == TOKEN_SHIFT_LEFT || op == TOKEN_SHIFT_LEFT_PERCENT || op == TOKEN_SHIFT_RIGHT;
                 int lb = 0, rb = 0; bool ls = false, rs = false;
                 bool li = parse_iN_uN(ltv->element_type, &lb, &ls), ri = parse_iN_uN(rtv->element_type, &rb, &rs);
@@ -4285,6 +4287,8 @@ static void sema_infer_expr_kind(Expr *e) {
                             (long)e->line, (long)e->col,
                             shift ? "a shift's amount vector must have as many lanes as the vector it shifts, "
                                     "of the same width"
+                          : is_comparison_op(op) ? "the two vector operands of a comparison must have the same "
+                                                   "vector type"
                                   : "the two vector operands of an arithmetic or bitwise operator must have the "
                                     "same vector type", ld, rd);
                     diagnostic_show_line(e->line, e->col);

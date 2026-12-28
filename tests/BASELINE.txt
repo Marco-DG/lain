@@ -4256,6 +4256,12 @@ out=
 at=access 2
 at=nonnull 2
 ty=Slice_i32 scalar
+### tests/types/vector_compare_same_type_pass.ln
+rc=0
+out=-1 0 0 -1 / -1 0 -1 -1
+at=const 4
+at=vector_size 2
+ty=Slice_u8 scalar
 ### tests/types/vector_literal_positions_pass.ln
 rc=7
 out=

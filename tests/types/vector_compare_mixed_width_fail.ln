@@ -1,0 +1,15 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 7, Col 12: the two vector operands of a comparison must have the same vector type, and here they are 'Vec(16, u8)' and 'Vec(16, u32)'.
+// spec 07: the two vector operands of a comparison have one vector type, as an arithmetic
+// operator's do. The mask was typed as one operand and the C compared the two as they were:
+// gcc refused it ("comparing vectors with different element types").
+func eq(a u8x16, b u32x16) u8x16 {
+    return a == b
+}
+
+func main() i32 {
+    var a u8x16 = @splat(u8x16, 1)
+    var b u32x16 = @splat(u32x16, 1)
+    m = eq(a, b)
+    return m[0] as i32
+}
