@@ -3075,13 +3075,31 @@ func f(x i32, y i32) i32
 
 ### 7.8 Structural Equality
 
-The equality operators (`==` and `!=`) are only supported for:
-- Primitive numeric types (integers, `bool`)
-- Pointers
+The equality operators (`==` and `!=`) compare two values of one type. They are defined for:
+- Integers, `bool`, and floats as IEEE 754 compares them (a NaN is unequal to itself)
+- Pointers, by address
+- An enum whose variants have no fields
+- An array whose elements are integers or `bool`s, element by element
+- A struct whose every field has them, field by field
 - A slice against a **string literal**: `s == "red"` compares the bytes and the lengths
 
-Using `==` or `!=` on a `struct`, an array, any other slice, an enum, an ADT or a union is
-`[E012]`. Compare the fields, or match the value with `case`.
+```lain
+// VERIFY: exit 0
+type Mode { Read, Write }
+type Request { id i32, mode Mode, tag u8[2] }
+
+func main() i32 {
+    a = Request(7, Mode.Read, [1, 2])
+    b = Request(7, Mode.Write, [1, 2])
+    if a == b { return 1 }              // the modes differ
+    if a.tag != b.tag { return 2 }
+    return 0
+}
+```
+
+Any other slice or array, an enum with fields, a union, and a struct with a field of one of these
+have no `==`: using it is `[E012]`, and for a struct the message names the field. Compare the
+elements, or match the value with `case`.
 
 ### 7.9 Numeric Conversions
 

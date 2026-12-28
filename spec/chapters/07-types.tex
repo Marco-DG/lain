@@ -1189,17 +1189,15 @@ type Shape u8 { Dot, Circle { r u32 } }  // ERROR: E100
 \pnum
 Enum values are accessed as \lain{TypeName.VariantName}.
 
+\pnum
+\lain{==} and \lain{!=} compare two values of an enum whose variants have no fields: they
+are equal when they are the same variant (\S\,\ref{sec:types.compat}).
+
 \begin{constraint}
-  Using \lain{==} or \lain{!=} to compare enum values is \illformed{}.
-  Enum values shall be compared using \lain{case} pattern matching
+  \lain{==} or \lain{!=} on an enum with a variant that has fields is
+  \illformed{}~(\diagcode{E012}).  Such a value is matched with \lain{case}
   (\S\,\ref{sec:15-match}).
 \end{constraint}
-
-\begin{note}
-  The constraint on \lain{==} for enums reflects that the underlying tag
-  representation is implementation-defined.  Pattern matching is always
-  sound.
-\end{note}
 
 \section{Algebraic data types (ADTs)}
 \label{sec:types.adt}
