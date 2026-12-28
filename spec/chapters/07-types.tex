@@ -823,7 +823,9 @@ func vadd(var out i32[], a i32[out.len], b i32[out.len]) {
 A vector is built from an array literal of exactly \lain{N} elements where a vector is
 expected: a declaration, an argument, a field, a return, or an operand beside a vector
 (\lain{a - [1, 1, 1, 1]}). \lain{@splat(V, x)} is the vector of type \lain{V} with \lain{x} in
-every lane.
+every lane. Each element, and \lain{x}, is converted to the lane type as the value of a declaration
+of that type is: another kind of value is \illformed{}~(\diagcode{E012}), and an integer shall be
+provably within its range~(\diagcode{E086}).
 
 \pnum
 The arithmetic, bitwise and shift operators and the comparisons apply lane by lane, on the lane

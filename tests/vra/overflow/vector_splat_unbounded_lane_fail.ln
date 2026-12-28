@@ -1,0 +1,12 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 6, Col 9: this value is not provably within [0, 255], the range of the type it lands in
+// spec 07: `@splat(V, x)` is x in every lane, converted to the lane type, so x is provably within
+// the lane's range. An unbounded i32 is not: f(1000) held 232 in its u8 lanes.
+func f(x i32) u8 {
+    v = @splat(u8x16, x)
+    return v[0]
+}
+
+func main() i32 {
+    return f(1000) as i32
+}

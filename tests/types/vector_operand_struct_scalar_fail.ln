@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 11, Col 13: a lane of 'Vec(16, u8)' has incompatible type: cannot implicitly convert 'S' to 'u8'.
+// spec 07: a scalar beside a vector is converted to the lane type as any implicit conversion is.
+// A struct is not an integer: the program was accepted and gcc refused its C.
+type S {
+    a i32
+}
+
+func main() i32 {
+    v u8x16 = @splat(u8x16, 3)
+    w = v + S(3)
+    return w[0] as i32
+}

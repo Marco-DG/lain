@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 6, Col 23: a lane of 'Vec(16, u8)' has incompatible type: cannot implicitly convert 'bool' to 'u8'.
+// spec 07: `@splat(V, x)` is x in every lane, converted to the lane type as an initialiser of that
+// type is converted. A bool is not an integer (`x u8 = true` is refused): the lanes held 1.
+func main() i32 {
+    v = @splat(u8x16, true)
+    return v[0] as i32
+}

@@ -1,0 +1,9 @@
+// EXPECT: [E086]
+// `unsafe` waives what goes through a raw pointer, and a lane does not.
+func put(n i32) i32 {
+    unsafe {
+        v Vec(4, u8) = [1, 2, n, 4]
+        return v[2] as i32
+    }
+}
+func main() i32 { return put(300) }

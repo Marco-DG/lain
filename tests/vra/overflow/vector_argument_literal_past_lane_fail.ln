@@ -1,0 +1,11 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 10, Col 18: this value is not provably within [0, 255], the range of the type it lands in
+// spec 07: an array literal where a vector is expected is that vector, here a parameter's, each
+// element an initialiser of the lane type. 256 is not a u8.
+func first(v u8x16) u8 {
+    return v[0]
+}
+
+func main() i32 {
+    return first([256, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) as i32
+}

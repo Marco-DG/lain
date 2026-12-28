@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 8, Col 16: a lane of 'Vec(2, u64)' has incompatible type: cannot implicitly convert '*i32' to 'u64'.
+// spec 07: a vector is built from an array literal of N elements where a vector is expected, and
+// each element is a lane, an initialiser of the lane type. A reference is not an integer: the
+// lanes held the address of x, in safe code.
+func main() i32 {
+    x i32 = 7
+    v u64x2 = [&x, &x]
+    return (v[0] & 255) as i32
+}

@@ -1056,12 +1056,20 @@ static IrValue *ir_lane_as(LowerCtx *c, IrValue *v, IrType *lane, Expr *src) {
     if (!v || !v->type || !lane) return v;
     if (lane->kind != IRT_INT || v->type->kind != IRT_INT) return ir_coerce_repr(c, v, lane, src);
     if (v->type->bits == lane->bits && v->type->is_signed == lane->is_signed) return v;
-    if (src && src->kind == EXPR_LITERAL && !src->as.literal_expr.is_bool && src->as.literal_expr.value >= 0 &&
-        ir_int_const_fits(src->as.literal_expr.value, lane)) return ir_const_int(c->f, c->cur, src->as.literal_expr.value, lane);
+    // A constant that fits is one of the lane's type (uw1e): `-1` too, and what a divisor or a shift amount given
+    // per lane is read from.
+    IrInstr *d = NULL;
+    for (IrInstr *i = c->cur ? c->cur->instrs : NULL; i; i = i->next) if (i->result == v) d = i;
+    if (d && d->op == IR_CONST && v->type->bits <= 64 && lane->bits >= 1 && lane->bits <= 64 &&
+        (v->type->is_signed || v->type->bits < 64)) {
+        __int128 x = d->aux.imm, lo = lane->is_signed ? -((__int128)1 << (lane->bits - 1)) : 0;
+        __int128 hi = lane->is_signed ? ((__int128)1 << (lane->bits - 1)) - 1 : ((__int128)1 << lane->bits) - 1;
+        if (x >= lo && x <= hi) return ir_const_int(c->f, c->cur, (int64_t)x, lane);
+    }
     IrInstr *cv = ir_instr(c->f, IR_CAST, lane, 1); cv->operands[0] = v;
     cv->aux.cast_kind = v->type->bits > lane->bits ? IR_CAST_TRUNC : v->type->bits < lane->bits
                       ? (v->type->is_signed ? IR_CAST_SEXT : IR_CAST_ZEXT) : IR_CAST_BITCAST;
-    cv->wrap = IR_WRAP_CHECK; cv->unchecked = c->unsafe;
+    cv->wrap = IR_WRAP_CHECK;
     ir_emit(c->cur, cv);
     return cv->result;
 }
@@ -4096,11 +4104,17 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             if (e->as.binary_expr.op == TOKEN_MINUS && x && y && x->type && y->type && x->type->kind == IRT_PTR &&
                 y->type->kind == IRT_PTR && ty && ty->kind == IRT_INT) {
                 IrType *w = ir_type_int(c->a, 64, true), *el = x->type->elem;
-                IrValue *d = ir_binop(c->f, c->cur, IR_SUB, ir_ptr_as(c, x, w), ir_ptr_as(c, y, w), w);
-                c->cur->instrs_tail->unchecked = c->unsafe;
+                // The subtraction wraps, so it is defined whatever the two are, and its operands are the addresses' bits.
+                // What the program promises, in `unsafe`, is that both are in one object: the division is exact (uw1e).
+                IrValue *ab[2] = { x, y };
+                for (int k = 0; k < 2; k++) { ab[k] = ir_ptr_as(c, ab[k], w); c->cur->instrs_tail->wrap = IR_WRAP_MODULAR; }
+                IrValue *d = ir_binop(c->f, c->cur, IR_SUB, ab[0], ab[1], w);
+                c->cur->instrs_tail->wrap = IR_WRAP_MODULAR;
                 if (el && el->kind != IRT_UNIT && !(el->kind == IRT_INT && el->bits <= 8) && el->kind != IRT_BOOL) {
-                    d = ir_binop(c->f, c->cur, IR_SDIV, d, ir_ptr_as(c, ir_sizeof(c->f, c->cur, el, false), w), w);
-                    c->cur->instrs_tail->unchecked = c->unsafe; c->cur->instrs_tail->exact_div = true;
+                    IrValue *size = ir_ptr_as(c, ir_sizeof(c->f, c->cur, el, false), w);
+                    c->cur->instrs_tail->wrap = IR_WRAP_MODULAR;              // a size is below 2^63
+                    d = ir_binop(c->f, c->cur, IR_SDIV, d, size, w);
+                    c->cur->instrs_tail->unchecked = true; c->cur->instrs_tail->exact_div = true;
                 }
                 return ty->bits == 64 && ty->is_signed ? d : ir_ptr_as(c, d, ty);
             }
@@ -4817,6 +4831,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 IrType *vecty = ir_lower_type(c, e->as.builtin_expr.vec_type);
                 IrValue *x = e->as.builtin_expr.arg ? ir_lower_expr(c, e->as.builtin_expr.arg) : NULL;
                 if (vecty && vecty->kind==IRT_VECTOR && x) {
+                    x = ir_lane_as(c, x, vecty->elem, e->as.builtin_expr.arg);       // uw1e
                     int n = (int)vecty->array_len;
                     IrValue **lanes = arena_push_many_aligned(c->a, IrValue*, n > 0 ? n : 1);
                     for (int k=0;k<n;k++) lanes[k] = x;      // every lane is the same value

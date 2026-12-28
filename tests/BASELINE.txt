@@ -4262,6 +4262,15 @@ out=-1 0 0 -1 / -1 0 -1 -1
 at=const 4
 at=vector_size 2
 ty=Slice_u8 scalar
+### tests/types/vector_lanes_convert_pass.ln
+rc=0
+out=65 -128 0 4294967296 232
+out=2 254 12 232 255
+out=1 1.5
+at=const 4
+at=vector_size 5
+ty=Pair struct
+ty=Slice_u8 scalar
 ### tests/types/vector_literal_positions_pass.ln
 rc=7
 out=
@@ -4329,6 +4338,27 @@ at=access 2
 at=nonnull 2
 ty=Slice_u32 scalar
 ty=Slice_u8 scalar
+### tests/unsafe/pointer_arithmetic_pass.ln
+rc=7
+out=
+at=const 6
+at=nonnull 6
+at=pure 6
+ty=P struct
+ty=__U_ptr_u32_none scalar
+### tests/unsafe/pointer_difference_struct_pass.ln
+rc=7
+out=
+at=pure 2
+ty=P struct
+### tests/unsafe/pointer_difference_u32_pass.ln
+rc=7
+out=
+at=pure 2
+### tests/unsafe/pointer_difference_u8_pass.ln
+rc=7
+out=
+at=pure 2
 ### tests/unsafe/ptr_var_write_pass.ln
 rc=0
 out=111

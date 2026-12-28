@@ -1,0 +1,17 @@
+// The elements between two pointers: returned, compared, bound, and negative. Exits 7.
+func between(p *u32, q *u32) isize {
+    unsafe { return q - p }
+}
+func main() i32 {
+    a u32[4] = [1, 2, 3, 4]
+    unsafe {
+        p = &a[0]
+        q = p + 3
+        if between(p, q) != 3 { return 1 }
+        if q - p > 3 or !(q - p > 2) { return 2 }
+        if p - q != -3 { return 3 }
+        d = q - p
+        if d != 3 { return 4 }
+    }
+    return 7
+}

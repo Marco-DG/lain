@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 6, Col 23: implicit conversion between float and integer in a lane of 'Vec(16, u8)' — use an explicit 'as' cast.
+// spec 07: `@splat(V, x)` is x in every lane, converted to the lane type as an initialiser of that
+// type is converted. A float into integer lanes needs `as`, as `x u8 = 2.75` does: the lanes held 2.
+func main() i32 {
+    v = @splat(u8x16, 2.75)
+    return v[0] as i32
+}

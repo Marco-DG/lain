@@ -1,0 +1,12 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 10, Col 23: a lane of 'Vec(4, u32)' has incompatible type: cannot implicitly convert 'S' to 'u32'.
+// spec 07: `@splat(V, x)` is x in every lane, converted to the lane type as an initialiser of that
+// type is converted. A struct is not an integer: the program was accepted and gcc refused its C.
+type S {
+    a i32
+}
+
+func main() i32 {
+    v = @splat(u32x4, S(3))
+    return (v[0] & 255) as i32
+}

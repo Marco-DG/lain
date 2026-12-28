@@ -1,0 +1,9 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 7, Col 9: this value is not provably within [0, 255], the range of the type it lands in
+// spec 07: an array literal beside a vector is that vector, each element an initialiser of the
+// lane type, as the scalar in `v + 300` is. 300 is not a u8: the first lane added 44.
+func main() i32 {
+    v u8x16 = @splat(u8x16, 3)
+    w = v + [300, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    return w[0] as i32
+}

@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: `+` of 'Vec(16, u8)' and '*i32': a pointer moves by an integer
+// spec 07: a scalar beside a vector is converted to the lane type as any implicit conversion is.
+// A reference is not an integer: the program was accepted and gcc refused its C.
+func main() i32 {
+    x i32 = 7
+    v u8x16 = @splat(u8x16, 3)
+    w = v + &x
+    return w[0] as i32
+}

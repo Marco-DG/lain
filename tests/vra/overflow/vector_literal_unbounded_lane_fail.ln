@@ -1,0 +1,12 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 6, Col 5: this value is not provably within [0, 255], the range of the type it lands in
+// spec 07: a vector is built from an array literal where a vector is expected, each element an
+// initialiser of the lane type. An unbounded i32 is not provably a u8: f(1000) held 232.
+func f(a i32) u8 {
+    v u8x16 = [a, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    return v[0]
+}
+
+func main() i32 {
+    return f(1000) as i32
+}

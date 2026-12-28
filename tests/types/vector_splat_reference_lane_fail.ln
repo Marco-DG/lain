@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 9, Col 23: a lane of 'Vec(2, u64)' has incompatible type: cannot implicitly convert '*i32' to 'u64'.
+// spec 07: `@splat(V, x)` is x in every lane, converted to the lane type as an initialiser of that
+// type is converted. A reference is not an integer: the lanes held the address of x, in safe code,
+// a different value at every run.
+func main() i32 {
+    x i32 = 7
+    p = &x
+    v = @splat(u64x2, p)
+    return (v[0] & 255) as i32
+}

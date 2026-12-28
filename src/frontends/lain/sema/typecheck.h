@@ -1825,6 +1825,25 @@ static bool sema_literal_lands(Expr *e, Type *to) {
 }
 static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
                              isize line, isize col,
+                             const char *ctx, const char *label);
+// ★ A LANE VALUE IS AN INITIALISER OF THE LANE TYPE (uw1e, hole 44). `@splat(V, x)`, each element
+// of an array literal where a vector is expected, and a scalar beside a vector all become lanes,
+// and only a lane COUNT was checked: `@splat(u8x16, 2.75)` held 2, `@splat(u64x2, &x)` and `v
+// u64x2 = [&x, &x]` put an address into integer lanes in safe code, and `@splat(u32x4, S(3))` or
+// `v + true` gave C that gcc refuses. Each is checked here as a declaration of the lane type
+// checks its value: a wrong kind is E012, a float literal takes the lane type, and lowering
+// converts the value with its narrowing owed (ir_coerce_lane: E086 where it may not fit).
+static void sema_check_lane(Expr *x, Type *vt) {
+    if (!x || !x->type || !vt || !vt->element_type) return;
+    Range er = (x->kind == EXPR_LITERAL)
+        ? (Range){ x->as.literal_expr.value, x->as.literal_expr.value, true }
+        : (sema_ranges ? sema_eval_range(x, sema_ranges) : range_unknown());
+    char vb[96] = "?";
+    type_describe(vt, vb, sizeof vb);
+    check_conversion(x->type, vt->element_type, er, x, x->line, x->col, "a lane of", vb);
+}
+static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
+                             isize line, isize col,
                              const char *ctx, const char *label) {
     // ★ A FUNCTION BECOMES A FUNCTION-POINTER VALUE AT EVERY BOUNDARY, not only at a variable's
     // initialiser. fnptr_assign_check (row containment: the function may do no more than the arrow
@@ -1923,6 +1942,7 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
                 Range er = (x->kind == EXPR_LITERAL)
                     ? (Range){ x->as.literal_expr.value, x->as.literal_expr.value, true }
                     : (sema_ranges ? sema_eval_range(x, sema_ranges) : range_unknown());
+                if (tt->kind == TYPE_VECTOR) { sema_check_lane(x, tt); continue; }
                 check_conversion(x->type, tt->element_type, er, x, x->line, x->col,
                                  "array element", label);
             }
@@ -4249,6 +4269,12 @@ static void sema_infer_expr_kind(Expr *e) {
                 diagnostic_show_line(e->line, e->col);
                 exit(1);
             }
+            if (lp && rp && !sema_in_unsafe_block && sema_walk_phase) {
+                fprintf(stderr, "[E060] Error Ln %li, Col %li: the difference of two pointers outside an `unsafe` block: it is a number "
+                        "of elements only where both point into one object, which nothing here shows.\n", (long)e->line, (long)e->col);
+                diagnostic_show_line(e->line, e->col);
+                exit(1);
+            }
             e->type = lp && rp ? type_simple(sema_arena, id(sema_arena, 5, "isize")) : pt;
             break;
         }
@@ -4298,6 +4324,13 @@ static void sema_infer_expr_kind(Expr *e) {
             if (vt) {
                 if (vt->element_type && is_float_type(vt->element_type))     // `v * 2.0`, `v < 2.5`
                     sema_float_literal_as(vt == ltv ? e->as.binary_expr.right : e->as.binary_expr.left, vt->element_type);
+                // The other operand, when it is not a vector, becomes lanes of vt (uw1e): a scalar
+                // is in every lane.
+                Expr *oe = vt == ltv ? e->as.binary_expr.right : e->as.binary_expr.left;
+                Type *ot = vt == ltv ? rtv : ltv;
+                if (oe && ot && ot->kind != TYPE_VECTOR) {
+                    if (oe->kind != EXPR_ARRAY_LITERAL) sema_check_lane(oe, vt);     // a literal's: below (vz1)
+                }
                 { Expr *lit = vt == ltv ? e->as.binary_expr.right : e->as.binary_expr.left;      // `v + [1, 1, 1, 1]` (vz1)
                   if (sema_walk_phase && lit && lit->kind == EXPR_ARRAY_LITERAL)
                       check_conversion(lit->type, vt, range_unknown(), lit, lit->line ? lit->line : e->line,
@@ -5574,6 +5607,12 @@ static void sema_infer_expr_kind(Expr *e) {
         // emitted `&t[i]`, C that gcc refuses; it would also read the struct's storage order,
         // which is the compiler's (DECIDE-U), not the program's.
         if ((bk == BUILTIN_LOAD || bk == BUILTIN_STORE) && e->as.builtin_expr.arg) sema_check_wide_access(e, bk);
+        if (bk == BUILTIN_SPLAT && e->as.builtin_expr.arg) {        // x is every lane (uw1e)
+            Type *vt = e->as.builtin_expr.vec_type;
+            while (vt && vt->kind == TYPE_COMPTIME) vt = vt->element_type;
+            vt = vt ? resolve_type_alias(vt) : NULL;
+            if (vt && vt->kind == TYPE_VECTOR) sema_check_lane(e->as.builtin_expr.arg, vt);
+        }
         if (bk == BUILTIN_LOAD || bk == BUILTIN_SPLAT)
             e->type = e->as.builtin_expr.vec_type;                 // result is the vector T
         else if (bk == BUILTIN_SHUFFLE)

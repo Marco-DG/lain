@@ -1,0 +1,4 @@
+// EXPECT: [E060]
+// EXPECT-TEXT: the difference of two pointers outside an `unsafe` block
+func between(p *u8, q *u8) isize { return q - p }
+func main() i32 { return 0 }

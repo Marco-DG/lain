@@ -1,0 +1,9 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 7, Col 23: a lane of 'Vec(2, u64)' has incompatible type: cannot implicitly convert 'u8[3]' to 'u64'.
+// spec 07: `@splat(V, x)` is x in every lane, converted to the lane type as an initialiser of that
+// type is converted. An array is not an integer: the lanes held the address of its first element.
+func main() i32 {
+    s u8[3] = [1, 2, 3]
+    v = @splat(u64x2, s)
+    return (v[0] & 255) as i32
+}

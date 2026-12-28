@@ -1,0 +1,13 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: Error Ln 11, Col 14: arithmetic is not provably free of overflow
+// spec 07: an array literal where a vector is expected is that vector, here a field's, each
+// element an initialiser of the lane type. -1 is not a u32.
+type Pair {
+    v u32x4
+    k i32
+}
+
+func main() i32 {
+    p = Pair([5, 6, -1, 8], 9)
+    return (p.v[2] & 255) as i32 + p.k
+}
