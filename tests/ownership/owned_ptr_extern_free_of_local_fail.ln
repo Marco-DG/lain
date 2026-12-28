@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 9, Col 10: argument to parameter 'ptr' has incompatible type: cannot convert '*u8' to 'mov *u8': an address (`&`) borrows what it points to
+// spec: §7 (pointer types) — `*T` and `mov *T` are distinct types, and a raw pointer never
+// converts to an owned one: only an owned value, or an explicit `as mov *T` in `unsafe`, does.
+// Here: an address passed to an extern that takes `mov *u8` (C's free).
+extern func free(ptr mov *u8) effects io
+func main() i32 effects io {
+    var x u8 = 1
+    free(&x)
+    return 0
+}

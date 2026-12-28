@@ -3,7 +3,7 @@
 // borrow: the caller built a temporary to lend, the instance never owned what it consumed, and
 // this correct program was refused with E003 — in the CALLER.
 type Resource {
-    mov ptr *i32
+    mov ptr i32
 }
 func drop(mov {ptr} Resource) {
 }
@@ -12,7 +12,7 @@ func sink(T type, mov x T) {
 }
 func main() i32 {
     var x i32 = 0
-    var r = Resource(&x)
+    var r = Resource(x)
     sink(Resource, mov r)
     return 0
 }

@@ -4367,6 +4367,13 @@ func main() i32 {
 
 `&` binds more loosely than a postfix operator, so `&s.v` is `&(s.v)`: a pointer to the field.
 
+An address is a raw pointer, and a raw pointer never becomes an owned one (`mov *T`), since whatever
+consumes an owned pointer frees it. `mem_free(&x)`, `Box(&x)` for a `mov` field, a null `0`, and
+`mem_free(mov p)` for a `*u8` parameter `p` are each `[E012]`, inside `unsafe` too. An owned pointer
+comes from a function that returns `mov *T` (`mem_alloc`, `fopen`), and a pointer cast keeps it owned
+(`libc_malloc(n) as *u8`). To adopt a raw pointer, say so: `p as mov *T`, a pointer cast and so
+written inside `unsafe`, states that `p` owns its block.
+
 ### 11.5 Nesting Rules
 
 Unsafe blocks can be nested and combined with control flow:

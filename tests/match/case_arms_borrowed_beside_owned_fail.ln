@@ -4,12 +4,12 @@
 extern func libc_malloc(size usize) mov *u8 effects io, alloc
 extern func libc_free(ptr mov *u8) effects io
 func f(c bool, q *u8) effects io, alloc {
-    p = case c { true: libc_malloc(8)
-        false: q }
+    p = case c { true: q
+        false: libc_malloc(8) }
     libc_free(mov p)
 }
 func main() i32 effects io, alloc {
     var x u8 = 1
-    f(false, &x)
+    f(true, &x)
     return 0
 }

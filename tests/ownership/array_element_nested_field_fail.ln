@@ -15,12 +15,12 @@
 // name the place". That was wrong: the program leaks, and must be refused forever. What the
 // tree changed is the DIAGNOSIS, not the verdict — see array_element_nested_field_pass.ln for
 // the program this one is one release short of.
-type H { mov p *i32 }
+import std.mem.{mem_alloc, mem_free}
+type H { mov p *u8 }
 type R { mov h1 H, mov h2 H }
-func drop_h(mov {p} H) { }
-func main() i32 {
-    var q *i32 = 0
-    var a R[1] = [R(H(q), H(q))]
+func drop_h(mov {p} H) effects io { mem_free(mov p) }
+func main() i32 effects io, alloc {
+    var a R[1] = [R(H(mem_alloc(4)), H(mem_alloc(4)))]
     drop_h(mov a[0].h1)
     return 0
 }

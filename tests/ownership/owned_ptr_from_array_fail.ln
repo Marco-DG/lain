@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 9, Col 14: argument to parameter 'ptr' has incompatible type: cannot convert 'u8[4]' to 'mov *u8': an array's storage belongs to the array
+// spec: §7 (pointer types) — `*T` and `mov *T` are distinct types, and a raw pointer never
+// converts to an owned one: only an owned value, or an explicit `as mov *T` in `unsafe`, does.
+// Here: an array does not decay to an owned pointer: its storage belongs to the array.
+import std.mem.{mem_free}
+func main() i32 effects io {
+    var buf u8[4] = [1, 2, 3, 4]
+    mem_free(buf)
+    return 0
+}

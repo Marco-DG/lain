@@ -3,7 +3,7 @@
 // application was never resolved (monomorphisation read only DECL_VARIABLE parameters), so
 // `open` took the GENERIC `Box`, whose field is `void*`.
 type Resource {
-    mov ptr *i32
+    mov ptr i32
 }
 func drop(mov {ptr} Resource) {
 }
@@ -15,7 +15,7 @@ func open(mov {v} Box(Resource)) {
 }
 func main() i32 {
     var x i32 = 0
-    var b = Box(Resource, Resource(&x))
+    var b = Box(Resource, Resource(x))
     open(mov b)
     return 0
 }

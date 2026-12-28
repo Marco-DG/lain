@@ -8,8 +8,8 @@
 // TYPE, which is what the spec says. The field is now genuinely linear, which restores
 // what this test was written to lock. Both engines reject it.
 
-type File { mov fd *u8 }
-func open_file(name *u8) mov File { return File(name) }
+type File { mov fd i32 }
+func open_file(name *u8) mov File { return File(3) }
 
 func test_block() {
     if 1 == 1 {

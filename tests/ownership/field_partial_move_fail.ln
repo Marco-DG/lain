@@ -8,8 +8,8 @@
 // After consuming one field, cannot whole-move the struct.
 
 type Pair {
-    mov left *i32
-    mov right *i32
+    mov left i32
+    mov right i32
 }
 
 func consume_pair(mov {left, right} Pair) {
@@ -17,8 +17,8 @@ func consume_pair(mov {left, right} Pair) {
 }
 
 func main() i32 {
-    var p *i32 = 0
-    var q *i32 = 0
+    var p i32 = 0
+    var q i32 = 0
     var pair = Pair(p, q)
     
     var a = mov pair.left

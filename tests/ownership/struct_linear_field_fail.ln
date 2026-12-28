@@ -5,7 +5,7 @@
 // slipped through to an E003 leak; move-on-assign now catches the real error:
 // `var w3 = w1` uses w1 after it was moved into w2.
 type Handle {
-    mov ptr *i32
+    mov ptr i32
 }
 
 type Wrapper {
@@ -13,7 +13,7 @@ type Wrapper {
 }
 
 func main() i32 {
-    var p *i32 = 0
+    var p i32 = 0
     // Test 1: Direct linear struct
     var h1 = Handle(p)
     var h2 = h1 // Move

@@ -1,0 +1,12 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 10, Col 14: argument to parameter 'ptr' has incompatible type: cannot convert '*u8' to 'mov *u8': an address (`&`) borrows what it points to
+// spec: §7 (pointer types) — `*T` and `mov *T` are distinct types, and a raw pointer never
+// converts to an owned one: only an owned value, or an explicit `as mov *T` in `unsafe`, does.
+// Here: std.mem's safe `mem_free` freed a stack array: `&buf[0]` is an address, and it passed as the
+// owned pointer `mem_free` consumes (abort at -O0 and -O2).
+import std.mem.{mem_free}
+func main() i32 effects io {
+    var buf u8[4] = [1, 2, 3, 4]
+    mem_free(&buf[0])
+    return 0
+}

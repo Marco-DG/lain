@@ -1,0 +1,18 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 16, Col 10: argument to parameter 'p' has incompatible type: cannot convert '*u8' to 'mov *u8': a raw pointer borrows what it points to
+// spec: §7 (pointer types) — `*T` and `mov *T` are distinct types, and a raw pointer never
+// converts to an owned one: only an owned value, or an explicit `as mov *T` in `unsafe`, does.
+// Here: `q = &x; take(mov q)`: `mov` before a raw pointer does not make it owned.
+extern func free(ptr mov *void) effects io
+extern func malloc(size usize) mov *void effects io, alloc
+func take(p mov *u8) effects io {
+    unsafe {
+        free(mov p as *void)
+    }
+}
+func main() i32 effects io {
+    var x u8 = 1
+    var q = &x
+    take(mov q)
+    return 0
+}

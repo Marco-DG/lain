@@ -3,15 +3,14 @@
 // Only consume one linear field, leave the other unconsumed.
 // Should fail: unconsumed linear field at scope exit.
 
+import std.mem.{mem_alloc}
 type Pair {
-    mov left *i32
-    mov right *i32
+    mov left *u8
+    mov right *u8
 }
 
-func main() i32 {
-    var p *i32 = 0
-    var q *i32 = 0
-    var pair = Pair(p, q)
+func main() i32 effects io, alloc {
+    var pair = Pair(mem_alloc(4), mem_alloc(4))
     
     // Consume only left — right is still alive
     var a = mov pair.left

@@ -1,0 +1,35 @@
+// spec: §7 (pointer types) — `*T` and `mov *T` are distinct types, and a raw pointer never
+// converts to an owned one: only an owned value, or an explicit `as mov *T` in `unsafe`, does.
+// Here: where an owned pointer comes from: an allocator (std.mem, or an extern returning `mov *T`),
+// a `mov` field, a function returning `mov *T`, a pointer cast of an owned value (`malloc(n) as
+// *u8` stays owned), and std.fs's open_file. Lending one to a `*u8` parameter is a borrow.
+import std.mem.{mem_alloc, mem_free}
+import std.fs.{File, open_file, close_file, write_file}
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Buf { mov data *u8, len usize }
+func buf_new(n usize) mov Buf effects io, alloc {
+    return Buf(mem_alloc(n), n)
+}
+func buf_free(mov {data, len} Buf) effects io {
+    mem_free(mov data)
+}
+func peek(p *u8) usize {
+    return 1
+}
+func raw_alloc(n usize) mov *u8 effects io, alloc {
+    unsafe { return malloc(n) as *u8 }
+}
+func main() i32 effects io, alloc, raises {
+    var a = mem_alloc(8)
+    var n = peek(a)
+    mem_free(mov a)
+    var b = buf_new(16)
+    buf_free(mov b)
+    var c = raw_alloc(4)
+    unsafe { free(mov c as *void) }
+    var f = open_file("/dev/null", "w")
+    write_file(f, "x")
+    close_file(mov f)
+    return n as i32 - 1
+}

@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 11, Col 14: struct field 'handle' has incompatible type: cannot convert '*FILE' to 'mov *FILE': a raw pointer borrows what it points to
+// spec: §7 (pointer types) — `*T` and `mov *T` are distinct types, and a raw pointer never
+// converts to an owned one: only an owned value, or an explicit `as mov *T` in `unsafe`, does.
+// Here: a null raw pointer made a std.fs `File`, which promises never to hold null, and
+// `close_file` passed it to fclose (segfault).
+import std.fs.{File, close_file}
+import std.c.{FILE}
+func main() i32 effects io {
+    var n *FILE = 0
+    f = File(n)
+    close_file(mov f)
+    return 0
+}

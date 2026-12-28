@@ -505,23 +505,28 @@ for side, expr in (("a-first", "a +% b"), ("b-first", "b +% a")):
 # The partial case firing E016 for BOTH types is the interesting part: the linearity machinery knows
 # the field is linear, it just does not report the LEAK for a non-pointer. So this is a missing report
 # on one path, not a missing notion of linearity — which is what the five correct cells pin.
+# An owned pointer comes from a function that returns one (E012 otherwise): this one adopts a plain pointer. It
+# needs no C symbol, so the compiled and the interpreted run are the same program. Adopting is `effects alloc`.
+_OWN = 'func own(p *%s) mov *%s effects alloc {\n    unsafe { return p as mov *%s }\n}\n'
+_OWN_I32, _OWN_U8 = _OWN % (("i32",) * 3), _OWN % (("u8",) * 3)
 _MOV_SHAPES = [
     ("full consume",  '    sink(mov r)\n',                                  "accept"),
     ("partial",       '    if c {\n        sink(mov r)\n    }\n',           "__ILLFORMED__"),
     ("never consumed",'    n = n + 0\n',                                    "__ILLFORMED__"),
 ]
-for fty, tyname, init in [("*i32", "pointer", "    var r = R(&n)\n"),
-                          ("i32",  "integer", "    var r = R(7)\n")]:
+for fty, tyname, init, decl, eff, meff in [
+        ("*i32", "pointer", "    var r = R(own(&n))\n", _OWN_I32, " effects alloc", ", alloc"),
+        ("i32",  "integer", "    var r = R(7)\n", "", "", "")]:
     for shape, body, want in _MOV_SHAPES:
         add("mov-field-leak", "%s field, %s" % (tyname, shape),
-            'type R { mov h %s }\n'
+            '%stype R { mov h %s }\n'
             'func sink(mov {h} R) { }\n'
-            'func go(c bool) i32 {\n'
+            'func go(c bool) i32%s {\n'
             '    var n i32 = 0\n'
             '%s%s'
             '    return 0\n}\n'
-            'func main() i32 effects io {\n    libc_printf("%%d\\n", go(true))\n    return 0\n}\n'
-            % (fty, init, body),
+            'func main() i32 effects io%s {\n    libc_printf("%%d\\n", go(true))\n    return 0\n}\n'
+            % (decl, fty, eff, init, body, meff),
             # DERIVED, not measured: `go` consumes (or leaks) the resource and returns 0 on every
             # path it can reach, so an accepted cell prints exactly "0".
             "0\n" if want == "accept" else want)
@@ -690,8 +695,8 @@ add("mov-outside-aggregate", "integer binding, never consumed",
     'func go() i32 {\n    mov x i32 = 7\n    return 0\n}\n'
     'func main() i32 { return go() }\n', "__ILLFORMED__")
 add("mov-outside-aggregate", "pointer binding, never consumed",
-    'func go() i32 {\n    var n i32 = 0\n    mov p *i32 = &n\n    return 0\n}\n'
-    'func main() i32 { return go() }\n', "__ILLFORMED__")
+    _OWN_I32 + 'func go() i32 effects alloc {\n    var n i32 = 0\n    mov p *i32 = own(&n)\n    return 0\n}\n'
+    'func main() i32 effects alloc { return go() }\n', "__ILLFORMED__")
 # The two enforcement cells consume through an EXTERN sink. A bodied `func sink(mov v i32) { }`
 # drops its own parameter, so once I.92 charges a dropped scalar that sink's leak became the first error
 # and these cells stopped pinning E002/E001 (MCW measured it on the I.92 stack). The obvious repair,
@@ -1161,11 +1166,11 @@ add("pattern-as-call", "a bare payload pattern with no function of that name",
 # expecting "4" could never pass; it belongs to a corpus test that runs the compiled binary.
 # Closed by I.112: an extern's `mov` and `var` parameters are checked at the call like a function's.
 add("extern-call-spelling", "an extern's mov parameter given its argument without mov",
-    'extern func sink(v mov *u8) effects io\nfunc main() i32 effects io {\n    mov s *u8 = "hi"\n'
+    _OWN_U8 + 'extern func sink(v mov *u8) effects io\nfunc main() i32 effects io, alloc {\n    mov s *u8 = own("hi")\n'
     '    sink(s)\n    return 0\n}\n', "__ILLFORMED__")
 # DERIVED: libc_puts prints its argument and a newline.
 add("extern-call-spelling", "an extern's mov parameter given its argument with mov",
-    'extern func libc_puts(s mov *u8) i32 effects io\nfunc main() i32 effects io {\n    mov s *u8 = "hi"\n'
+    _OWN_U8 + 'extern func libc_puts(s mov *u8) i32 effects io\nfunc main() i32 effects io, alloc {\n    mov s *u8 = own("hi")\n'
     '    libc_puts(mov s)\n    return 0\n}\n', "hi\n")
 add("extern-call-spelling", "an extern's var parameter given its argument without var",
     'extern func bump(x var i32) effects io\nfunc main() i32 effects io {\n    var n i32 = 1\n'

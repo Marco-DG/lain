@@ -3,7 +3,7 @@
 // parameter `x` (line 10), not at whatever line the previously lowered function left in the
 // position cursor — it was `return 0` in main.
 type Resource {
-    mov ptr *i32
+    mov ptr i32
 }
 func drop(mov {ptr} Resource) {
 }
@@ -11,6 +11,6 @@ func ignore(T type, mov x T) {
 }
 func main() i32 {
     var x i32 = 0
-    ignore(Resource, Resource(&x))
+    ignore(Resource, Resource(x))
     return 0
 }

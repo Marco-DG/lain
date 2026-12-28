@@ -1,15 +1,14 @@
 // A function that takes ownership and hands it back declares its return type `mov`: the caller
-// receives the obligation, and discharges it through the C side that releases the pointer.
-extern func release(p mov *i32) effects io
+// receives the obligation, and discharges it through the function that releases the pointer.
+import std.mem.{mem_alloc, mem_free}
 
-func keep(mov p *i32) mov *i32 {
+func keep(mov p *u8) mov *u8 {
     return mov p
 }
 
-func main() i32 effects io {
-    var n i32 = 3
-    mov p *i32 = &n
+func main() i32 effects io, alloc {
+    mov p *u8 = mem_alloc(4)
     mov q = keep(mov p)
-    release(mov q)
+    mem_free(mov q)
     return 0
 }

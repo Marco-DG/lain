@@ -3,7 +3,7 @@
 // And if all linear fields are consumed, the struct is considered fully consumed.
 
 type Resource {
-    mov handle *i32
+    mov handle i32
     id i32
 }
 
@@ -16,7 +16,7 @@ func get_id(r Resource) i32 {
 }
 
 func main() i32 {
-    var p *i32 = 0
+    var p i32 = 0
     var r = Resource(p, 42)
     
     // Read a non-linear field — this is fine

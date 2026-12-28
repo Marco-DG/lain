@@ -3,12 +3,12 @@
 // ADJUDICATED 2026-09-08: `h i32` made R unrestricted (spec 07-types: a struct is linear
 // iff a field is), so there was no linear value to require `mov` on. Now genuinely linear.
 type R {
-    mov h *u8
+    mov h u8
 }
 func drop(mov {h} R) { }
 func sink(mov r R) { drop(mov r) }
 func main() i32 {
-    var p *u8 = 0
+    var p u8 = 0
     var a = R(p)
     sink(a)
     return 0

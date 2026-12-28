@@ -1051,6 +1051,56 @@ static void sema_check_case_pattern_kinds(Expr *val, ExprList *patterns) {
 // Non-pointer mismatches (bool<->int, struct<->struct, array element policy)
 // are intentionally deferred to the dedicated checks / the full subsumption
 // relation — this pass is scoped to pointer safety only.
+// ★ AN OWNED POINTER HAS AN OWNER. `*T` and `mov *T` are distinct types (spec 07's table),
+// but the conversion check compared two pointers by pointee only, so a raw pointer passed as an
+// owned one: `mem_free(&buf[0])` freed a stack array through std.mem's safe API, `File(n)` with
+// `n` null broke std.fs's promise, and `func sneaky(p *u8) { mem_free(mov p) }` freed a block its
+// caller still owned and freed again. Whether a source is owned is asked of what it was MADE from,
+// not of its type: `mov p` has an owned type whatever `p` is. A source is owned when it is
+//   • a binding, field or call whose type is `mov *T` (a `mov` before it changes nothing);
+//   • a pointer cast of an owned source (`libc_malloc(n) as *u8`: the cast changes the pointee,
+//     and the allocation is still owned), or a cast written `as mov *T`, which only `unsafe` can
+//     write (a pointer cast needs it): the explicit conversion, the one way to make an owned
+//     pointer from a raw one.
+// An address, a raw pointer, a null and an array never are. Scalars (`mov fd i32` from a
+// literal) are not asked: they carry no address to forge (I.92).
+static bool sema_owned_source(Expr *e, Type *from) {
+    for (int d = 0; e && d < 64; d++) {
+        if (e->kind == EXPR_MOVE) { e = e->as.move_expr.expr; continue; }
+        if (e->kind == EXPR_CAST) {
+            Type *ct = e->as.cast_expr.target_type;
+            while (ct && ct->kind == TYPE_COMPTIME) ct = ct->element_type;
+            if (ct && ct->kind == TYPE_POINTER && ct->mode == MODE_OWNED) return true;
+            e = e->as.cast_expr.expr; continue;
+        }
+        if (e->kind == EXPR_ADDR || e->kind == EXPR_LITERAL) return false;
+        Type *t = e->type;
+        while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+        return t && t->mode == MODE_OWNED;
+    }
+    return from && from->mode == MODE_OWNED;
+}
+static void reject_forged_owned_pointer(Type *f, Type *t, Expr *src_expr, isize line, isize col,
+                                        const char *ctx, const char *label) {
+    if (!t || t->kind != TYPE_POINTER || t->mode != MODE_OWNED) return;
+    if (sema_owned_source(src_expr, f)) return;
+    Expr *s = src_expr;
+    while (s && s->kind == EXPR_MOVE) s = s->as.move_expr.expr;
+    char fb[128], tb[128];
+    type_describe(f, fb, sizeof fb);
+    type_describe(t, tb, sizeof tb);
+    const char *what = s && s->kind == EXPR_LITERAL ? "a null (`0`) points to nothing"
+                     : s && s->kind == EXPR_ADDR ? "an address (`&`) borrows what it points to"
+                     : (f && (f->kind == TYPE_ARRAY || f->kind == TYPE_SLICE)) ? "an array's storage belongs to the array"
+                     : "a raw pointer borrows what it points to";
+    fprintf(stderr,
+        "[E012] Error Ln %li, Col %li: %s '%s' has incompatible type: cannot convert '%s' to 'mov %s': "
+        "%s, and only an owned pointer converts to one. An owned pointer comes only from a function that returns "
+        "`mov *T` (e.g. mem_alloc), or inside `unsafe` from an explicit `as mov %s`.\n",
+        (long)line, (long)col, ctx, label ? label : "", fb, tb, what, tb);
+    diagnostic_show_line(line, col);
+    exit(1);
+}
 static void reject_incompatible_conversion(Type *from, Type *to, Expr *src_expr,
                                            isize line, isize col,
                                            const char *ctx, const char *label) {
@@ -1063,6 +1113,7 @@ static void reject_incompatible_conversion(Type *from, Type *to, Expr *src_expr,
     if (!f || !t) return;
     f = resolve_type_alias(f);
     t = resolve_type_alias(t);
+    reject_forged_owned_pointer(f, t, src_expr, line, col, ctx, label);
     // ★ ONE UNION, TWO REPRESENTATIONS (I.96). A union-returning CALL still has the raw `T | M` type
     // here, while a written-out union (a parameter's, a binding's) was already lowered to its
     // synthesized niche-optimized enum, so `show(find())` was refused as converting a union into

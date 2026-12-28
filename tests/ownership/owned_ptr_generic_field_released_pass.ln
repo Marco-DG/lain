@@ -1,0 +1,18 @@
+// spec: §7 (pointer types): the payload of a generic struct keeps its `mov` in an instance. `BoxT(*u8)`
+// owns its pointer, so the destructured `p` is an owned one, and libc_free, which takes a `mov *u8`,
+// accepts it. Were the instance's field a plain `*u8`, this would be E012.
+extern func libc_malloc(size usize) mov *u8 effects io, alloc
+extern func libc_free(ptr mov *u8) effects io
+type BoxT(T type) { mov p T }
+type Box = BoxT(*u8)
+func mk() mov Box effects io, alloc {
+    return Box(libc_malloc(8))
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+func main() i32 effects io, alloc {
+    b = mk()
+    rel(mov b)
+    return 0
+}

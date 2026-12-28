@@ -1,0 +1,22 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 19, Col 14: struct field 'h' has incompatible type: cannot convert '*u8' to 'mov *u8': an address (`&`) borrows what it points to
+// spec: §7 (pointer types) — `*T` and `mov *T` are distinct types, and a raw pointer never
+// converts to an owned one: only an owned value, or an explicit `as mov *T` in `unsafe`, does.
+// Here: `Box(&x)` put an address in a `mov` field, and dropping the box freed the stack.
+extern func free(ptr mov *void) effects io
+extern func malloc(size usize) mov *void effects io, alloc
+func take(p mov *u8) effects io {
+    unsafe {
+        free(mov p as *void)
+    }
+}
+type Box { mov h *u8 }
+func drop_box(mov {h} Box) effects io {
+    take(mov h)
+}
+func main() i32 effects io {
+    var x u8 = 1
+    bx = Box(&x)
+    drop_box(mov bx)
+    return 0
+}

@@ -218,15 +218,15 @@ using a value zero times is an error as well.
 Using it twice is rejected:
 
 ```lain
+import std.mem.{mem_alloc, mem_free}
 type Buffer {
     mov data *u8
     len usize
 }
-func release(mov {data, len} Buffer) { }
+func release(mov {data, len} Buffer) effects io { mem_free(mov data) }
 
-func main() i32 {
-    var p *u8 = 0
-    var b = Buffer(p, 0)
+func main() i32 effects io, alloc {
+    var b = Buffer(mem_alloc(16), 16)
     release(mov b)
     release(mov b)          // E002: 'b' was already used/consumed
     return 0
@@ -236,15 +236,15 @@ func main() i32 {
 and not zero:
 
 ```lain
+import std.mem.{mem_alloc, mem_free}
 type Buffer {
     mov data *u8
     len usize
 }
-func release(mov {data, len} Buffer) { }
+func release(mov {data, len} Buffer) effects io { mem_free(mov data) }
 
-func main() i32 {
-    var p *u8 = 0
-    var b = Buffer(p, 0)    // E003: linear field 'data' of 'b' was not consumed
+func main() i32 effects io, alloc {
+    var b = Buffer(mem_alloc(16), 16)    // E003: linear field 'data' of 'b' was not consumed
     return 0
 }
 ```

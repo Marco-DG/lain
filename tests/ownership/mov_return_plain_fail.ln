@@ -1,13 +1,13 @@
 // EXPECT: [E140]
 // A function that takes ownership of a pointer and hands it back as a plain one: the caller could
-// then drop it, where dropping the owning binding itself is E003. Returning it needs `mov *i32`.
-func launder(mov p *i32) *i32 {
+// then drop it, where dropping the owning binding itself is E003. Returning it needs `mov *u8`.
+import std.mem.{mem_alloc}
+func launder(mov p *u8) *u8 {
     return p
 }
 
-func main() i32 {
-    var n i32 = 3
-    mov p *i32 = &n
+func main() i32 effects io, alloc {
+    mov p *u8 = mem_alloc(4)
     q = launder(mov p)
     return 0
 }

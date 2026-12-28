@@ -8,7 +8,7 @@
 // now built from a real address, and the refusal is the leak.
 
 type Resource {
-    mov ptr *i32
+    mov ptr i32
 }
 
 func drop(mov {ptr} Resource) {
@@ -17,7 +17,7 @@ func drop(mov {ptr} Resource) {
 
 func main() i32 {
     var x i32 = 0
-    var r = Resource(&x)
+    var r = Resource(x)
     // r is linear (has mov field) but never consumed
     // ERROR: linear variable not consumed before return
     return 0

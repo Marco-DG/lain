@@ -1,0 +1,18 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: case arm '2' has incompatible type: cannot convert '*u8' to 'mov *u8'
+// spec: §7 (pointer types): the first arm owns its pointer, so the case expression does, and a raw pointer
+// is not one: freed, it would free what it borrows.
+extern func libc_malloc(size usize) mov *u8 effects io, alloc
+extern func libc_free(ptr mov *u8) effects io
+func f(c bool, q *u8) effects io, alloc {
+    p = case c {
+        true: libc_malloc(8)
+        false: q
+    }
+    libc_free(mov p)
+}
+func main() i32 effects io, alloc {
+    var x u8 = 1
+    f(false, &x)
+    return 0
+}

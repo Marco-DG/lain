@@ -1,0 +1,16 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 9, Col 14: argument to parameter 'ptr' has incompatible type: cannot convert '*u8' to 'mov *u8': a raw pointer borrows what it points to
+// spec: §7 (pointer types) — `*T` and `mov *T` are distinct types, and a raw pointer never
+// converts to an owned one: only an owned value, or an explicit `as mov *T` in `unsafe`, does.
+// Here: lending the owned pointer to a `*u8` parameter is a borrow, and the callee made it owned
+// again with `mov p` and freed it; the caller then freed it too (a double free; -O2 ran on silently).
+import std.mem.{mem_alloc, mem_free}
+func sneaky(p *u8) effects io {
+    mem_free(mov p)
+}
+func main() i32 effects io, alloc {
+    var p = mem_alloc(4)
+    sneaky(p)
+    mem_free(mov p)
+    return 0
+}

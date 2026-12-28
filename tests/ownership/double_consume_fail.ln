@@ -4,7 +4,7 @@
 // `mov` field; consuming it twice must be a compile-time error.
 
 type Handle {
-    mov ptr *i32
+    mov ptr i32
 }
 
 func take(mov h Handle) i32 {
@@ -12,7 +12,7 @@ func take(mov h Handle) i32 {
 }
 
 func main() i32 {
-    var p *i32 = 0
+    var p i32 = 0
     var h = Handle(p)
     var a = take(mov h)
     var b = take(mov h)   // h already consumed

@@ -1447,6 +1447,18 @@ The ownership modes for pointer types are:
   the danger.
 \end{constraint}
 
+\begin{constraint}
+  A raw pointer does not convert to an owned one.  A value given where a \lain{mov *T} is
+  expected --- an argument, a constructor field, a return, an initializer or an assignment ---
+  shall be owned: a binding, field or call whose type is \lain{mov *T}, or a pointer cast of
+  such a value (\lain{libc_malloc(n) as *u8} is still owned).  An address (\lain{\&x}), a raw
+  pointer (\lain{mov p} of a \lain{*T} parameter included), the null literal \lain{0} and an
+  array are not, and converting one is \illformed{}~(\diagcode{E012}), inside \lain{unsafe}
+  too.  Otherwise an owned pointer made from \lain{\&x} would be freed by whatever consumes it.
+  The one conversion is written, \lain{p as mov *T}: a pointer cast, so only inside
+  \lain{unsafe} (\S\,\ref{sec:18-unsafe}), and it states that \lain{p} owns what it points to.
+\end{constraint}
+
 \section{Constrained types}
 \label{sec:types.constrained}
 \index{constrained type}

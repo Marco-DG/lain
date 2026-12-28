@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 8, Col 5: return from function 'own' has incompatible type: cannot convert '*u8' to 'mov *u8': a raw pointer borrows what it points to
+// spec: §7 (pointer types) — `*T` and `mov *T` are distinct types, and a raw pointer never
+// converts to an owned one: only an owned value, or an explicit `as mov *T` in `unsafe`, does.
+// Here: a function declared to return `mov *u8` returns what it was lent.
+import std.mem.{mem_free}
+func own(p *u8) mov *u8 effects alloc {
+    return p
+}
+func main() i32 effects io {
+    var x u8 = 1
+    mem_free(own(&x))
+    return 0
+}

@@ -3,7 +3,7 @@
 // the box carries the obligation of its content, whether or not its field is spelled `mov` —
 // linearity is a property of the instantiated TYPE, which monomorphisation makes concrete.
 type Resource {
-    mov ptr *i32
+    mov ptr i32
 }
 func drop(mov {ptr} Resource) {
 }
@@ -12,6 +12,6 @@ type Box(T type) {
 }
 func main() i32 {
     var x i32 = 0
-    var b = Box(Resource, Resource(&x))
+    var b = Box(Resource, Resource(x))
     return 0
 }

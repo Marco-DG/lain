@@ -1,0 +1,15 @@
+// spec: §7 (pointer types) — `*T` and `mov *T` are distinct types, and a raw pointer never
+// converts to an owned one: only an owned value, or an explicit `as mov *T` in `unsafe`, does.
+// Here: the one way to make an owned pointer from a raw one: `as mov *u8`, inside `unsafe`. Here
+// strdup's raw result is a malloc'd block, so adopting it is right.
+import std.mem.{mem_free}
+extern func strdup(s *u8) *u8 effects io, alloc
+func adopt(p *u8) mov *u8 effects alloc {
+    unsafe { return p as mov *u8 }
+}
+func main() i32 effects io, alloc {
+    s = "ab"
+    var q = adopt(strdup(s.data))
+    mem_free(mov q)
+    return 0
+}

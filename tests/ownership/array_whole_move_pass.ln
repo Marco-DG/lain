@@ -14,15 +14,15 @@
 //
 // See array_whole_move_partial_fail.ln for the direction that must stay closed: the callee
 // takes ownership of BOTH elements and must discharge both.
-type R { mov h *i32, id i32 }
-func drop_it(mov {h, id} R) { }
-func drain(mov a R[2]) {
+import std.mem.{mem_alloc, mem_free}
+type R { mov h *u8, id i32 }
+func drop_it(mov {h, id} R) effects io { mem_free(mov h) }
+func drain(mov a R[2]) effects io {
     drop_it(mov a[0])
     drop_it(mov a[1])
 }
-func main() i32 {
-    var p *i32 = 0
-    var a R[2] = [R(p, 1), R(p, 2)]
+func main() i32 effects io, alloc {
+    var a R[2] = [R(mem_alloc(4), 1), R(mem_alloc(4), 2)]
     drain(mov a)
     return 0
 }

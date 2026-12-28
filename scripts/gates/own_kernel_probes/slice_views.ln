@@ -7,8 +7,8 @@
 type Res { mov h *i32, v i64 }
 func rel(mov {h, v} Res) { }
 func mk(v i64) Res {
-    var n *i32 = 0
-    return Res(n, v)
+    n *i32 = 0
+    unsafe { return Res(n as mov *i32, v) }
 }
 func peek(r Res) i64 {
     return r.v

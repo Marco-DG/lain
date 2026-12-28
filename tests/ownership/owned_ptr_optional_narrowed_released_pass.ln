@@ -1,0 +1,13 @@
+// spec: §7 (pointer types): narrowing an owned optional gives an owned pointer. Inside `if o`, `mov o`
+// is a `mov *u8`, and libc_free accepts it.
+extern func libc_malloc(size usize) mov *u8 effects io, alloc
+extern func libc_free(ptr mov *u8) effects io
+func rel(mov o *u8 | none) effects io {
+    if o {
+        libc_free(mov o)
+    }
+}
+func main() i32 effects io, alloc {
+    rel(libc_malloc(8))
+    return 0
+}

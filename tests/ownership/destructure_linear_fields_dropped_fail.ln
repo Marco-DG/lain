@@ -1,14 +1,13 @@
 // spec: a destructured `mov` parameter whose linear fields are never released: both leak (was accepted).
 // Found 2026-12-20 porting rustc tests/ui/borrowck/borrowck-uninit-field-access.rs (MIT/Apache-2.0); the Lain program is a translation.
 // EXPECT: [E003]
-// EXPECT-TEXT: Error Ln 7, Col 15: a linear value is not consumed before it goes out of scope
+// EXPECT-TEXT: Error Ln 8, Col 15: a linear value is not consumed before it goes out of scope
+import std.mem.{mem_alloc}
 type Res { mov h *u8 }
 type Two { mov a Res, mov b Res }
 func both(mov {a, b} Two) {
 }
-func main() i32 {
-    var p *u8 = 0
-    var q *u8 = 0
-    both(mov Two(Res(p), Res(q)))
+func main() i32 effects io, alloc {
+    both(mov Two(Res(mem_alloc(1)), Res(mem_alloc(1))))
     return 0
 }

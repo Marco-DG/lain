@@ -32,7 +32,8 @@ func main() i32 effects io {
     both(mov Two(Res(1), Res(2)))
     fields(mov Two(Res(3), Res(4)))
     locals()
-    var p *i32 = 0
-    pboth(mov PTwo(PRes(p), PRes(p)))
+    var x i32 = 0
+    var y i32 = 0
+    unsafe { pboth(mov PTwo(PRes(&x as mov *i32), PRes(&y as mov *i32))) }
     return 0
 }

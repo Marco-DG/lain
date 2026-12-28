@@ -11,12 +11,12 @@
 //
 // The two old special cases — "all linear fields of a struct" and "all elements of an array" —
 // stop being cases at all: discharge is "every leaf set", at any depth, for any mixture.
-type H { mov p *i32 }
+import std.mem.{mem_alloc, mem_free}
+type H { mov p *u8 }
 type R { mov h1 H, mov h2 H }
-func drop_h(mov {p} H) { }
-func main() i32 {
-    var q *i32 = 0
-    var a R[1] = [R(H(q), H(q))]
+func drop_h(mov {p} H) effects io { mem_free(mov p) }
+func main() i32 effects io, alloc {
+    var a R[1] = [R(H(mem_alloc(4)), H(mem_alloc(4)))]
     drop_h(mov a[0].h1)
     drop_h(mov a[0].h2)
     return 0

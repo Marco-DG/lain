@@ -12,14 +12,14 @@
 // what this test was written to lock. Both engines reject it.
 
 type Resource {
-    mov id *u8
+    mov id u8
 }
 
 func drop(mov {id} Resource) {
 }
 
 func main() i32 {
-    var p *u8 = 0
+    var p u8 = 0
     var r = Resource(p)
     // Intentionally not consuming r — should get rich diagnostic
     return 0
