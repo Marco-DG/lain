@@ -2803,6 +2803,19 @@ ty=Pair_My_Type_X struct
 ty=Pair_My_Type_X_2 struct
 ty=Type_X struct
 ty=X struct
+### tests/trust/integer_address_function_value_pass.ln
+rc=0
+out=
+at=nonnull 2
+### tests/trust/integer_address_plain_cast_pass.ln
+rc=0
+out=
+at=nonnull 2
+### tests/trust/integer_address_unused_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
 ### tests/trust/interproc_bounds_pass.ln
 rc=0
 out=30

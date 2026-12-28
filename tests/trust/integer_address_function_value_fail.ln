@@ -1,0 +1,28 @@
+// A function called by VALUE is handed an address as an integer and writes there: what it is, the call
+// does not say, so after it nothing is known of what a raw pointer may name. Only a callee known by
+// name was asked, `i < 4` was still proved, and the program returned 200.
+// EXPECT: [E012]
+func a(at usize) {
+    unsafe {
+        q = at as *var u32
+        *q = 200
+    }
+}
+func f(var i u32, at usize) i32 {
+    if i < 4 {
+        g = a
+        g(at)
+        assert i < 4
+        return i as i32
+    }
+    return 0
+}
+func main() i32 {
+    var x u32 = 1
+    p = &x
+    var r i32 = 0
+    unsafe {
+        r = f(var x, p as usize)
+    }
+    return r
+}

@@ -31,6 +31,11 @@ static IrType *slice_of(IrType *e) { IrType *t = ir_type_new(&A, IRT_SLICE); t->
 // Every VC of `f` as text, each checked to round-trip; NULL when the generator refuses the
 // function (its reason in `why` when given, else printed). `f`'s CFG must be finalized (once:
 // ir_finalize_cfg adds the edges again on each call).
+static IrType *type_of_two(Arena *a, IrTypeKind k, IrType *e) {   // a pointer, slice, array or vector of e, two long
+    IrType *t = ir_type_new(a, k);
+    t->elem = e; t->array_len = 2;
+    return t;
+}
 static IrFunc *gen_mod = NULL;   // the module the generator looks callees up in (none: every call unknown)
 static const JRank *gen_rk = NULL; static int32_t gen_nrk = 0;   // the ranking claims gen_with owes
 static const JGuardClaim *gen_gc = NULL; static int32_t gen_ngc = 0;   // the guarded claims gen_with is given
@@ -5957,6 +5962,165 @@ int main(void) {
         }
     }
     printf("  a view made an integer, bytes or lanes: no type follows it, and it is taken as kept\n");
+
+    // 106. jfw_makes_view: does a function, or one it reaches, make an address out of what is none? An
+    // instruction each, then who calls whom: 0 the caller alone, 1 a callee, 2 a callee's callee
+    {
+        IrType *p4 = ir_type_new(&A, IRT_PTR), *pp4 = ir_type_new(&A, IRT_PTR), *p8n = ir_type_new(&A, IRT_PTR), *pv = ir_type_new(&A, IRT_PTR);
+        p4->elem = u32t; pp4->elem = p4; p8n->elem = u64t;
+        const struct { const char *what; IrType *from, *to; bool forms; } C[] = {
+            {"an integer cast to an address", u64t, p4, true},      {"an address cast to an integer", p4, u64t, false},
+            {"an address cast to another", p4, p8n, false},         {"a u64's place taken as a pointer's", p8n, pp4, true},
+            {"a *void taken as a pointer's place", pv, pp4, true},  {"a *void taken as a u32's", pv, p4, false},
+            {"a pointer's place under its own type", pp4, pp4, false}, {"a number cast", u64t, u32t, false},
+        };
+        for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) for (int deep = 0; deep < 3; deep++) {
+            IrFunc *fs[3]; static const char *N[3] = { "reach106a", "reach106b", "reach106c" };
+            for (int q = 0; q < 3; q++) { fs[q] = ir_func_new(&A, nm(N[q]), i32t, IR_FUNC_PURE); if (q) fs[q - 1]->next = fs[q]; }
+            for (int q = 0; q < 3; q++) {                     // a -> b -> c -> a: a cycle ends the search
+                if (q == deep) { IrInstr *x = ir_instr(fs[q], IR_CAST, C[c].to, 1); x->aux.cast_kind = IR_CAST_PTR; x->operands[0] = ir_add_param(fs[q], C[c].from, nm("x")); ir_emit(fs[q]->entry, x); }
+                IrInstr *k = ir_instr(fs[q], IR_CALL, i32t, 0); k->aux.callee = fs[(q + 1) % 3]->name; ir_emit(fs[q]->entry, k);
+                ir_set_ret(fs[q]->entry, ir_const_int(fs[q], fs[q]->entry, 0, i32t));
+            }
+            CHECK(jfw_makes_view(fs[0], fs[0]) == C[c].forms, "106 case %d, %d calls down: %s %s an address", c, deep, C[c].what, C[c].forms ? "makes" : "does not make");
+        }
+        for (int c = 0; c < 5; c++) {                         // whom it cannot read
+            enum { M = JFW_REACH + 1 };
+            static IrFunc *fs[M]; int n = c == 3 ? M : c == 4 ? M - 1 : 2; char name[24];
+            for (int q = 0; q < n; q++) { snprintf(name, sizeof name, "chain106n%d", q); fs[q] = ir_func_new(&A, ir_intern(&A, name, strlen(name)), i32t, IR_FUNC_PURE); if (q) fs[q - 1]->next = fs[q]; }
+            for (int q = 0; q < n; q++) {
+                if (q + 1 < n) {
+                    IrInstr *k = ir_instr(fs[q], IR_CALL, i32t, c == 1 ? 1 : 0);
+                    if (c == 1) k->operands[0] = ir_add_param(fs[q], ir_type_new(&A, IRT_FUNC), nm("h")); else k->aux.callee = fs[q + 1]->name;
+                    ir_emit(fs[q]->entry, k);
+                }
+                ir_set_ret(fs[q]->entry, ir_const_int(fs[q], fs[q]->entry, 0, i32t));
+            }
+            if (c == 0) { fs[1]->is_extern = true; fs[1]->entry = NULL; fs[1]->blocks = NULL; }
+            if (c == 2) { fs[1]->entry = NULL; fs[1]->blocks = NULL; }
+            static const char *W[5] = { "an extern is believed", "an indirect call", "a callee with no body", "more functions than the list holds", "as many as it holds" };
+            CHECK(jfw_makes_view(fs[0], fs[0]) == (c >= 1 && c <= 3), "106 reach %d: %s: %s", c, W[c], c >= 1 && c <= 3 ? "taken as making one" : "makes none");
+        }
+    }
+    printf("  an address made from an integer, here or in a callee: by each instruction, and through every call\n");
+
+    // 107. ...by each instruction a value or a place can change type in, with the twin that keeps it. S is
+    // { a u64, a pointer }, H two pointers, U a sum of a pointer or a u64; q a *u32, pq its place
+    {
+        IrType *q = type_of_two(&A, IRT_PTR, u32t), *pq = type_of_two(&A, IRT_PTR, q), *ppq = type_of_two(&A, IRT_PTR, pq), *pn = type_of_two(&A, IRT_PTR, u64t), *ppn = type_of_two(&A, IRT_PTR, pn);
+        IrType *sq = type_of_two(&A, IRT_SLICE, q), *sn = type_of_two(&A, IRT_SLICE, u64t), *aq = type_of_two(&A, IRT_ARRAY, q), *an = type_of_two(&A, IRT_ARRAY, u64t), *v2 = type_of_two(&A, IRT_VECTOR, u64t);
+        IrType *paq = type_of_two(&A, IRT_PTR, aq);
+        IrType *sf[2] = { u64t, q }, *hf[2] = { q, q }, *af[1] = { q }, *nf[1] = { u64t }, *uf[3];
+        IrType *St = ir_type_new(&A, IRT_STRUCT), *Ht = ir_type_new(&A, IRT_STRUCT), *Pa = ir_type_new(&A, IRT_STRUCT), *Pn = ir_type_new(&A, IRT_STRUCT), *Ut = ir_type_new(&A, IRT_SUM);
+        St->fields = sf; St->n_fields = 2; St->sname = nm("S107"); Ht->fields = hf; Ht->n_fields = 2; Ht->sname = nm("H107");
+        Pa->fields = af; Pa->n_fields = 1; Pn->fields = nf; Pn->n_fields = 1;
+        uf[0] = Pa; uf[1] = Pn; uf[2] = NULL; Ut->fields = uf; Ut->n_fields = 3; Ut->sname = nm("U107");
+        IrType *pS = type_of_two(&A, IRT_PTR, St), *pH = type_of_two(&A, IRT_PTR, Ht), *S2 = ir_type_new(&A, IRT_STRUCT); *S2 = *St;     // S again, another object
+        IrType *pS2 = type_of_two(&A, IRT_PTR, S2), *pv = type_of_two(&A, IRT_PTR, NULL), *pU = type_of_two(&A, IRT_PTR, Ut);
+        const struct { const char *what; IrOp op; IrType *x, *y, *t; int k; bool forms; } C[] = {   // operands' types, result's, field/variant/flag
+            {"cast: a pointer's place as a u64's", IR_CAST, pq, NULL, pn, 0, true},      {"cast: through *void, out", IR_CAST, pq, NULL, pv, 0, true},
+            {"cast: S's place as H's", IR_CAST, pS, NULL, pH, 0, true},                  {"cast: S's place as S's", IR_CAST, pS, NULL, pS2, 0, false},
+            {"cast: one more pointer deep", IR_CAST, pn, NULL, ppq, 0, true},            {"cast: a place of places, at other pointees", IR_CAST, ppq, NULL, ppn, 0, true},
+            {"cast: *u32 to *u64", IR_CAST, q, NULL, pn, 0, false},                      {"cast: a slice of pointers as one of u64", IR_CAST, sq, NULL, sn, 0, true},
+            {"add: a pointer moved", IR_ADD, q, u64t, q, 0, false},                      {"add: a u64 that comes out a pointer", IR_ADD, u64t, u64t, q, 0, true},
+            {"load: a u64's place gives a pointer", IR_LOAD, pn, NULL, q, 0, true},      {"load: a pointer's place gives it", IR_LOAD, pq, NULL, q, 0, false},
+            {"load: a pointer's place at another depth", IR_LOAD, ppq, NULL, ppn, 0, true}, {"load: a u64", IR_LOAD, pn, NULL, u64t, 0, false},
+            {"store: a u64 over a pointer", IR_STORE, pq, u64t, NULL, 0, true},          {"store: a pointer in its place", IR_STORE, pq, q, NULL, 0, false},
+            {"store: lanes over S", IR_STORE, pS, v2, NULL, 0, true},                    {"store: a u64 in its place", IR_STORE, pn, u64t, NULL, 0, false},
+            {"slot: of a u64, named a pointer's", IR_ALLOCA, NULL, u64t, pq, 0, true},   {"slot: of a pointer", IR_ALLOCA, NULL, q, pq, 0, false},
+            {"slot: of an array, by its first", IR_ALLOCA, NULL, aq, pq, 0, false},      {"slot: of S named H's", IR_ALLOCA, NULL, St, pH, 0, true},
+            {"field: the u64 as a pointer's place", IR_FIELD_PTR, pS, NULL, pq, 0, true}, {"field: the u64", IR_FIELD_PTR, pS, NULL, pn, 0, false},
+            {"field: the pointer as a u64's place", IR_FIELD_PTR, pS, NULL, pn, 1, true}, {"field: the pointer", IR_FIELD_PTR, pS, NULL, pq, 1, false},
+            {"field: of a sum, no variant asked", IR_FIELD_PTR, pU, NULL, pq, 0, true},  {"field: one S has not", IR_FIELD_PTR, pS, NULL, pq, 2, true},
+            {"element: of u64s as a pointer's place", IR_ELEM_PTR, pn, u64t, pq, 0, true}, {"element: of pointers", IR_ELEM_PTR, pq, u64t, pq, 0, false},
+            {"element: of pointers as a u64's place", IR_ELEM_PTR, sq, u64t, pn, 0, true}, {"element: of an array's place", IR_ELEM_PTR, paq, u64t, pq, 0, false},
+            {"data: a slice of pointers as u64s", IR_SLICE_DATA, sq, NULL, pn, 0, true}, {"data: a slice of pointers", IR_SLICE_DATA, sq, NULL, pq, 0, false},
+            {"slice: of pointers over u64s", IR_MAKE_SLICE, pn, u64t, sq, 0, true},      {"slice: of pointers", IR_MAKE_SLICE, pq, u64t, sq, 0, false},
+            {"subslice: of u64s, as pointers", IR_SUBSLICE, sn, u64t, sq, 0, true},      {"subslice: of pointers", IR_SUBSLICE, sq, u64t, sq, 0, false},
+            {"payload: unchecked, a pointer", IR_SUM_PAYLOAD, Ut, NULL, q, 1, true},     {"payload: its tag known", IR_SUM_PAYLOAD, Ut, NULL, q, 0, false},
+            {"payload: unchecked, a u64", IR_SUM_PAYLOAD, Ut, NULL, u64t, 1, false},
+            {"struct: a u64 for the pointer", IR_STRUCT_NEW, u64t, u64t, St, 0, true},   {"struct: S", IR_STRUCT_NEW, u64t, q, St, 0, false},
+            {"struct: more values than fields", IR_STRUCT_NEW, u64t, u64t, Pn, 0, true},
+            {"array: of pointers, one a u64", IR_ARRAY_NEW, q, u64t, aq, 0, true},       {"array: of pointers", IR_ARRAY_NEW, q, q, aq, 0, false},
+            {"array: of u64", IR_ARRAY_NEW, u64t, u64t, an, 0, false},
+            {"sum: a u64 for the pointer", IR_SUM_NEW, u64t, NULL, Ut, 0, true},         {"sum: the pointer", IR_SUM_NEW, q, NULL, Ut, 0, false},
+            {"sum: the u64's variant", IR_SUM_NEW, u64t, NULL, Ut, 1, false},
+            {"call: a u64 for a pointer parameter", IR_CALL, u64t, NULL, i32t, 0, true}, {"call: its pointer", IR_CALL, q, NULL, i32t, 0, false},
+            {"call: a pointer's result at another depth", IR_CALL, q, NULL, pq, 0, true}, {"call: one argument too many", IR_CALL, q, u64t, i32t, 0, true},
+            {"call: an extern's argument is believed", IR_CALL, u64t, NULL, i32t, 1, false},
+            {"opaque: that writes", IR_OPAQUE, NULL, NULL, i32t, 1, true},               {"opaque: that writes nothing", IR_OPAQUE, NULL, NULL, i32t, 0, false},
+            {"opaque: that gives a pointer", IR_OPAQUE, NULL, NULL, q, 0, true},
+            {"constant: null", IR_CONST, NULL, NULL, q, 0, false},                       {"constant: an address", IR_CONST, NULL, NULL, q, 4096, true},
+            {"a string", IR_STR_CONST, NULL, NULL, q, 0, false},                         {"one not listed, that gives a pointer", IR_BORROW, pq, NULL, pq, 0, true},
+            {"one not listed, that gives a number", IR_SLICE_LEN, sq, NULL, u64t, 0, false},
+        };
+        int n107 = (int)(sizeof C / sizeof *C);
+        for (int c = 0; c < n107; c++) {
+            IrFunc *f = ir_func_new(&A, nm("step107"), i32t, IR_FUNC_PURE), *h = ir_func_new(&A, nm("callee107"), i32t, IR_FUNC_PURE);
+            f->next = h; ir_add_param(h, q, nm("p")); ir_set_ret(h->entry, ir_const_int(h, h->entry, 0, i32t));
+            if (C[c].op == IR_CALL && C[c].k) { h->is_extern = true; h->entry = NULL; h->blocks = NULL; }
+            bool slot = C[c].op == IR_ALLOCA; int no = slot ? 0 : (C[c].x != NULL) + (C[c].y != NULL);
+            IrInstr *i = ir_instr(f, C[c].op, C[c].t, no);
+            if (no > 0) i->operands[0] = ir_add_param(f, C[c].x, nm("x"));
+            if (no > 1) i->operands[1] = ir_add_param(f, C[c].y, nm("y"));
+            if (slot) i->aux.alloca_ty = C[c].y;
+            if (C[c].op == IR_FIELD_PTR) i->aux.field_idx = C[c].k;
+            if (C[c].op == IR_SUM_PAYLOAD) i->unchecked = C[c].k;
+            if (C[c].op == IR_SUM_NEW) i->aux.sum.variant = C[c].k;
+            if (C[c].op == IR_CALL) i->aux.callee = h->name;
+            if (C[c].op == IR_OPAQUE) i->aux.opaque.writes = C[c].k;
+            if (C[c].op == IR_CONST) i->aux.imm = C[c].k;
+            if (C[c].op == IR_CAST) i->aux.cast_kind = IR_CAST_PTR;
+            ir_emit(f->entry, i); ir_set_ret(f->entry, ir_const_int(f, f->entry, 0, i32t));
+            CHECK(jfw_makes_view(f, f) == C[c].forms, "107 case %d: %s: %s", c, C[c].what, C[c].forms ? "taken as making an address" : "makes none");
+        }
+        for (int c = 0; c < 3; c++) {                         // what is returned, and a join's phi
+            IrFunc *f = ir_func_new(&A, nm("ret107"), q, IR_FUNC_PURE);
+            IrValue *x = ir_add_param(f, c == 1 ? u64t : q, nm("x")); ir_set_ret(f->entry, x);
+            if (c == 2) f->entry->phis = ir_instr(f, IR_PHI, i32t, 0);
+            CHECK(jfw_makes_view(f, f) == (c > 0), "107 end %d: %s", c, c == 0 ? "a pointer returned" : c == 1 ? "a u64 returned as a pointer" : "a phi");
+        }
+    }
+    printf("  ...by each instruction a value or a place can change type in, and by none that keeps it\n");
+
+    // 108. jg_changes: `if *i < 4 { <what>; return 4 - *i }`, i a parameter lent to nobody. What may write by an
+    // address it was handed as an integer makes *i fresh, known by name or not; what may not leaves the guard
+    {
+        IrType *pi = ir_type_new(&A, IRT_PTR), *q = ir_type_new(&A, IRT_PTR), *F = ir_type_new(&A, IRT_FUNC), *pF = ir_type_new(&A, IRT_PTR);
+        pi->elem = u32t; pi->ptr_mut = true; pi->borrowed = true; q->elem = u32t; q->ptr_mut = true;
+        IrType *pt[1] = { u64t }; F->elem = i32t; F->fields = pt; F->n_fields = 1; pF->elem = F;
+        IrFunc *pk = ir_func_new(&A, nm("poke108"), i32t, IR_FUNC_PURE), *ad = ir_func_new(&A, nm("add108"), i32t, IR_FUNC_PURE);
+        {   IrValue *n = ir_add_param(pk, u64t, nm("n"));
+            IrInstr *k = ir_instr(pk, IR_CAST, q, 1); k->operands[0] = n; k->unchecked = true; ir_emit(pk->entry, k);
+            ir_store(pk, pk->entry, k->result, ir_const_int(pk, pk->entry, 200, u32t));
+            ir_set_ret(pk->entry, ir_const_int(pk, pk->entry, 0, i32t)); ir_finalize_cfg(pk);
+            (void)ir_add_param(ad, u64t, nm("n")); ir_set_ret(ad->entry, ir_const_int(ad, ad->entry, 0, i32t)); ir_finalize_cfg(ad); pk->next = ad; }
+        static const struct { const char *what; int k; bool fresh; } C[] = {
+            {"nothing", 0, false}, {"an opaque that writes nothing", 1, false}, {"an opaque that writes", 2, true},
+            {"a call of one that writes there", 3, true}, {"a call of one that does not", 4, false}, {"a call by value", 5, true},
+        };
+        for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
+            IrFunc *f = ir_func_new(&A, nm("after108"), u32t, IR_FUNC_PURE);
+            IrValue *i = ir_add_param(f, pi, nm("i")), *at = ir_add_param(f, u64t, nm("at")), *g = ir_add_param(f, pF, nm("g"));
+            IrBlock *b0 = f->entry, *b1 = ir_new_block(f), *b2 = ir_new_block(f);
+            ir_set_br_cond(b0, ir_icmp(f, b0, IR_CMP_ULT, ir_load(f, b0, i, u32t), ir_const_int(f, b0, 4, u32t)), b1, b2);
+            if (C[c].k == 1 || C[c].k == 2) { IrInstr *o = ir_instr(f, IR_OPAQUE, i32t, 0); o->aux.opaque.writes = C[c].k == 2; ir_emit(b1, o); }
+            if (C[c].k >= 3) {
+                IrInstr *o = ir_instr(f, IR_CALL, i32t, C[c].k == 5 ? 2 : 1);
+                if (C[c].k == 5) o->operands[0] = g; else o->aux.callee = nm(C[c].k == 3 ? "poke108" : "add108");
+                o->operands[C[c].k == 5] = at; ir_emit(b1, o);
+            }
+            ir_set_ret(b1, ir_binop(f, b1, IR_SUB, ir_const_int(f, b1, 4, u32t), ir_load(f, b1, i, u32t), u32t));
+            ir_set_ret(b2, ir_const_int(f, b2, 0, u32t));
+            ir_finalize_cfg(f); f->next = pk; gen_mod = f;
+            char *t = gen_with(f, NULL, 0, JGEN_ALL, NULL);
+            const char *v = t ? vc_of(t, " narrow.lo 0") : "";
+            CHECK(*v && !!strstr(v, "@havoc") == C[c].fresh && !!strstr(v, "guard") == !C[c].fresh, "108: after %s *i is %s:\n%s", C[c].what, C[c].fresh ? "fresh" : "still under 4", *v ? v : t ? t : "");
+            free(t);
+        }
+        gen_mod = NULL;
+    }
+    printf("  a place a call or an opaque may write by an integer address is fresh after it, the callee known or not\n");
 
     printf("%s\n", failures ? "test_judge_gen: FAILED" : "test_judge_gen: all passed");
     return failures ? 1 : 0;

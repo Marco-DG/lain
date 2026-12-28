@@ -1,0 +1,30 @@
+// EXPECT: [E012]
+// The sum holds an integer, and its other variant's payload is read as a pointer.
+type U {
+    A { p *var u32 }
+    B { n usize }
+}
+func poke(at usize) {
+    var u = U.B(at)
+    unsafe {
+        q = u.A.p
+        *q = 200
+    }
+}
+func f(var i u32, at usize) i32 {
+    if i < 4 {
+        poke(at)
+        assert i < 4
+        return i as i32
+    }
+    return 0
+}
+func main() i32 {
+    var x u32 = 1
+    p = &x
+    var r i32 = 0
+    unsafe {
+        r = f(var x, p as usize)
+    }
+    return r
+}

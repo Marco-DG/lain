@@ -1,0 +1,29 @@
+// EXPECT: [E012]
+// The same, two calls down.
+func deep(at usize) {
+    unsafe {
+        q = at as *var u32
+        *q = 200
+    }
+}
+func poke(at usize) {
+    deep(at)
+}
+func f(var i u32, at usize) i32 {
+    t u8[4] = [10, 11, 12, 13]
+    if i < 4 {
+        poke(at)
+        assert i < 4
+        return i as i32
+    }
+    return 0
+}
+func main() i32 {
+    var x u32 = 1
+    p = &x
+    var r i32 = 0
+    unsafe {
+        r = f(var x, p as usize)
+    }
+    return r
+}

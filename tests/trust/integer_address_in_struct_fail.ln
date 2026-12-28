@@ -1,0 +1,27 @@
+// EXPECT: [E012]
+// The same, the integer inside a struct.
+type B { at usize, n i32 }
+func poke(b B) {
+    unsafe {
+        q = b.at as *var u32
+        *q = 200
+    }
+}
+func f(var i u32, b B) i32 {
+    t u8[4] = [10, 11, 12, 13]
+    if i < 4 {
+        poke(b)
+        assert i < 4
+        return i as i32
+    }
+    return 0
+}
+func main() i32 {
+    var x u32 = 1
+    p = &x
+    var r i32 = 0
+    unsafe {
+        r = f(var x, B(p as usize, 0))
+    }
+    return r
+}

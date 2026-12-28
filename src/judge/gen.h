@@ -822,7 +822,7 @@ static void jg_changes(JG *g, IrInstr *i) {
         } else jg_havoc_rawable(g);
         return;
     }
-    if (i->op == IR_OPAQUE) { if (i->aux.opaque.writes) jg_havoc_class(g, JR_BORROWED); return; }
+    if (i->op == IR_OPAQUE) { if (i->aux.opaque.writes) { jg_havoc_class(g, JR_BORROWED); jg_havoc_rawable(g); } return; }
     if (i->op != IR_CALL) return;
     IrFunc *cf = jg_callee(g, i);
     int first = i->aux.callee ? 0 : 1;                         // an indirect call's op[0] is its callee
@@ -848,6 +848,8 @@ static void jg_changes(JG *g, IrInstr *i) {
         else if (g->iroot[o->id] >= 0) jg_havoc_root(g, g->iroot[o->id], g->iunsafe[o->id] ? "" : g->ipath[o->id]);
     }
     if (!cf || (cf->effects & IR_EFFECT_UNMODELLED_WRITE)) jg_havoc_class(g, JR_BORROWED);
+    if (!raw) raw = !cf || jfw_makes_view(cf, g->mod);         // handed an address as an integer: it writes where a raw one may;
+                                                             // a function called by value may be such a one
     jg_havoc_class(g, JR_LEAKED);
     if (raw || views) jg_havoc_rawable(g);
 }
@@ -2058,7 +2060,7 @@ static bool jg_store_misses(JG *g, const IrInstr *st, const IrInstr *ld) {
 // IrFunc.effects is the effects pass's, unset where it has not run (an extern's never): read only
 // to refuse. Its result is a function of its arguments (no mutable globals, a trusted premise
 // above), and it writes no more than jg_changes havocs for any call handed no reference: the
-// LEAKED class.
+// LEAKED class. Not one that makes an address of an integer: it reads and writes memory there.
 static bool jg_fn_call(JG *g, IrInstr *i) {
     IrFunc *cf = jg_callee(g, i);
     if (!cf || !i->result || !jg_is_int(i->result->type)) return false;
@@ -2066,7 +2068,7 @@ static bool jg_fn_call(JG *g, IrInstr *i) {
     if (row & (IR_EFFECT_IO | IR_EFFECT_ALLOC)) return false;
     if (cf->effects & (IR_EFFECT_UNMODELLED_WRITE | IR_EFFECT_IO | IR_EFFECT_ALLOC)) return false;
     for (int k = 0; k < i->n_operands; k++) if (!i->operands[k] || !jg_is_int(i->operands[k]->type)) return false;
-    return true;
+    return !jfw_makes_view(cf, g->mod);
 }
 // A call load `ld` cannot read the writes of: a function call (above), the load's address rooted
 // below LEAKED, or an element of a slice PARAMETER's data (a parameter's pointee is written by a

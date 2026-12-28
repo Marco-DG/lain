@@ -1,0 +1,30 @@
+// The same call where nothing is claimed after it: a function called by value costs only the facts a
+// raw pointer may change, and a local whose address nobody has keeps its own.
+func a(at usize) {
+    unsafe {
+        q = at as *var u32
+        *q = 200
+    }
+}
+func f(var i u32, at usize) i32 {
+    var k u32 = 3
+    k = 2
+    g = a
+    g(at)
+    assert k < 4
+    if i < 4 {
+        assert i < 4
+        return i as i32
+    }
+    return 7
+}
+func main() i32 {
+    var x u32 = 1
+    p = &x
+    var r i32 = 0
+    unsafe {
+        r = f(var x, p as usize)
+    }
+    if r == 7 { return 0 }
+    return 1
+}

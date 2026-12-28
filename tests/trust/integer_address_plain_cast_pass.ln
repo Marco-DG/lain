@@ -1,0 +1,27 @@
+// Casts between places that hold no pointer make no address: what the caller knows of i stays.
+func poke(at usize) {
+    var z u32 = 5
+    unsafe {
+        b = (&z) as *u8
+        k = *b
+        c = (&z) as *var i32
+        *c = 3
+    }
+}
+func f(var i u32, at usize) i32 {
+    if i < 4 {
+        poke(at)
+        assert i < 4
+        return i as i32
+    }
+    return 0
+}
+func main() i32 {
+    var x u32 = 1
+    p = &x
+    var r i32 = 0
+    unsafe {
+        r = f(var x, p as usize)
+    }
+    return r - 1
+}

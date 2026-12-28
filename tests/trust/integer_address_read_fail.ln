@@ -1,0 +1,24 @@
+// EXPECT: [E085]
+// A call handed only integers was said to give the same result for the same ones: peek reads memory, which changes between.
+func peek(at usize) i32 {
+    unsafe {
+        q = at as *i32
+        return *q
+    }
+}
+func f(at usize, p *var i32) i32 {
+    a u8[4] = [1, 2, 3, 4]
+    x = peek(at)
+    if x >= 0 and x < 4 {
+        unsafe { *p = 200000 }
+        return a[peek(at)] as i32
+    }
+    return 0
+}
+func main() i32 {
+    var v i32 = 1
+    q = &v
+    var r i32 = 0
+    unsafe { r = f(q as usize, &v) }
+    return r
+}

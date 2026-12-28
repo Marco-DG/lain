@@ -168,6 +168,107 @@ static bool jfw_loses_view(const IrInstr *i) {
     else if (i->op != IR_ELEM_PTR) return false;
     return jfw_carries_view(e, 0) && !(t->kind == IRT_PTR ? jfw_carries_view(t->elem, 0) : jfw_carries_view(t, 0));
 }
+// One type, but for `var` and `*T` against a reference; a struct or a sum is its name.
+static bool jfw_same_type(const IrType *a, const IrType *b, int depth) {
+    if (a == b) return true;
+    if (!a || !b || a->kind != b->kind || depth > 8) return false;
+    switch (a->kind) {
+        case IRT_INT: return a->bits == b->bits && a->is_signed == b->is_signed;
+        case IRT_FLOAT: return a->float_bits == b->float_bits;
+        case IRT_BOOL: case IRT_UNIT: return true;
+        case IRT_PTR: case IRT_SLICE: return jfw_same_type(a->elem, b->elem, depth + 1);
+        case IRT_ARRAY: case IRT_VECTOR: return a->array_len == b->array_len && jfw_same_type(a->elem, b->elem, depth + 1);
+        case IRT_STRUCT: case IRT_SUM:
+            return a->sname && b->sname && a->sname->length == b->sname->length && a->n_fields == b->n_fields &&
+                   !memcmp(a->sname->name, b->sname->name, (size_t)a->sname->length);
+        default: return false;
+    }
+}
+// Is a PLACE of type e, named as one of type t, one that holds a view on either side and is not the
+// same? An integer in it is then read as an address, or written over one. An array is named by its first.
+static bool jfw_place_retyped(const IrType *e, const IrType *t) {
+    if (!jfw_carries_view(e, 0) && !jfw_carries_view(t, 0)) return false;
+    return !jfw_same_type(e, t, 0) && !(e && e->kind == IRT_ARRAY && jfw_same_type(e->elem, t, 0));
+}
+// Does a VALUE of type a, used as one of type t, become an address it was not, or one of a place
+// retyped? `*u32` as `*u8` does not: neither place holds a view.
+static bool jfw_value_retyped(const IrType *a, const IrType *t) {
+    if (!a || !t) return true;                               // a type nobody gives
+    if (!jfw_carries_view(t, 0)) return false;
+    bool pa = a->kind == IRT_PTR || a->kind == IRT_SLICE || a->kind == IRT_ARRAY, pt = t->kind == IRT_PTR || t->kind == IRT_SLICE || t->kind == IRT_ARRAY;
+    return pa && pt ? jfw_place_retyped(a->elem, t->elem) : !jfw_same_type(a, t, 0);
+}
+// Does i let an ADDRESS come out of what is none, or a place that holds a view be named at another
+// type? Every step a value or a place takes from one type to another is here; where f has none of them, what it
+// reads as an address was stored as one. Any instruction not listed whose result carries a view: yes.
+// ASSUMED, not a step: an unchecked index, or pointer arithmetic, that leaves its object. It is undefined
+// (an index by the language's own list, a pointer by C17 6.5.6), and could write any place at all.
+static bool jfw_forms_view(const IrInstr *i, IrFunc *mod) {
+    const IrType *a = i->n_operands >= 1 && i->operands[0] ? i->operands[0]->type : NULL, *t = i->result ? i->result->type : NULL;
+    const IrType *e = a && (a->kind == IRT_PTR || a->kind == IRT_SLICE || a->kind == IRT_ARRAY) ? a->elem : NULL;   // what the place holds
+    const IrType *te = t && (t->kind == IRT_PTR || t->kind == IRT_SLICE) ? t->elem : t;
+    switch (i->op) {
+        case IR_CAST: case IR_ADD: case IR_SUB: return jfw_value_retyped(a, t);
+        case IR_LOAD: return jfw_value_retyped(e, t);
+        case IR_STORE: return i->n_operands < 2 || !i->operands[1] || jfw_value_retyped(i->operands[1]->type, e);
+        case IR_ALLOCA: return jfw_place_retyped(i->aux.alloca_ty, te);
+        case IR_FIELD_PTR:
+            if (e && e->kind == IRT_STRUCT) e = i->aux.field_idx >= 0 && i->aux.field_idx < e->n_fields ? e->fields[i->aux.field_idx] : NULL;
+            return jfw_place_retyped(e, te);
+        case IR_ELEM_PTR: case IR_SLICE_DATA: case IR_MAKE_SLICE: case IR_SUBSLICE:
+            return jfw_place_retyped(e, te);
+        case IR_SUM_PAYLOAD: return i->unchecked && jfw_carries_view(t, 0);     // another variant's integer
+        case IR_STRUCT_NEW:
+            for (int k = 0; k < i->n_operands; k++)
+                if (!i->operands[k] || jfw_value_retyped(i->operands[k]->type, t && k < t->n_fields ? t->fields[k] : NULL)) return true;
+            return false;
+        case IR_ARRAY_NEW: case IR_SUM_NEW: {
+            const IrType *v = i->op == IR_SUM_NEW && t && i->aux.sum.variant >= 0 && i->aux.sum.variant < t->n_fields ? t->fields[i->aux.sum.variant] : NULL;
+            for (int k = 0; k < i->n_operands; k++) {
+                const IrType *to = i->op == IR_ARRAY_NEW ? te && te->kind == IRT_ARRAY ? te->elem : te : v && v->kind == IRT_STRUCT ? k < v->n_fields ? v->fields[k] : NULL : v;
+                if (!i->operands[k] || jfw_value_retyped(i->operands[k]->type, to)) return true;
+            }
+            return false;
+        }
+        case IR_CALL: {
+            IrFunc *h = i->aux.callee ? jfw_find(mod, i->aux.callee) : NULL;
+            if (!h) return true;
+            IrParam *q = h->params;                              // an extern's own are believed, as is what it returns
+            for (int k = 0; !h->is_extern && k < i->n_operands; k++, q = q ? q->next : NULL)
+                if (!i->operands[k] || !q || !q->value || jfw_value_retyped(i->operands[k]->type, q->value->type)) return true;
+            return !h->is_extern && t && jfw_value_retyped(h->ret_type, t);
+        }
+        case IR_OPAQUE: return i->aux.opaque.writes || jfw_carries_view(t, 0);   // what it writes, nobody knows
+        case IR_STR_CONST: return false;
+        case IR_CONST: return jfw_carries_view(t, 0) && i->aux.imm;  // null is no address
+        default: return jfw_carries_view(t, 0);
+    }
+}
+// Does f, or a function it reaches by calls, do so? What it then reads or writes there, no argument's
+// type says (`func poke(at usize)`, at made from `&x`). An extern's signature and row are believed.
+// FAIL CLOSED: an indirect call, a function with no body, more functions than the list holds.
+#define JFW_REACH 256
+static bool jfw_makes_view(IrFunc *f, IrFunc *mod) {
+    IrFunc *seen[JFW_REACH]; int n = 0;
+    seen[n++] = f;
+    for (int at = 0; at < n; at++) {
+        if (!seen[at] || (!seen[at]->is_extern && !seen[at]->entry)) return true;
+        if (seen[at]->is_extern) continue;
+        for (IrBlock *b = seen[at]->blocks; b; b = b->next) {
+            if (b->phis || (b->term.kind == IR_TERM_RET && b->term.cond && jfw_value_retyped(b->term.cond->type, seen[at]->ret_type))) return true;
+            for (IrInstr *i = b->instrs; i; i = i->next) {
+                if (jfw_forms_view(i, mod)) return true;
+                if (i->op != IR_CALL) continue;
+                IrFunc *h = i->aux.callee ? jfw_find(mod, i->aux.callee) : NULL;
+                int q = 0; while (q < n && seen[q] != h) q++;
+                if (q < n) continue;
+                if (n == JFW_REACH) return true;
+                seen[n++] = h;
+            }
+        }
+    }
+    return false;
+}
 // May f write THROUGH A VIEW its argument k carries (hole 61)? The paths above say where a call
 // writes in the place an argument names; this says whether it writes anywhere else by it: through a
 // slice it is handed (`func set(var s u8[]) { s[0] = 200 }`), or one kept in a place it is lent, for
