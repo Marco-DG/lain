@@ -984,8 +984,16 @@ static bool bor_walk(BorEsc *E, IrValue *v0, uint64_t *params) {
         }
         switch (d->op) {
             case IR_ALLOCA: if (!d->data) local = true; break;
+            // ★ AN ARRAY PAYLOAD IS THIS FRAME'S STORAGE (hole 60). An array value is its address, and
+            // the one a payload has is inside the copy of the sum this function took apart, whatever
+            // the sum came from: `case &u { A(b): return b[0..8] }` returned a slice of a dead frame,
+            // in safe code. Any other payload is a value, and what it refers to came with the sum.
+            case IR_SUM_PAYLOAD:
+                if (v->type && v->type->kind == IRT_ARRAY) { local = true; break; }
+                if (d->n_operands >= 1) BOR_PUSH(d->operands[0]);
+                break;
             case IR_FIELD_PTR: case IR_ELEM_PTR: case IR_SLICE_DATA: case IR_MAKE_SLICE:
-            case IR_SUBSLICE: case IR_CAST: case IR_SUM_PAYLOAD:
+            case IR_SUBSLICE: case IR_CAST:
                 if (d->n_operands >= 1) BOR_PUSH(d->operands[0]);
                 break;
             case IR_PHI:

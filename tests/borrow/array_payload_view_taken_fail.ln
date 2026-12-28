@@ -1,0 +1,29 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 13, Col 15: this reference would outlive the value it borrows
+// spec: a slice of an array payload is a slice of this function's own copy of the union, and may not
+// leave it: `case u`. Was accepted, and read a dead frame.
+type U {
+    A { b u8[8] }
+    B { x u64 }
+}
+type W { s u8[], n i32 }
+type H { u U, n i32 }
+func view(u U, other u8[]) u8[] {
+    case u {
+        A(b): return b[0..8]
+        B(x): return other
+    }
+}
+func clobber(n i32) i32 {
+    var a i32[16] = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    a[3] = n +% 1
+    return a[3] +% a[5]
+}
+func main() i32 {
+    text u8[4] = [1, 1, 1, 1]
+    var u = U.A([5, 6, 7, 8, 9, 10, 11, 12])
+    s = view(u, text[0..1])
+    k = clobber(77)
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}

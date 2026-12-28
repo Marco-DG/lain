@@ -1,3 +1,15 @@
+### tests/borrow/array_payload_view_inside_pass.ln
+rc=0
+out=36 3 36 1 24 17
+at=access 2
+at=const 10
+at=nonnull 2
+at=pure 2
+ty=K struct
+ty=Slice_u8 scalar
+ty=U struct
+ty=V struct
+ty=W struct
 ### tests/borrow/recursion_footprint_pass.ln
 rc=0
 out=f writes

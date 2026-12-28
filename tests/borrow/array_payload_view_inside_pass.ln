@@ -1,0 +1,61 @@
+// spec: a union's array payload may be viewed, read, copied and passed on inside the function that
+// takes the union apart; only a view of it may not leave.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type U {
+    A { b u8[8] }
+    B { x u64 }
+}
+type V {
+    S { s u8[] }
+    N
+}
+type K { b u8[8], n i32 }
+func sum(s u8[]) i32 {
+    var t = 0
+    for i in 0..s.len { t = t +% (s[i] as i32) }
+    return t
+}
+func viewed(u U) i32 {
+    case &u {
+        A(b): return sum(b[0..8])
+        B(x): return 0
+    }
+}
+func element(u U) u8 {
+    case &u {
+        A(b): return b[2]
+        B(x): return 0
+    }
+}
+func copied(u U) K {
+    case &u {
+        A(b): return K(b, 1)
+        B(x): return K([0, 0, 0, 0, 0, 0, 0, 0], 0)
+    }
+}
+func slice_payload(v V) u8[] {
+    case &v {
+        S(s): return s
+        N: return ""
+    }
+}
+type W {
+    A { names u8[][2] }
+    N
+}
+// the array is this frame's, but the slices it holds are the caller's
+func held(w W) u8[] {
+    case &w {
+        A(names): return names[1]
+        N: return ""
+    }
+}
+func main() i32 effects io {
+    u = U.A([1, 2, 3, 4, 5, 6, 7, 8])
+    k = copied(u)
+    text u8[3] = [7, 8, 9]
+    v = V.S(text[0..3])
+    w = W.A([text[0..1], text[1..3]])
+    libc_printf("%d %d %d %d %d %d\n", viewed(u), element(u) as i32, sum(k.b[0..8]), k.n, sum(slice_payload(v)), sum(held(w)))
+    return 0
+}

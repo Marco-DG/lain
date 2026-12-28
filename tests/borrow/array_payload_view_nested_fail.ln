@@ -1,0 +1,28 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 17, Col 23: this reference would outlive the value it borrows
+// spec: a slice of an array payload is a slice of this function's own copy of the union, and may not
+// leave it: a union inside a union. Was accepted, and read a dead frame.
+type I {
+    C { b u8[8] }
+    D
+}
+type U {
+    A { i I }
+    B { x u64 }
+}
+func nested(u U) u8[] {
+    case &u {
+        A(i):
+            case &i {
+                C(b): return b[0..8]
+                D: return ""
+            }
+        B(x): return ""
+    }
+}
+func main() i32 {
+    u = U.A(I.C([5, 6, 7, 8, 9, 10, 11, 12]))
+    s = nested(u)
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
