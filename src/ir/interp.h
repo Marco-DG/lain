@@ -58,6 +58,10 @@ typedef struct IVal {
     struct IVal *e;        // IV_AGG: fields / elements / vector lanes; IV_SUM: payload fields
     IrName  *fn;           // IV_FUNC
     __int128 z;            // IV_INT of IRT_ZINT (ghost, --check-contracts): the exact value
+    // A CELL's type: the one it was shaped with (iv_shape), or the last raw store's. NULL when
+    // unknown (heap storage before its first write). A raw access of another representation stops
+    // as not modelled (ii_cell_same): the model holds one value per cell, not bytes.
+    const struct IrType *t;
 } IVal;
 // --check-contracts (spec 12): run ghost code (contracts) as the program runs, over exact integers.
 static bool ii_check_contracts = false;
@@ -405,6 +409,7 @@ static void iv_free_owned(IVal *v) {
 static void iv_shape(IVal *v, IrType *t, bool owned) {
     memset(v, 0, sizeof *v);
     if (!t) { v->k = IV_UNINIT; return; }
+    v->t = t;
     if (t->kind == IRT_STRUCT && !ir_struct_layout(t).packed) {
         v->k = IV_AGG; v->n = t->n_fields; v->e = iv_elems(t->n_fields, owned);
         for (int k = 0; k < t->n_fields; k++) iv_shape(&v->e[k], t->fields[k], owned);
@@ -416,7 +421,7 @@ static void iv_shape(IVal *v, IrType *t, bool owned) {
         for (int k = 0; k < v->n; k++) iv_shape(&v->e[k], t->elem, owned);
     } else if (t->kind == IRT_VECTOR) {
         v->k = IV_AGG; v->n = (int32_t)t->array_len; v->e = iv_elems(v->n, owned);
-        for (int k = 0; k < v->n; k++) v->e[k].k = IV_UNINIT;
+        for (int k = 0; k < v->n; k++) { v->e[k].k = IV_UNINIT; v->e[k].t = t->elem; }
     } else v->k = IV_UNINIT;
 }
 
@@ -638,12 +643,101 @@ static void ii_free(IVal *a, IrInstr *at) {
     p.o->live = false; p.o->what = "freed heap storage"; iv_free_owned(&p.o->root); p.o->root.n = 0;
 }
 
+// ── a volatile access's alignment (spec 18, decided 2026-12-22) ─────────────────────────────
+// An access through a raw pointer is a copy of its bytes (emit_c.h): it may be misaligned. A
+// `*volatile` access stays ONE typed access, and a misaligned one is undefined. The model's
+// pointers are paths into objects, not addresses, so the address is reasoned from the IR: from the
+// pointer back through pointer casts, field addresses, element addresses at a constant index and
+// an immutable binding's slot (its one sealed store) to a local slot, adding the byte offsets of the
+// emitted C's layout. The access is CERTAINLY
+// misaligned when that slot's alignment is a multiple of the access's and the offset is not. Any
+// other origin (a load, a parameter, an integer, a [packed] struct, an index not constant), or a
+// slot less aligned than the access (a u8 array's element, which C may place anywhere), depends on
+// where the C puts the object: no verdict, and the access stays not modelled.
+static IrInstr *ii_def_of(const IrFunc *f, const IrValue *v) {
+    if (!f || !v) return NULL;
+    for (IrBlock *b = f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next) if (i->result == v) return i;
+    return NULL;
+}
+// field k's byte offset in struct st as the emitter stores it, or -1
+static int64_t ii_field_offset(const IrType *st, int k) {
+    if (!st || st->kind != IRT_STRUCT || k < 0 || k >= st->n_fields || ir_struct_layout(st).packed) return -1;
+    int n = st->n_fields, *ord = malloc(sizeof(int) * (size_t)(n > 0 ? n : 1));
+    if (!ord) return -1;
+    for (int q = 0; q < n; q++) ord[q] = q;
+    if (n <= IR_REORDER_MAX_FIELDS) ir_struct_storage_order(st, ir_layout_iface((IrType *)st), ord);
+    int64_t off = 0, r = -1;
+    for (int q = 0; q < n; q++) {
+        IrType *ft = st->fields[ord[q]];
+        int a = ir_order_align(ft); int64_t sz = ir_fixed_size(ft);
+        if (a <= 0 || sz < 0) break;
+        off = (off + a - 1) / a * a;
+        if (ord[q] == k) { r = off; break; }
+        off += sz;
+    }
+    free(ord);
+    return r;
+}
+// the byte offset an access through `v` has inside a local slot whose alignment is a multiple of
+// `a`, when it is not a multiple of `a` itself: true only when certain
+static bool ii_certainly_misaligned(const IrFunc *f, IrValue *v, int a, int64_t *at) {
+    int64_t off = 0;
+    for (int steps = 0; v && steps < 64; steps++) {
+        IrInstr *d = ii_def_of(f, v);
+        if (!d) return false;
+        if (d->op == IR_CAST) {
+            IrType *st = d->n_operands == 1 ? (d->operands[0] ? d->operands[0]->type : NULL) : NULL;
+            if (!st || st->kind != IRT_PTR) return false;          // an integer's address: unknown
+            v = d->operands[0]; continue;
+        }
+        if (d->op == IR_FIELD_PTR) {
+            IrType *bt = (d->operands[0] ? d->operands[0]->type : NULL);
+            int64_t o = bt && bt->kind == IRT_PTR ? ii_field_offset(bt->elem, d->aux.field_idx) : -1;
+            if (o < 0) return false;
+            off += o; v = d->operands[0]; continue;
+        }
+        if (d->op == IR_ELEM_PTR) {
+            IrType *bt = (d->operands[0] ? d->operands[0]->type : NULL);
+            IrType *e = bt && bt->kind == IRT_PTR && bt->elem && bt->elem->kind == IRT_ARRAY ? bt->elem->elem : NULL;
+            IrInstr *ix = d->n_operands >= 2 ? ii_def_of(f, d->operands[1]) : NULL;
+            int64_t sz = e ? ir_fixed_size(e) : -1;
+            if (!e || sz < 0 || !ix || ix->op != IR_CONST) return false;
+            off += ix->aux.imm * sz; v = d->operands[0]; continue;
+        }
+        if (d->op == IR_LOAD && d->n_operands == 1) {   // an immutable binding's slot: its seal's value
+            IrInstr *sl = ii_def_of(f, d->operands[0]), *w = NULL;
+            if (!sl || sl->op != IR_ALLOCA || !sl->seal) return false;
+            for (IrBlock *b = f->blocks; b && !w; b = b->next)
+                for (IrInstr *i = b->instrs; i; i = i->next)
+                    if (i->op == IR_STORE && i->n_operands == 2 && i->operands[0] == sl->result && i->seal == sl->seal) { w = i; break; }
+            if (!w) return false;
+            v = w->operands[1]; continue;
+        }
+        if (d->op == IR_ALLOCA) {
+            int b = ir_order_align(d->aux.alloca_ty);
+            *at = off;
+            return b > 0 && b % a == 0 && off % a != 0;
+        }
+        return false;
+    }
+    return false;
+}
+
 // An EXTERN: the few the corpus calls are modelled; anything else is not a verdict.
 __attribute__((noinline))
 static void ii_extern(IrFunc *f, IVal *args, int nargs, IrValue **avals, IVal *ret, IrInstr *at) {
     const IrName *n = f->name;
-    if (f->volatile_access)                              // lower.h, ir_volatile_access
+    if (f->volatile_access) {                            // lower.h, ir_volatile_access
+        // the access's type: a read returns it, a write takes it as its second parameter
+        IrType *t = f->volatile_access == 1 ? f->ret_type
+                  : (f->params && f->params->next && f->params->next->value ? f->params->next->value->type : NULL);
+        int a = t ? ir_order_align(t) : 0; int64_t off = 0;
+        if (a > 1 && nargs >= 1 && avals && ii_frame && ii_certainly_misaligned(ii_frame->f, avals[0], a, &off))
+            II_UB(at, "a volatile %s of %d bytes at byte offset %lld of its object: not a multiple of its alignment",
+                  f->volatile_access == 1 ? "read" : "write", a, (long long)off);
         II_UNSUP(at, "a volatile %s: no device stands behind the pointer", f->volatile_access == 1 ? "read" : "write");
+    }
     if (ii_name_is(n, "libc_printf") || ii_name_is(n, "printf")) { ii_printf(args, nargs, avals, at, ret); return; }
     if (ii_name_is(n, "libc_puts") || ii_name_is(n, "puts")) {
         char s[4096]; ii_cstring(&args[0], s, sizeof s, at); fputs(s, stdout); fputc('\n', stdout);
@@ -680,6 +774,112 @@ static void ii_extern(IrFunc *f, IVal *args, int nargs, IrValue **avals, IVal *r
 
 // ── one instruction ─────────────────────────────────────────────────────────────────────
 static IrType *ii_ty(IrValue *v) { return v ? v->type : NULL; }
+
+// Two types a call's signature treats as the same: kind, width, signedness and float width,
+// through pointees and elements, structs and sums by name and fields, function types by their
+// parameters and result. Refinements, a pointer's `var`, and effect bounds are facts about a
+// value, not its representation, and do not take part. NULL (no type, as for a void result) is the
+// unit type.
+static bool ii_sig_same(const IrType *a, const IrType *b, int depth) {
+    if (a == b) return true;
+    if (!a || !b) { const IrType *t = a ? a : b; return t->kind == IRT_UNIT; }
+    if (a->kind != b->kind) return false;
+    if (depth > 16) return true;
+    switch (a->kind) {
+        case IRT_INT:    return a->bits == b->bits && a->is_signed == b->is_signed;
+        case IRT_FLOAT:  return a->float_bits == b->float_bits;
+        case IRT_PTR: case IRT_SLICE: return ii_sig_same(a->elem, b->elem, depth + 1);
+        case IRT_ARRAY: case IRT_VECTOR:
+            return a->array_len == b->array_len && ii_sig_same(a->elem, b->elem, depth + 1);
+        case IRT_STRUCT: case IRT_SUM:      // the IR may hold one struct as several type objects
+            if (a->sname && b->sname && (a->sname->length != b->sname->length ||
+                memcmp(a->sname->name, b->sname->name, (size_t)a->sname->length) != 0)) return false;
+            if (a->n_fields != b->n_fields) return false;
+            for (int k = 0; k < a->n_fields; k++)
+                if (!ii_sig_same(a->fields[k], b->fields[k], depth + 1)) return false;
+            return true;
+        case IRT_FUNC:
+            if (a->n_fields != b->n_fields || !ii_sig_same(a->elem, b->elem, depth + 1)) return false;
+            for (int k = 0; k < a->n_fields; k++)
+                if (!ii_sig_same(a->fields[k], b->fields[k], depth + 1)) return false;
+            return true;
+        default: return true;    // bool, unit, never, an exact integer: the kind says it all
+    }
+}
+// Whether a raw access of type `b` reads or writes a cell of type `a` as the model holds it: the
+// same representation (ii_sig_same: kind, width, signedness, float width), or any two pointers,
+// or a bool and a byte (the cell holds the byte's value either way; whether a bool's byte is 0 or
+// 1 is the bool load's own check). An `i32` cell read as `u32`, an `f32` as `u32`, a `u8` as `i32`
+// or an `i32` written into a `u8` would give the cell's value, not its bytes (found porting Miri's
+// unaligned-pointer tests, 2026-12-21). Unknown (NULL) is not a verdict.
+static bool ii_cell_same(const IrType *a, const IrType *b) {
+    if (!a || !b || a == b) return true;
+    if (a->kind == IRT_ZINT || b->kind == IRT_ZINT) return true;
+    bool ap = a->kind == IRT_PTR || a->kind == IRT_FUNC, bp = b->kind == IRT_PTR || b->kind == IRT_FUNC;
+    if (ap || bp) return ap && bp;
+    bool a1 = a->kind == IRT_BOOL || (a->kind == IRT_INT && a->bits == 8);
+    bool b1 = b->kind == IRT_BOOL || (b->kind == IRT_INT && b->bits == 8);
+    if (a1 && b1 && (a->kind == IRT_BOOL || b->kind == IRT_BOOL)) return true;
+    return ii_sig_same(a, b, 0);
+}
+static const char *ii_tyname(const IrType *t, char *buf, size_t n) {
+    if (!t) snprintf(buf, n, "?");
+    else if (t->kind == IRT_INT) snprintf(buf, n, "%c%d", t->is_signed ? 'i' : 'u', t->bits);
+    else if (t->kind == IRT_FLOAT) snprintf(buf, n, "f%d", t->float_bits);
+    else if (t->kind == IRT_BOOL) snprintf(buf, n, "bool");
+    else if ((t->kind == IRT_STRUCT || t->kind == IRT_SUM) && t->sname) snprintf(buf, n, "%.*s", (int)t->sname->length, t->sname->name);
+    else snprintf(buf, n, "%s", t->kind == IRT_PTR ? "pointer" : t->kind == IRT_ARRAY ? "array" : t->kind == IRT_VECTOR ? "vector" : "value");
+    return buf;
+}
+// Two raw WRITES of an integer the model holds as the C does, though the cell's type is another:
+// an integer of a sum's tag width into the sum, which its load then reads as the tag (none of the
+// variants is undefined, a valid one over payload bytes is not modelled), and a zero of pointer
+// width into a pointer, which is the null pointer (a nonzero one would compare equal to null).
+static bool ii_raw_write_held(const IrType *cell, const IrType *t, const IVal *v) {
+    if (!cell || !t || !v || t->kind != IRT_INT) return false;
+    if (cell->kind == IRT_SUM)
+        return ir_int_storage_bits(t->bits) == ir_sum_tag_bits(cell);
+    if (cell->kind == IRT_PTR || cell->kind == IRT_FUNC)
+        return t->bits == 64 && v->k == IV_INT && v->i == 0;
+    return false;
+}
+static void ii_cell_check(const IVal *c, const IrType *t, const char *what, const IVal *w, IrInstr *at) {
+    if (ii_cell_same(c->t, t) || (w && ii_raw_write_held(c->t, t, w))) return;
+    char a[64], b[64];
+    II_UNSUP(at, "a raw %s of a %s through a pointer to a %s cell (it reinterprets memory: the model holds one value per cell, not bytes)",
+             what, ii_tyname(t, a, sizeof a), ii_tyname(c->t, b, sizeof b));
+}
+
+// Why the function pointer `ft` (an IRT_FUNC: `fields` its parameter types, `elem` its result) is
+// not the type of its target `g`, or NULL. The POINTER's type, not the arguments': an argument
+// keeps its own type at an indirect call (an `i32` passed where the pointer's parameter is `i64`,
+// which C converts by the prototype), so comparing argument values would fault correct programs.
+// A parameter or result passed by address (a shared struct `p P` is a borrowed `*P` in the
+// function's own values, a `P` in its function-pointer type): the type it stands for.
+static const IrType *ii_by_value(const IrType *t) {
+    return t && t->kind == IRT_PTR && t->borrowed && !t->is_raw ? t->elem : t;
+}
+static const char *ii_sig_mismatch(const IrType *ft, const IrFunc *g) {
+    static char why[160];
+    if (!ft || ft->kind != IRT_FUNC) return NULL;
+    int np = 0;
+    for (const IrParam *pp = g->params; pp; pp = pp->next) np++;
+    if (ft->n_fields != np) {
+        snprintf(why, sizeof why, "the pointer's type has %d parameter%s, the function %d", ft->n_fields, ft->n_fields == 1 ? "" : "s", np);
+        return why;
+    }
+    int k = 0;
+    for (const IrParam *pp = g->params; pp; pp = pp->next, k++)
+        if (!ii_sig_same(ii_by_value(ft->fields[k]), ii_by_value(pp->value ? pp->value->type : NULL), 0)) {
+            snprintf(why, sizeof why, "parameter %d's type is not the function's", k + 1);
+            return why;
+        }
+    if (!ii_sig_same(ii_by_value(ft->elem), ii_by_value(g->ret_type), 0)) {
+        snprintf(why, sizeof why, "the result type is not the function's");
+        return why;
+    }
+    return NULL;
+}
 
 // Integer arithmetic on two mathematical values, by the instruction's wrap mode. A CHECK-mode
 // result outside its type is a FALSE PROOF: the analysis accepted it as free of overflow.
@@ -1102,10 +1302,15 @@ static void ii_exec(IrInstr *ins) {
             if (rt && ii_at_base(rt, &p, ins)) { r.k = IV_PTR; r.p = p; break; }
             if (rt && rt->kind == IRT_VECTOR && pt && pt->elem && pt->elem->kind != IRT_VECTOR) {   // a wide load
                 int n = (int)rt->array_len; r.k = IV_AGG; r.n = n; r.e = iv_elems(n, false);
-                for (int k = 0; k < n; k++) { IPtr q = p; q.p[q.d - 1] += k; iv_copy(&r.e[k], ip_cell(&q, ins), false); }
+                for (int k = 0; k < n; k++) {
+                    IPtr q = p; q.p[q.d - 1] += k; IVal *c = ip_cell(&q, ins);
+                    if (pt->is_raw && !ins->ghost) ii_cell_check(c, rt->elem, "read", NULL, ins);
+                    iv_copy(&r.e[k], c, false);
+                }
                 break;
             }
             IVal *c = ip_cell_read(&p, ins);
+            if (pt && pt->is_raw && !ins->ghost) ii_cell_check(c, rt, "read", NULL, ins);
             // a contract may name a cell no code has written yet: its value is unspecified, read as 0
             if (ins->ghost && c->k == IV_UNINIT && rt && rt->kind != IRT_STRUCT && rt->kind != IRT_ARRAY && rt->kind != IRT_VECTOR) {
                 iv_int(&r, 0); break;
@@ -1117,6 +1322,13 @@ static void ii_exec(IrInstr *ins) {
                 II_PROOF(ins, "read of an uninitialised value (definite initialisation)");
             }
             iv_copy(&r, c, false);
+            // A bool's storage holds 0 or 1, and only Lain's own values reach it, except a raw write
+            // in `unsafe` (`*(&v as *var u8) = 2`) or a read of other bytes through a `*bool`: spec 18
+            // makes a byte other than 0 or 1 undefined (the C's `_Bool` may then be neither true
+            // nor false, and a sum that keeps an empty variant in the bool's spare values reads it
+            // as that variant).
+            if (rt && rt->kind == IRT_BOOL && r.k == IV_INT && r.i > 1)
+                II_UB(ins, "a bool holds %llu, a byte other than 0 or 1 (raw bytes reached it through a pointer)", (unsigned long long)r.i);
             // A plain enumeration's storage holds its ordinal, and only Lain's own values reach it,
             // except a raw write in `unsafe` (`*(&k as *var u8) = 3`). A value that is none of the
             // variants is undefined: a sum that stores its empty variants in the enum's spare
@@ -1151,7 +1363,13 @@ static void ii_exec(IrInstr *ins) {
                 II_PROOF(ins, "a write to immutable storage (a binding without `var`, or a module constant) outside its initialisation");
             }
             if (vt && vt->kind == IRT_VECTOR && pt && pt->elem && pt->elem->kind != IRT_VECTOR) {   // a wide store
-                for (int k = 0; k < v->n; k++) { IPtr q = p; q.p[q.d - 1] += k; IVal *c = ip_cell(&q, ins); iv_free_owned(c); iv_copy(c, &v->e[k], true); }
+                for (int k = 0; k < v->n; k++) {
+                    IPtr q = p; q.p[q.d - 1] += k; IVal *c = ip_cell(&q, ins);
+                    if (pt->is_raw && !ins->ghost) ii_cell_check(c, vt->elem, "write", &v->e[k], ins);
+                    const IrType *keep = c->t;
+                    iv_free_owned(c); iv_copy(c, &v->e[k], true);
+                    c->t = pt->is_raw && vt->elem ? vt->elem : keep;
+                }
                 return;
             }
             if (vt && v->k == IV_PTR && ii_at_base(vt, &p, ins)) {
@@ -1169,8 +1387,13 @@ static void ii_exec(IrInstr *ins) {
                 for (int k = 0; k < c->n; k++) { IPtr q = s; q.p[q.d - 1] += k; IVal *src = ip_cell(&q, ins); iv_free_owned(&c->e[k]); iv_copy(&c->e[k], src, true); }
                 return;
             }
+            IrType *at = pt && pt->kind == IRT_PTR ? pt->elem : NULL;     // the access's type
+            bool raw = pt && pt->is_raw && !ins->ghost;
+            if (raw) ii_cell_check(c, at, "write", v, ins);
+            const IrType *keep = c->t;
             iv_free_owned(c); iv_copy(c, v, true);
-            ii_land(c, vt, pt && pt->kind == IRT_PTR ? pt->elem : NULL, ins);
+            ii_land(c, vt, at, ins);
+            c->t = raw && at ? at : (keep ? keep : at);   // a raw store's type; otherwise the cell's own
             return;
         }
         case IR_FIELD_PTR: {
@@ -1345,6 +1568,12 @@ static void ii_exec(IrInstr *ins) {
                 IVal *fv = ii_val(ins->operands[0], ins);
                 if (fv->k != IV_FUNC) II_PROOF(ins, "an indirect call through a value that is not a function");
                 g = ii_find(fv->fn);
+                // Spec 18: a call through a function pointer whose type is not the function's own
+                // (its parameters, their types or its result type differ) is undefined. Only a
+                // cast through `*void` inside `unsafe` makes one. The arguments would otherwise
+                // land in the callee's parameters converted, as no C call does.
+                const char *why = g && !g->is_variadic ? ii_sig_mismatch(ii_ty(ins->operands[0]), g) : NULL;
+                if (why) II_UB(ins, "a call through a function pointer whose type is not the function's own: %s", why);
             }
             int na = ins->n_operands - a0;
             IVal *args = ii_tmp(sizeof(IVal) * (size_t)(na > 0 ? na : 1));
