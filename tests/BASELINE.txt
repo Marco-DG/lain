@@ -2,9 +2,9 @@
 rc=0
 out=36 3 36 1 24 17
 at=access 2
-at=const 10
+at=const 4
 at=nonnull 2
-at=pure 2
+at=pure 8
 ty=K struct
 ty=Slice_u8 scalar
 ty=U struct
@@ -92,6 +92,14 @@ at=access 2
 at=const 2
 at=nonnull 2
 at=pure 2
+ty=Slice_u8 scalar
+### tests/codegen/call_kept_write_through_stored_slice_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 14
+ty=In struct
+ty=L struct
 ty=Slice_u8 scalar
 ### tests/codegen/case_expression_payload_pass.ln
 rc=0
@@ -1419,7 +1427,8 @@ at=const 4
 ### tests/match/arm_array_through_pointer_pass.ln
 rc=7
 out=
-at=const 6
+at=const 4
+at=pure 2
 ty=K scalar
 ty=P struct
 ty=__U_arr2_P_Err_code_i32 struct
@@ -1440,9 +1449,8 @@ ty=U struct
 ### tests/match/array_else_default_pass.ln
 rc=50
 out=
-at=const 2
 at=nonnull 2
-at=pure 2
+at=pure 4
 ty=__U_arr4_i32_Bad_code_i32 struct
 ### tests/match/bool_exhaustive_pass.ln
 rc=1
@@ -1570,7 +1578,8 @@ ty=Slice_u8 scalar
 ### tests/match/tested_sum_stays_a_sum_pass.ln
 rc=7
 out=
-at=const 12
+at=const 8
+at=pure 4
 ty=G_i32 struct
 ty=O struct
 ty=R scalar
@@ -1596,8 +1605,7 @@ ty=__U_ptr_u8_none scalar
 ### tests/match/union_narrow_is_value_pass.ln
 rc=0
 out=7 7 5 0
-at=const 6
-at=pure 4
+at=pure 10
 ty=P struct
 ty=Slice_u8 scalar
 ty=__U_ptr_P_none scalar
@@ -1606,8 +1614,8 @@ ty=__U_ptr_u8_none scalar
 rc=0
 out=none
 out=9
-at=const 4
-at=pure 2
+at=const 2
+at=pure 4
 ty=Slice_u8 scalar
 ty=__U_ptr_u8_none scalar
 ### tests/match/union_optionality_unify_pass.ln
@@ -2625,9 +2633,9 @@ ty=__U_K_Missing scalar
 rc=0
 out=
 at=access 22
-at=const 6
+at=const 4
 at=nonnull 20
-at=pure 16
+at=pure 18
 ty=A struct
 ty=Sh struct
 ty=Slice_u32 scalar
@@ -2730,7 +2738,7 @@ ty=Slice_u8 scalar
 ### tests/trust/generic_array_type_arg_pass.ln
 rc=0
 out=
-at=const 2
+at=pure 2
 ty=G_arr4_u8 struct
 ty=G_arr8_u8 struct
 ### tests/trust/generic_instance_sizeof_pass.ln
@@ -3525,7 +3533,8 @@ ty=Slice_u8 scalar
 ### tests/trust/slice_rewritten_length_pass.ln
 rc=0
 out=
-at=const 6
+at=const 2
+at=pure 4
 ty=Slice_i32 scalar
 ty=W struct
 ### tests/trust/square_bound_exact_compare_pass.ln
@@ -3597,7 +3606,8 @@ ty=Slice_u8 scalar
 ### tests/trust/sum_array_payload_pass.ln
 rc=0
 out=
-at=const 8
+at=const 4
+at=pure 4
 ty=Sh struct
 ### tests/trust/sum_byte_view_ordered_pass.ln
 rc=0
@@ -3713,8 +3723,8 @@ ty=__U_i32_Err_code_i32 struct
 ### tests/trust/union_narrowing_pass.ln
 rc=0
 out=
-at=const 14
-at=pure 6
+at=const 12
+at=pure 8
 ty=Slice_u8 scalar
 ty=__U_i32_NotFound_Err_code_i32 struct
 ty=__U_ptr_u8_NotFound_Denied scalar
@@ -3931,7 +3941,7 @@ at=pure 2
 ### tests/types/array_literal_in_case_pass.ln
 rc=7
 out=
-at=const 2
+at=pure 2
 ### tests/types/array_literal_pass.ln
 rc=0
 out=arr[0]=10, arr[2]=30, arr[4]=50
@@ -4389,6 +4399,11 @@ rc=0
 out=
 at=nonnull 2
 ty=H struct
+### tests/unsafe/call_kept_write_through_stored_pointer_pass.ln
+rc=0
+out=
+at=nonnull 4
+ty=B struct
 ### tests/unsafe/cast_to_owner_pass.ln
 rc=0
 out=adopted 16 bytes
@@ -4405,9 +4420,9 @@ ty=Slice_u8 scalar
 ### tests/unsafe/pointer_arithmetic_pass.ln
 rc=7
 out=
-at=const 6
+at=const 2
 at=nonnull 6
-at=pure 6
+at=pure 10
 ty=P struct
 ty=__U_ptr_u32_none scalar
 ### tests/unsafe/pointer_difference_struct_pass.ln

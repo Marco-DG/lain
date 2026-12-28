@@ -19,6 +19,16 @@ func lemma_mid(lo usize, hi usize >= lo)
 {
 }
 
+// a lemma by induction, and one whose body counts in a local through a callee: both go
+func lemma_ind(n u32) decreasing n {
+    if n > 0 { lemma_ind(n - 1) }
+}
+func tick(var c i32) { c = c +% 1 }
+func lemma_count(n u32) {
+    var c i32 = 0
+    tick(var c)
+}
+
 func says(x i32) effects io {
     libc_printf("%d\n", x)
 }
@@ -45,6 +55,8 @@ func twice(x i32) i32 {
 
 func main() i32 effects io {
     lemma_mid(1, 3)
+    lemma_ind(3)
+    lemma_count(2)
     says(7)
     var c i32 = 0
     bump(var c)
@@ -60,6 +72,8 @@ LN
 "$LAIN" "$D/lem.ln" -o "$D/lem.c" > "$D/out" 2>&1 || { echo "lain refused it:"; head -3 "$D/out"; exit 1; }
 calls() { grep -cE "^ +([a-z0-9_]+ = )?[A-Za-z0-9_]*_$1\(" "$D/lem.c"; }
 [ "$(calls lemma_mid)" = 0 ] || { echo "the lemma call reached the C"; bad=1; }
+[ "$(calls lemma_count)" = 0 ] || { echo "the call of a lemma that counts in a local reached the C"; bad=1; }
+[ "$(calls lemma_ind)" = 0 ] || { echo "the call of a lemma by induction reached the C"; bad=1; }
 for g in says bump fill poke twice; do
     [ "$(calls $g)" = 1 ] || { echo "the call to $g was erased or doubled ($(calls $g))"; bad=1; }
 done

@@ -247,6 +247,10 @@ static IrWriteFootprint ir_param_writes(IrFunc *f, IrFunc *mod) {
     return f->param_writes;
 }
 
+enum { IRQ_NONE, IRQ_PARAMS };
+static long irq_work;
+static bool irq_own(IrFunc *f, IrInstr **def, int nvar, IrValue *v, int want, bool rd, uint64_t *mask, int depth);   // below
+
 // ── OWNED-ONLY WRITES: can this function write memory it was NOT handed? ──────────────────
 // Lain has no mutable globals (spec 12) and no stored references (E126), so a function reaches
 // memory only through its parameters and its own locals — UNLESS it stores through a pointer it
@@ -284,23 +288,136 @@ static bool ir_func_writes_only_owned_v(IrFunc *f, IrFunc *mod, IrFunc **seen, i
                 ok = false;
             } else if (i->op == IR_CALL) {
                 IrFunc *callee = ireff_find(mod, i->aux.callee);
-                if (!callee || !ir_func_writes_only_owned_v(callee, mod, seen, nseen)) ok = false;
+                if (!callee || !ir_func_writes_only_owned_v(callee, mod, seen, nseen)) { ok = false; break; }
+                // What the callee writes through an argument is this function's own only where that address is: a slice or
+                // a pointer LOADED from memory (`fill(var l.src)`) names somebody else's storage (wo1).
+                IrWriteFootprint cw = ir_param_writes(callee, mod);
+                for (int a = 0; a < i->n_operands && ok; a++) {
+                    const IrType *t = i->operands[a] ? i->operands[a]->type : NULL;
+                    if ((a < 64 && !((cw >> a) & 1u)) || !t || (t->kind != IRT_PTR && t->kind != IRT_SLICE && t->kind != IRT_ARRAY)) continue;
+                    ok = irq_own(f, def, nvar, i->operands[a], IRQ_PARAMS, false, NULL, 0);
+                }
             }
         }
     free(def);
     return ok;
 }
 static bool ir_func_writes_only_owned(IrFunc *f, IrFunc *mod) {
-    IrFunc *seen[256]; int n = 0;
+    IrFunc *seen[256]; int n = 0; irq_work = 0;
     return ir_func_writes_only_owned_v(f, mod, seen, &n);
 }
-// ★ WRITES NOTHING ITS CALLER CAN SEE: no write through a parameter, and every store into its own
-// locals or a parameter's place (so, with the first, its own locals only). Both halves are needed.
-// ir_param_writes counts a parameter's own place; a raw pointer the function was handed inside a
-// value (`pokei(b Box(*var i32)) i32 { unsafe { *b.p = 5 } return 1 }`) writes the caller's
-// memory through neither, and was emitted `pure`. Read by gcc's `pure` (ir/annot.h).
+// ★ WRITES NOTHING ITS CALLER CAN SEE: a PROOF, and not that no write was found (wo1). What rests on it DELETES: a lemma
+// call is erased (effects.h), and `pure` lets gcc drop a call (ir/annot.h). The summaries above answer another question, and
+// `wr(var l.src)`, a slice kept in a struct handed to a callee that writes it, was charged to nobody: `clob(var l)` that does
+// only that vanished from the C, in safe code. Here every instruction must be one this list knows to write nothing, or a
+// write whose address is shown to be the function's own. Anything else answers "it writes": an opaque, a call of what has no
+// body or is reached through a value, an address loaded from memory or made from an integer, an instruction not listed.
+//
+// Two things can be shown of f: that it writes only its own locals (IRQ_NONE), or, for a callee, only those and the places its
+// parameters name, by address steps alone (IRQ_PARAMS): the parameters it was seen to write (for `const`, to read) are in `mask`, and the caller
+// answers for what it hands to those. A function met again while its own proof is running is taken at the same word, with
+// every parameter in its mask: the proof is of all the bodies in the cycle at once.
+// `reads`: asked for gcc's `const` (ir/annot.h), it must also READ only its own locals, constant tables and string constants.
+typedef struct { IrFunc *mod; IrFunc *f[64]; int w[64], n; bool reads; } IrQuiet;
+// The instructions looked at in one question, the walks of irq_own included: past the limit the answer is "it writes".
+static long irq_work;
+enum { IRQ_WORK = 2000000 };
+// Is v the address of a local of f, or (IRQ_PARAMS) of a parameter's place? By address steps, and through a slot that only
+// ever holds such addresses (`var r = var i`).
+static bool irq_own(IrFunc *f, IrInstr **def, int nvar, IrValue *v, int want, bool rd, uint64_t *mask, int depth) {
+    if (depth > 16) return false;
+    for (int g = 0; v && v->id >= 0 && v->id < nvar && g < 10000; g++) {
+        IrInstr *d = def[v->id];
+        if (!d) {
+            int k = ireff_param_index(f, v);
+            if (want != IRQ_PARAMS || k < 0) return false;
+            if (mask) *mask |= k < 64 ? (uint64_t)1 << k : ~(uint64_t)0;
+            return true;
+        }
+        switch (d->op) {
+            case IR_ALLOCA: return rd || !d->data;                     // a module table is read, never written
+            case IR_STR_CONST: return rd;
+            case IR_ELEM_PTR: case IR_FIELD_PTR: case IR_SLICE_DATA: case IR_MAKE_SLICE: case IR_SUBSLICE:
+                v = d->n_operands >= 1 ? d->operands[0] : NULL; continue;
+            case IR_LOAD: {
+                IrValue *s = d->n_operands >= 1 ? d->operands[0] : NULL;
+                IrInstr *sd = s && s->id >= 0 && s->id < nvar ? def[s->id] : NULL;
+                if (!sd || sd->op != IR_ALLOCA || sd->data) return false;
+                bool stored = false;
+                for (IrBlock *b = f->blocks; b; b = b->next)
+                    for (IrInstr *i = b->instrs; i; i = i->next) {
+                        if (++irq_work > IRQ_WORK) return false;
+                        for (int o = 0; o < i->n_operands; o++) {
+                            if (i->operands[o] != s || (i->op == IR_LOAD && o == 0)) continue;
+                            if (i->op != IR_STORE || o != 0 || i->n_operands < 2) return false;
+                            if (!irq_own(f, def, nvar, i->operands[1], want, rd, mask, depth + 1)) return false;
+                            stored = true;
+                        }
+                    }
+                return stored;
+            }
+            default: return false;
+        }
+    }
+    return false;
+}
+static bool irq_prove(IrQuiet *Q, IrFunc *f, int want, uint64_t *mask) {
+    if (!f || f->is_extern || f->incomplete || !f->entry) return false;
+    for (int q = 0; q < Q->n; q++) if (Q->f[q] == f && Q->w[q] == want) { *mask = ~(uint64_t)0; return true; }
+    if (Q->n == 64) return false;
+    Q->f[Q->n] = f; Q->w[Q->n++] = want;
+    int nvar; IrInstr **def = ireff_defs(f, &nvar);
+    if (!def) { Q->n--; return false; }
+    bool ok = true;
+    for (IrBlock *b = f->blocks; b && ok; b = b->next) {
+        for (IrInstr *i = b->instrs; i && ok; i = i->next) {
+            if (++irq_work > IRQ_WORK) { ok = false; break; }
+            switch (i->op) {
+                case IR_CONST: case IR_CAST: case IR_ADD: case IR_SUB: case IR_MUL: case IR_SDIV: case IR_UDIV: case IR_SREM:
+                case IR_UREM: case IR_NEG: case IR_AND: case IR_OR: case IR_XOR: case IR_SHL: case IR_LSHR: case IR_ASHR:
+                case IR_BNOT: case IR_CTZ: case IR_CLZ: case IR_POPCOUNT: case IR_SIZEOF: case IR_ALIGNOF: case IR_ICMP:
+                case IR_ALLOCA: case IR_VEC_MOVEMASK: case IR_VEC_SHUFFLE: case IR_FIELD_PTR: case IR_ELEM_PTR:
+                case IR_SLICE_LEN: case IR_SLICE_DATA: case IR_MAKE_SLICE: case IR_SUBSLICE: case IR_ARRAY_NEW:
+                case IR_STR_CONST: case IR_STRUCT_NEW: case IR_SUM_NEW: case IR_SUM_TAG: case IR_SUM_PAYLOAD: case IR_FUNC_REF:
+                case IR_SHAPE: case IR_INIT: case IR_BORROW: case IR_BORROW_END: case IR_ASSUME: case IR_ASSERT:
+                case IR_CONSUME: case IR_QVAR: case IR_FORALL: case IR_PHI: break;
+                case IR_LOAD: case IR_SEQ_EQ:
+                    for (int a = 0; Q->reads && a < i->n_operands && ok; a++) ok = irq_own(f, def, nvar, i->operands[a], want, true, mask, 0);
+                    break;
+                case IR_STORE: ok = i->n_operands >= 1 && irq_own(f, def, nvar, i->operands[0], want, false, mask, 0); break;
+                case IR_CALL: {
+                    IrFunc *g = i->aux.callee ? ireff_find(Q->mod, i->aux.callee) : NULL;
+                    uint64_t none = 0, gm = 0;
+                    if (g && irq_prove(Q, g, IRQ_NONE, &none)) break;
+                    ok = g && irq_prove(Q, g, IRQ_PARAMS, &gm);
+                    for (int a = 0; a < i->n_operands && ok; a++) {    // what it may write is what it is handed
+                        const IrType *t = i->operands[a] ? i->operands[a]->type : NULL;
+                        if (a < 64 && !((gm >> a) & 1u)) continue;
+                        if (!t) ok = false;
+                        else if (t->kind == IRT_PTR || t->kind == IRT_SLICE || t->kind == IRT_ARRAY)
+                            ok = irq_own(f, def, nvar, i->operands[a], want, false, mask, 0);
+                    }
+                    break;
+                }
+                default: ok = false; break;
+            }
+        }
+    }
+    free(def);
+    Q->n--;
+    return ok;
+}
 static maybe_unused bool ir_func_writes_nothing_visible(IrFunc *f, IrFunc *mod) {
-    return ir_param_writes(f, mod) == 0 && ir_func_writes_only_owned(f, mod);
+    if (ir_param_writes(f, mod) != 0 || !ir_func_writes_only_owned(f, mod)) return false;   // the summaries say it writes
+    IrQuiet Q; memset(&Q, 0, sizeof Q); Q.mod = mod; irq_work = 0;
+    uint64_t m = 0;
+    return irq_prove(&Q, f, IRQ_NONE, &m);
+}
+// ...and reads nothing but its arguments' values: gcc's `const`, by which it folds two calls with a write between them.
+static maybe_unused bool ir_func_reads_nothing_visible(IrFunc *f, IrFunc *mod) {
+    IrQuiet Q; memset(&Q, 0, sizeof Q); Q.mod = mod; Q.reads = true; irq_work = 0;
+    uint64_t m = 0;
+    return irq_prove(&Q, f, IRQ_NONE, &m);
 }
 
 // ── RETENTION footprint: does a parameter's ADDRESS outlive the call? ────────────────────

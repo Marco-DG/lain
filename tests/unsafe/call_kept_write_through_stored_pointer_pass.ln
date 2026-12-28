@@ -1,0 +1,30 @@
+// The same through a raw pointer kept in a struct, one made from an integer, and one behind a function value. Exits 0.
+type B { p *var i32, k i32 }
+func wr(p *var i32) { unsafe { *p = 9 } }
+func clob(b B) { wr(b.p) }
+func at(n usize) {
+    unsafe {
+        p = n as *var i32
+        *p = 9
+    }
+}
+func value(b B) {
+    g = wr
+    g(b.p)
+}
+func main() i32 {
+    var x i32 = 1
+    var y i32 = 1
+    var z i32 = 1
+    b = B(&x, 1)
+    c = B(&z, 1)
+    clob(b)
+    unsafe { at((&y) as usize) }
+    value(c)
+    unsafe {
+        if *b.p != 9 { return 1 }
+        if *(&y) != 9 { return 2 }
+        if *c.p != 9 { return 3 }
+    }
+    return 0
+}

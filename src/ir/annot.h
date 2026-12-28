@@ -75,7 +75,9 @@ static IrCAnnot ir_c_annot(IrFunc *f, IrFunc *mod) {
     // (9 at -O0, 1 at -O2) or folded two equal ones into one (wl1).
     if (f->writes_loaded) return a;
     a.pure_attr  = true;
-    a.const_attr = !ir_annot_reads_memory(f);
+    // `const` on a proof too (wo1): no parameter was a reference, but a union passed by value held a slice, and an integer was
+    // an address. `first(o)`, t[0] = 9, `first(o)` was one call at -O2.
+    a.const_attr = mod && !ir_annot_reads_memory(f) && ir_func_reads_nothing_visible(f, mod);
     return a;
 }
 

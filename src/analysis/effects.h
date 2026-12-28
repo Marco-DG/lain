@@ -212,8 +212,8 @@ static maybe_unused void ir_effects_module(IrFunc *mod) {
 
 // Contracts plan 4.3 (R5): a LEMMA call never reaches the C. A call is one when its callee is a Lain
 // function with no result, an empty effect row (no IO, no allocation, no panic, and it ends) and no
-// write its caller can see (ir_func_writes_nothing_visible: none through a parameter, a binding to
-// one, or a raw pointer it was handed): the call then has no behaviour anyone can observe, and it is there for
+// write its caller can see, PROVED (ir_func_writes_nothing_visible: whatever that proof does not
+// understand is a write, and the call stays): the call then has no behaviour anyone can observe, and it is there for
 // what the analyses read from it, its `requires` owed at the call and its `ensures` stated after.
 // Run after them, before the C is emitted, on every lowering the C is made from (--check-erasure's
 // second one too, where ir_effects computes the rows on demand, from the same declarations).
