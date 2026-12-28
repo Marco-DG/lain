@@ -1,0 +1,7 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: multidimensional arrays are not supported
+func f(T type, s T[]) i32 { return 0 }
+func main() i32 {
+    a u8[2] = [1, 2]
+    return f([a, a])
+}

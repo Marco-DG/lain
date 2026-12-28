@@ -1,0 +1,6 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: multidimensional arrays are not supported
+type Box(T type) { d T[2] }
+type Row = u8[2]
+func f(b Box(Row)) i32 { return 0 }
+func main() i32 { return 0 }

@@ -1,0 +1,12 @@
+// What the refusal says to write: a flat array, and an array of a struct that holds the row. A slice of slices
+// is not an array of arrays. Exits 7.
+type Row { d u8[2] }
+func flat(a u8[4], i usize < 2, j usize < 2) u8 { return a[i * 2 + j] }
+func main() i32 {
+    a u8[4] = [1, 2, 3, 4]
+    r Row[2] = [Row([1, 2]), Row([3, 4])]
+    if flat(a, 1, 0) != 3 or r[1].d[1] != 4 { return 1 }
+    s = [a[0..2], a[2..4]]
+    if s[1][0] != 3 or s[0][1] != 2 { return 2 }
+    return 7
+}

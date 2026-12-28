@@ -3797,6 +3797,13 @@ at=nonnull 4
 at=pure 4
 ty=L struct
 ty=Slice_u8 scalar
+### tests/types/array_of_rows_pass.ln
+rc=7
+out=
+at=nonnull 2
+at=pure 2
+ty=Row struct
+ty=Slice_u8 scalar
 ### tests/types/arrays_pass.ln
 rc=0
 out=arr[0]=10, arr[1]=20

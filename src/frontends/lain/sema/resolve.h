@@ -539,8 +539,42 @@ static void sema_check_marker_names(Type *t, isize line, isize col, int depth) {
         for (TypeList *a = t->func_params; a; a = a->next) sema_check_marker_names(a->type, line, col, depth + 1);
     sema_check_marker_names(t->element_type, line, col, depth + 1);
 }
+// ★ AN ARRAY OF ARRAYS IS E100 BY ITS TYPE (na1), an alias of an array and a slice of arrays among them. Only a
+// local's declaration asked, so one written as a parameter's or a field's type, or made by a literal, went on
+// and its rows were read as pointers: `[[1, 2], [3, 4]]` gave a wrong answer in safe code. lower.h asks once
+// more, of every type it lowers (an instance of a generic).
+static void sema_nested_array_error(isize line, isize col) {
+    fprintf(stderr, "[E100] Error Ln %li, Col %li: multidimensional arrays are not supported — use a flat array 'T[m*n]' "
+            "indexed 'a[i*n + j]', or an array of a struct that holds the row.\n", (long)line, (long)col);
+    diagnostic_show_line(line, col);
+    exit(1);
+}
+static bool sema_is_fixed_array(Type *t) {
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    t = t ? resolve_type_alias(t) : NULL;
+    return t && t->kind == TYPE_ARRAY && t->array_len >= 0;      // `a[0..2]` is a slice whose length is known
+}
+static bool sema_nested_array_in(Type *t, int depth);
+// A type a program WRITES, `u8[N][N]` with N a module constant among them: its lengths are not numbers yet.
+static bool sema_nested_array_written(Type *t, int depth) {
+    if (!t || depth > 16) return false;
+    Type *el = t->element_type;
+    if ((t->kind == TYPE_ARRAY || t->kind == TYPE_SLICE) && el && el->kind == TYPE_ARRAY && el->array_len < 0 && el->size_expr) {
+        bool lay = false; __int128 v;
+        sema_bind_const_names(el->size_expr, 0);
+        if (sa_is_const(el->size_expr, &lay) && !lay && sa_eval(el->size_expr, &v)) return true;
+    }
+    return sema_nested_array_in(t, 0) || (t->kind != TYPE_SIMPLE && sema_nested_array_written(el, depth + 1));
+}
+static bool sema_nested_array_in(Type *t, int depth) {
+    if (!t || depth > 16) return false;
+    if ((t->kind == TYPE_ARRAY || t->kind == TYPE_SLICE) && sema_is_fixed_array(t->element_type)) return true;
+    for (TypeList *p = t->kind == TYPE_FUNC ? t->func_params : NULL; p; p = p->next) if (sema_nested_array_in(p->type, depth + 1)) return true;
+    return t->kind != TYPE_SIMPLE && sema_nested_array_in(t->element_type, depth + 1);
+}
 static void sema_check_type_known(Type *t, DeclList *tp1, DeclList *tp2, isize line, isize col) {
     sema_check_marker_names(t, line, col, 0);
+    if (sema_nested_array_written(t, 0)) sema_nested_array_error(line, col);
     Id *u = sema_unknown_type_name(t, tp1, tp2, 0);
     if (!u) return;
     fprintf(stderr, "[E106] Error Ln %li, Col %li: unknown type '%.*s': no struct, enum, union, "

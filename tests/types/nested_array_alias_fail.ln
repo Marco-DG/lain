@@ -1,0 +1,5 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: multidimensional arrays are not supported
+type Row = u8[2]
+func f(s Row[]) u8 { return 0 }
+func main() i32 { return 0 }

@@ -4635,6 +4635,7 @@ static void sema_infer_expr_kind(Expr *e) {
         sema_join(&elem_type, el->expr, "array element", nel);
         count++;
     }
+    if (sema_is_fixed_array(elem_type)) sema_nested_array_error(e->line, e->col);
     e->type = type_array(sema_arena, elem_type, count);
     break;
   }
@@ -4677,6 +4678,7 @@ static void sema_infer_expr_kind(Expr *e) {
         fprintf(stderr, "[E100] Error Ln %li, Col %li: array comprehension length must be positive\n", e->line, e->col);
         diagnostic_show_line(e->line, e->col); exit(1);
     }
+    if (sema_is_fixed_array(body->type)) sema_nested_array_error(e->line, e->col);
     e->type = type_array(sema_arena, body->type, n);
     break;
   }

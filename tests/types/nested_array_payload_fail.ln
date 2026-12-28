@@ -1,0 +1,5 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: multidimensional arrays are not supported
+type U { A { d i32[2][2] }
+    N }
+func main() i32 { return 0 }
