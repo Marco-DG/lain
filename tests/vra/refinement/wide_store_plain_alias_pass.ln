@@ -1,0 +1,11 @@
+// An alias with no refinement is its base, and a load from refined elements is any load. Exits 7.
+type Word = i32
+type K = i32 >= 0 and < 4
+func main() i32 {
+    var a Word[4] = [0, 0, 0, 0]
+    k K[4] = [0, 1, 2, 3]
+    v = @load(Vec(4, i32), k, 0)
+    @store(a, 0, v + v)
+    if a[3] != 6 { return 1 }
+    return 7
+}

@@ -2599,6 +2599,83 @@ static void sema_check_var_refined_arg(Type *ptype, ExprList *constraints, Expr 
     }
 }
 
+// All that `@load(V, buf, i)` and `@store(buf, i, v)` owe of their types (wr1). The bounds, and that a load reads
+// elements that were written, are owed in the IR.
+static void sema_check_wide_access(Expr *e, int bk) {
+    // The DECLARED type: sema_unwrap_type strips a pointer, so a raw `*u8` — the one
+    // buffer the spec allows inside `unsafe` — read as a `u8` and was refused (506f825).
+    Type *bt = e->as.builtin_expr.arg->type;
+    while (bt && bt->kind == TYPE_COMPTIME) bt = bt->element_type;
+    if (bt && bt->kind == TYPE_POINTER && bt->pointee_volatile) {
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: @%s through a `*volatile` pointer: a vector "
+                "load or store is not one access a device sees. Read or write one element at a "
+                "time.\n", (long)e->line, (long)e->col, bk == BUILTIN_LOAD ? "load" : "store");
+        diagnostic_show_line(e->line, e->col);
+        exit(1);
+    }
+    // ★ A LANE KEEPS NO REFINEMENT (wr1, hole 70). Every reader of a `K` element assumes K's range, and a store of
+    // one owes it (E086); a wide store owed its bounds only, and `@store(a, 0, @splat(Vec(4, i32), 100000))` into
+    // a `K[4]` left an index that was proved in range and was not. A vector's lanes wrap, and nothing is known
+    // of them, so there is no proof to ask for: such elements are written one at a time. In `unsafe` too, as for one.
+    if (bk == BUILTIN_STORE && bt && (bt->kind == TYPE_ARRAY || bt->kind == TYPE_SLICE || bt->kind == TYPE_POINTER)) {
+        Type *el = bt->element_type; while (el && el->kind == TYPE_COMPTIME) el = el->element_type;
+        Type *base = el ? resolve_type_alias(el) : NULL;
+        SemaRefine re, rb;
+        if (el && base && is_integer_type(base) && sema_refine_of(el, NULL, &re) && sema_refine_of(base, NULL, &rb) &&
+            !sema_refine_within(&rb, &re)) {
+            char eb[96], rt[96]; type_describe(el, eb, sizeof eb); sema_refine_text(&re, rt, sizeof rt);
+            fprintf(stderr, "[E012] Error Ln %li, Col %li: @store into elements of type '%s': each holds only %s, and nothing "
+                    "is known of a vector's lanes. Store the elements one at a time, or into a buffer of '%.*s'.\n",
+                    (long)e->line, (long)e->col, eb, rt, (int)base->base_type->length, base->base_type->name);
+            diagnostic_show_line(e->line, e->col);
+            exit(1);
+        }
+    }
+    if (bk == BUILTIN_STORE && bt && bt->kind == TYPE_POINTER && !bt->pointee_mutable) {
+        fprintf(stderr, "[E009] Error Ln %li, Col %li: @store: cannot write through a read-only "
+                "pointer `*T`. Declare it `*var T` to write through it.\n", (long)e->line, (long)e->col);
+        diagnostic_show_line(e->line, e->col);
+        exit(1);
+    }
+    if (bt && bt->kind != TYPE_ARRAY && bt->kind != TYPE_SLICE && bt->kind != TYPE_POINTER) {
+        fprintf(stderr, "[E100] Error Ln %li, Col %li: @%s: the buffer must be an array, a "
+                "slice or a raw pointer. A struct's bytes are not an array: its storage order "
+                "is the compiler's (spec 7, struct types).\n", (long)e->line, (long)e->col,
+                bk == BUILTIN_LOAD ? "load" : "store");
+        diagnostic_show_line(e->line, e->col);
+        exit(1);
+    }
+    // ★ ONE LANE IS ONE ELEMENT. The spec reads lane k as element i + k of the buffer
+    // (07, vector types), and the bounds obligation counts lanes in elements; the C copies
+    // the vector's bytes. With a lane wider than the element they disagree: `@store(buf, 12,
+    // @splat(u32x4, 7))` into a `u8[16]` proved 12 + 4 <= 16 and wrote 16 bytes from byte
+    // 12, a stack overflow in safe code, and a load read past the array the same way
+    // (hole 29). So the lane type is the element type.
+    {
+        Type *vt = bk == BUILTIN_LOAD ? e->as.builtin_expr.vec_type
+                 : (e->as.builtin_expr.arg3 ? e->as.builtin_expr.arg3->type : NULL);
+        while (vt && vt->kind == TYPE_COMPTIME) vt = vt->element_type;
+        vt = resolve_type_alias(vt);
+        Type *lane = vt && vt->kind == TYPE_VECTOR ? vt->element_type : NULL;
+        Type *el = bt ? bt->element_type : NULL;
+        while (el && el->kind == TYPE_COMPTIME) el = el->element_type;
+        el = resolve_type_alias(el);
+        lane = resolve_type_alias(lane);
+        if (lane && el && !core_identical_depth(lane, el, 0)) {
+            char lb[96], eb[96];
+            type_describe(lane, lb, sizeof lb);
+            type_describe(el, eb, sizeof eb);
+            const char *what = bt->kind == TYPE_ARRAY ? "an array" : bt->kind == TYPE_SLICE ? "a slice"
+                             : "memory through a pointer";
+            fprintf(stderr, "[E012] Error Ln %li, Col %li: a vector of %s lanes cannot be %s %s of %s: "
+                    "lanes and elements must have the same type\n", (long)e->line, (long)e->col, lb,
+                    bk == BUILTIN_LOAD ? "loaded from" : "stored into", what, eb);
+            diagnostic_show_line(e->line, e->col);
+            exit(1);
+        }
+    }
+}
+
 // ★ A PRECONDITION A POINTER TYPE CANNOT STATE (I.187). A parameter refined where it is declared
 // (`b i32 > 0`, `i usize < a.len`) or a slice whose length is (`a u8[>= 4]`) is ASSUMED at the
 // callee's entry, and only a DIRECT call asserts it (ir_lower_call_requires,
@@ -5461,62 +5538,7 @@ static void sema_infer_expr_kind(Expr *e) {
         // whose element order the program defines. A STRUCT was accepted (inside `unsafe`) and
         // emitted `&t[i]`, C that gcc refuses; it would also read the struct's storage order,
         // which is the compiler's (DECIDE-U), not the program's.
-        if ((bk == BUILTIN_LOAD || bk == BUILTIN_STORE) && e->as.builtin_expr.arg) {
-            // The DECLARED type: sema_unwrap_type strips a pointer, so a raw `*u8` — the one
-            // buffer the spec allows inside `unsafe` — read as a `u8` and was refused (506f825).
-            Type *bt = e->as.builtin_expr.arg->type;
-            while (bt && bt->kind == TYPE_COMPTIME) bt = bt->element_type;
-            if (bt && bt->kind == TYPE_POINTER && bt->pointee_volatile) {
-                fprintf(stderr, "[E012] Error Ln %li, Col %li: @%s through a `*volatile` pointer: a vector "
-                        "load or store is not one access a device sees. Read or write one element at a "
-                        "time.\n", (long)e->line, (long)e->col, bk == BUILTIN_LOAD ? "load" : "store");
-                diagnostic_show_line(e->line, e->col);
-                exit(1);
-            }
-            if (bk == BUILTIN_STORE && bt && bt->kind == TYPE_POINTER && !bt->pointee_mutable) {
-                fprintf(stderr, "[E009] Error Ln %li, Col %li: @store: cannot write through a read-only "
-                        "pointer `*T`. Declare it `*var T` to write through it.\n", (long)e->line, (long)e->col);
-                diagnostic_show_line(e->line, e->col);
-                exit(1);
-            }
-            if (bt && bt->kind != TYPE_ARRAY && bt->kind != TYPE_SLICE && bt->kind != TYPE_POINTER) {
-                fprintf(stderr, "[E100] Error Ln %li, Col %li: @%s: the buffer must be an array, a "
-                        "slice or a raw pointer. A struct's bytes are not an array: its storage order "
-                        "is the compiler's (spec 7, struct types).\n", (long)e->line, (long)e->col,
-                        bk == BUILTIN_LOAD ? "load" : "store");
-                diagnostic_show_line(e->line, e->col);
-                exit(1);
-            }
-            // ★ ONE LANE IS ONE ELEMENT. The spec reads lane k as element i + k of the buffer
-            // (07, vector types), and the bounds obligation counts lanes in elements; the C copies
-            // the vector's bytes. With a lane wider than the element they disagree: `@store(buf, 12,
-            // @splat(u32x4, 7))` into a `u8[16]` proved 12 + 4 <= 16 and wrote 16 bytes from byte
-            // 12, a stack overflow in safe code, and a load read past the array the same way
-            // (hole 29). So the lane type is the element type.
-            {
-                Type *vt = bk == BUILTIN_LOAD ? e->as.builtin_expr.vec_type
-                         : (e->as.builtin_expr.arg3 ? e->as.builtin_expr.arg3->type : NULL);
-                while (vt && vt->kind == TYPE_COMPTIME) vt = vt->element_type;
-                vt = resolve_type_alias(vt);
-                Type *lane = vt && vt->kind == TYPE_VECTOR ? vt->element_type : NULL;
-                Type *el = bt ? bt->element_type : NULL;
-                while (el && el->kind == TYPE_COMPTIME) el = el->element_type;
-                el = resolve_type_alias(el);
-                lane = resolve_type_alias(lane);
-                if (lane && el && !core_identical_depth(lane, el, 0)) {
-                    char lb[96], eb[96];
-                    type_describe(lane, lb, sizeof lb);
-                    type_describe(el, eb, sizeof eb);
-                    const char *what = bt->kind == TYPE_ARRAY ? "an array" : bt->kind == TYPE_SLICE ? "a slice"
-                                     : "memory through a pointer";
-                    fprintf(stderr, "[E012] Error Ln %li, Col %li: a vector of %s lanes cannot be %s %s of %s: "
-                            "lanes and elements must have the same type\n", (long)e->line, (long)e->col, lb,
-                            bk == BUILTIN_LOAD ? "loaded from" : "stored into", what, eb);
-                    diagnostic_show_line(e->line, e->col);
-                    exit(1);
-                }
-            }
-        }
+        if ((bk == BUILTIN_LOAD || bk == BUILTIN_STORE) && e->as.builtin_expr.arg) sema_check_wide_access(e, bk);
         if (bk == BUILTIN_LOAD || bk == BUILTIN_SPLAT)
             e->type = e->as.builtin_expr.vec_type;                 // result is the vector T
         else if (bk == BUILTIN_SHUFFLE)

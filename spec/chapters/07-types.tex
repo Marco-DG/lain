@@ -875,7 +875,9 @@ less than \lain{N} (\diagcode{E085}).
 \lain{@load(V, b, i)} reads the \lain{N} elements of \lain{b} starting at element \lain{i} into
 a vector of type \lain{V}, and \lain{@store(b, i, v)} writes \lain{v}'s lanes there: lane
 \lain{k} is element \lain{i + k}, so the lane type shall be the element type of
-\lain{b}~(\diagcode{E012}). For an
+\lain{b}~(\diagcode{E012}). A lane is known to satisfy no refinement, so \lain{@store} into elements
+whose type has one is \illformed{}~(\diagcode{E012}), inside \lain{unsafe} too: they are stored one
+at a time. For an
 array or slice \lain{b} the obligation is \lain{i + N <= b.len} (\diagcode{E085}). A raw pointer
 has no length, so a load or store through one is allowed only inside \lain{unsafe}. \lain{b}
 shall be an array, a slice or a raw pointer (\diagcode{E100}): a struct's bytes are in an order
