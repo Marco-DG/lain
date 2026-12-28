@@ -1681,7 +1681,9 @@ static void ir_emit_decl_attrs(const IrFunc *f, FILE *o) {
     if (!f) return;
     if (f->is_cold)      fputs("__attribute__((cold)) ", o);
     if (f->is_hot)       fputs("__attribute__((hot)) ", o);
-    if (f->is_allocator) fputs("__attribute__((malloc, returns_nonnull)) ", o);
+    // Not `returns_nonnull` (nz1): an allocator may fail. On `mov *void | none` gcc deleted the program's test for
+    // `none`, and on a plain `*T` the test against 0, and went on with a null pointer.
+    if (f->is_allocator) fputs("__attribute__((malloc)) ", o);
     if (f->is_noreturn)  fputs("__attribute__((noreturn)) ", o);
 }
 

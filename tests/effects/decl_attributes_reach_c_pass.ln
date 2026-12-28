@@ -16,8 +16,8 @@
 // program used any of these attributes. A column that counts something nothing produces reports
 // zero forever. THIS FILE is what makes it bite; removing the emission now moves the baseline.
 //
-// `[allocator]` and `[noreturn]` are more than hints. `malloc, returns_nonnull` tells the optimizer
-// the returned pointer is non-null and aliases nothing, and returning from a `noreturn` function
+// `[allocator]` and `[noreturn]` are more than hints. `malloc` tells the optimizer that
+// the returned pointer aliases nothing, and returning from a `noreturn` function
 // is undefined. So `[allocator]` is believed only on an `extern` (a body cannot be checked to
 // satisfy it; this file's first version marked a body that returned NULL), and a `[noreturn]`
 // body is CHECKED: every return must be unreachable (E135, noreturn_*_fail.ln). On an extern

@@ -408,13 +408,13 @@ Decl *parse_decl(Arena* arena, Parser* parser)
     if (parser_match(TOKEN_KEYWORD_FUNC)) {
         parser_advance();
         d = parse_func_decl(arena, parser);
-        // ★ `[allocator]` becomes `__attribute__((malloc, returns_nonnull))`: the result is
-        // non-null and aliases nothing. On a function with a BODY that is a claim nothing checks,
-        // and a false one is undefined behaviour in the C — the corpus's own example returned
-        // null. It is believed where every claim about foreign code is: on an `extern`.
+        // ★ `[allocator]` becomes `__attribute__((malloc))`: the result, where it is not null, is storage
+        // that no other pointer reaches and that holds no pointer to an object. On a function with a BODY
+        // that is a claim nothing checks, and a false one is undefined behaviour in the C. It is believed
+        // where every claim about foreign code is: on an `extern`.
         if (d && decl_is_allocator) {
             fprintf(stderr, "[E103] Error Ln %li, Col %li: [allocator] applies to an `extern` "
-                    "function. It tells the C compiler the result is non-null and aliases nothing, "
+                    "function. It tells the C compiler that no other pointer reaches the result's storage, "
                     "which a body cannot be checked to satisfy; declare the allocator `extern`.\n",
                     (long)d->line, (long)d->col);
             parser_show_line((long)((long)d->line), (long)((long)d->col));

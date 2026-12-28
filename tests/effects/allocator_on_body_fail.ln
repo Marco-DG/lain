@@ -1,5 +1,5 @@
 // EXPECT: [E103]
-// `[allocator]` tells the C compiler the result is non-null and aliases nothing. A body cannot
+// `[allocator]` tells the C compiler that no other pointer reaches the result. A body cannot
 // be checked to satisfy that (this one returns its argument), and a false claim is undefined
 // behaviour in the C, so the attribute is believed only on an `extern`.
 [allocator]
