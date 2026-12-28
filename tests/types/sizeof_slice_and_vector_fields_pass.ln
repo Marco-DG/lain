@@ -1,0 +1,17 @@
+// @sizeof and @alignof of a struct with a slice or a vector field. A slice is two words and is
+// aligned to one, 8 bytes; a 32-byte vector is aligned to 32. The interpreter aligned the slice to
+// 16 and that vector to 8, so it said 48 for A (the C says 40) and 48 for V (96). V's @alignof is
+// not printed: gcc's _Alignof gives 16 for it, though it lays V out at 32, and clang's gives 32.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+[ordered]
+type A { a u8, p *i32, s u8[:0], n u64 }
+[ordered]
+type V { a u32, v Vec(8, f32), b u8 }
+type R { b bool, s i32[], v Vec(4, i32) }
+
+func main() i32 effects io {
+    libc_printf("%d %d\n", @sizeof(A) as% i32, @alignof(A) as% i32)
+    libc_printf("%d\n", @sizeof(V) as% i32)
+    libc_printf("%d %d\n", @sizeof(R) as% i32, @alignof(R) as% i32)
+    return 0
+}

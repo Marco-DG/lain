@@ -672,7 +672,9 @@ static IrInstr *ii_def_of(const IrFunc *f, const IrValue *v) {
         for (IrInstr *i = b->instrs; i; i = i->next) if (i->result == v) return i;
     return NULL;
 }
-// field k's byte offset in struct st as the emitter stores it, or -1
+// field k's byte offset in struct st as the emitter stores it, or -1 (a field before it whose size
+// the model does not know). ir_fixed_size is 0 for a bool, a float, a pointer or a struct, so the
+// sizes are ii_c_size's.
 static int64_t ii_field_offset(const IrType *st, int k) {
     if (!st || st->kind != IRT_STRUCT || k < 0 || k >= st->n_fields || ir_struct_layout(st).packed) return -1;
     int n = st->n_fields, *ord = malloc(sizeof(int) * (size_t)(n > 0 ? n : 1));
@@ -682,10 +684,10 @@ static int64_t ii_field_offset(const IrType *st, int k) {
     int64_t off = 0, r = -1;
     for (int q = 0; q < n; q++) {
         IrType *ft = st->fields[ord[q]];
-        int a = ir_order_align(ft); int64_t sz = ir_fixed_size(ft);
-        if (a <= 0 || sz < 0) break;
+        int a = ir_order_align(ft); int64_t sz = ii_c_size(ft);
         off = (off + a - 1) / a * a;
         if (ord[q] == k) { r = off; break; }
+        if (sz <= 0) break;
         off += sz;
     }
     free(ord);
@@ -713,8 +715,8 @@ static bool ii_certainly_misaligned(const IrFunc *f, IrValue *v, int a, int64_t 
             IrType *bt = (d->operands[0] ? d->operands[0]->type : NULL);
             IrType *e = bt && bt->kind == IRT_PTR && bt->elem && bt->elem->kind == IRT_ARRAY ? bt->elem->elem : NULL;
             IrInstr *ix = d->n_operands >= 2 ? ii_def_of(f, d->operands[1]) : NULL;
-            int64_t sz = e ? ir_fixed_size(e) : -1;
-            if (!e || sz < 0 || !ix || ix->op != IR_CONST) return false;
+            int64_t sz = e ? ii_c_size(e) : 0;
+            if (sz <= 0 || !ix || ix->op != IR_CONST) return false;
             off += ix->aux.imm * sz; v = d->operands[0]; continue;
         }
         if (d->op == IR_LOAD && d->n_operands == 1) {   // an immutable binding's slot: its seal's value
@@ -1147,18 +1149,9 @@ static int64_t ii_c_size(IrType *t) {
         default: return 0;
     }
 }
-static int64_t ii_c_align(IrType *t) {
-    if (!t) return 1;
-    switch (t->kind) {
-        case IRT_ARRAY: return ii_c_align(t->elem);
-        case IRT_STRUCT: {
-            if (ir_struct_layout(t).packed) return ir_struct_layout(t).container_bits / 8;
-            int64_t al = 1; for (int k = 0; k < t->n_fields; k++) { int64_t a = ii_c_align(t->fields[k]); if (a > al) al = a; }
-            return al;
-        }
-        default: { int64_t s = ii_c_size(t); return t->kind == IRT_SUM ? ir_order_align(t) : (s > 0 && s <= 16 ? s : 8); }
-    }
-}
+// ir_order_align is C's natural alignment. The size stood in for it here, and a slice, two words,
+// was aligned to 16: @sizeof of a struct holding one was 48 where the C's is 40.
+static int64_t ii_c_align(IrType *t) { return ir_order_align(t); }
 
 static void ii_var_alias(IrFunc *g, IVal *args, int na, IrInstr *ins);   // a call's aliased var arguments (below)
 // Ghost code over exact integers (--check-contracts): a contract's constants, its conversions into

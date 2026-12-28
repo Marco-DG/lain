@@ -4048,6 +4048,17 @@ rc=0
 out=
 ty=Only struct
 ty=Slice_u8 scalar
+### tests/types/sizeof_slice_and_vector_fields_pass.ln
+rc=0
+out=40 8
+out=96
+out=48 16
+at=vector_size 2
+ty=A struct
+ty=R struct
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+ty=V struct
 ### tests/types/slice_codegen_pass.ln
 rc=7
 out=

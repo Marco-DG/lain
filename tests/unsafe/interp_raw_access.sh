@@ -148,6 +148,20 @@ func main() i32 effects io {
 }
 EOF
 sed 's/&r\.c as \*volatile u16/\&r.b as *volatile u16/' "$D/volatile_misaligned.ln" > "$D/volatile_aligned.ln"
+# the fields before it keep their C sizes, a bool's too: `b` is at 3 and `c` at 4
+prog volatile_after_bool <<'EOF'
+type S { w u16, x bool, b u8, c u8 }
+func main() i32 effects io {
+    var s = S(1, true, 2, 3)
+    var x u16 = 0
+    unsafe {
+        p = &s.b as *volatile u16
+        x = *p
+    }
+    return x as% i32
+}
+EOF
+sed 's/&s\.b as/\&s.c as/' "$D/volatile_after_bool.ln" > "$D/volatile_after_bool_aligned.ln"
 # a u8 array's element: whether it is 4-aligned depends on where the C places the array
 prog volatile_placement <<'EOF'
 func main() i32 effects io {
@@ -266,6 +280,8 @@ check bool_read_from_2 96 "a bool holds 2"
 check bool_written_1 3
 check volatile_misaligned 96 "a volatile read of 2 bytes at byte offset 5"
 check volatile_aligned 98 "no device stands behind the pointer"
+check volatile_after_bool 96 "a volatile read of 2 bytes at byte offset 3"
+check volatile_after_bool_aligned 98 "no device stands behind the pointer"
 check volatile_placement 98 "no device stands behind the pointer"
 check pun_word_in_callee 98 "a raw read of a u32 through a pointer to a u8 cell"
 check pun_word 98 "a raw read of a u32 through a pointer to a u8 cell"
