@@ -1,0 +1,44 @@
+// rk1: a parameter lent around a recursion is kept only where some function of the cycle keeps
+// it (gen.h's jg_keeps, a least fixpoint over (function, parameter) pairs). h38 read every
+// recursion as keeping, so a recursive-descent parser's `var p` was LEAKED after each call of
+// atom -> group -> atom, its `p.pos < p.src.len` lost: `p.pos + 1` was E086, `while peek(p) == 43`
+// E011. Nothing here keeps p; it is borrowed for each call and its facts hold after it.
+type P {
+    src u8[]
+    pos usize
+}
+
+func peek(p P) u8 {
+    if p.pos < p.src.len { return p.src[p.pos] }
+    return 0
+}
+
+func atom(var p P, depth u32) i32 {
+    if depth > 8 { return 0 }
+    if peek(p) == 40 {
+        p.pos = p.pos + 1
+        v = group(var p, depth + 1)
+        if peek(p) == 41 { p.pos = p.pos + 1 }
+        return v
+    }
+    if p.pos < p.src.len {
+        p.pos = p.pos + 1
+        return 1
+    }
+    return 0
+}
+
+func group(var p P, depth u32) i32 {
+    var v = atom(var p, depth)
+    while peek(p) == 43 {
+        p.pos = p.pos + 1
+        v = v +% atom(var p, depth)
+    }
+    return v
+}
+
+func main() i32 {
+    var p = P("(1+(1+1))+1", 0)
+    if group(var p, 0) == 4 { return 0 }
+    return 1
+}

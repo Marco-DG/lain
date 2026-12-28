@@ -556,12 +556,21 @@ static IrFunc *jg_callee(const JG *g, IrInstr *i) {           // a direct call's
 // it), may be used only as a load's or a store's address, as the base of another such value, by a
 // place FACT (no run-time effect, as below), or as an argument to a call of a function with a body
 // that does not keep that parameter itself. Any other use keeps it: stored as a value, returned,
-// branched on, compared, handed to an indirect call, a recursion (f on the call stack), or past 8
-// calls deep. An EXTERN may keep an address it receives as a RAW pointer (a variadic argument's,
+// branched on, compared, handed to an indirect call, or past 8 calls deep. A RECURSION is read
+// as what it is, a least fixpoint: parameter k of f keeps its address iff some chain of such
+// passes from it ends at a use that keeps, and the shortest such chain passes through no
+// (function, parameter) twice. So a pass to a pair already on the stack adds no chain its own
+// frame, further up, does not already read (that frame reads every use of its parameter), and
+// is not read again: a(var x) -> b(var x) -> a(var x) keeps x iff a or b keeps it otherwise.
+// The pair, not the function: `f(var p, var q)` passing `f(var q, var p)` reads q's uses too.
+// (Every recursion read as keeping cost a recursive-descent parser its position's facts:
+// `primary(var p) -> expr(var p) -> term(var p) -> primary(var p)` left p LEAKED after each
+// call, and `p.pos + 1` was E086 three times, its `while peek(p) == 42` E011.) An EXTERN may keep an address it receives as a RAW pointer (a variadic argument's,
 // its type unknown, too), and no other: a `var`, struct or array argument is borrowed for the call
 // only, and a C function that keeps one is a broken extern (the trust boundary, spec 17).
-static bool jg_keeps(JG *g, IrFunc *f, int k, IrFunc **stk, int nstk) {
+static bool jg_keeps(JG *g, IrFunc *f, int k, IrFunc **stk, const int *sk, int nstk) {
     if (!f || nstk >= 8 || k < 0) return true;
+    for (int q = 0; q < nstk; q++) if (stk[q] == f && sk[q] == k) return false;   // its own frame reads it
     IrParam *pp = f->params;
     for (int q = 0; pp && q < k; q++) pp = pp->next;
     if (f->is_extern) {
@@ -569,15 +578,14 @@ static bool jg_keeps(JG *g, IrFunc *f, int k, IrFunc **stk, int nstk) {
         return !pt || (pt->kind == IRT_PTR && pt->is_raw);
     }
     if (!f->entry) return true;
-    for (int q = 0; q < nstk; q++) if (stk[q] == f) return true;
     if (!pp || !pp->value || pp->value->id < 0) return true;
     int32_t nv = f->next_value_id > 0 ? f->next_value_id : 1;
     if (pp->value->id >= nv) return true;
     uint8_t *der = calloc((size_t)nv, 1);
     if (!der) return true;
-    IrFunc *st2[8];
-    for (int q = 0; q < nstk; q++) st2[q] = stk[q];
-    st2[nstk] = f;
+    IrFunc *st2[8]; int sk2[8];
+    for (int q = 0; q < nstk; q++) { st2[q] = stk[q]; sk2[q] = sk[q]; }
+    st2[nstk] = f; sk2[nstk] = k;
     der[pp->value->id] = 1;
     bool keep = false;
     for (bool grew = true; grew && !keep; ) {                // to a fixpoint: a loop's uses come before its defs
@@ -595,7 +603,7 @@ static bool jg_keeps(JG *g, IrFunc *f, int k, IrFunc **stk, int nstk) {
                         continue;
                     }
                     IrFunc *h = jg_callee(g, i);                 // passed on: kept where that callee keeps it
-                    if (h && !jg_keeps(g, h, a, st2, nstk + 1)) continue;
+                    if (h && !jg_keeps(g, h, a, st2, sk2, nstk + 1)) continue;
                     keep = true;
                 }
             IrValue *tc = b->term.cond;
@@ -1010,7 +1018,7 @@ static bool jg_cells(JG *g) {
                     for (int q = first; pp && q < k; q++) pp = pp->next;
                     const IrType *pt = pp && pp->value ? pp->value->type : NULL;
                     bool shared = pt && pt->kind == IRT_PTR && !pt->is_raw && !pt->ptr_mut;
-                    if (shared || (cf && !jg_keeps(g, cf, k - first, NULL, 0))) {
+                    if (shared || (cf && !jg_keeps(g, cf, k - first, NULL, NULL, 0))) {
                         if (g->rclass[r] < JR_BORROWED) g->rclass[r] = JR_BORROWED;
                         continue;
                     }

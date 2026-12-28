@@ -2,7 +2,8 @@
 // h38: the judge assumed a call never keeps an address it was lent. A root lent to a call was
 // BORROWED, which a raw store does not reach, so a callee that stores the address (`h.p = &x`)
 // kept: here through a mutual recursion, a(var x) -> b(var x) -> a ... whose base case stores
-// &x. jg_keeps reads a function already on its call stack as keeping every parameter.
+// &x. jg_keeps reads the recursion as a least fixpoint: b keeps x itself, so a, which passes it
+// to b, keeps it too (rk1).
 type H { p *var u32 }
 func a(var x u32, var h H, d u32) effects diverge {
     if d > 0 { b(var x, var h, d - 1) }

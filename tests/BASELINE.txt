@@ -4154,6 +4154,13 @@ at=nonnull 4
 at=pure 4
 ty=P struct
 ty=S struct
+### tests/unsafe/callee_lends_through_recursion_pass.ln
+rc=0
+out=
+at=nonnull 6
+at=pure 2
+ty=P struct
+ty=Slice_u8 scalar
 ### tests/unsafe/callee_lends_without_keeping_pass.ln
 rc=0
 out=
