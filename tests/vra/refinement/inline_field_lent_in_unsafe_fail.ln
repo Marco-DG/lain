@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: is refined differently
+// `unsafe` waives a proof about an operation, never a refinement later code assumes: the field
+// is lent to an unrefined `var` parameter there, and the safe index after it read arr[-1].
+type C { x i32 >= 0 }
+func bump(var v i32) { v = -1 }
+func main() i32 {
+    arr i32[5] = [1, 2, 3, 4, 5]
+    var c = C(0)
+    unsafe { bump(var c.x) }
+    if c.x < 5 { return arr[c.x] }
+    return 0
+}

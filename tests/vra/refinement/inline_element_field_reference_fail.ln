@@ -1,0 +1,11 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: is not provably within [0, 4]
+// A field of an array element: `var a[1].v`.
+type I { v i32 >= 0 and <= 4 }
+func main() i32 {
+    arr i32[5] = [1, 2, 3, 4, 5]
+    var a = [I(1), I(2)]
+    var w = var a[1].v
+    w = 100
+    return arr[a[1].v]
+}

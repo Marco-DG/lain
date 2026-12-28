@@ -1,0 +1,14 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: is not provably within [0, 4]
+// `w += 50` is a write through the reference: it lands in the parameter's refinement or is refused.
+type N4 = i32 >= 0 and <= 4
+func f(var v i32 >= 0 and <= 4) i32 {
+    arr i32[5] = [1, 2, 3, 4, 5]
+    var w = var v
+    w += 50
+    return arr[v]
+}
+func main() i32 {
+    var x N4 = 1
+    return f(var x)
+}

@@ -1,0 +1,15 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: a `var` result is refined differently
+// A `var` result is a reference, invariant in its refinement as a `var` parameter is: a field
+// refined [0, 3] returned as `var i32` let the caller write 100 into it (hole 33).
+type D { v i32 >= 0 and <= 3 }
+func get(var d D) var i32 {
+    return var d.v
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var d = D(1)
+    var r = get(var d)
+    r = 100
+    return t[d.v]
+}

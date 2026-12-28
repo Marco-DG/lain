@@ -1,0 +1,11 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: is not provably within [0, 3]
+// A copy of a refined field has the field's type, as a copy of a `Small` field does: `var y = d.v`
+// is refined [0, 3], so `y = 50` is refused.
+type D { v i32 >= 0 and <= 3 }
+func main() i32 {
+    d = D(1)
+    var y = d.v
+    y = 50
+    return y -% 50
+}

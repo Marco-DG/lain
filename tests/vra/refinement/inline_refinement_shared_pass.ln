@@ -1,0 +1,16 @@
+// One refinement written on two fields and two parameters is one type.
+type A { v i32 >= 0 and <= 3 }
+type B { w i32 >= 0 and <= 3 }
+func swap(var x i32 >= 0 and <= 3, var y i32 >= 0 and <= 3) {
+    z = x
+    x = y
+    y = z
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var a = A(1)
+    var b = B(2)
+    swap(var a.v, var b.w)
+    if t[a.v] + t[b.w] != 5 { return 1 }
+    return 0
+}

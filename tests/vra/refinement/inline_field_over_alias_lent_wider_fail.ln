@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: is refined differently
+// A field refined over an alias (`v Small >= 1`) holds [1, 3]: lent to a `var Small`, whose callee
+// may write 0, it is refined differently. It was accepted (the field read as `Small`).
+type Small = i32 >= 0 and <= 3
+type D { v Small >= 1 }
+func set(var x Small) { x = 0 }
+func main() i32 {
+    var t i32[3] = [1, 2, 3]
+    var d = D(1)
+    set(var d.v)
+    return t[d.v - 1]
+}

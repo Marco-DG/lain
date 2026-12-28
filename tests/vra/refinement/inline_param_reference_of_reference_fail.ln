@@ -1,0 +1,15 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: is not provably within [0, 4]
+// A reference of a reference has the first one's type, the parameter's: `z = 100` wrote 100 through both.
+type N4 = i32 >= 0 and <= 4
+func f(var v i32 >= 0 and <= 4) i32 {
+    arr i32[5] = [1, 2, 3, 4, 5]
+    var w = var v
+    var z = var w
+    z = 100
+    return arr[v]
+}
+func main() i32 {
+    var x N4 = 1
+    return f(var x)
+}

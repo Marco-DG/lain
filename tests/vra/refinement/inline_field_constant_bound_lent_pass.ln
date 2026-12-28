@@ -1,0 +1,11 @@
+// A bound named by a module constant is the type's, as a literal is: `<= N` with N = 3 is [0, 3].
+N = 3
+type D { v i32 >= 0 and <= N }
+func set(var x i32 >= 0 and <= 3) { x = 2 }
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var d = D(1)
+    set(var d.v)
+    if t[d.v] != 3 { return 1 }
+    return 0
+}

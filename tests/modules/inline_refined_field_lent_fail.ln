@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: is refined differently
+// A refined field of a struct from another module carries its refinement as the field's type.
+import tests.modules.inline_refined_lib.{mk, D}
+func set(var x i32) { x = 100 }
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var d = mk()
+    set(var d.v)
+    return t[d.v]
+}

@@ -1,0 +1,12 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: is not provably within [0, 4]
+// A field of a field: `var o.i.v` has the type written on `v`.
+type I { v i32 >= 0 and <= 4 }
+type O { i I }
+func main() i32 {
+    arr i32[5] = [1, 2, 3, 4, 5]
+    var o = O(I(1))
+    var w = var o.i.v
+    w = 100
+    return arr[o.i.v]
+}

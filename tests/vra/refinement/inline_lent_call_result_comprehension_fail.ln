@@ -1,0 +1,23 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: is refined differently
+// A refinement written on a `var` result (`var i32 >= 0 and <= 3`, read as `get(var s)`) is the
+// place's type: lent as an argument inside a comprehension to a `var i32`, which writes 100, it is
+// refused as an alias-typed place is. This compiled and `t[s.v]` read index 100 (hole 33).
+type Small = i32 >= 0 and <= 3
+type S { v i32 >= 0 and <= 3 }
+func get(var s S) var i32 >= 0 and <= 3 {
+    return var s.v
+}
+func vwr(var x i32) i32 >= 0 and <= 0 {
+    x = 100
+    return 0
+}
+func site(t i32[4]) i32 {
+    var s = S(2)
+    var w = [vwr(get(var s)) for i in 0..1]
+    return t[s.v]
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    return site(t)
+}

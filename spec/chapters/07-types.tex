@@ -206,6 +206,21 @@ assumes its type's range, and a write through a \lain{var} reference must keep i
 fresh value, so it lands element by element, and each element is checked against the
 refinement~(\diagcode{E086}).
 
+\pnum
+A \lain{var} reference to an integer place is invariant in the same way.  An argument to a
+\lain{var} parameter, and a place returned as a \lain{var} result, shall be refined exactly as
+the parameter or the result is~(\diagcode{E012}): the callee, or the caller of the result, reads
+and writes the place under that refinement, and the place's owner under its own.  A reference
+binding (\lain{var r = var d.v}) and an address (\lain{\&d.v}) have the place's type.
+
+\begin{laincode}
+type Small = i32 >= 0 and <= 3
+
+func get(var x Small) var i32 {
+    return var x      // ERROR [E012]: the result holds every i32, the place [0, 3]
+}
+\end{laincode}
+
 \begin{laincode}
 type Pos = i32 >= 1 and <= 9
 
@@ -1533,9 +1548,44 @@ func nonzero_divisor() int >= 1 {
 \end{example}
 
 \pnum
-The constraint is part of the function signature, not the type system's
-nominal identity.  Two constrained types with the same base type are
-assignment-compatible.
+On a struct field, a field of a sum's payload, a \lain{var} parameter and a \lain{var} result,
+the constraints bounded by a number or a module constant are the place's type, as if the place
+were declared with an alias of them (\S\,\ref{sec:types.alias-refinement}): the place is lent,
+converted and copied as a place of that alias is, and a message names its type as written
+(\lain{i32 >= 0 and <= 3}).  A constraint bounded by another field or parameter belongs to the
+value, and is checked where the place is written (\S\,\ref{sec:types.struct.invariants}).
+
+\begin{laincode}
+// VERIFY: exit 0
+type D { v i32 >= 0 and <= 3 }
+
+func set(var x i32 >= 0 and <= 3) { x = 2 }
+
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var d = D(1)
+    set(var d.v)          // one type, [0, 3]
+    if t[d.v] != 3 { return 1 }
+    return 0
+}
+\end{laincode}
+
+\begin{laincode}
+type D { v i32 >= 0 and <= 3 }
+
+func clear(var x i32) { x = 100 }
+
+func main() i32 {
+    var d = D(1)
+    clear(var d.v)        // ERROR [E012]: the parameter holds every i32, the place [0, 3]
+    return d.v
+}
+\end{laincode}
+
+\pnum
+On any other parameter, and on a value result, the constraint is part of the function
+signature, not the type system's nominal identity.  Two constrained types with the same base
+type are assignment-compatible.
 
 \section{Type compatibility and equivalence}
 \label{sec:types.compat}

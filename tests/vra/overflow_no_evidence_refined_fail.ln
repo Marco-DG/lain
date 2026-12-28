@@ -10,7 +10,7 @@ type Acc {
 }
 
 func bump(a Acc, k u32 <= 20) u32 {
-    var x = a.n
+    var x u32 = a.n                // a u32: a copy of a.n would be refined to <= 1000
     var i u32 = 0
     while i < k {
         x = x * 2

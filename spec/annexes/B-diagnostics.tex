@@ -203,7 +203,9 @@ Diagnostic codes are divided into the following ranges:
     scrutinee or pattern, \S\,\ref{sec:match.patterns}), when a value would
     have an opaque type or \lain{void}, when a refinement
     at a call site cannot be proven, when an array, slice or pointer would convert to one whose
-    element type is refined differently (\S\,\ref{sec:types.alias-refinement}), when an
+    element type is refined differently, or a place lent \lain{var} (an argument to a \lain{var}
+    parameter, a place returned as a \lain{var} result) is refined differently from the
+    parameter or the result (\S\,\ref{sec:types.alias-refinement}), when an
     address, a raw pointer, a null or an array would become an owned pointer \lain{mov *T}
     (\S\,\ref{sec:types.pointer}), and when a
     pointer-to-pointer or

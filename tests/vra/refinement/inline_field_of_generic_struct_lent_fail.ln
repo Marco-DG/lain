@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: is refined differently
+// A refined field of a generic struct, in an instance.
+type P(T type) { a T, n i32 >= 0 and <= 3 }
+func set(var x i32) { x = 100 }
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var p = P(7 as u8, 1)
+    set(var p.n)
+    return t[p.n]
+}

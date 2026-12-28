@@ -1,0 +1,3 @@
+// A struct with a refined field, for inline_refined_field_lent_fail.ln.
+type D { v i32 >= 0 and <= 3 }
+func mk() D { return D(1) }

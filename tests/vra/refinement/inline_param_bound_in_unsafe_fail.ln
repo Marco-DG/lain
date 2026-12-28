@@ -1,0 +1,18 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: is not provably within
+// `unsafe` waives a proof about an operation, never a refinement later code assumes: a write
+// through a reference made and used there.
+type NN = i32 >= 0
+func f(var c i32 >= 0) i32 {
+    arr i32[5] = [1, 2, 3, 4, 5]
+    unsafe {
+        var w = var c
+        w = -1
+    }
+    if c < 5 { return arr[c] }
+    return 0
+}
+func main() i32 {
+    var x NN = 0
+    return f(var x)
+}

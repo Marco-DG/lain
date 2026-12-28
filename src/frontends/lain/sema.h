@@ -2363,6 +2363,37 @@ static void sema_check_returned(Expr **slot, long line, long col) {
         check_conversion((*slot)->type, current_return_type, r,
             (*slot), line, col, "return from function", buf);
     }
+    // ★ A `var` RESULT IS A REFERENCE, so its refinement is INVARIANT, as a `var` parameter's
+    // is (I.191). The caller reads and writes the place under the result's refinement, and the
+    // place's owner reads it under its own: `func get(var x Small) var i32 { return var x }`
+    // let a caller write 100 into a `Small` (hole 33). Both must be the same set.
+    // Only a place is checked: `return var 4` is no place at all, which E017 says.
+    Expr *rpl = (*slot);
+    if (rpl && rpl->kind == EXPR_MUT) rpl = rpl->as.mut_expr.expr;
+    bool rplace = rpl && (rpl->kind == EXPR_IDENTIFIER || rpl->kind == EXPR_MEMBER ||
+                          rpl->kind == EXPR_INDEX || rpl->kind == EXPR_DEREF || rpl->kind == EXPR_CALL);
+    if (rplace && current_return_type && current_return_type->mode == MODE_MUTABLE &&
+        (*slot)->type && is_integer_type(resolve_type_alias(current_return_type))) {
+        SemaRefine rr, rp;
+        ExprList *rc = current_function_decl && current_function_decl->kind == DECL_FUNCTION
+                     ? current_function_decl->as.function_decl.return_constraints : NULL;
+        bool ir = sema_refine_of(current_return_type, rc, &rr);
+        bool ip = sema_refine_of((*slot)->type, NULL, &rp);
+        if (ir && ip && !(rr.lo == rp.lo && rr.hi == rp.hi && rr.has_ne == rp.has_ne &&
+                          (!rr.has_ne || rr.ne == rp.ne))) {
+            char rb[96], pb[96];
+            sema_refine_text(&rr, rb, sizeof rb); sema_refine_text(&rp, pb, sizeof pb);
+            Expr *rv = (*slot);
+            fprintf(stderr,
+                "[E012] Error Ln %li, Col %li: a `var` result is refined differently from the place "
+                "returned: the result holds %s and the place holds %s. The caller reads and writes "
+                "the place under the result's refinement and its owner under its own, so they must "
+                "be the same set; declare the result with the place's type.\n",
+                (long)rv->line, (long)rv->col, rb, pb);
+            diagnostic_show_line(rv->line, rv->col);
+            exit(1);
+        }
+    }
 }
 static void walk_stmt(Stmt *s) {
     if (!s) return;
@@ -4046,9 +4077,194 @@ static void sema_fold_refinement_bounds(DeclList *decls) {
     }
 }
 
+// ★ A REFINEMENT WRITTEN ON A PLACE THAT CAN BE LENT IS THE PLACE'S TYPE. `v i32 >= 0 and <= 3`
+// on a field held its refinement on the field's declaration, and every route that hands the place
+// on read its TYPE, a plain i32: `set(var d.v)` to `var x i32`, `var r = var d.v`, `&d.v` as a
+// `*var i32` and `return var d.v` as a `var i32` each let 100 be written while `t[d.v]` was proven
+// from [0, 3] (hole 33). The same field typed `Small` (`type Small = i32 >= 0 and <= 3`) was
+// checked on every one of those routes, because they all read the type. So the written clauses
+// are made that alias here, before anything is resolved: a field's (of a struct or of a sum's
+// payload), a `var` parameter's and a `var` result's literal and constant clauses become `type
+// <written> = <base> <clauses>`, declared once for the program, and the declaration's type names
+// it. The declaration keeps its clauses; they say the same thing. A clause bounded by another
+// field or parameter belongs to a value, not to a type, and stays on the declaration alone. An
+// immutable parameter and a value result cannot be lent, so their clauses stay where they are.
+static bool sema_inline_int_name(const char *n, isize len) {
+    if (len >= 2 && len <= 3 && (n[0] == 'i' || n[0] == 'u')) {
+        int b = 0;
+        for (isize k = 1; k < len; k++) { if (n[k] < '0' || n[k] > '9') return false; b = b * 10 + (n[k] - '0'); }
+        return b >= 1 && b <= 64;
+    }
+    return (len == 3 && memcmp(n, "int", 3) == 0) || (len == 5 && (memcmp(n, "usize", 5) == 0 ||
+                                                                  memcmp(n, "isize", 5) == 0));
+}
+static Decl *sema_inline_alias_named(DeclList *decls, const char *n, isize len) {
+    for (DeclList *dl = decls; dl; dl = dl->next) {
+        Decl *d = dl->decl;
+        if (d && d->kind == DECL_TYPE_ALIAS && d->as.type_alias_decl.name &&
+            d->as.type_alias_decl.name->length == len && memcmp(d->as.type_alias_decl.name->name, n, (size_t)len) == 0)
+            return d;
+    }
+    return NULL;
+}
+static bool sema_inline_names_sibling(Id *n, DeclList *a, DeclList *b) {
+    for (int k = 0; k < 2; k++)
+        for (DeclList *dl = k ? b : a; dl; dl = dl->next) {
+            Decl *d = dl->decl;
+            Id *dn = d && d->kind == DECL_VARIABLE ? d->as.variable_decl.name : NULL;
+            if (dn && dn->length == n->length && memcmp(dn->name, n->name, (size_t)n->length) == 0) return true;
+        }
+    return false;
+}
+// The integer a type names, directly or through aliases of one (`type Small = i32 >= 0`, `type Id
+// = u16`), and the aliases on the way, outermost first. An alias refines a named integer only, so
+// one made for `v Small >= 1` is `i32` with Small's clauses and then the field's.
+static Id *sema_inline_int_base(DeclList *decls, Id *b, Decl **chain, int *n) {
+    for (*n = 0; b && *n < 8; ) {
+        if (sema_inline_int_name(b->name, b->length)) return b;
+        Decl *ad = sema_inline_alias_named(decls, b->name, b->length);
+        Expr *rx = ad ? ad->as.type_alias_decl.expr : NULL;
+        if (!rx || rx->kind != EXPR_IDENTIFIER) return NULL;
+        chain[(*n)++] = ad; b = rx->as.identifier_expr.id;
+    }
+    return NULL;
+}
+static bool sema_inline_clause(Expr *e, DeclList *sib_a, DeclList *sib_b, const char **op, Expr **nr) {
+    *op = NULL; *nr = NULL;
+    if (!e || e->kind != EXPR_BINARY || !e->as.binary_expr.right) return false;
+    switch (e->as.binary_expr.op) {
+        case TOKEN_ANGLE_BRACKET_LEFT:        *op = "<";  break;
+        case TOKEN_ANGLE_BRACKET_LEFT_EQUAL:  *op = "<="; break;
+        case TOKEN_ANGLE_BRACKET_RIGHT:       *op = ">";  break;
+        case TOKEN_ANGLE_BRACKET_RIGHT_EQUAL: *op = ">="; break;
+        case TOKEN_EQUAL_EQUAL:               *op = "=="; break;
+        case TOKEN_BANG_EQUAL:                *op = "!="; break;
+        default: return false;
+    }
+    Expr *r = e->as.binary_expr.right;
+    if (r->kind == EXPR_LITERAL) *nr = expr_literal(sema_arena, (int64_t)r->as.literal_expr.value);
+    else if (r->kind == EXPR_IDENTIFIER && r->as.identifier_expr.id &&
+             !sema_inline_names_sibling(r->as.identifier_expr.id, sib_a, sib_b))
+        *nr = expr_identifier(sema_arena, r->as.identifier_expr.id);   // a module constant
+    if (!*nr) return false;
+    (*nr)->line = r->line; (*nr)->col = r->col;
+    return true;
+}
+static Type *sema_inline_refine(DeclList *decls, DeclList **tail, Type *t, ExprList *cs,
+                                DeclList *sib_a, DeclList *sib_b, Decl *owner) {
+    if (!t || t->kind != TYPE_SIMPLE || t->type_args || !t->base_type || !cs) return t;
+    Decl *chain[8]; int nch = 0;
+    Id *root = sema_inline_int_base(decls, t->base_type, chain, &nch);
+    if (!root) return t;
+    char nm[256]; int o = snprintf(nm, sizeof nm, "%.*s", (int)t->base_type->length, t->base_type->name);
+    ExprList *keep = NULL, **kt = &keep; int nk = 0;
+    const char *op; Expr *nr;
+    for (int i = nch - 1; i >= 0; i--)                 // the aliases' clauses, innermost first
+        for (ExprList *c = chain[i]->as.type_alias_decl.constraints; c; c = c->next)
+            if (sema_inline_clause(c->expr, NULL, NULL, &op, &nr)) {
+                Expr *base = expr_identifier(sema_arena, root);
+                base->line = c->expr->line; base->col = c->expr->col;
+                Expr *cl = expr_binary(sema_arena, c->expr->as.binary_expr.op, base, nr);
+                cl->line = c->expr->line; cl->col = c->expr->col;
+                *kt = expr_list(sema_arena, cl); kt = &(*kt)->next;
+            }
+    for (ExprList *c = cs; c; c = c->next) {             // then the declaration's own
+        Expr *e = c->expr;
+        if (!sema_inline_clause(e, sib_a, sib_b, &op, &nr)) continue;
+        Expr *r = e->as.binary_expr.right;
+        if (r->kind == EXPR_LITERAL)
+            o += snprintf(nm + o, o < (int)sizeof nm ? sizeof nm - (size_t)o : 0, "%s %s %lld",
+                          nk ? " and" : "", op, (long long)r->as.literal_expr.value);
+        else
+            o += snprintf(nm + o, o < (int)sizeof nm ? sizeof nm - (size_t)o : 0, "%s %s %.*s", nk ? " and" : "",
+                          op, (int)r->as.identifier_expr.id->length, r->as.identifier_expr.id->name);
+        Expr *base = expr_identifier(sema_arena, root);
+        base->line = e->line; base->col = e->col;
+        Expr *cl = expr_binary(sema_arena, e->as.binary_expr.op, base, nr);
+        cl->line = e->line; cl->col = e->col;
+        *kt = expr_list(sema_arena, cl); kt = &(*kt)->next; nk++;
+    }
+    if (!nk || o >= (int)sizeof nm) return t;
+    // A clause the type already implies (`pos usize >= 0`, the lower half of `in 0..=src.len`)
+    // refines nothing, and the place keeps its type. Read when every bound is a number.
+    bool lit = true;
+    for (int i = 0; i < nch; i++)
+        for (ExprList *c = chain[i]->as.type_alias_decl.constraints; c; c = c->next)
+            if (c->expr && c->expr->kind == EXPR_BINARY && c->expr->as.binary_expr.right &&
+                c->expr->as.binary_expr.right->kind != EXPR_LITERAL) lit = false;
+    for (ExprList *c = keep; c; c = c->next)
+        if (c->expr->as.binary_expr.right->kind != EXPR_LITERAL) lit = false;
+    Type *rt = type_simple(sema_arena, root);
+    if (lit && rt->int_width_cache >= 1 && rt->int_width_cache <= 64) {
+        int w = rt->int_width_cache;
+        int64_t lo = rt->int_signed_cache ? (w == 64 ? INT64_MIN : -((int64_t)1 << (w - 1))) : 0;
+        int64_t hi = rt->int_signed_cache ? (w == 64 ? INT64_MAX : ((int64_t)1 << (w - 1)) - 1)
+                                          : (w >= 63 ? INT64_MAX : ((int64_t)1 << w) - 1);
+        int64_t ne = 0; bool hne = false;
+        for (int i = nch - 1; i >= 0; i--)
+            refine_apply_clauses(chain[i]->as.type_alias_decl.constraints, &lo, &hi, &hne, &ne);
+        int64_t lo2 = lo, hi2 = hi, ne2 = ne; bool hne2 = hne;
+        refine_apply_clauses(cs, &lo2, &hi2, &hne2, &ne2);
+        if (lo2 == lo && hi2 == hi && hne2 == hne && (!hne || ne2 == ne)) return t;
+    }
+    isize len = (isize)strlen(nm);
+    if (!sema_inline_alias_named(decls, nm, len)) {
+        char *keepnm = arena_push_many(sema_arena, char, (size_t)len + 1);
+        memcpy(keepnm, nm, (size_t)len + 1);
+        Expr *bx = expr_identifier(sema_arena, root);
+        bx->line = owner->line; bx->col = owner->col;
+        Decl *ad = decl_type_alias(sema_arena, id(sema_arena, len, keepnm), bx);
+        ad->as.type_alias_decl.constraints = keep;
+        ad->line = owner->line; ad->col = owner->col;
+        ad->defining_module = owner->defining_module;
+        DeclList *n = decl_list(sema_arena, ad);
+        (*tail)->next = n; *tail = n;
+    }
+    Decl *ad = sema_inline_alias_named(decls, nm, len);
+    Type *nt = type_simple(sema_arena, ad->as.type_alias_decl.name);   // the alias's own node
+    return t->mode == MODE_MUTABLE ? type_mut(sema_arena, nt) : t->mode == MODE_OWNED ? type_move(sema_arena, nt) : nt;
+}
+static void sema_inline_refine_fields(DeclList *decls, DeclList **tail, DeclList *fields,
+                                      DeclList *type_params, Decl *owner) {
+    for (DeclList *f = fields; f; f = f->next)
+        if (f->decl && f->decl->kind == DECL_VARIABLE && f->decl->as.variable_decl.constraints)
+            f->decl->as.variable_decl.type = sema_inline_refine(decls, tail, f->decl->as.variable_decl.type,
+                f->decl->as.variable_decl.constraints, fields, type_params, owner);
+}
+static void sema_desugar_inline_refinements(DeclList *decls) {
+    DeclList *tail = decls;
+    while (tail && tail->next) tail = tail->next;
+    if (!tail) return;
+    DeclList *last = tail;                            // the program's own declarations end here
+    for (DeclList *dl = decls; dl; dl = dl == last ? NULL : dl->next) {
+        Decl *d = dl->decl;
+        if (!d) continue;
+        if (d->kind == DECL_STRUCT)
+            sema_inline_refine_fields(decls, &tail, d->as.struct_decl.fields, d->as.struct_decl.type_params, d);
+        else if (d->kind == DECL_ENUM)
+            for (Variant *v = d->as.enum_decl.variants; v; v = v->next)
+                sema_inline_refine_fields(decls, &tail, v->fields, d->as.enum_decl.type_params, d);
+        else if (d->kind == DECL_FUNCTION || d->kind == DECL_EXTERN_FUNCTION) {
+            DeclList *ps = d->as.function_decl.params;
+            for (DeclList *p = ps; p; p = p->next) {
+                Decl *pd = p->decl;
+                Type *pt = pd && pd->kind == DECL_VARIABLE ? pd->as.variable_decl.type : NULL;
+                if (pt && pt->mode == MODE_MUTABLE && pd->as.variable_decl.constraints)
+                    pd->as.variable_decl.type = sema_inline_refine(decls, &tail, pt,
+                        pd->as.variable_decl.constraints, ps, NULL, d);
+            }
+            Type *rt = d->as.function_decl.return_type;
+            if (rt && rt->mode == MODE_MUTABLE && d->as.function_decl.return_constraints)
+                d->as.function_decl.return_type = sema_inline_refine(decls, &tail, rt,
+                    d->as.function_decl.return_constraints, ps, NULL, d);
+        }
+    }
+}
+
 static void sema_resolve_module(DeclList *decls, const char *module_path,
                                 Arena *arena) {
     sema_arena = arena;
+    sema_desugar_inline_refinements(decls);
     sema_decls = decls;
     sema_ranges = range_table_new(arena);
 

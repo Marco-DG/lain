@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: a `var` result is refined differently from the place returned
+// `else return var c.n` hands out a reference to a refined place as a plain `var i32`: the caller could write 100 into it.
+type C { n i32 >= 0 and < 10, k i32 }
+func may(b bool) i32 | Bad(at i32) {
+    if b { return Bad(1) }
+    return 2
+}
+func get(var c C, b bool) var i32 {
+    x = may(b) else return var c.n
+    return var c.k
+}
+func main() i32 { return 0 }

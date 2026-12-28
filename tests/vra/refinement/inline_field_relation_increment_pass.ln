@@ -1,0 +1,20 @@
+// A cursor refined by a number and by another field: `pos` has the type `usize >= 1`, and
+// `l.pos += 1` under the loop's guard is a usize addition that fits it.
+type Lexer {
+    src u8[],
+    pos usize >= 1 and <= src.len
+}
+
+func scan_to_quote(var l Lexer) {
+    while l.pos in 0..l.src.len and (l.src[l.pos] as int) != '"' decreasing l.src.len - l.pos {
+        l.pos += 1
+    }
+}
+
+func main() i32 {
+    var b u8[4] = [97, 98, 34, 99]
+    var l = Lexer(b[0..4], 1)
+    scan_to_quote(var l)
+    if l.pos != 2 { return 1 }
+    return 0
+}

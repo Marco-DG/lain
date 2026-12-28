@@ -1685,6 +1685,39 @@ reference are. `var y Small` lent to `var x i32` is `[E012]` (the callee could w
 is `var y i32` lent to `var x Small` (the callee would read any i32 as at most 10). A bound must be
 a literal; name a shared bound with an alias.
 
+The same holds for every place that can be lent. A refinement written on a struct field, or on a
+`var` result, is the place's type too: `var d.v` of a field `v i32 >= 0 and <= 3` lends a [0, 3]
+place, and a `var` result must be refined as the place it returns, so `func get(var d D) var i32
+{ return var d.v }` is `[E012]`. A reference binding (`var r = var d.v`), an address (`&d.v`) and a
+copy (`var y = d.v`) have the field's type, as they would of a field declared `Small`.
+
+```lain
+// VERIFY: exit 0
+type D { v i32 >= 0 and <= 3 }
+
+func get(var d D) var i32 >= 0 and <= 3 {   // the field's refinement: the same set
+    return var d.v
+}
+
+func main() i32 {
+    var d = D(1)
+    var r = get(var d)
+    r = 2                         // a write through r lands in [0, 3]
+    if d.v != 2 { return 1 }
+    return 0
+}
+```
+
+```lain
+type D { v i32 >= 0 and <= 3 }
+func clear(var x i32) { x = 100 }
+func main() i32 {
+    var d = D(1)
+    clear(var d.v)                // ERROR [E012]: refined differently
+    return d.v
+}
+```
+
 ```lain
 // VERIFY: exit 0
 type Small = i32 >= 0 and <= 10

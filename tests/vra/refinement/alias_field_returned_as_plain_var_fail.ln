@@ -1,0 +1,16 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: a `var` result is refined differently
+// The `var` result rule holds for an alias-typed place too: `return var d.v` of a `Small` field as
+// `var i32` compiled, and the caller's write of 100 broke `t[d.v]`.
+type Small = i32 >= 0 and <= 3
+type D { v Small }
+func get(var d D) var i32 {
+    return var d.v
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var d = D(1)
+    var r = get(var d)
+    r = 100
+    return t[d.v]
+}

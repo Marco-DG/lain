@@ -1,0 +1,12 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: cannot implicitly convert '*(i32 >= 0 and <= 3)' to '*i32'
+// `&d.v` of a refined field is a pointer to the field's type, which converts only to a pointer
+// refined the same way, as `&` of a `Small` field always did.
+type D { v i32 >= 0 and <= 3 }
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var d = D(1)
+    p *var i32 = &d.v
+    unsafe { *p = 100 }
+    return t[d.v]
+}

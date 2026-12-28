@@ -1,0 +1,13 @@
+// A `var` result refined as the place it returns: the caller writes through it within [0, 3].
+type D { v i32 >= 0 and <= 3 }
+func get(var d D) var i32 >= 0 and <= 3 {
+    return var d.v
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var d = D(1)
+    var r = get(var d)
+    r = 2
+    if t[d.v] != 3 { return 1 }
+    return 0
+}

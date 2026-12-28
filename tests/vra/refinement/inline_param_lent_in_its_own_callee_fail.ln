@@ -1,0 +1,15 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: is refined differently
+// A `var` parameter refined inline, lent onward to a `var i32` inside its own function, which
+// then indexes with it (hole 33).
+type Small = i32 >= 0 and <= 3
+func set(var x i32) { x = 100 }
+func f(var x i32 >= 0 and <= 3, t i32[4]) i32 {
+    set(var x)
+    return t[x]
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var i Small = 1
+    return f(var i, t)
+}

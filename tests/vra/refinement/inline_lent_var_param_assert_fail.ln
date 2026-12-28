@@ -1,0 +1,19 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: is refined differently
+// A refinement written on a `var` parameter (`var px i32 >= 0 and <= 3`) is the place's type: lent
+// as an argument inside an `assert` to a `var i32`, which writes 100, it is refused as an
+// alias-typed place is. This compiled and `t[s.v]` read index 100 (hole 33).
+type Small = i32 >= 0 and <= 3
+func vwr(var x i32) i32 >= 0 and <= 0 {
+    x = 100
+    return 0
+}
+func site(t i32[4], var px i32 >= 0 and <= 3) i32 {
+    assert vwr(var px) == 0
+    return t[px]
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var p0 Small = 2
+    return site(t, var p0)
+}

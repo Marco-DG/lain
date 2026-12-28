@@ -1,0 +1,14 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: is not provably within [0, 3]
+// The same for a `var` parameter refined inline: `var r = var x` takes x's type.
+type Small = i32 >= 0 and <= 3
+func f(var x i32 >= 0 and <= 3) {
+    var r = var x
+    r = 100
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var i Small = 1
+    f(var i)
+    return t[i]
+}

@@ -1,0 +1,15 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: is not provably within [0, 3]
+// A `var` result refined inline (`var i32 >= 0 and <= 3`) has that type at the call, so a binding
+// of it is checked: `r = 100` compiled.
+type D { v i32 >= 0 and <= 3 }
+func get(var d D) var i32 >= 0 and <= 3 {
+    return var d.v
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var d = D(1)
+    var r = get(var d)
+    r = 100
+    return t[d.v]
+}

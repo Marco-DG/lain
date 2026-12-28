@@ -710,6 +710,15 @@ static bool type_is_union(Type *t) {
 }
 
 static bool mono_describe_renamed(Id *name, char *buf, size_t cap);   // sema/monomorph.h
+static void type_describe_elem(Type *e, char *inner, size_t cap) {
+    type_describe(e, inner, cap);
+    while (e && e->kind == TYPE_COMPTIME) e = e->element_type;
+    if (!e || e->kind != TYPE_SIMPLE || !e->base_type) return;
+    const char *bn = e->base_type->name; size_t bl = (size_t)e->base_type->length, n = strlen(inner);
+    bool refined = memchr(bn, '<', bl) || memchr(bn, '>', bl) || memchr(bn, '=', bl);   // only an inline one
+    if (!refined || n + 3 > cap) return;
+    memmove(inner + 1, inner, n + 1); inner[0] = '('; inner[n + 1] = ')'; inner[n + 2] = '\0';
+}
 static void type_describe(Type *t, char *buf, size_t cap) {
     if (cap == 0) return;
     buf[0] = '\0';
@@ -743,15 +752,15 @@ static void type_describe(Type *t, char *buf, size_t cap) {
             else snprintf(buf, cap, "?");
             break;
         case TYPE_POINTER:
-            type_describe(t->element_type, inner, sizeof inner);
+            type_describe_elem(t->element_type, inner, sizeof inner);
             snprintf(buf, cap, "*%s", inner);
             break;
         case TYPE_SLICE:
-            type_describe(t->element_type, inner, sizeof inner);
+            type_describe_elem(t->element_type, inner, sizeof inner);
             snprintf(buf, cap, t->has_sentinel ? "%s[:0]" : "%s[]", inner);
             break;
         case TYPE_ARRAY:
-            type_describe(t->element_type, inner, sizeof inner);
+            type_describe_elem(t->element_type, inner, sizeof inner);
             if (t->array_len >= 0) snprintf(buf, cap, "%s[%lld]", inner, (long long)t->array_len);
             else snprintf(buf, cap, "%s[]", inner);
             break;

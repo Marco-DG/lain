@@ -5215,6 +5215,44 @@ at=pure 2
 rc=6
 out=
 at=const 8
+### tests/vra/refinement/inline_field_constant_bound_lent_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=D struct
+### tests/vra/refinement/inline_field_lent_same_refinement_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=D struct
+### tests/vra/refinement/inline_field_over_alias_lent_same_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=D struct
+### tests/vra/refinement/inline_field_relation_increment_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/vra/refinement/inline_param_written_in_range_through_reference_pass.ln
+rc=0
+out=
+at=nonnull 2
+### tests/vra/refinement/inline_refinement_shared_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=A struct
+ty=B struct
+### tests/vra/refinement/inline_var_result_same_refinement_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=D struct
 ### tests/vra/refinement/len_param_refinement_pass.ln
 rc=0
 out=

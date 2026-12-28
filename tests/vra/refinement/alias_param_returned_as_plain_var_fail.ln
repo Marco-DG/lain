@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: a `var` result is refined differently
+// And for a `var Small` parameter returned as `var i32`.
+type Small = i32 >= 0 and <= 3
+func get(var x Small) var i32 {
+    return var x
+}
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var i Small = 1
+    var r = get(var i)
+    r = 100
+    return t[i]
+}

@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: is refined differently
+// A field that excludes a value (`v u8 != 7`), lent to a `var u8` that writes 7: the caller's
+// division by `d.v - 7` was proven nonzero, and divided by zero.
+type D { v u8 != 7 }
+func set(var x u8) { x = 7 }
+func main() i32 {
+    var d = D(1)
+    set(var d.v)
+    return 100 / ((d.v as i32) - 7)
+}

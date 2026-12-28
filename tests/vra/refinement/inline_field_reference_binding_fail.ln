@@ -1,0 +1,12 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: is not provably within [0, 3]
+// A reference binding to a refined field takes the field's type, so a write through it is checked
+// (hole 33: `r = 100` compiled and `t[d.v]` read past the array).
+type D { v i32 >= 0 and <= 3 }
+func main() i32 {
+    var t i32[4] = [1, 2, 3, 4]
+    var d = D(1)
+    var r = var d.v
+    r = 100
+    return t[d.v]
+}

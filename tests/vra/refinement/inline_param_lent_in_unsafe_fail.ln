@@ -1,0 +1,16 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: is refined differently
+// `unsafe` waives a proof about an operation, never a refinement later code assumes: the same for
+// a `var` parameter.
+type NN = i32 >= 0
+func bump(var v i32) { v = -1 }
+func f(var c i32 >= 0) i32 {
+    arr i32[5] = [1, 2, 3, 4, 5]
+    unsafe { bump(var c) }
+    if c < 5 { return arr[c] }
+    return 0
+}
+func main() i32 {
+    var x NN = 0
+    return f(var x)
+}
