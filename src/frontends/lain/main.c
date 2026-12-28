@@ -25,6 +25,7 @@
 #include "ir/ghost.h"
 #include "ir/wide.h"
 #include "ir/interp.h"   // --interpret: the IR's semantics, executable (DECIDE-W step 1)
+#include "ir/verify.h"   // tv1: the IR typing judgement, after lowering and before C
 #include "analysis/judge_shadow.h"   // --judge=shadow: the proof engine's judge beside VRA (PE.6)
 #include "analysis/own_shadow.h"     // --own-kernel=shadow: the ownership kernel beside linearity.h (ok1)
 #include "ir/exchange.h"             // --emit-ir: the module's IR in the exchange grammar (ix1)
@@ -279,6 +280,8 @@ int main(int argc, char **argv) {
         ir_mod = mod;
         if (ir_ghost_verify_module(mod)) { sema_destroy(); return 70; }   // contracts: non-interference
         if (ir_wide_verify_module(mod))  { sema_destroy(); return 70; }   // Phase 7: a wide value stays in its expression
+        if (ir_type_verify_module(mod))  { sema_destroy(); return 70; }   // tv1: every instruction is well typed
+        if (getenv("LAIN_TV_STOP")) { sema_destroy(); return 0; }       // measurement: lowering and its check only
         // How each sum is represented, from the one decision (layout.h), before any analysis:
         // a `T | markers` union that would need a tag is refused here (E064).
         if (ir_emit_layout_report(mod, &ir_arena, args.dump_niche, args.filename)) { sema_destroy(); return 1; }
@@ -405,6 +408,7 @@ int main(int argc, char **argv) {
     if (!out) { fprintf(stderr, "lain: cannot open '%s' for writing.\n", args.output_file); sema_destroy(); return 1; }
     ir_erase_lemma_calls(ir_mod);     // and so are lemma calls (contracts plan 4.3, analysis/effects.h)
     ir_strip_ghost(ir_mod);           // contracts are erased: the C is the program's without them
+    if (ir_type_verify_module(ir_mod)) { fclose(out); sema_destroy(); return 70; }   // tv1: what the backend gets is well typed
     if (!args.check_erasure) {
         ir_emit_module_c(ir_mod, out, &ir_arena);
         fclose(out);
@@ -431,6 +435,7 @@ int main(int argc, char **argv) {
         ir_mark_imported(m2, modname);  // as the first lowering was: an imported function's #line
         ir_erase_lemma_calls(m2);
         ir_strip_ghost(m2);
+        if (ir_type_verify_module(m2)) { fclose(t1); fclose(t2); sema_destroy(); return 70; }   // tv1, as for the output
         ir_emit_module_c(m2, t2, &ar2);
         rewind(t1); rewind(t2);
         bool same = true;
