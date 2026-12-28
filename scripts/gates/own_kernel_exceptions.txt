@@ -17,6 +17,16 @@ tests/ownership/coarg_alias_element_disjoint_pass.ln kernel-only main   W5 not b
 # sizes that agree (b = xs[0..n - 1]) it compiles it.
 tests/ownership/dependent_size_negative_fail.ln kernel-only run   R-COARG is right: two slices of xs, one written (rs1 hole 1); the compiler refuses only for E087
 
+# In each of these, main lends `i` and a slice of `i` that a function returned, and one of the two is
+# written: they are one storage. With the byte itself returned in place of `a[byte]` the compiler
+# accepts each one, and it returns 200 at -O0 and 1 at -O2 (rs1 hole 1).
+tests/trust/view_beside_owner_fail.ln kernel-only main   R-COARG is right: i and a view of i, one written (rs1 hole 1); the compiler refuses only for E085
+tests/trust/view_element_lent_fail.ln kernel-only main   R-COARG is right: i and a view of i, one written (rs1 hole 1); the compiler refuses only for E085
+tests/trust/view_element_passed_on_fail.ln kernel-only main   R-COARG is right: i and a view of i, one written (rs1 hole 1); the compiler refuses only for E085
+tests/trust/view_passed_on_fail.ln kernel-only main   R-COARG is right: i and a view of i, one written (rs1 hole 1); the compiler refuses only for E085
+tests/trust/view_written_as_integer_fail.ln kernel-only main   R-COARG is right: i and a view of i, one written (rs1 hole 1); the compiler refuses only for E085
+tests/trust/view_written_by_callee_fail.ln kernel-only main   R-COARG is right: i and a view of i, one written (rs1 hole 1); the compiler refuses only for E085
+
 # ── a language rule that is not a safety rule ─────────────────────────────────────────────────
 # mw1: a field of a struct moved whole may not be written (`f.id = 3` after `mov f`), as the move
 # table says (Consumed, write: ill-formed). No resource is lost and nothing undefined happens, so

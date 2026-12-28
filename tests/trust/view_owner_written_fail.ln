@@ -1,0 +1,22 @@
+// EXPECT: [E085]
+// s = view(i) is a slice into i, so the write to i.b[0] changes s[0]: the test s[0] < 4 is over.
+// (a[s[0]] reads a[200].)
+type In { b u8[8], n usize <= 8 }
+func view(i In) u8[] { return i.b[0..i.n] }
+func next(var i In) { i.b[0] = 200 }
+type V { s u8[], k usize }
+func f(var i In, a u8[4]) i32 {
+    s = view(i)
+    if s.len > 0 {
+        if s[0] < 4 {
+            i.b[0] = 200
+            return a[s[0]] as i32
+        }
+    }
+    return 0
+}
+func main() i32 {
+    a u8[4] = [1, 2, 3, 4]
+    var i = In([1, 2, 3, 4, 5, 6, 7, 8], 8)
+    return f(var i, a)
+}

@@ -1,0 +1,19 @@
+// EXPECT: [E085]
+// An element of s lent by reference may be i's.
+type In { b u8[8], n usize <= 8 }
+func view(var i In) var u8[] { return var i.b[0..i.n] }
+func put(var x u8) { x = 200 }
+func f(i In, var s u8[], a u8[4]) i32 {
+    if s.len > 0 {
+        if i.b[0] < 4 {
+            put(var s[0])
+            return a[i.b[0]] as i32
+        }
+    }
+    return 0
+}
+func main() i32 {
+    var i = In([1, 2, 3, 4, 5, 6, 7, 8], 8)
+    var s = view(var i)
+    return f(i, var s, [1, 2, 3, 4])
+}

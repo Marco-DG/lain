@@ -1,0 +1,18 @@
+// EXPECT: [E085]
+// A raw pointer may name the place a var parameter borrows: the write to x changes what q reads.
+func f(var x u8, q *u8, a u8[4]) i32 {
+    var c u8 = 0
+    unsafe { c = *q }
+    if c < 4 {
+        x = 200
+        var d u8 = 0
+        unsafe { d = *q }
+        return a[d] as i32
+    }
+    return 0
+}
+func main() i32 {
+    var x u8 = 1
+    q = &x
+    return f(var x, q, [1, 2, 3, 4])
+}

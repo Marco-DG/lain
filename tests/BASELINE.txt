@@ -1720,20 +1720,6 @@ out=alias
 at=const 8
 at=nonnull 4
 ty=Slice_u8 scalar
-### tests/ownership/array_element_consume_pass.ln
-rc=0
-out=
-ty=R struct
-### tests/ownership/array_element_nested_field_pass.ln
-rc=0
-out=
-ty=H struct
-ty=R struct
-### tests/ownership/array_whole_move_pass.ln
-rc=0
-out=
-at=nonnull 2
-ty=R struct
 ### tests/ownership/block_nll_pass.ln
 rc=0
 out=
@@ -1907,11 +1893,6 @@ out=
 at=access 4
 at=nonnull 2
 ty=Slice_i32 scalar
-### tests/ownership/linear_field_copy_out_rest_pass.ln
-rc=0
-out=
-ty=Res struct
-ty=Two struct
 ### tests/ownership/loop_reassign_consume_pass.ln
 rc=134
 out=
@@ -3788,6 +3769,15 @@ out=-4096 -1 0 4095 -13 12 -1 0
 out=-1 199 106 92 / -33 33 2 -2
 at=const 8
 at=vector_size 5
+ty=Slice_u8 scalar
+### tests/trust/view_facts_kept_pass.ln
+rc=0
+out=
+at=access 8
+at=nonnull 12
+at=pure 12
+ty=Cursor struct
+ty=In struct
 ty=Slice_u8 scalar
 ### tests/trust/vla_large_probed_pass.ln
 rc=0

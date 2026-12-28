@@ -5931,6 +5931,33 @@ int main(void) {
     }
     printf("  wide integers: arithmetic and casts owed by their static ranges, else outside\n");
 
+    // 105. jfw_loses_view (hole 61): a view given back at a type that carries none, by each instruction
+    // that can, and the twin of each that keeps it one. What follows views by their type stops there
+    {
+        IrType *pu = ir_type_new(&A, IRT_PTR), *ppu = ir_type_new(&A, IRT_PTR), *pn = ir_type_new(&A, IRT_PTR), *pv = ir_type_new(&A, IRT_PTR);
+        pu->elem = u32t; ppu->elem = pu; pn->elem = u64t;
+        IrType *v2 = ir_type_new(&A, IRT_VECTOR); v2->elem = u64t; v2->array_len = 2; pv->elem = v2;
+        IrType *fs[2] = { pu, u64t }, *st = ir_type_new(&A, IRT_STRUCT), *pst = ir_type_new(&A, IRT_PTR);
+        st->fields = fs; st->n_fields = 2; pst->elem = st;
+        IrFunc *f = ir_func_new(&A, nm("loses105"), i32t, IR_FUNC_PURE);
+        IrValue *q = ir_add_param(f, pu, nm("q")), *pp = ir_add_param(f, ppu, nm("pp")), *n = ir_add_param(f, u64t, nm("n")), *s = ir_add_param(f, pst, nm("s"));
+        const struct { const char *what; IrOp op; IrValue *x; IrType *t; int fld; bool loses; } C[] = {
+            {"an address cast to a u64", IR_CAST, q, u64t, 0, true},        {"to another pointer", IR_CAST, q, pn, 0, false},
+            {"a pointer's place read as a u64", IR_LOAD, pp, u64t, 0, true}, {"as the pointer", IR_LOAD, pp, pu, 0, false},
+            {"a u32 read through its address", IR_LOAD, q, u32t, 0, false},  {"a number cast", IR_CAST, n, u32t, 0, false},
+            {"pointers addressed as lanes", IR_ELEM_PTR, pp, pv, 0, true},   {"one of them", IR_ELEM_PTR, pp, ppu, 0, false},
+            {"a pointer field addressed as a u64", IR_FIELD_PTR, s, pn, 0, true}, {"as the pointer", IR_FIELD_PTR, s, ppu, 0, false},
+            {"the number beside it", IR_FIELD_PTR, s, pn, 1, false},
+        };
+        for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
+            IrInstr *i = ir_instr(f, C[c].op, C[c].t, C[c].op == IR_ELEM_PTR ? 2 : 1);
+            i->operands[0] = C[c].x; if (C[c].op == IR_ELEM_PTR) i->operands[1] = n;
+            if (C[c].op == IR_FIELD_PTR) i->aux.field_idx = C[c].fld;
+            CHECK(jfw_loses_view(i) == C[c].loses, "105 case %d: %s %s a view", c, C[c].what, C[c].loses ? "is no longer" : "is not said to lose");
+        }
+    }
+    printf("  a view made an integer, bytes or lanes: no type follows it, and it is taken as kept\n");
+
     printf("%s\n", failures ? "test_judge_gen: FAILED" : "test_judge_gen: all passed");
     return failures ? 1 : 0;
 }

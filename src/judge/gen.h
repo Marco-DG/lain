@@ -516,8 +516,9 @@ static bool jg_pushver(JG *g, int kind, int32_t cell, int32_t blk, int32_t idx, 
 // A root's ESCAPE CLASS (P2.1) is read from every use of an address inside it: LOCAL when each is
 // an access (a LOAD's or a STORE's address) or forms another address inside it; BORROWED when some
 // are also call arguments; LEAKED otherwise (a store of the address as a value, a reference
-// binding's included, a return, a cast, a constructor), or a call whose RESULT may carry a raw
-// pointer: `func get(var c C) *var u32 { return &c.val }` hands out an address that outlives the
+// binding's included, a return, a cast, a constructor, a slice made of it), or a call whose callee
+// may keep or return it (jg_keeps: `s = view(i)` is a slice into i, hole 61), or whose RESULT may
+// carry a raw pointer: `func get(var c C) *var u32 { return &c.val }` hands out an address that outlives the
 // borrow, and a store through it changes c.val with no reference in sight. A call that returns a
 // REFERENCE into its argument needs no rule of its own: it was handed a mutable reference, so the
 // fields are fresh after it, and while that reference lives the struct is neither read nor
@@ -531,12 +532,14 @@ static bool jg_pushver(JG *g, int kind, int32_t cell, int32_t blk, int32_t idx, 
 //   - for a LEAKED root, every call;
 //   - for a LEAKED root and a PARAMETER's pointee, a store through an address that is not
 //     attributable, and a call handed a value that may carry a RAW pointer (a raw pointer, or a
-//     struct or reference holding one). A raw pointer is checked by nothing: the caller may have
-//     taken one to the very storage a `var` parameter borrows (`var py = &y; kept(var y, py)`).
-//     A local root's address, never taken as a value, no raw pointer can name.
-// A call handed no reference to a root cannot write it: Lain has no stored references (E126) and
-// no mutable globals, and a `var` parameter's pointee is reachable by references only through its
-// exclusive borrow (E004, which binds references, not raw addresses). Those are TRUSTED premises,
+//     struct or reference holding one), or that may write through a VIEW its argument carries (a
+//     slice, or a reference with no name here: jg_through). A raw pointer is checked by nothing,
+//     and a slice is no loan: the caller may have taken either to the very storage a `var`
+//     parameter borrows (`var py = &y; kept(var y, py)`; `s = view(i); f(var i, s)`).
+//     A local root's address, never taken as a value, no raw pointer and no slice can name.
+// A call handed no reference to a root and no view cannot write it: Lain has no stored references
+// (E126) and no mutable globals, and a `var` parameter's pointee is reachable by references only
+// through its exclusive borrow (E004, which binds references, not raw addresses or slices). Those are TRUSTED premises,
 // as the translation table lists them; an extern's signature and effect row are believed. A store
 // through an element address, checked, may change any cell of the array it indexes (its `ipath`);
 // one through an unchecked index may write anywhere in its root.
@@ -555,7 +558,10 @@ static IrFunc *jg_callee(const JG *g, IrInstr *i) {           // a direct call's
 // parameter, and every value made from it (a field's or an element's address, a cast, a slice of
 // it), may be used only as a load's or a store's address, as the base of another such value, by a
 // place FACT (no run-time effect, as below), or as an argument to a call of a function with a body
-// that does not keep that parameter itself. Any other use keeps it: stored as a value, returned,
+// that does not keep that parameter itself. Stored in a LOCAL SLOT of f's (`s = i.b[0..i.n]`, a
+// `for c in` over it) it is followed: the slot ends with the call, and a load that may give it back
+// gives such a value. Any other use keeps it: made an integer, in a slot or not (jfw_loses_view: a
+// `usize` in a local is stored in `h.p` as an address again), stored elsewhere, returned,
 // branched on, compared, handed to an indirect call, or past 8 calls deep. A RECURSION is read
 // as what it is, a least fixpoint: parameter k of f keeps its address iff some chain of such
 // passes from it ends at a use that keeps, and the shortest such chain passes through no
@@ -568,6 +574,18 @@ static IrFunc *jg_callee(const JG *g, IrInstr *i) {           // a direct call's
 // call, and `p.pos + 1` was E086 three times, its `while peek(p) == 42` E011.) An EXTERN may keep an address it receives as a RAW pointer (a variadic argument's,
 // its type unknown, too), and no other: a `var`, struct or array argument is borrowed for the call
 // only, and a C function that keeps one is a broken extern (the trust boundary, spec 17).
+static IrInstr *jg_slot_of(IrFunc *f, IrValue *v) {            // the ALLOCA of f address v is in, by fields and elements; or NULL
+    for (int guard = 0; v && guard < 64; guard++) {
+        IrInstr *d = NULL;
+        for (IrBlock *b = f->blocks; b && !d; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next) if (i->result == v) { d = i; break; }
+        if (!d) return NULL;
+        if (d->op == IR_ALLOCA) return v->id >= 0 && v->id < f->next_value_id ? d : NULL;
+        if ((d->op != IR_FIELD_PTR && d->op != IR_ELEM_PTR) || d->n_operands < 1) return NULL;
+        v = d->operands[0];
+    }
+    return NULL;
+}
 static bool jg_keeps(JG *g, IrFunc *f, int k, IrFunc **stk, const int *sk, int nstk) {
     if (!f || nstk >= 8 || k < 0) return true;
     for (int q = 0; q < nstk; q++) if (stk[q] == f && sk[q] == k) return false;   // its own frame reads it
@@ -595,15 +613,30 @@ static bool jg_keeps(JG *g, IrFunc *f, int k, IrFunc **stk, const int *sk, int n
                 for (int a = 0; a < i->n_operands && !keep; a++) {
                     IrValue *o = i->operands[a];
                     if (!o || o->id < 0 || o->id >= nv || !der[o->id]) continue;
-                    if ((i->op == IR_LOAD || i->op == IR_STORE) && a == 0) continue;
                     if (i->op == IR_INIT || i->op == IR_SHAPE || i->op == IR_BORROW || i->op == IR_BORROW_END || i->op == IR_CONSUME) continue;
+                    if (i->op == IR_STORE && a == 0) continue;
+                    if (a == 0 && jfw_loses_view(i)) { keep = true; continue; }   // made an integer: no type follows it
+                    if (der[o->id] == 2) {                       // an address in a slot that holds one
+                        bool in = i->op == IR_FIELD_PTR || i->op == IR_ELEM_PTR;
+                        if (a != 0 || (!in && i->op != IR_LOAD)) { keep = true; continue; }
+                        if (i->result && i->result->id >= 0 && i->result->id < nv && !der[i->result->id] &&
+                            (in || jfw_carries_view(i->result->type, 0))) { der[i->result->id] = in ? 2 : 1; grew = true; }
+                        continue;
+                    }
+                    if (i->op == IR_LOAD && a == 0) continue;
+                    if (i->op == IR_SLICE_LEN || i->op == IR_SEQ_EQ) continue;   // a length, a comparison: no address in it
+                    if (i->op == IR_STORE && i->operands[0]) {
+                        IrInstr *sl = jg_slot_of(f, i->operands[0]);
+                        if (sl) { if (der[sl->result->id] != 2) { der[sl->result->id] = 2; grew = true; } continue; }
+                    }
                     if ((i->op == IR_FIELD_PTR || i->op == IR_ELEM_PTR || i->op == IR_CAST || i->op == IR_SLICE_DATA ||
                          i->op == IR_MAKE_SLICE || i->op == IR_SUBSLICE) && a == 0) {
                         if (i->result && i->result->id >= 0 && i->result->id < nv && !der[i->result->id]) { der[i->result->id] = 1; grew = true; }
                         continue;
                     }
                     IrFunc *h = jg_callee(g, i);                 // passed on: kept where that callee keeps it
-                    if (h && !jg_keeps(g, h, a, st2, sk2, nstk + 1)) continue;
+                    if (h && !(h->is_extern && i->result && jfw_carries_view(i->result->type, 0)) &&   // an extern's result may be it
+                        !jg_keeps(g, h, a, st2, sk2, nstk + 1)) continue;
                     keep = true;
                 }
             IrValue *tc = b->term.cond;
@@ -674,7 +707,8 @@ static void jg_havoc_root(JG *g, int32_t r, const char *under) {
 static void jg_havoc_class(JG *g, int cls) {
     for (int32_t c = 0; c < g->ncells; c++) if (g->rclass[g->croot[c]] >= cls) jg_eff(g, c, NULL);
 }
-// What a raw pointer may name: a LEAKED root, and a parameter's pointee.
+// What a raw pointer or a VIEW (a slice, or a reference with no name here) may name: a LEAKED root,
+// and a parameter's pointee (hole 61: `s = view(i); f(var i, s)` hands f both).
 static void jg_havoc_rawable(JG *g) {
     for (int32_t c = 0; c < g->ncells; c++) {
         int32_t r = g->croot[c];
@@ -762,6 +796,7 @@ static void jg_havoc_arg(JG *g, IrFunc *cf, int j, int32_t r, const char *under)
         if (hit) jg_eff(g, c, NULL);
     }
 }
+static bool jg_through(JG *g, IrFunc *cf, int j) { return jfw_through(cf, g->mod, j, NULL, NULL, 0); }
 // The cells instruction `i` may change, into g->eff_*: each with the value a store makes it, or
 // NULL for a fresh version (P2.2's frame rule, as above).
 static void jg_changes(JG *g, IrInstr *i) {
@@ -792,20 +827,29 @@ static void jg_changes(JG *g, IrInstr *i) {
     IrFunc *cf = jg_callee(g, i);
     int first = i->aux.callee ? 0 : 1;                         // an indirect call's op[0] is its callee
     IrParam *pp = cf ? cf->params : NULL;
-    bool raw = false;
+    bool raw = false, views = false;
     for (int k = first; k < i->n_operands; k++, pp = pp ? pp->next : NULL) {
         IrValue *o = i->operands[k];
         if (!o || o->id < 0 || o->id >= g->nv) continue;
         if (jg_carries_raw(o->type, 0)) raw = true;
         const IrType *pt = pp && pp->value ? pp->value->type : NULL;
         bool readonly = pt && pt->kind == IRT_PTR && !pt->is_raw && !pt->ptr_mut;
+        // hole 61: what it writes through a view the argument carries, or by a reference to a place
+        // that has no name here (`put(var s[0])`), may be any place a view names
+        const IrType *at = o->type;
+        bool ref = at && at->kind == IRT_PTR && !at->is_raw;
+        if (!views && jfw_carries_view(ref ? at->elem : at, 0)) views = !cf || !g->mod || jg_through(g, cf, k - first);
         if (readonly) continue;
+        if (!views && ref && g->aroot[o->id] < 0 && g->iroot[o->id] < 0) {
+            JFieldWrites w;
+            views = !cf || !g->mod || !jg_field_writes(cf, g->mod, k - first, &w) || w.n > 0;
+        }
         if (g->aroot[o->id] >= 0) jg_havoc_arg(g, cf, k - first, g->aroot[o->id], g->apath[o->id]);
         else if (g->iroot[o->id] >= 0) jg_havoc_root(g, g->iroot[o->id], g->iunsafe[o->id] ? "" : g->ipath[o->id]);
     }
     if (!cf || (cf->effects & IR_EFFECT_UNMODELLED_WRITE)) jg_havoc_class(g, JR_BORROWED);
     jg_havoc_class(g, JR_LEAKED);
-    if (raw) jg_havoc_rawable(g);
+    if (raw || views) jg_havoc_rawable(g);
 }
 // A local FIXED array of 1 to JELEM_MAXN integers, a root (a module table is none, nor a dynamic
 // array): each of its elements is a cell, named by an address or not (jg_cells). The cap bounds the
@@ -1008,17 +1052,14 @@ static bool jg_cells(JG *g) {
                 if (i->op == IR_INIT || i->op == IR_SHAPE || i->op == IR_BORROW || i->op == IR_BORROW_END || i->op == IR_CONSUME) continue;
                 if (i->op == IR_CALL && !(i->aux.callee == NULL && k == 0) &&
                     !(i->result && jg_carries_raw(i->result->type, 0))) {
-                    // h38: lent to a parameter the callee may keep (jg_keeps) it is LEAKED, so a raw
+                    // h38: lent to a parameter the callee may keep or RETURN (jg_keeps) it is LEAKED, so a
                     // store after the call, the caller's or a later callee's, may write it. A SHARED
-                    // lend stays BORROWED: a pointer derived from a place reached through a shared
-                    // borrow may only be read through (a write through one is undefined, spec 18)
+                    // lend too (hole 61): `s = view(i)` is a slice into i, read through s after a
+                    // write to i by name, and written through s where nothing refuses it
                     IrFunc *cf = jg_callee(g, i);
                     int first = i->aux.callee ? 0 : 1;
-                    IrParam *pp = cf ? cf->params : NULL;
-                    for (int q = first; pp && q < k; q++) pp = pp->next;
-                    const IrType *pt = pp && pp->value ? pp->value->type : NULL;
-                    bool shared = pt && pt->kind == IRT_PTR && !pt->is_raw && !pt->ptr_mut;
-                    if (shared || (cf && !jg_keeps(g, cf, k - first, NULL, NULL, 0))) {
+                    if (cf && !(cf->is_extern && i->result && jfw_carries_view(i->result->type, 0)) &&
+                        !jg_keeps(g, cf, k - first, NULL, NULL, 0)) {
                         if (g->rclass[r] < JR_BORROWED) g->rclass[r] = JR_BORROWED;
                         continue;
                     }
@@ -1997,9 +2038,11 @@ static bool jg_same_addr(JG *g, IrValue *a, IrValue *b, int depth) {
 static bool jg_same_int_type(const IrType *a, const IrType *b) {   // one integer type, by value
     return a && b && a->kind == IRT_INT && b->kind == IRT_INT && a->bits == b->bits && a->is_signed == b->is_signed;
 }
-// A store load `ld` cannot read: into a local whose address never escapes (no slice or pointer to
+// A store load `ld` cannot read: into a LOCAL whose address never escapes (no slice or pointer to
 // it exists: rclass below JR_LEAKED), the load's own address rooted elsewhere (I.164: `var c = s[i]`
-// writes c, not s)
+// writes c, not s). Into a PARAMETER's pointee only where the load's address has a root of its own
+// (hole 61): the caller may have made a slice of the place before it lent it, and an address with no
+// root here (a slice's element, a raw pointer) may be in it
 static bool jg_store_misses(JG *g, const IrInstr *st, const IrInstr *ld) {
     if (st->op != IR_STORE || st->n_operands < 2 || !st->operands[0] || !ld || ld->n_operands < 1 || !ld->operands[0]) return false;
     int32_t a = st->operands[0]->id, l = ld->operands[0]->id;
@@ -2007,7 +2050,7 @@ static bool jg_store_misses(JG *g, const IrInstr *st, const IrInstr *ld) {
     int32_t rs = g->aroot[a] >= 0 ? g->aroot[a] : g->iroot[a];
     if (rs < 0 || g->rclass[rs] >= JR_LEAKED) return false;
     int32_t rl = g->aroot[l] >= 0 ? g->aroot[l] : g->iroot[l];
-    return rl != rs;
+    return rl != rs && (rl >= 0 || g->def[rs]);
 }
 // A FUNCTION call (g41): direct, every argument an integer or a bool, its callee's ROW without IO
 // or allocation. The row: the declared one; else an extern's is everything (E.5) and a

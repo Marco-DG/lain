@@ -1,0 +1,23 @@
+// EXPECT: [E085]
+// keep stores x's address in h by way of an integer in a local: no type says that a usize holds one.
+type H { p *var u32 }
+func keep(var x u32, var h H) {
+    var at usize = 0
+    unsafe {
+        q = &x
+        at = q as usize
+        h.p = at as *var u32
+    }
+}
+func main() i32 {
+    t u8[4] = [10, 11, 12, 13]
+    var z u32 = 0
+    var h = H(&z)
+    var x u32 = 1
+    keep(var x, var h)
+    if x < 4 {
+        unsafe { *h.p = 200000 }
+        return t[x] as i32
+    }
+    return 0
+}

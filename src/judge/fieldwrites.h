@@ -139,6 +139,129 @@ done:
     free(def);
     return true;
 }
+// A VIEW is a value a write may go through to storage nobody names at the write: a slice, a pointer,
+// or an aggregate that holds one. Too deep a type is assumed to.
+static bool jfw_carries_view(const IrType *t, int depth) {
+    if (!t) return false;
+    if (depth > 8) return true;
+    switch (t->kind) {
+        case IRT_PTR: case IRT_SLICE: return true;
+        case IRT_ARRAY: case IRT_VECTOR: return jfw_carries_view(t->elem, depth + 1);
+        case IRT_STRUCT: case IRT_SUM:
+            for (int k = 0; k < t->n_fields; k++) if (jfw_carries_view(t->fields[k], depth + 1)) return true;
+            return false;
+        default: return false;
+    }
+}
+// Does i give a view, or the place of one, at a type that CARRIES none: an address cast to an integer,
+// a place that holds a pointer loaded or addressed as bytes, integers or lanes? The value is the
+// view's still, and no type says so from there on: what follows views by their type stops here, and
+// must take it as kept, and as written through.
+static bool jfw_loses_view(const IrInstr *i) {
+    const IrType *a = i->n_operands >= 1 && i->operands[0] ? i->operands[0]->type : NULL, *t = i->result ? i->result->type : NULL;
+    if (!a || !t) return false;
+    if (i->op == IR_CAST) return jfw_carries_view(a, 0) && !jfw_carries_view(t, 0);
+    if (a->kind != IRT_PTR && a->kind != IRT_SLICE && a->kind != IRT_ARRAY) return false;
+    const IrType *e = a->elem;                               // what the place holds
+    if (i->op == IR_LOAD) return jfw_carries_view(e, 0) && !jfw_carries_view(t, 0);
+    if (i->op == IR_FIELD_PTR) e = e && e->kind == IRT_STRUCT && i->aux.field_idx < e->n_fields ? e->fields[i->aux.field_idx] : e;
+    else if (i->op != IR_ELEM_PTR) return false;
+    return jfw_carries_view(e, 0) && !(t->kind == IRT_PTR ? jfw_carries_view(t->elem, 0) : jfw_carries_view(t, 0));
+}
+// May f write THROUGH A VIEW its argument k carries (hole 61)? The paths above say where a call
+// writes in the place an argument names; this says whether it writes anywhere else by it: through a
+// slice it is handed (`func set(var s u8[]) { s[0] = 200 }`), or one kept in a place it is lent, for
+// reading too (`func set(v V) { var s = v.s; s[0] = 200 }`). What a view names, the caller cannot
+// say, so such a call writes every place a view may name (gen.h, jg_changes).
+// Each value of f made from the parameter is a PLACE (an address in the pointee or in a local slot
+// a view was put in: a store there writes that place, a load gives what it holds) or a VIEW (what
+// such a load gives, a slice argument, and every address and slice made from one: a store there is
+// the write asked about). To a fixpoint, over uses that come before their definitions.
+// FAIL CLOSED: no body, an indirect call, an extern, a view stored anywhere but in the parameter's
+// own place or a local slot, a view made an integer (jfw_loses_view), a view in an instruction not
+// listed here, 8 calls deep. A pass already
+// on the stack adds nothing its own frame does not read (gen.h's jg_keeps has the argument). A view
+// RETURNED writes nothing yet: the caller's stores and calls through the result are its own.
+enum { JFW_NONE, JFW_PLACE, JFW_VIEW };
+static bool jg_field_writes(IrFunc *f, IrFunc *mod, int k, JFieldWrites *w);
+static bool jfw_through(IrFunc *f, IrFunc *mod, int k, IrFunc **stk, const int *sk, int nstk) {
+    if (!f || f->is_extern || !f->entry || nstk >= 8) return true;
+    for (int q = 0; q < nstk; q++) if (stk[q] == f && sk[q] == k) return false;
+    IrParam *pk = f->params; for (int q = 0; pk && q < k; q++) pk = pk->next;
+    int nvar = f->next_value_id > 0 ? f->next_value_id : 1;
+    if (!pk || !pk->value || pk->value->id < 0 || pk->value->id >= nvar || !pk->value->type) return true;
+    const IrType *pt = pk->value->type;
+    bool ref = pt->kind == IRT_PTR && !pt->is_raw;
+    if (!jfw_carries_view(ref ? pt->elem : pt, 0)) return false;   // nothing in it to write through
+    uint8_t *is = calloc((size_t)nvar, 1);
+    IrInstr **def = calloc((size_t)nvar, sizeof *def);
+    if (!is || !def) { free(is); free(def); return true; }
+    IrFunc *st2[8]; int sk2[8];
+    for (int q = 0; q < nstk; q++) { st2[q] = stk[q]; sk2[q] = sk[q]; }
+    st2[nstk] = f; sk2[nstk] = k;
+    bool w = false;
+    for (IrBlock *b = f->blocks; b; b = b->next) {
+        if (b->phis) w = true;                               // none is built today, and none is read here
+        for (IrInstr *i = b->instrs; i; i = i->next)
+            if (i->result && i->result->id >= 0 && i->result->id < nvar) def[i->result->id] = i;
+    }
+    is[pk->value->id] = ref ? JFW_PLACE : JFW_VIEW;
+    #define JFW_IS(v) ((v) && (v)->id >= 0 && (v)->id < nvar ? is[(v)->id] : JFW_NONE)
+    for (bool grew = true; grew && !w; ) {
+        grew = false;
+        for (IrBlock *b = f->blocks; b && !w; b = b->next)
+            for (IrInstr *i = b->instrs; i && !w; i = i->next) {
+                int32_t rid = i->result && i->result->id >= 0 && i->result->id < nvar ? (int32_t)i->result->id : -1;
+                uint8_t to = JFW_NONE;
+                for (int o = 0; o < i->n_operands && !w; o++) {
+                    uint8_t a = JFW_IS(i->operands[o]);
+                    if (a == JFW_NONE) continue;
+                    if (o == 0 && jfw_loses_view(i)) { w = true; break; }   // an address no type follows
+                    bool holds = i->result && jfw_carries_view(i->result->type, 0);
+                    switch (i->op) {
+                        case IR_LOAD: if (holds) to = JFW_VIEW; break;
+                        case IR_STORE:
+                            if (o == 0) { if (a == JFW_VIEW) w = true; break; }
+                            if (a == JFW_PLACE) { w = true; break; }      // an address kept: not followed
+                            if (JFW_IS(i->operands[0]) == JFW_PLACE) break;
+                            {                                // into a local slot: the slot holds it from now on
+                                IrValue *r = i->operands[0];
+                                for (int g = 0; g < 64 && r && r->id >= 0 && r->id < nvar && def[r->id] &&
+                                     (def[r->id]->op == IR_FIELD_PTR || def[r->id]->op == IR_ELEM_PTR) && def[r->id]->n_operands >= 1; g++) r = def[r->id]->operands[0];
+                                if (r && r->id >= 0 && r->id < nvar && def[r->id] && def[r->id]->op == IR_ALLOCA) {
+                                    if (is[r->id] == JFW_NONE) { is[r->id] = JFW_PLACE; grew = true; }
+                                } else w = true;
+                            }
+                            break;
+                        case IR_FIELD_PTR: case IR_ELEM_PTR: case IR_SLICE_DATA: case IR_MAKE_SLICE: case IR_SUBSLICE:
+                            if (o == 0 && a > to) to = a;
+                            break;
+                        case IR_CAST: case IR_STRUCT_NEW: case IR_SUM_NEW: case IR_SUM_PAYLOAD: case IR_ARRAY_NEW:
+                            if (a == JFW_PLACE) w = true;
+                            else if (holds) to = JFW_VIEW;
+                            break;
+                        case IR_CALL: {
+                            IrFunc *h = i->aux.callee ? jfw_find(mod, i->aux.callee) : NULL;
+                            if (!h || jfw_through(h, mod, o, st2, sk2, nstk + 1)) { w = true; break; }
+                            if (a == JFW_VIEW && i->operands[o]->type && i->operands[o]->type->kind == IRT_PTR) {   // an element lent
+                                JFieldWrites hw; jg_field_writes(h, mod, o, &hw);
+                                if (hw.n) { w = true; break; }
+                            }
+                            if (holds) to = JFW_VIEW;
+                            break;
+                        }
+                        case IR_SLICE_LEN: case IR_SEQ_EQ: case IR_SUM_TAG: case IR_ICMP:
+                        case IR_INIT: case IR_SHAPE: case IR_BORROW: case IR_BORROW_END: case IR_CONSUME: break;
+                        default: w = true; break;
+                    }
+                }
+                if (rid >= 0 && to > is[rid]) { is[rid] = to; grew = true; }
+            }
+    }
+    #undef JFW_IS
+    free(is); free(def);
+    return w;
+}
 static bool jg_field_writes(IrFunc *f, IrFunc *mod, int k, JFieldWrites *w) {
     IrFunc *stk[8];
     return jfw_field_writes_v(f, mod, k, w, stk, 0);
