@@ -72,6 +72,7 @@ static bool tv_width;
 #define TV_ON_AGG  0      // aggregates are values, addresses are pointers: the aggregate lowering
 #define TV_ON_NULL 0      // a `*T` is never null: the front end's null idiom removed
 #define TV_ON_COND 0      // a branch on a bool or an integer only: the condition checks
+#define TV_ON_OPW  0      // an integer operation's operands reach its type unchanged
 static bool tv_class(const char *env, bool dflt) {
     const char *v = getenv(env);
     return v && *v ? strcmp(v, "0") != 0 : dflt;
@@ -90,6 +91,15 @@ static bool tv_null;
 // pointer, a slice or a struct as a condition is the front end's to refuse; LAIN_TV_COND=1, or
 // TV_ON_COND, checks it here.
 static bool tv_cond;
+// OPERATIONS COMPUTE AT THEIR OWN TYPE (hole 55). An integer operation's operands, and the two
+// sides of a comparison, reach its type with their values unchanged: the same type, a constant
+// that fits it, or a widening that holds every value of the operand's type (the C backend casts
+// a narrower operand up, ir_arith_operand_c). Any other change is a conversion nobody states: C's
+// arithmetic conversions decide it, and the analyses read another number. `x >> 1` with x an i64
+// alias was typed i32, and C truncated. This constrains the OPERATION, not a slot: any integer
+// still meets any integer slot (the store, argument, return, field, lane or conversion owes the
+// fit). The shift count is any integer, as in C. LAIN_TV_OPW=1, or TV_ON_OPW.
+static bool tv_opw;
 static bool tv_aggregate(const IrType *t) {
     return t && (t->kind == IRT_ARRAY || t->kind == IRT_STRUCT || t->kind == IRT_SUM);
 }
@@ -231,6 +241,23 @@ static const IrFunc *tv_callee(const TvCtx *T, const IrName *n) {
     return NULL;
 }
 
+static bool tv_int_fits_const(int64_t k, const IrType *t) {
+    if (t->bits >= 64) return t->is_signed || k >= 0;
+    if (t->is_signed) return k >= -((int64_t)1 << (t->bits - 1)) && k < ((int64_t)1 << (t->bits - 1));
+    return k >= 0 && k < ((int64_t)1 << t->bits);
+}
+// Operand `o` of an operation of type `t` (a vector's lane type for a scalar splat).
+static bool tv_opw_ok(const TvCtx *T, const IrType *t, const IrValue *o) {
+    if (!tv_opw || !t || !o || !o->type) return true;
+    const IrType *ot = o->type;
+    if (t->kind == IRT_VECTOR && ot->kind == IRT_VECTOR) { t = t->elem; ot = ot->elem; }
+    else if (t->kind == IRT_VECTOR) t = t->elem;
+    if (!t || !ot || t->kind != IRT_INT || ot->kind != IRT_INT) return true;
+    if (ot->bits == t->bits && ot->is_signed == t->is_signed) return true;
+    int64_t k;
+    if (tv_const(T, o, &k)) return tv_int_fits_const(k, t);
+    return tv_widens(ot, t);
+}
 // Today's slot convention (until the aggregate lowering, TV_ON_AGG): an array local's slot is typed
 // as a pointer to its first element. Read whole, it gives the array the alloca holds.
 static bool tv_slot_array(const TvCtx *T, const IrValue *a, const IrType *t) {
@@ -283,16 +310,20 @@ static void tv_rule(TvCtx *T, const IrInstr *x) {
                 const IrValue *o = x->operands[k];
                 bool splat = r->type->kind == IRT_VECTOR && o->type->kind != IRT_VECTOR && tv_fits(T, x, r->type->elem, o);
                 TV_NEED(splat || tv_fits(T, x, r->type, o), "TV-ARITH", k ? "the right operand is not the result's type" : "the left operand is not the result's type", r->type, o->type);
+                TV_NEED(tv_opw_ok(T, r->type, o), "TV-OPW", k ? "the right operand does not reach the operation's type unchanged" : "the left operand does not reach the operation's type unchanged", r->type, o->type);
             }
             return;
         case IR_SHL: case IR_LSHR: case IR_ASHR:
             TV_NEED(x->n_operands == 2 && r && tv_same(a->type, r->type, 0), "TV-SHIFT", "the shifted value is not the result's type", tv_t(r), tv_t(a));
             TV_NEED(tv_int(b) || tv_kind(b, IRT_VECTOR), "TV-SHIFT", "the shift count is not an integer", NULL, tv_t(b));
+            TV_NEED(tv_opw_ok(T, r->type, a), "TV-OPW", "the shifted value does not reach the operation's type unchanged", r->type, a->type);
             return;
         case IR_NEG: case IR_BNOT: case IR_CTZ: case IR_CLZ: case IR_POPCOUNT:
             TV_NEED(x->n_operands == 1 && r && tv_numeric(a->type), "TV-UNARY", "one numeric operand and a result", NULL, tv_t(a));
-            if (x->op == IR_NEG || x->op == IR_BNOT)
+            if (x->op == IR_NEG || x->op == IR_BNOT) {
                 TV_NEED(tv_fits(T, x, r->type, a), "TV-UNARY", "the operand is not the result's type", r->type, a->type);
+                TV_NEED(tv_opw_ok(T, r->type, a), "TV-OPW", "the operand does not reach the operation's type unchanged", r->type, a->type);
+            }
             return;
         case IR_ICMP:
             TV_NEED(x->n_operands == 2 && r, "TV-ICMP", "two operands and a result", NULL, NULL);
@@ -300,6 +331,7 @@ static void tv_rule(TvCtx *T, const IrInstr *x) {
                     (a->type->kind == IRT_VECTOR && tv_fits(T, x, a->type->elem, b)) ||
                     (b->type->kind == IRT_VECTOR && tv_fits(T, x, b->type->elem, a)), "TV-ICMP", "the two sides differ", a->type, b->type);
             TV_NEED(tv_kind(r, IRT_BOOL) || tv_kind(r, IRT_VECTOR), "TV-ICMP", "the result is not a bool", NULL, r->type);
+            TV_NEED(tv_opw_ok(T, a->type, b) || tv_opw_ok(T, b->type, a), "TV-OPW", "neither side of a comparison reaches the other's type unchanged", a->type, b->type);
             return;
         case IR_ASSUME: case IR_ASSERT:
             TV_NEED(x->n_operands >= 1 && tv_kind(a, IRT_BOOL), "TV-COND", "a fact that is not a bool", NULL, tv_t(a));
@@ -824,6 +856,7 @@ static bool ir_type_verify_module(const IrFunc *mod) {
     tv_agg = tv_class("LAIN_TV_AGG", TV_ON_AGG);
     tv_null = tv_class("LAIN_TV_NULL", TV_ON_NULL);      // each class alone: its fix's link turns it on
     tv_cond = tv_class("LAIN_TV_COND", TV_ON_COND);
+    tv_opw = tv_class("LAIN_TV_OPW", TV_ON_OPW);
     if (off) return false;
     int n = 0;
     for (const IrFunc *f = mod; f; f = f->next) if (!f->is_extern) n += ir_type_verify(f, mod, report);
