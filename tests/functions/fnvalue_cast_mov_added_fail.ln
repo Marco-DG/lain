@@ -1,0 +1,10 @@
+// EXPECT: [E122]
+// EXPECT-TEXT: its parameter 1 is plain (neither `var` nor `mov`) and the pointer type's is `mov`.
+// A cast that adds a `mov`: the caller would give away what the function never releases.
+type R { mov h *void }
+func look(r R) i32 { return 1 }
+func lose(mov r R) i32 {
+    g = look as *func(mov R) i32
+    return g(mov r)
+}
+func main() i32 { return 0 }

@@ -274,10 +274,11 @@ incorrect}:
         as a refinement (\S\,\ref{sec:unsafe.not-disabled}): every later read of the slice
         relies on it.
   \item Calling a function through a function pointer whose type is not the function's own: its
-        parameters, their types or its result type differ.  Such a pointer is reachable only by a
-        cast through \lain{*void} inside \lain{unsafe} (\lain{(h as *void) as *func(i32) i32});
-        a direct cast between function-pointer types is a constraint violation
-        (\diagcode{E012}).
+        parameters, their types or modes, or its result's type or mode differ.  Such a pointer is
+        reachable only by a cast through \lain{*void} inside \lain{unsafe}
+        (\lain{(h as *void) as *func(i32) i32}); a direct cast between different function-pointer
+        types is a constraint violation (\diagcode{E012}, or \diagcode{E122} when only a mode
+        differs).
   \item Reading through a raw pointer bytes that are not a value of the type read: as a
         \lain{bool} a byte other than 0 or 1, as an enumeration or a tagged sum's tag a value that
         is none of its variants, or as a refined type or a struct with a field invariant a value

@@ -4177,9 +4177,10 @@ is none of its variants, or into a refined field a value its predicate excludes,
 the same way (Specification, chapter 18).
 
 **A call through a function pointer needs the function's own type.** A cast from one
-function-pointer type to another is `[E012]`, but inside `unsafe` a function pointer can be cast to
-`*void` and from there to any function-pointer type. Calling a function through a pointer whose
-parameters or result differ from its own is undefined behaviour. Below, `f` takes an `f32` and is
+function-pointer type to another is `[E012]`, or `[E122]` when only the `var` or the `mov` of a
+parameter or of the result differs. Inside `unsafe` a function pointer can be cast to `*void` and
+from there to any function-pointer type. Calling a function through a pointer whose parameters,
+result or modes differ from its own is undefined behaviour. Below, `f` takes an `f32` and is
 called with the integer 42; the C it is compiled to returns 2, since `f` reads its argument from a
 register the call never set:
 

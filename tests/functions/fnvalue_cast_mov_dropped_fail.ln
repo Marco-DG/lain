@@ -1,0 +1,14 @@
+// EXPECT: [E122]
+// EXPECT-TEXT: its parameter 1 is `mov` and the pointer type's is plain (neither `var` nor `mov`).
+// A cast that drops a parameter's `mov`: the call would release what the caller still owns.
+type R { mov h *void }
+func drop(mov r R) i32 {
+    unsafe { _ = mov r.h as *void }
+    return 1
+}
+func twice(mov r R) i32 {
+    g = drop as *func(R) i32
+    k = g(r)
+    return drop(mov r)
+}
+func main() i32 { return 0 }

@@ -1,0 +1,10 @@
+// A cast to the function's own type, modes and all, changes nothing.
+type S { n i32, m i32 }
+func set(var s S) i32 { s.n = 9; return 1 }
+func main() i32 {
+    var s = S(1, 2)
+    g = set as *func(var S) i32
+    k = g(var s)
+    if s.n != 9 or k != 1 { return 1 }
+    return 0
+}

@@ -1,0 +1,11 @@
+// EXPECT: [E122]
+// EXPECT-TEXT: its parameter 1 is `var` and the pointer type's is plain (neither `var` nor `mov`).
+// A cast that drops a parameter's `var`: the call would write a place it was only lent to read.
+type S { n i32, m i32 }
+func set(var s S) i32 { s.n = 9; return 1 }
+func main() i32 {
+    s = S(1, 2)
+    g = set as *func(S) i32
+    k = g(s)
+    return s.n
+}

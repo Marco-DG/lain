@@ -5061,6 +5061,10 @@ static void sema_infer_expr_kind(Expr *e) {
     if (!src_is_ptr && !tgt_is_ptr) {
         Type *src_r = resolve_type_alias(src_u);
         Type *tgt_r = resolve_type_alias(tgt_u);
+        // Two function types are cast on the terms of an assignment (ca4): a core holds no parameter mode, so
+        // `set as *func(S) i32`, `set` taking `var s S`, was accepted outside `unsafe` and wrote an immutable `s`.
+        if (src_r && tgt_r && src_r->kind == TYPE_FUNC && tgt_r->kind == TYPE_FUNC && core_identical(src_r, tgt_r))
+            fnptr_assign_check(tgt_r, e->as.cast_expr.expr, e->line, e->col);
         if (src_r && tgt_r && !core_identical(src_r, tgt_r) &&
             (!is_castable_scalar(src_r) || !is_castable_scalar(tgt_r))) {
             char sb[128], tb[128];

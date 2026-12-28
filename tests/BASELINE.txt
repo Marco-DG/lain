@@ -856,6 +856,11 @@ at=nonnull 10
 at=pure 4
 ty=S struct
 ty=Slice_u8 scalar
+### tests/functions/fnvalue_cast_same_type_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=S struct
 ### tests/functions/func_proc_pass.ln
 rc=0
 out=Result: 30
