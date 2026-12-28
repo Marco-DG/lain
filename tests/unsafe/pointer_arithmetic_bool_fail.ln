@@ -1,0 +1,15 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: `+` of '*u32' and 'bool': a pointer moves by an integer
+type E { }
+type P { x i32 }
+func main() i32 {
+    var a u32[4] = [1, 2, 3, 4]
+    var e E[3] = [E(), E(), E()]
+    b f32[2] = [1.0, 2.0]
+    unsafe {
+        p = &a[0]
+        q = &a[2]
+        r = p + true
+    }
+    return 0
+}

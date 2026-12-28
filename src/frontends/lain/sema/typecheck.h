@@ -160,6 +160,20 @@ static Type *sema_operand_type(Type *t) {
     b = resolve_type_alias(b);
     return b && b->kind == TYPE_SIMPLE && (is_integer_type(b) || is_float_type(b)) ? b : t;
 }
+// A type of size 0 in C: a struct with nothing but such fields, an array of them (hole 59). The fields' types
+// are read through find_struct_decl, so an instance of a generic is one by its own fields.
+static DeclStruct *find_struct_decl(Id *struct_name);
+static bool sema_zero_size(Type *t, int depth) {
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    t = resolve_type_alias(t);
+    if (!t || depth > 32) return false;
+    if (t->kind == TYPE_ARRAY) return t->array_len == 0 || (t->array_len > 0 && sema_zero_size(t->element_type, depth + 1));
+    DeclStruct *sd = t->kind == TYPE_SIMPLE && t->base_type ? find_struct_decl(t->base_type) : NULL;
+    if (!sd) return false;
+    for (DeclList *f = sd->fields; f; f = f->next)
+        if (f->decl && f->decl->kind == DECL_VARIABLE && !sema_zero_size(f->decl->as.variable_decl.type, depth + 1)) return false;
+    return true;
+}
 // An integer literal, negated or not: it has no type of its own to insist on.
 static bool sema_int_literal_operand(Expr *x) {
     if (x && x->kind == EXPR_UNARY && x->as.unary_expr.op == TOKEN_MINUS) x = x->as.unary_expr.right;
@@ -3965,25 +3979,32 @@ static void sema_infer_expr_kind(Expr *e) {
         }
     }
 
-    // Pointer arithmetic: ptr ± integer → ptr (same type)
+    // Pointer arithmetic (pd1): `p + n`, `n + p` and `p - n` with an integer n give p's type, and `q - p` is an
+    // isize, the elements between them. Any other operand was let through as the pointer's type: `p + 1.5` was C
+    // that gcc refuses, `p + true` compiled.
     {
         Type *lt = e->as.binary_expr.left  ? e->as.binary_expr.left->type  : NULL;
         Type *rt = e->as.binary_expr.right ? e->as.binary_expr.right->type : NULL;
         TokenKind op = e->as.binary_expr.op;
-        if (lt && lt->kind == TYPE_POINTER &&
-            (op == TOKEN_PLUS || op == TOKEN_MINUS) &&
-            rt && rt->kind == TYPE_SIMPLE) {
-            // ptr ± integer → same pointer type
-            e->type = lt;
-            break;
-        }
-        // Pointer subtraction: ptr - ptr → usize (offset between two pointers in same array)
-        if (lt && lt->kind == TYPE_POINTER &&
-            rt && rt->kind == TYPE_POINTER &&
-            op == TOKEN_MINUS) {
-            // Build usize type
-            Id *usize_id = id(sema_arena, 5, "usize");
-            e->type = type_simple(sema_arena, usize_id);
+        while (lt && lt->kind == TYPE_COMPTIME) lt = lt->element_type;
+        while (rt && rt->kind == TYPE_COMPTIME) rt = rt->element_type;
+        bool lp = lt && lt->kind == TYPE_POINTER, rp = rt && rt->kind == TYPE_POINTER;
+        if ((op == TOKEN_PLUS || op == TOKEN_MINUS) && lt && rt && (lp || rp) && !(op == TOKEN_PLUS && lp && rp)) {
+            const char *why = NULL; char tb[128] = "", ob[128] = "";
+            Type *pt = lp ? lt : rt, *other = lp ? rt : lt, *el = resolve_type_alias(pt->element_type);
+            type_describe(pt, tb, sizeof tb); type_describe(other, ob, sizeof ob);
+            if (el && el->kind == TYPE_ARRAY) why = "steps over whole arrays: step from an element, `&a[0] + n`";
+            else if (lp && rp && !types_equal_exact(lt->element_type, rt->element_type)) why = "is subtracted only from a pointer of its own type";
+            else if (lp && rp && sema_zero_size(el, 0)) why = "points to a type of size 0, so no number of elements lies between two of them";
+            else if (!(lp && rp) && !is_integer_type(other)) why = "moves by an integer";
+            else if (!lp && op == TOKEN_MINUS) why = "is not subtracted from a number";
+            if (why) {
+                fprintf(stderr, "[E012] Error Ln %li, Col %li: `%s` of '%s' and '%s': a pointer %s.\n", (long)e->line, (long)e->col,
+                        token_kind_to_str(op), lp ? tb : ob, lp ? ob : tb, why);
+                diagnostic_show_line(e->line, e->col);
+                exit(1);
+            }
+            e->type = lp && rp ? type_simple(sema_arena, id(sema_arena, 5, "isize")) : pt;
             break;
         }
         // SIMD: an elementwise op on vectors yields a vector of the same shape (a

@@ -430,6 +430,9 @@ typedef struct IrInstr {
     // IR_CAST: a source-level `as`, as opposed to a cast the lowering inserts, such as the
     // narrowing back of a widened arithmetic result. Only E086's wording reads it (I.180).
     bool       source_as;
+    // IR_SDIV: the divisor divides the dividend (the bytes between two elements of one array, by the size of
+    // one). Only the C backend reads it, to spell a cheaper division of the same value.
+    bool       exact_div;
     // IMMUTABLE STORAGE (E009). An immutable binding's initialisation is one SEAL: every
     // IR_ALLOCA, IR_STORE and IR_CALL its lowering emitted carries the same nonzero id. A slot
     // with a seal is immutable, and a write may reach it only from an instruction of the same

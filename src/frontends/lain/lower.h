@@ -3926,6 +3926,22 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             IrValue *y = (R->kind==EXPR_ARRAY_LITERAL && lvt && lvt->kind==IRT_VECTOR)
                        ? ir_lower_vec_literal(c, R, lvt) : NULL;
             if (!y) y = ir_lower_expr(c, R);
+            // ★ `q - p` IS A NUMBER OF ELEMENTS (pd1): the difference of the two addresses, as i64s, divided by the size
+            // of one. It was one `sub` of two pointers into a u64, which no engine reads as what it is. The
+            // division is exact, and says so: the C backend then spells it as cheaply as C's own `q - p`.
+            if (e->as.binary_expr.op == TOKEN_MINUS && x && y && x->type && y->type && x->type->kind == IRT_PTR &&
+                y->type->kind == IRT_PTR && ty && ty->kind == IRT_INT) {
+                IrType *w = ir_type_int(c->a, 64, true), *el = x->type->elem;
+                IrValue *d = ir_binop(c->f, c->cur, IR_SUB, ir_ptr_as(c, x, w), ir_ptr_as(c, y, w), w);
+                c->cur->instrs_tail->unchecked = c->unsafe;
+                if (el && el->kind != IRT_UNIT && !(el->kind == IRT_INT && el->bits <= 8) && el->kind != IRT_BOOL) {
+                    d = ir_binop(c->f, c->cur, IR_SDIV, d, ir_ptr_as(c, ir_sizeof(c->f, c->cur, el, false), w), w);
+                    c->cur->instrs_tail->unchecked = c->unsafe; c->cur->instrs_tail->exact_div = true;
+                }
+                return ty->bits == 64 && ty->is_signed ? d : ir_ptr_as(c, d, ty);
+            }
+            if (e->as.binary_expr.op == TOKEN_PLUS && x && y && x->type && y->type && x->type->kind == IRT_INT &&
+                y->type->kind == IRT_PTR) { IrValue *t = x; x = y; y = t; }      // `n + p` is `p + n`
             IrOp op; IrWrapMode wrap; IrCmp cmp;
             if (ir_cmp_op(e->as.binary_expr.op, sgn, &cmp)) {
                 ir_land_scalar_in_lane(c, &x, &y);              // a lane comparison's scalar too (I.204)

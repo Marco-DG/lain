@@ -1183,6 +1183,11 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
                 fputs(");\n", o);
                 break;
             }
+            if (i->op == IR_SDIV && i->exact_div && i->n_operands == 2 && i->result) {   // pd1: a shift, then the odd part
+                int a = i->operands[0]->id, b = i->operands[1]->id;
+                fprintf(o, "  v%d = (v%d >> __builtin_ctzll(v%d)) / (v%d >> __builtin_ctzll(v%d));\n", i->result->id, a, b, b, b);
+                break;
+            }
             if (i->n_operands == 2 && i->result) {
                 fprintf(o, "  v%d = ", i->result->id);
                 // Same reason as the vector comparison above: a mask's LANE SIGNEDNESS is
@@ -2155,6 +2160,7 @@ static int ir_refuse_byte_views(IrFunc *funcs, const char *file) {
                 IrType *sp = (src->kind == IRT_PTR || src->kind == IRT_ARRAY || src->kind == IRT_SLICE) ? src->elem : NULL;
                 IrType *dp = (dst->kind == IRT_PTR || dst->kind == IRT_ARRAY || dst->kind == IRT_SLICE) ? dst->elem : NULL;
                 if (!sp && !dp) continue;
+                if (!i->source_as && dst->kind == IRT_INT) continue;  // `q - p` reads two addresses, no byte (pd1)
                 if (sp && dp && ir_same_pointee(sp, dp)) continue;   // `*S` to `*var S`
                 { const IrType *se = sp, *de = dp;                   // `*S[2]` to `*S`: an array's first element (ad1)
                   while (se && se->kind == IRT_ARRAY) se = se->elem;
