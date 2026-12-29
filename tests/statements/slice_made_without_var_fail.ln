@@ -1,0 +1,9 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: so it is read-only: write `var s = var ...` there
+// `var s` lets s be given another slice. To write through it the array is lent: `var s = var a[0..3]`.
+func main() i32 {
+    var a u8[3] = [1, 2, 3]
+    var s = a[0..3]
+    s[0] = 9
+    return a[0] as i32
+}

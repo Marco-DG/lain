@@ -5,7 +5,7 @@
 func main() i32 {
     var t i32[4] = [10, 11, 12, 13]
     var buf u8[16] = [1 for i in 0..16]
-    var s = buf[0..16]
+    var s = var buf[0..16]
     @store(s, 0, @splat(u8x16, 9))
     return t[buf[3]]
 }

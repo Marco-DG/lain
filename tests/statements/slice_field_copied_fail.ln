@@ -1,0 +1,10 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: the slice 's', which was made without `var`
+// A copy of the slice, and a part of it, view the same bytes.
+type Lexer { src u8[], pos usize }
+func main() i32 {
+    var l = Lexer("abc", 0)
+    var s = l.src[0..l.src.len]
+    if s.len > 0 { s[0] = 9 }
+    return 0
+}

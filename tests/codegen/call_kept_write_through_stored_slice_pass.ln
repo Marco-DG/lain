@@ -1,28 +1,27 @@
-// A helper with no result, whose only write is a callee's, through a slice kept in what it was lent: the call was taken for
+// A helper with no result, whose only write is a callee's, through an address kept in what it was lent: the call was taken for
 // a lemma's, which has no behaviour, and was not in the C. Each helper here writes a 9 the caller must see. Exits 0.
-type L { src u8[], k i32 }
+type L { src *var u8, k i32 }
 type In { l L }
-type Many { src u8[][2], k i32 }
-func wr(var s u8[]) {
-    if s.len > 0 { s[0] = 9 }
+func wr(s *var u8) {
+    unsafe { *s = 9 }
 }
-func one(var x L) { wr(var x.src) }
+func one(var x L) { wr(x.src) }
 func two(var x L) { one(var x) }                    // two callees down
-func inner(var x In) { wr(var x.l.src) }            // a struct in a struct
+func inner(var x In) { wr(x.l.src) }            // a struct in a struct
 func bound(var x L) {
-    var s = x.src                                   // by way of a local
-    wr(var s)
+    s = x.src                                       // by way of a local
+    wr(s)
 }
 func cycle(var x L, n u32) decreasing n {
     if n > 0 { back(var x, n - 1) }
 }
 func back(var x L, n u32) decreasing n {
-    wr(var x.src)
+    wr(x.src)
     if n > 0 { cycle(var x, n - 1) }
 }
 func own(k i32) i32 {                               // and one that writes its own storage only is still right
     var t u8[4] = [1, 2, 3, 4]
-    var x = L(t[0..4], k)
+    var x = L(&t[0], k)
     one(var x)
     return t[0] as i32
 }
@@ -32,11 +31,11 @@ func main() i32 {
     var c u8[4] = [1, 2, 3, 4]
     var d u8[4] = [1, 2, 3, 4]
     var e u8[4] = [1, 2, 3, 4]
-    var xa = L(a[0..4], 1)
-    var xb = L(b[0..4], 1)
-    var xc = In(L(c[0..4], 1))
-    var xd = L(d[0..4], 1)
-    var xe = L(e[0..4], 1)
+    var xa = L(&a[0], 1)
+    var xb = L(&b[0], 1)
+    var xc = In(L(&c[0], 1))
+    var xd = L(&d[0], 1)
+    var xe = L(&e[0], 1)
     one(var xa)
     two(var xb)
     inner(var xc)

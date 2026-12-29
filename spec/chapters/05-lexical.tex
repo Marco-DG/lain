@@ -416,7 +416,9 @@ var s = "hello"   // type: Fixed_u8_6 (5 chars + null)
 
 \pnum
 String literals are stored in the read-only data segment of the translation
-output.  Modifying a string literal through a pointer is \undefbehav{the
+output.  No slice of one may be written through~(\diagcode{E009},
+\S\,\ref{sec:stmt.assign}); a binding \lain{var s = "abc"} is a copy of the text and may be.
+In \lain{unsafe}, modifying a string literal through a raw pointer is \undefbehav{the
 result of writing through a pointer derived from a string literal}.
 
 \subsection{Escape sequences}

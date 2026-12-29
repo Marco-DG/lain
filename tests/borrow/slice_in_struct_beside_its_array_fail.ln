@@ -12,5 +12,5 @@ func g(var t u8[], s u8[]) u8 {
 func main() i32 {
     var a u8[4] = [1, 2, 3, 4]
     var v = V(a[0..4])
-    return g(var v.s, a[0..4]) as i32
+    return g(var a[0..4], v.s) as i32
 }

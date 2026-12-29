@@ -1,0 +1,7 @@
+// EXPECT: [E009]
+// The literal itself, handed to a function that would write it.
+func wr(b u8[]) { if b.len > 0 { b[0] = 9 } }
+func main() i32 {
+    wr("abc")
+    return 0
+}

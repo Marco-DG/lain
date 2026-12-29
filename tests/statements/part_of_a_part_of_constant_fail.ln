@@ -1,0 +1,9 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: a slice kept inside 'l'
+type L { src u8[] }
+K u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+func main() i32 {
+    var l = L(K[0..8])
+    if l.src.len >= 4 { l.src[0..4][0..2][0] = 9 }
+    return K[0] as i32
+}

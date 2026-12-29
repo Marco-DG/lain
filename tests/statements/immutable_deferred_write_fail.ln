@@ -1,5 +1,5 @@
 // EXPECT: [E009]
-// EXPECT-TEXT: reached through a reference
+// EXPECT-TEXT: which was made without `var`
 // A deferred statement runs at every exit, after the binding's initialiser: a write it makes
 // through a reference into immutable storage is refused like any other, and reported once
 // although it is replayed at both returns.

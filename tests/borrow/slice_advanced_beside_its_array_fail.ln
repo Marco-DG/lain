@@ -13,5 +13,5 @@ func main() i32 {
     var arr u8[4] = [1, 2, 3, 4]
     var t u8[] = arr[0..4]
     if t.len > 1 { t = t[1..t.len] }
-    return g(var t, arr[0..4]) as i32
+    return g(var arr[0..4], t) as i32
 }

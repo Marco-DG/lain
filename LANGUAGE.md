@@ -486,6 +486,37 @@ All slice types (`T[]`) expose two fields:
 - `.data`: pointer to the underlying data (`*T`)
 - `.len`: number of elements in the slice
 
+**A slice is written through only if `var` was written where it was made.** `var a[0..3]` lends the
+array, so the slice can write it; so can a `var u8[]` parameter, and a `var u8[]` result. A plain
+`a[0..3]` reads. A slice does not say what it views, so one kept in a struct is always read-only: it
+may be text, which is in read-only memory.
+
+```lain
+type Lexer { src u8[], pos usize }
+
+func main() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var s = var a[0..3]
+    s[0] = 9                     // writes a[0]
+    var l = Lexer("let x", 0)
+    l.pos = 1
+    l.src[0] = 9                 // ERROR [E009]
+    return a[0] as i32
+}
+```
+
+```
+[E009] Error Ln 9, Col 5: cannot write to an element or field of a slice kept inside 'l': a slice held by a struct, a variant or an array is read-only, since it may view text or a constant. Write the array it views, or keep an array there.
+   |
+ 9 |     l.src[0] = 9                 // ERROR [E009]
+   |     ^
+```
+
+`var s = a[0..3]` is a slice that can be replaced (`s = b[0..2]`) and not written through, and so is
+`var s u8[] = var a[0..3]`: the type `u8[]` is a read-only slice, as it is for a parameter. A text is
+the one exception: `var s = "abc"` is a copy, and may be written unless `s` is also given another
+text.
+
 **Sentinel-terminated slices** promise that a `0` follows the last element, the terminator a C
 string ends with and a C API scans for. The sentinel is always `0`, written `u8[:0]`; any other
 spelling, `'\0'` included, is `[E100]`. The representation is the same as `u8[]`'s, a pointer and

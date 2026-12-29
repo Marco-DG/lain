@@ -1,0 +1,9 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: line 6 takes it from a call whose result is not `var T[]`
+func view(a u8[8]) u8[] { return a[0..8] }
+func main() i32 {
+    var a u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    var r = view(a)
+    if r.len > 0 { r[0] = 7 }
+    return 0
+}

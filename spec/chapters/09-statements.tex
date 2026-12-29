@@ -192,11 +192,22 @@ never a declaration.
   else (\S\,\ref{sec:interop.extern}). An owned (\lain{mov}) array parameter is the callee's
   own copy and may be written.
   Immutability belongs to the \emph{storage}: no write shall reach an immutable binding's
-  storage, or a module constant's, by any path, whether through a slice or reference kept in a
-  \lain{var} binding (\lain{var s = xs[0..2]  s[0] = 9}), handed back by a call
-  (\lain{w(id(xs[0..2]))}), or held in a struct whose callee writes through it, other than the
-  binding's own initialiser~(\diagcode{E009}). A copy (\lain{var c = xs}) is new storage and
-  may be written.
+  storage, a module constant's or a string literal's, by any path, other than the binding's own
+  initialiser~(\diagcode{E009}). A copy (\lain{var c = xs}) is new storage and may be written.
+\end{constraint}
+
+\begin{constraint}
+  A slice is written through, by an assignment to an element, a \lain{@store} or a \lain{var}
+  lend of it, only where \lain{var} was written when it was made~(\diagcode{E009}): a slice taken
+  as \lain{var a[i..j]}, a \lain{var T[]} parameter, and the \lain{var T[]} result of a call.  An
+  owned (\lain{mov}) slice is written by whoever may write its owner.  The \lain{var} of a binding
+  \lain{var s = a[0..2]} lets \lain{s} be given another slice, not \lain{a} be written; a slice held
+  by a field, a payload or an element is read-only, whatever it views, and so is one whose
+  declared type is \lain{T[]}.  A part of a part, \lain{a[2..6][0..2]}, is written where
+  \lain{a} is.  A \lain{return} whose
+  function returns \lain{var T[]} shall give such a slice.
+  A binding \lain{var s = "abc"} is its own copy of the text and may be written; one that is also
+  given another text or slice as a whole shall not be.
 \end{constraint}
 
 \begin{constraint}

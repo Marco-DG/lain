@@ -1,0 +1,11 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: a slice kept inside 'g'
+// A field of an element is reached through the slice too.
+type E { v i32 }
+type G { es E[] }
+func main() i32 {
+    es E[1] = [E(1)]
+    var g = G(es[0..1])
+    if g.es.len > 0 { g.es[0].v = 9 }
+    return es[0].v
+}

@@ -1,5 +1,5 @@
 // EXPECT: [E009]
-// EXPECT-TEXT: reached through a reference
+// EXPECT-TEXT: which was made without `var`
 // Immutable storage written by a path sema cannot see: a slice of it handed back by a call, then
 // written by another. sema refuses a write that NAMES the binding; this one reaches it through a
 // reference, so it compiled and main returned 9 (in the C and under `lain --interpret`). The write

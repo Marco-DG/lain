@@ -1,0 +1,9 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: which is given another text at line 6
+// `var s = "abc"` copies the text and may be written; `s = "def"` makes s a view of the second one.
+func main() i32 {
+    var s = "abc"
+    s = "def"
+    s[0] = 9
+    return 0
+}

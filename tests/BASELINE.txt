@@ -2813,6 +2813,13 @@ ty=Slice_u8 scalar
 rc=7
 out=
 ty=Slice_u8 scalar
+### tests/statements/part_of_a_part_written_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+ty=L struct
+ty=Slice_u8 scalar
 ### tests/statements/semicolon_same_line_pass.ln
 rc=11
 out=
@@ -2824,6 +2831,15 @@ out=4
 out=constant
 at=nonnull 14
 at=pure 2
+ty=Slice_u8 scalar
+### tests/statements/slice_written_where_lent_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 8
+at=pure 4
+ty=Lexer struct
+ty=Pair struct
 ty=Slice_u8 scalar
 ### tests/statements/star_scan_stops_at_line_end_pass.ln
 rc=0

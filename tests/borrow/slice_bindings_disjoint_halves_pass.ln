@@ -7,7 +7,7 @@ func g(var a u8[], b u8[]) u8 {
 }
 func main() i32 {
     var arr u8[4] = [1, 2, 3, 4]
-    var t u8[] = arr[0..2]
+    var t = var arr[0..2]
     s u8[] = arr[2..4]
     return g(var t, s) as i32 - 3
 }

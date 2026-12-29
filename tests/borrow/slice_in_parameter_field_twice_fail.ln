@@ -1,7 +1,7 @@
-// EXPECT: [E139]
-// EXPECT-TEXT: Error Ln 16, Col 12: this array reaches two parameters of the same call
+// EXPECT: [E009]
+// EXPECT-TEXT: Error Ln 16, Col 14: cannot lend as `var` the slice 't', which was made without `var`
 // A slice the caller put in a parameter's struct is one view, however it is reached: through a copy, and
-// through the field.
+// through the field; and it is read-only, so no call can be lent it to write.
 type V { s u8[] }
 func g(var t u8[], s u8[]) u8 {
     if t.len > 0 and s.len > 0 {

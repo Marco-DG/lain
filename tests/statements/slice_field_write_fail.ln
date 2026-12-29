@@ -1,0 +1,9 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: a slice kept inside 'l'
+// A struct may hold a slice of text, and the text is in read-only memory: this crashed.
+type Lexer { src u8[], pos usize }
+func main() i32 {
+    var l = Lexer("abc", 0)
+    if l.src.len > 0 { l.src[0] = 9 }
+    return 0
+}

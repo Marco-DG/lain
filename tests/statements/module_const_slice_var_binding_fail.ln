@@ -1,5 +1,5 @@
 // EXPECT: [E009]
-// EXPECT-TEXT: reached through a reference
+// EXPECT-TEXT: which was made without `var`
 // Immutable storage written by a path sema cannot see: a slice of a module constant kept in a
 // `var` binding and written. sema refuses a write that NAMES the constant; this one reaches it
 // through a reference, so it compiled. The write landed in a per-use stack copy, so `TBL[0]` still

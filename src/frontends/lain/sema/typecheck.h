@@ -1757,8 +1757,105 @@ static Expr *sema_readonly_root(Expr *place, bool *global, Id **shown) {
     }
     return root;
 }
+// ★ A SLICE IS WRITTEN THROUGH ONLY WHERE `var` WAS WRITTEN WHEN IT WAS MADE (hole 83). A slice does not
+// say what it views: text, a module constant and an immutable array are views like any other. A `var`
+// binding or a `var` struct lets the program replace the slice, and it was taken to allow a write through
+// it too: `var l = Lexer("abc")  l.src[0] = 9` stored into read-only memory. The slice's own type says it:
+// `var a[0..4]` and a `var u8[]` parameter or result are `var` slices; an owned (`mov`) one is written by
+// whoever may write its owner. A field cannot hold a `var` slice (E126), so one kept in a field is read.
+static Type *sema_bare_type(Expr *e) {
+    Type *t = e ? e->type : NULL;
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    return t;
+}
+// Is t a slice, and how is it held? `T[]` is an array of unknown length here; a `var b T[n]` with a
+// run-time length is storage of its own, not a view.
+static bool sema_slice_mode(Type *t, OwnershipMode *mode) {
+    if (!t) return false;
+    Type *u = resolve_type_alias(t);
+    if (!u) u = t;
+    if (u->kind != TYPE_SLICE && !(u->kind == TYPE_ARRAY && u->array_len < 0 && !u->is_vla)) return false;
+    *mode = t->mode != MODE_SHARED ? t->mode : u->mode;
+    return true;
+}
+static bool sema_slice_writable(Expr *s, long line) {
+    OwnershipMode m;
+    if (!sema_slice_mode(sema_bare_type(s), &m) || m != MODE_SHARED) return true;
+    if (s->kind != EXPR_IDENTIFIER || !s->text_copy) return false;
+    if (s->text_copy->rebound) return false;
+    if (!s->text_copy->written) s->text_copy->written = line;
+    return true;
+}
+// The slice made without `var` that a write to `place` goes through, or NULL. What a pointer reaches is
+// the pointer's to say, and a write through a `var` slice changes what it views, whatever held the slice.
+static bool sema_is_part(Expr *e) {
+    return e->kind == EXPR_INDEX && e->as.index_expr.index && e->as.index_expr.index->kind == EXPR_RANGE;
+}
+static Expr *sema_readonly_slice_in(Expr *place, long line) {
+    for (Expr *e = place; e && (e->kind == EXPR_INDEX || e->kind == EXPR_MEMBER); ) {
+        Expr *b = e->kind == EXPR_INDEX ? e->as.index_expr.target : e->as.member_expr.target;
+        Type *bt = sema_bare_type(b);
+        if (!bt || bt->kind == TYPE_POINTER) return NULL;
+        if (sema_is_part(b)) { e = b; continue; }      // `a[2..6][0]`: a part made here, asked of what it is cut from
+        OwnershipMode m;
+        if (e->kind == EXPR_INDEX && sema_slice_mode(bt, &m)) {
+            if (!sema_slice_writable(b, line)) return b;
+            if (m == MODE_MUTABLE) return NULL;
+        }
+        e = b;
+    }
+    return NULL;
+}
+static void sema_refuse_readonly_slice(Expr *s, isize line, isize col, const char *how) {
+    Expr *r = s; bool kept = false;
+    while (r->kind == EXPR_INDEX || r->kind == EXPR_MEMBER) {
+        if (r->kind == EXPR_MEMBER || !r->as.index_expr.index || r->as.index_expr.index->kind != EXPR_RANGE) kept = true;
+        r = r->kind == EXPR_INDEX ? r->as.index_expr.target : r->as.member_expr.target;
+    }
+    Id *id = r->kind == EXPR_IDENTIFIER ? r->as.identifier_expr.id : NULL;
+    int n = id ? (int)id->length : 0; const char *nm = id ? id->name : "";
+    fprintf(stderr, "[E009] Error Ln %li, Col %li: cannot %s ", (long)line, (long)col, how);
+    if (id && s->text_copy)
+        fprintf(stderr, "'%.*s', which is given another text at line %ld: it is then a view of that text, not its own copy. "
+                "Write one name and give the other the new text.\n", n, nm, s->text_copy->rebound);
+    else if (kept && id)
+        fprintf(stderr, "a slice kept inside '%.*s': a slice held by a struct, a variant or an array is read-only, since it may "
+                "view text or a constant. Write the array it views, or keep an array there.\n", n, nm);
+    else if (id && r->made_line && r->made_how == 't')
+        fprintf(stderr, "the slice '%.*s', which line %ld declares as `T[]`, a read-only slice: leave the type out there and write `var` "
+                "before the value, as in `var %.*s = var a[0..4]`.\n", n, nm, r->made_line, n, nm);
+    else if (id && r->made_line && r->made_how == 'c')
+        fprintf(stderr, "the slice '%.*s', which was made without `var`: line %ld takes it from a call whose result is not `var T[]`, so it is "
+                "read-only.\n", n, nm, r->made_line);
+    else if (id && r->made_line)
+        fprintf(stderr, "the slice '%.*s', which was made without `var` before its value at line %ld, so it is read-only: write "
+                "`var %.*s = var ...` there.\n", n, nm, r->made_line, n, nm);
+    else if (id)
+        fprintf(stderr, "the slice '%.*s', which was made without `var`, so it is read-only.\n", n, nm);
+    else
+        fprintf(stderr, "a slice made without `var`: a function gives a slice to write through as `var T[]`.\n");
+    diagnostic_show_line(line, col);
+    exit(1);
+}
+// `s = X` on a name that has its own copy of a text.
+static void sema_check_text_rebound(Expr *target, isize line, isize col) {
+    TextCopy *tc = target && target->kind == EXPR_IDENTIFIER ? target->text_copy : NULL;
+    if (!tc) return;
+    if (!tc->rebound) tc->rebound = (long)line;
+    if (!tc->written) return;
+    Id *id = target->as.identifier_expr.id;
+    fprintf(stderr, "[E009] Error Ln %li, Col %li: cannot give '%.*s' another text: it is its own copy of the first, and line %ld "
+            "writes into it. Write one name and give the other the new text.\n", (long)line, (long)col, (int)id->length, id->name, tc->written);
+    diagnostic_show_line(line, col);
+    exit(1);
+}
 static void sema_check_place_writable(Expr *place, isize line, isize col, const char *how) {
-    if (!place || sema_place_writable(place)) return;
+    if (!place) return;
+    if (sema_place_writable(place)) {
+        Expr *s = sema_readonly_slice_in(place, (long)line);
+        if (s) sema_refuse_readonly_slice(s, line, col, how);
+        return;
+    }
     Expr *root = place;
     while (root && (root->kind == EXPR_INDEX || root->kind == EXPR_MEMBER)) {
         Expr *b = root->kind == EXPR_INDEX ? root->as.index_expr.target : root->as.member_expr.target;
@@ -5260,6 +5357,10 @@ static void sema_infer_expr_kind(Expr *e) {
     }
     e->type = type_mut(sema_arena, e->as.mut_expr.expr->type);
     if (sema_walk_phase) sema_check_place_writable(e->as.mut_expr.expr, e->line, e->col, "lend as `var`");
+    // `var a[0..4]` makes the slice here, with `var`: only what it is taken from is asked about, above.
+    Expr *lent = e->as.mut_expr.expr;
+    if (sema_walk_phase && !sema_is_part(lent) && !sema_slice_writable(lent, (long)e->line))
+        sema_refuse_readonly_slice(e->as.mut_expr.expr, e->line, e->col, "lend as `var`");
     // A `var` reference is written and read as plain memory by whoever holds it.
     if (sema_walk_phase && sema_place_volatile(e->as.mut_expr.expr)) sema_volatile_refuse(e, "a `var` reference to");
     if (sema_walk_phase) sema_check_packed_field_addr(e->as.mut_expr.expr, e->line, e->col, "a `var` reference");
@@ -5406,7 +5507,8 @@ static void sema_infer_expr_kind(Expr *e) {
         // The address of a place the program may WRITE is a writable `*var T`; of any other
         // place, a read-only `*T`. `&x` was always `*T`, which no check read until `*T` stopped
         // converting to `*var T` silently.
-        if (sema_place_writable(e->as.addr_expr.expr)) e->type->pointee_mutable = true;
+        if (sema_place_writable(e->as.addr_expr.expr) && !sema_readonly_slice_in(e->as.addr_expr.expr, (long)e->line))
+            e->type->pointee_mutable = true;
         // The address of a volatile place keeps it volatile: `&regs.ctrl` is a `*volatile var u32`.
         if (sema_place_volatile(e->as.addr_expr.expr)) e->type->pointee_volatile = true;
         // ★ NOT `mode = MODE_MUTABLE`. That was how a writable `&arr[k]` was spelled before

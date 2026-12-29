@@ -1,0 +1,9 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: cannot return as `var` a slice made without `var`
+// The caller writes through a `var u8[]` result: this crashed.
+func name() var u8[] { return "abc" }
+func main() i32 {
+    var s = name()
+    if s.len > 0 { s[0] = 9 }
+    return 0
+}

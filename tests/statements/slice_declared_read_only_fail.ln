@@ -1,0 +1,10 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: the slice 'u', which line 7 declares as `T[]`, a read-only slice: leave the type out there
+// The written type `u8[]` is a read-only slice, as it is for a parameter, whatever the slice is made from.
+func put(var s u8[]) { if s.len > 0 { s[0] = 7 } }
+func main() i32 {
+    var a u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    var u u8[] = var a[2..6]
+    put(var u)
+    return 0
+}

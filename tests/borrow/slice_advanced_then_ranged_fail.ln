@@ -12,9 +12,9 @@ func g(var t u8[], s u8[]) u8 {
 }
 func main() i32 {
     var a u8[4] = [1, 2, 3, 4]
-    u u8[] = a[0..4]
+    u = var a[0..4]
     var t u8[] = a[0..4]
     if t.len > 2 { t = t[2..t.len] }
-    if t.len > 0 and u.len > 2 { return g(var t[0..1], u[2..3]) as i32 }
+    if t.len > 0 and u.len > 2 { return g(var u[2..3], t[0..1]) as i32 }
     return 0
 }

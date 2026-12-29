@@ -17,5 +17,5 @@ func main() i32 {
         t = t[1..t.len]
         i = i + 1
     }
-    return g(var t, arr[0..4]) as i32
+    return g(var arr[0..4], t) as i32
 }

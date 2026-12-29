@@ -1,5 +1,5 @@
 // EXPECT: [E009]
-// EXPECT-TEXT: reached through a reference
+// EXPECT-TEXT: a slice kept inside 'l'
 // A `var` struct holding a slice of an immutable array, passed to a callee that writes THROUGH
 // the slice (`l.src[0] = 0`): the struct is mutable, the storage its slice points into is not.
 // It compiled and main returned 0. A callee that writes only the struct's own fields is

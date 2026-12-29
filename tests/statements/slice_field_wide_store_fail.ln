@@ -1,0 +1,8 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: cannot @store into the elements of a slice kept inside 'l'
+type Lexer { src u8[], pos usize }
+func main() i32 {
+    var l = Lexer("0123456789abcdef", 0)
+    if l.src.len >= 16 { @store(l.src, 0, @splat(Vec(16, u8), 7)) }
+    return 0
+}

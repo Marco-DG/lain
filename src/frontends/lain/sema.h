@@ -2346,6 +2346,18 @@ static void sema_check_returned(Expr **slot, long line, long col) {
         diagnostic_show_line(line, col);
         exit(1);
     }
+    // A `var T[]` result is written through by the caller, so the slice returned is a `var` one (ro2).
+    OwnershipMode rm;
+    if (sema_walk_phase && (*slot) && sema_slice_mode(current_return_type, &rm) && rm == MODE_MUTABLE) {
+        Type *vt = sema_bare_type(*slot);
+        if (vt && (sema_slice_mode(vt, &rm) ? rm != MODE_MUTABLE : vt->kind == TYPE_ARRAY && vt->mode != MODE_MUTABLE)) {
+            fprintf(stderr, "[E009] Error Ln %li, Col %li: cannot return as `var` a slice made without `var`: the caller writes "
+                    "through the result. Return `var a[0..4]` of a `var` parameter, or declare the result without `var`.\n",
+                    (long)(*slot)->line, (long)(*slot)->col);
+            diagnostic_show_line((*slot)->line, (*slot)->col);
+            exit(1);
+        }
+    }
     sema_union_coerce(slot, current_return_type);  // `T | markers` construction
     // Q-002 Phase 5: overflow-at-boundary check (return).
     if (sema_ranges && (*slot) && current_return_type) {
@@ -3393,6 +3405,7 @@ static void walk_stmt(Stmt *s) {
             sema_check_write_through_readonly(s->as.assign_stmt.target, s->line, s->col);
             if (s->as.assign_stmt.target->kind == EXPR_INDEX || s->as.assign_stmt.target->kind == EXPR_MEMBER)
                 sema_check_place_writable(s->as.assign_stmt.target, s->line, s->col, "write to an element or field of");
+            sema_check_text_rebound(s->as.assign_stmt.target, s->line, s->col);
 
             // COHERENCE (§2.9): a raw pointer `*T` is the unsafe/interop tool — it
             // is not borrow-checked, and mutating a struct field through it in SAFE

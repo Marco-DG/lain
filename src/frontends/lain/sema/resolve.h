@@ -1187,6 +1187,7 @@ void sema_resolve_stmt(Stmt *s) {
     // 1) resolve & infer initializer
     // 1) resolve & infer initializer
     Expr *rhs = s->as.var_stmt.expr;
+    bool typed = s->as.var_stmt.type != NULL;      // as written: inference fills it in below
     // I.127: a local's type names a type, judged as written (a union before it is lowered).
     sema_check_type_known(s->as.var_stmt.type, NULL, NULL, s->line, s->col);
     // Resolve a generic type-application annotation (`var v Vec(i32)`).
@@ -1381,6 +1382,12 @@ void sema_resolve_stmt(Stmt *s) {
     sema_check_value_type(ty, s->line, s->col, "a variable", false);   // declared or inferred
     const char *cname = raw;
     sema_insert_local(raw, cname, ty, NULL, s->as.var_stmt.is_mutable);
+    { Symbol *me = sema_lookup(raw);
+      if (me) { me->made_line = (long)s->line; me->made_how = typed ? 't' : rhs && rhs->kind == EXPR_CALL ? 'c' : 'v'; } }
+    if (s->as.var_stmt.is_mutable && rhs && rhs->kind == EXPR_STRING) {   // lower.h copies the text
+        Symbol *me = sema_lookup(raw);
+        if (me) { me->text_copy = arena_push_aligned(sema_arena, TextCopy); memset(me->text_copy, 0, sizeof(TextCopy)); }
+    }
     break;
   }
 
@@ -1869,6 +1876,7 @@ void sema_resolve_expr(Expr *e) {
     // writability check runs in the later walk, which re-looked the name up: a block's locals
     // are gone by then, so `if c { var a i32[2] = [1, 2]  a[0] = 5 }` read `a` as unknown, hence
     // immutable (E009), and a shadowed name could resolve to the outer binding instead.
+    if (sym && !sym->is_global) { e->text_copy = sym->text_copy; e->made_line = sym->made_line; e->made_how = sym->made_how; }
     if (sym && !sym->is_global)
       e->local_writable = (sym->is_mutable ||
                            (sym->decl && sym->decl->kind == DECL_VARIABLE &&

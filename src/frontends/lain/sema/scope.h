@@ -59,6 +59,10 @@ static bool is_reserved_type_name(const char *raw) {
 
 #define SEMA_BUCKET_COUNT 4096
 
+// `var s = "abc"` copies the text, so s may be written although no `var` slice was lent to it. Given
+// another text or slice as a whole, s is a view of that. So a program does one or the other: which it
+// did first, and where, is kept here for the whole function.
+typedef struct TextCopy { long written, rebound; } TextCopy;   // a line, 0 = never
 typedef struct Symbol {
     char      *name;    // raw identifier, e.g. "lexeme"
     char      *c_name;  // mangled C identifier, e.g. "main_match_keyword_lexeme"
@@ -66,6 +70,9 @@ typedef struct Symbol {
     Decl      *decl;    // The declaration (NULL for locals defined via STMT_VAR)
     bool       is_global; // True if defined in global scope
     bool       is_mutable; // True if mutable (var)
+    TextCopy  *text_copy;  // a local bound by `var s = "abc"`, or NULL
+    long       made_line;  // the line of a local's declaration, and how it is made (ast.h, made_how)
+    char       made_how;
     struct Symbol *next;
 } Symbol;
 

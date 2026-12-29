@@ -1,5 +1,6 @@
-// EXPECT: [E085]
-// v is only read, but the slice it holds is written through.
+// EXPECT: [E009]
+// EXPECT-TEXT: which was made without `var`
+// v is only read, and so is the slice it holds: a copy of that slice is no way to write.
 type In { b u8[8], n usize <= 8 }
 type V { s u8[] }
 func view(i In) V { return V(i.b[0..i.n]) }

@@ -18,16 +18,19 @@ func w(var d i32[]) {
 func id(d i32[]) i32[] {
     return d
 }
+func idv(var d i32[]) var i32[] {
+    return var d[0..d.len]
+}
 func first(d i32[]) i32 {
     if d.len == 0 { return 0 }
     return d[0]
 }
 func main() i32 {
     var xs i32[2] = [1, 2]
-    var s = xs[0..2]
+    var s = var xs[0..2]
     s[0] = 7
     if xs[0] != 7 { return 1 }
-    var r = id(xs[0..2])
+    var r = idv(var xs[0..2])
     w(var r)
     if xs[0] != 9 { return 2 }
     ys i32[2] = [3, 4]

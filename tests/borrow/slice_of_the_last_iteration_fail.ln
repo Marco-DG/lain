@@ -17,7 +17,7 @@ func main() i32 {
     var i usize = 0
     var r i32 = 0
     while i < 2 decreasing 2 - i {
-        r = g(var t, a[i..i + 1]) as i32
+        r = g(var a[i..i + 1], t) as i32
         t = a[i + 1..i + 2]
         i = i + 1
     }
