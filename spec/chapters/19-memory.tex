@@ -219,6 +219,12 @@ Lain inherits ISO/IEC~9899 (C17) alignment and padding rules:
 \end{itemize}
 
 \pnum
+The bytes of the padding have no defined value: they hold what the memory held before, and a store to
+the struct need not write them.  A program that writes out the bytes of a struct, which it reaches
+through a pointer cast in \lain{unsafe}, writes out its padding too.  A struct whose bytes leave the
+program should therefore declare its padding as fields.
+
+\pnum
 Lain provides one layout control annotation: \tok{[packed]}, which lays a struct of integer
 fields out bit-exactly inside one integer (\S\,\ref{sec:types.packed-future}). There is no
 \texttt{\#pragma pack} equivalent and no \texttt{alignas}; every other struct has the

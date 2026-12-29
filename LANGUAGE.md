@@ -746,6 +746,38 @@ The operand must be a `bool` constant — literals, named constants, operators (
 `@alignof` ([E133] otherwise). A false one is [E134]: from Lain when it can compute the value,
 and from the C compiler (a `_Static_assert` carrying the same code) when it measures a type.
 
+**Sending the bytes of a struct:**
+Inside `unsafe`, `(&c) as *u8` gives the bytes of a struct, to send or to store. The struct is marked
+`[ordered]`, which keeps its fields in the order of the declaration (`[E012]` without it). Between two
+fields, and after the last, C may leave padding, so that each field is aligned. Nobody writes the
+padding: it holds whatever was in that memory before, a piece of a password for example, and it goes
+out with the fields. So a struct whose bytes leave the program declares its padding as fields:
+
+```lain
+extern func write(fd i32, from *u8, n usize) isize effects io
+
+[ordered]
+type Command {
+    speed u32
+    left u8
+    right u8
+    gap u8[2]          // the padding, as a field: it always has a value
+}
+assert @sizeof(Command) == 4 + 1 + 1 + 2
+
+func send(c Command) bool effects io {
+    unsafe { return write(1, (&c) as *u8, @sizeof(Command)) == 8 }
+}
+
+func main() i32 effects io {
+    if !send(Command(500, 1, 0, [0, 0])) { return 1 }
+    return 0
+}
+```
+
+The `assert` adds up the sizes of the fields. If padding is left, the size is more than that sum, and
+the program does not build (`[E134]`).
+
 **Bit-exact packing — `[packed]`:**
 A struct of `iN`/`uN` fields can be laid out bit-exactly in one integer — hardware registers,
 protocol headers. Fields go in declaration order from bit 0, and the container is the smallest of
