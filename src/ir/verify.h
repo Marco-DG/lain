@@ -266,6 +266,46 @@ static bool tv_slot_array(const TvCtx *T, const IrValue *a, const IrType *t) {
            tv_same(d->aux.alloca_ty, t, 0) && a->type && tv_same(a->type->elem, t->elem, 0);
 }
 // ── the judgement, one instruction ─────────────────────────────────────────────────────────────
+// ── TV-REFINED (rf2): who may give a value of a REFINED integer type ─────────────────────────────
+// The generator states of every value that it is in its type, ends and excluded value (gen.h, jb_type). So whatever gives such a
+// value must establish it, and only four instructions do: a CHECKED cast from an integer, which owes both ends and the excluded value;
+// a load of a place of that very refinement, since every store into it owed them; a call of a function that returns it, since each
+// `return` did; and a payload of a field of it, since the constructor did. A constant is read by its value and nothing is stated of
+// its type (a `!= 0` owed of a `Pos` writes the 0 as a Pos). Arithmetic, a wrapping or a saturating cast, a bit count owe a WIDTH, or nothing: a refined result there would be a fact nobody proved. A vector's
+// lanes have no refinement, and no vector is stored over refined elements: nothing is known of a lane.
+static void tv_refined_rule(TvCtx *T, const IrInstr *x) {
+    const IrValue *a = x->n_operands >= 1 ? x->operands[0] : NULL;
+    const IrType *t = tv_t(x->result), *from = NULL;
+    if (x->op == IR_STORE && x->n_operands >= 2 && a && a->type && a->type->kind == IRT_PTR) {
+        const IrType *vt = tv_t(x->operands[1]);
+        TV_NEED(!(vt && vt->kind == IRT_VECTOR && ir_is_refined(a->type->elem)), "TV-REFINED", "a vector stored over elements of a refined type", a->type->elem, vt);
+    }
+    TV_NEED(!(t && t->kind == IRT_VECTOR && ir_is_refined(t->elem)), "TV-REFINED", "a vector whose lanes are of a refined type", NULL, t);
+    if (!ir_is_refined(t)) return;
+    switch (x->op) {
+        case IR_CONST: return;                                 // read by its value: nothing is stated of its type
+        case IR_CAST:
+            TV_NEED(x->wrap == IR_WRAP_CHECK && a && a->type && (a->type->kind == IRT_INT || a->type->kind == IRT_BOOL), "TV-REFINED",
+                    "a cast to a refined type that is not a checked one from an integer", t, tv_t(a));
+            return;
+        case IR_LOAD: from = a && a->type && a->type->kind == IRT_PTR ? a->type->elem : NULL; break;
+        case IR_CALL:
+            if (x->aux.callee) { const IrFunc *g = tv_callee(T, x->aux.callee); from = g ? g->ret_type : NULL; }
+            else {
+                const IrType *ft = tv_t(a); if (ft && ft->kind == IRT_PTR) ft = ft->elem;
+                from = ft && ft->kind == IRT_FUNC ? ft->elem : NULL;
+            }
+            break;
+        case IR_SUM_PAYLOAD: {
+            const IrType *s = tv_t(a); int v = x->aux.sum.variant, fi = x->aux.sum.field;
+            const IrType *pt = s && s->kind == IRT_SUM && s->fields && v >= 0 && v < s->n_fields ? s->fields[v] : NULL;
+            from = pt && pt->kind == IRT_STRUCT ? (fi >= 0 && fi < pt->n_fields && pt->fields ? pt->fields[fi] : NULL) : pt;
+            break;
+        }
+        default: tv_fail(T, x, 0, "TV-REFINED", "a result of a refined type that nothing establishes", t, NULL); return;
+    }
+    TV_NEED(ir_same_refinement(from, t), "TV-REFINED", "a value read at a refinement its source does not have", t, from);
+}
 static void tv_rule(TvCtx *T, const IrInstr *x) {
     const IrValue *r = x->result;
     const IrValue *a = x->n_operands >= 1 ? x->operands[0] : NULL, *b = x->n_operands >= 2 ? x->operands[1] : NULL;
@@ -564,7 +604,7 @@ static int ir_type_verify(const IrFunc *f, const IrFunc *mod, bool report_only) 
             tv_fail(&T, NULL, f->blocks && f->blocks->instrs ? f->blocks->instrs->line : 0, "TV-AGG-PARAM",
                     "an aggregate parameter is a value, not an address", NULL, pp->value->type);
     for (const IrBlock *b = f->blocks; b; b = b->next) {
-        for (const IrInstr *x = b->instrs; x; x = x->next) tv_rule(&T, x);
+        for (const IrInstr *x = b->instrs; x; x = x->next) { tv_rule(&T, x); tv_refined_rule(&T, x); }
         tv_term(&T, b, b->id >= 0 && b->id < nb && seen[b->id]);
     }
     free(T.def); free(seen); free(work);

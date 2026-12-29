@@ -561,6 +561,9 @@ static void ii_land(IVal *v, const IrType *vt, const IrType *dt, IrInstr *at) {
 // never caught where it was owed, only by whatever it broke later. A narrowing into a refined
 // type is never waived, inside `unsafe` either (I.60), so a value outside the refinement here is
 // a false proof wherever it lands: a store, a field, a payload, an argument, a result.
+static bool ii_in_refined(__int128 x, const IrType *t) {
+    return !(t->has_refine && (x < (__int128)t->refine_lo || x > (__int128)t->refine_hi)) && !(t->has_ne && x == (__int128)t->refine_ne);
+}
 static void ii_land_refined(IVal *v, const IrType *dt, IrInstr *at) {
     if (!v || v->k != IV_INT || !dt || dt->kind != IRT_INT || !(dt->has_refine || dt->has_ne)) return;
     __int128 x = iv_get(v, (IrType *)dt, at);
@@ -1207,7 +1210,27 @@ static bool ii_at_base(IrType *t, IPtr *p, IrInstr *ins) {
     IrTypeKind ek = t->elem->kind;
     return ek == IRT_STRUCT || ek == IRT_ARRAY || ek == IRT_VECTOR || ip_cell(p, ins)->k != IV_AGG;
 }
+static void ii_exec_1(IrInstr *ins);
+static bool ii_result_trusted;     // the last result came from what the program or an extern vouched for
+// ★ EVERY RESULT OF A REFINED TYPE IS IN IT (rf2), whatever gave it: the generator states so of each (gen.h, jb_type), and no
+// instruction asked. A cast into `i32 != 0` gave 0 and nothing here stopped. Where the word was the program's in `unsafe` (a
+// read through a raw pointer that names a refinement the place does not have, an unchecked payload) or an extern's
+// declaration, the fault is theirs; else it is a false proof.
 static void ii_exec(IrInstr *ins) {
+    const IrType *rt = ii_ty(ins->result);
+    ii_result_trusted = false;
+    ii_exec_1(ins);
+    if (ins->ghost || ins->op == IR_CONST || !ir_is_refined(rt) || rt->bits > 64) return;
+    IVal *v = ii_val(ins->result, ins);
+    if (!v || v->k != IV_INT) return;
+    __int128 x = iv_get(v, (IrType *)rt, ins);
+    if (ii_in_refined(x, rt)) return;
+    IrFunc *g = ins->op == IR_CALL && ins->aux.callee ? ii_find(ins->aux.callee) : NULL;
+    if ((ins->op == IR_LOAD && ii_result_trusted) || (ins->op == IR_SUM_PAYLOAD && ins->unchecked) || (g && g->is_extern))
+        II_UB(ins, "%lld read as a refined type that does not hold it (vouched for by the program, not proven)", (long long)x);
+    II_PROOF(ins, "a result of a refined type is %lld, which the type does not hold (proven to be in it)", (long long)x);
+}
+static void ii_exec_1(IrInstr *ins) {
     IVal r; memset(&r, 0, sizeof r);
     IrType *rt = ii_ty(ins->result);
     if (ins->ghost && ii_exec_exact(ins, &r)) {
@@ -1316,6 +1339,7 @@ static void ii_exec(IrInstr *ins) {
             }
             IVal *c = ip_cell_read(&p, ins);
             if (pt && pt->is_raw && !ins->ghost) ii_cell_check(c, rt, "read", NULL, ins);
+            ii_result_trusted = pt && pt->is_raw && !ir_same_refinement(c->t, rt);
             // a contract may name a cell no code has written yet: its value is unspecified, read as 0
             if (ins->ghost && c->k == IV_UNINIT && rt && rt->kind != IRT_STRUCT && rt->kind != IRT_ARRAY && rt->kind != IRT_VECTOR) {
                 iv_int(&r, 0); break;
@@ -1397,9 +1421,15 @@ static void ii_exec(IrInstr *ins) {
             bool raw = pt && pt->is_raw && !ins->ghost;
             if (raw) ii_cell_check(c, at, "write", v, ins);
             const IrType *keep = c->t;
+            // A store through a pointer to the PLAIN type, of a value the place's own refined type does not hold, is
+            // undefined (rf2): whoever reads the place is told by its type that it holds one. A pointer whose own type
+            // names the refinement owes it (ii_land below), in `unsafe` too.
+            bool held = raw && ir_is_refined(keep) && at && at->kind == IRT_INT && at->bits == keep->bits && !ir_same_refinement(at, keep);
+            if (held && v->k == IV_INT && !ii_in_refined(iv_get(v, vt, ins), keep))
+                II_UB(ins, "%lld stored through a plain pointer into a place whose refined type does not hold it", (long long)iv_get(v, vt, ins));
             iv_free_owned(c); iv_copy(c, v, true);
             ii_land(c, vt, at, ins);
-            c->t = raw && at ? at : (keep ? keep : at);   // a raw store's type; otherwise the cell's own
+            c->t = raw && at && !held ? at : (keep ? keep : at);   // a raw store's type; otherwise the cell's own
             if (c->k == IV_AGG) iv_retag(c, c->t, 0);
             return;
         }

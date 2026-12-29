@@ -375,6 +375,42 @@ int main(void) {
             else printf("  ok   a sign: %s%s\n", C[c].what, C[c].stop ? ": TV-CONTRACT" : "");
         }
     }
+    // TV-REFINED (rf2): a result of a refined type comes from what establishes it, at the very refinement of its source
+    {
+        IrType *nz = ir_type_int(&A, 32, true), *lo3 = ir_type_int(&A, 32, true), *u8 = ir_type_int(&A, 8, false);
+        nz->has_ne = true; nz->refine_ne = 0; lo3->has_refine = true; lo3->refine_lo = 0; lo3->refine_hi = 3;
+        enum { ADD, ADDW, WRAPC, SATC, FLOATC, BITC, LOADP, LOADN, CALLP, PAYP, VECL, WSTORE, CASTOK, BOOLOK, LOADOK, CALLOK, PAYOK, KOK, KNOT, NKIND };
+        static const char *W[NKIND] = { "a checked sum", "a wrapping sum", "a wrapping cast", "a saturating cast", "a cast from a float", "a bit count",
+            "a load of a plain place", "a load of another refinement", "a call of what returns a plain i32", "a payload of a plain field",
+            "a vector of refined lanes", "a vector stored over refined elements", "a checked cast", "a checked cast of a bool", "a load of the same refinement",
+            "a call of what returns it", "a payload of a field of it", "the constant 5", "the constant 0, compared with one" };
+        for (int k = 0; k < NKIND; k++) {
+            IrFunc *f = ir_func_new(&A, nm("rf"), i32, IR_FUNC_PURE), *g = ir_func_new(&A, nm("src"), k == CALLOK ? nz : i32, IR_FUNC_PURE);
+            IrBlock *e = f->entry; IrValue *x = ir_add_param(f, i32, nm("x")); IrInstr *i = NULL;
+            ir_set_ret(g->entry, ir_const_int(g, g->entry, 1, k == CALLOK ? nz : i32)); ir_finalize_cfg(g); f->next = g;
+            if (k == ADD || k == ADDW) { i = ir_instr(f, IR_ADD, nz, 2); i->operands[0] = x; i->operands[1] = x; i->wrap = k == ADDW ? IR_WRAP_MODULAR : IR_WRAP_CHECK; }
+            else if (k == WRAPC || k == SATC || k == CASTOK) { i = ir_instr(f, IR_CAST, nz, 1); i->operands[0] = x; i->aux.cast_kind = IR_CAST_TRUNC; i->wrap = k == WRAPC ? IR_WRAP_MODULAR : k == SATC ? IR_WRAP_SATURATE : IR_WRAP_CHECK; }
+            else if (k == BOOLOK) { i = ir_instr(f, IR_CAST, nz, 1); i->operands[0] = ir_icmp(f, e, IR_CMP_EQ, x, x); i->aux.cast_kind = IR_CAST_ZEXT; }
+            else if (k == FLOATC) { i = ir_instr(f, IR_CAST, nz, 1); i->operands[0] = ir_add_param(f, f64, nm("d")); i->aux.cast_kind = IR_CAST_FTOI; }
+            else if (k == BITC) { i = ir_instr(f, IR_POPCOUNT, lo3, 1); i->operands[0] = x; }
+            else if (k == LOADP || k == LOADN || k == LOADOK) { i = ir_instr(f, IR_LOAD, nz, 1); i->operands[0] = ir_add_param(f, ptr_to(k == LOADP ? i32 : k == LOADN ? lo3 : nz), nm("p")); }
+            else if (k == CALLP || k == CALLOK) { i = ir_instr(f, IR_CALL, nz, 0); i->aux.callee = nm("src"); }
+            else if (k == PAYP || k == PAYOK) {
+                IrType *s = ir_type_new(&A, IRT_SUM), *v = ir_type_new(&A, IRT_STRUCT); IrType **sf = arena_push_many_aligned(&A, IrType*, 1), **vf = arena_push_many_aligned(&A, IrType*, 1);
+                vf[0] = k == PAYP ? i32 : nz; v->fields = vf; v->n_fields = 1; sf[0] = v; s->fields = sf; s->n_fields = 1; s->sname = nm("S");
+                i = ir_instr(f, IR_SUM_PAYLOAD, nz, 1); i->operands[0] = ir_add_param(f, s, nm("s"));
+            }
+            else if (k == KNOT || k == KOK) { i = ir_instr(f, IR_CONST, nz, 0); i->aux.imm = k == KOK ? 5 : 0; }
+            else if (k == VECL) { IrType *v = ir_type_new(&A, IRT_VECTOR); v->elem = nz; v->array_len = 4; i = ir_instr(f, IR_LOAD, v, 1); i->operands[0] = ir_add_param(f, ptr_to(v), nm("p")); }
+            else { IrType *v = ir_type_new(&A, IRT_VECTOR); v->elem = i32; v->array_len = 4; i = ir_instr(f, IR_STORE, NULL, 2); i->operands[0] = ir_add_param(f, ptr_to(nz), nm("p")); i->operands[1] = ir_add_param(f, v, nm("v")); }
+            (void)u8; ir_emit(e, i); ir_set_ret(e, x);
+            bool good = k >= CASTOK; char what[120]; snprintf(what, sizeof what, "refined result: %s", W[k]);
+            ir_finalize_cfg(f); tv_last_rule = NULL; int n = ir_type_verify(f, f, true);
+            bool ok = good ? n == 0 : n >= 1 && tv_last_rule && !strcmp(tv_last_rule, "TV-REFINED"); cases++;
+            if (!ok) { fails++; printf("  FAIL %s: %d violations, last %s\n", what, n, tv_last_rule ? tv_last_rule : "none"); }
+            else printf("  ok   %s%s\n", what, good ? "" : ": TV-REFINED");
+        }
+    }
     printf("%d of %d cases\n", cases - fails, cases);
     return fails ? 1 : 0;
 }

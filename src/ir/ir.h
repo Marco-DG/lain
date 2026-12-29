@@ -227,6 +227,14 @@ bool irtype_int_range(const IrType *t, int64_t *lo, int64_t *hi);
 // A value wider than 64 bits (contracts plan, Phase 7): `+ - *` are exact up to 128 bits. It lives
 // inside the expression that computes it (ir/wide.h verifies the shape), and its type has no int64
 // range, so a site that owes an obligation on one decides it by this first, never by the lookup.
+// A REFINED integer type states more than its width: ends, or a value it excludes (rf2).
+static inline bool ir_is_refined(const IrType *t) { return t && t->kind == IRT_INT && (t->has_refine || t->has_ne); }
+// Two integer types of one width and sign, and of one refinement.
+static inline bool ir_same_refinement(const IrType *a, const IrType *b) {
+    if (!a || !b || a->kind != IRT_INT || b->kind != IRT_INT || a->bits != b->bits || a->is_signed != b->is_signed) return false;
+    if (a->has_refine != b->has_refine || a->has_ne != b->has_ne) return false;
+    return (!a->has_refine || (a->refine_lo == b->refine_lo && a->refine_hi == b->refine_hi)) && (!a->has_ne || a->refine_ne == b->refine_ne);
+}
 static inline bool ir_type_is_wide(const IrType *t) { return t && t->kind == IRT_INT && t->bits > 64; }
 // ★ THE MODE OF A FUNCTION TYPE'S PARAMETER k (fm1): what a call through a pointer of type `ft`
 // does with argument k. `mov` hands it over; shared and `var` lend it, `var` mutably. Every
