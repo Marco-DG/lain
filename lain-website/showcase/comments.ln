@@ -4,6 +4,7 @@ import std.c.{libc_printf}
 func main() i32 effects io {
     /* A block comment may span lines,
        /* and nest */ */
-    libc_printf("%d\n", 6 * /* inline */ 7)
+    n i32 = 6 * /* inline */ 7
+    libc_printf("%d\n", n)
     return 0
 }

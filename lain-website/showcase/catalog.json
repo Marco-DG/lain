@@ -1124,12 +1124,12 @@
                 {
                   "h": "Pure and const functions"
                 },
-                "A function is declared `pure` when its effect row is empty and it writes nothing through its parameters. Its result then depends only on its arguments and on the memory they point to, and gcc may reuse the result of one call for a second call with the same arguments when no memory is written between them. `get` reads an element of an array and is `pure`; the version with `effects io` prints the element, and is declared with neither attribute.",
+                "A function is declared `pure` when its effect row is empty and it writes nothing through its parameters. Its result then depends only on its arguments and on the memory they point to, and gcc may reuse the result of one call for a second call with the same arguments when no memory is written between them. `get` reads an element of an array and is `pure`; the version with `effects io` prints the element, and is declared with neither attribute. It also has no `restrict`, and its array is `read_write`: the compiler does not follow the address of the text given to `printf`, and assumes that a call that receives it may write any array.",
                 {
                   "program": "get.ln",
                   "from": 1
                 },
-                "A function that also takes no reference parameter is declared `const`, since its result depends on the values of its arguments alone; `sq` below is one. Within one C file gcc sees the body of every function and derives both facts itself, so these two attributes take effect where a function is called from another file.",
+                "A function that also receives no reference, not even inside a struct or a union, is declared `const`, since its result depends on the values of its arguments alone; `sq` below is one. Within one C file gcc sees the body of every function and derives both facts itself, so these two attributes take effect where a function is called from another file.",
                 {
                   "h": "Refinements"
                 },
@@ -1665,7 +1665,7 @@
                 "integer-literal"
               ],
               "prose": [
-                "The integer types are `i8`, `i16`, `i32` and `i64`, their unsigned counterparts `u8` to `u64`, and `isize` and `usize`; `int` is another name for `i32`. A value of a narrower type may be used where a wider one is expected, so `y i32 = x` needs no cast, and in `x + 1000` the result has the wider type. Conversion to a narrower type is not implicit: `b u8 = n` is accepted only if the compiler can prove that `n` fits, and here it is rejected with E086."
+                "The integer types are `i8`, `i16`, `i32` and `i64`, their unsigned counterparts `u8` to `u64`, and `isize` and `usize`; `int` is another name for `i32`. A value of a narrower type may be used where a wider one is expected, so `y i32 = x` needs no cast, and `x + 1000` is computed exactly, in a type that holds every sum. Here the sum is known to fit an `i32`. Conversion to a narrower type is not implicit: `b u8 = n` is accepted only if the compiler can prove that `n` fits, and here it is rejected with E086."
               ],
               "specimens": [
                 {
@@ -2015,7 +2015,7 @@
               "id": "void",
               "title": "void",
               "prose": [
-                "`void` has no values. It appears only as the target of a pointer, `*void`, which corresponds to a void pointer in C. A variable of type `void` is rejected with E012."
+                "`void` has no values. It appears only as the target of a pointer, `*void`, which corresponds to a void pointer in C. `free` takes it as `mov *void`, since the memory is gone after the call. A variable of type `void` is rejected with E012."
               ],
               "specimens": [
                 {
@@ -4191,7 +4191,7 @@
                 "unsafe-statement"
               ],
               "prose": [
-                "Reading or writing through a raw pointer is allowed only inside an `unsafe` block, which marks the lines whose correctness the compiler does not check. In `main`, `*p = 42` writes `x` through a pointer. The same dereference outside `unsafe` is rejected with E060."
+                "Reading or writing through a raw pointer is allowed only inside an `unsafe` block. There the compiler takes the programmer's word that the pointer is valid, and checks everything else as usual. In `main`, `*p = 42` writes `x` through a pointer. The same dereference outside `unsafe` is rejected with E060."
               ],
               "specimens": [
                 {
@@ -4215,23 +4215,23 @@
               "id": "what-unsafe-waives",
               "title": "What unsafe waives",
               "prose": [
-                "`unsafe` waives the proofs about single operations: dereferences, pointer casts, bounds, overflow and division by zero. In `pick`, `a[i]` is accepted without a proof that `i` is in bounds. It does not waive the rules other code relies on. Moving a value twice is still rejected with E002, and storing an unbounded `i32` in a refined type is still rejected with E086."
+                "`unsafe` allows the operations whose safety the compiler cannot check: a read or a write through a raw pointer, a cast between a pointer and an integer, the difference of two pointers, and a variant's field read without a `case`. In `first`, `*p` is accepted, and the compiler believes that `p` points at a `u8`. Every other check stays on inside the block. In `pick`, `a[i]` still needs a proof that `i` is within `a`, and is rejected with E085; moving a value twice is still rejected with E002."
               ],
               "specimens": [
                 {
-                  "label": "`a[i]` unchecked",
-                  "file": "un_waive.ln",
+                  "label": "`*p` believed",
+                  "file": "un_waive_deref.ln",
                   "expect": "pass"
+                },
+                {
+                  "label": "`a[i]` still proved",
+                  "file": "un_waive.ln",
+                  "expect": "E085"
                 },
                 {
                   "label": "Two moves of `r`",
                   "file": "un_waive_move.ln",
                   "expect": "E002"
-                },
-                {
-                  "label": "`s Small = x`",
-                  "file": "un_waive_refine.ln",
-                  "expect": "E086"
                 }
               ]
             },

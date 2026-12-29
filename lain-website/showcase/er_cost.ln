@@ -5,6 +5,6 @@ type Small = u8 < 200
 func main() i32 effects io {
     a = @sizeof(Small | NotFound | Denied)
     b = @sizeof(*u8 | NotFound | Denied)
-    printf("%d %d\n", a, b)
+    printf("%zu %zu\n", a, b)
     return 0
 }

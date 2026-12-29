@@ -1,5 +1,5 @@
 {
- "compiler": "d080e2e8",
+ "compiler": "12855176",
  "keywords": [
   "and",
   "as",
@@ -1868,7 +1868,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nint32_t get_io_get(size_t __len_v0,\n    int32_t* restrict __ptr_v0,\n    uint64_t v1,\n    uint64_t v2) {\n  Slice_i32 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v3 = v0.len;\n  v4 = (v3 <= v1);\n  v5 = (v3 >= v1);\n  v6 = (v2 < v1);\n  if (!(v4 & v5 & v6)) __builtin_unreachable();\n  v8 = (uint8_t*)\"%d\\n\";\n  v9 = 3;\n  v10 = (Slice_u8){ v8, v9 };\n  v11 = v10.data;\n  v12 = v0.data;\n  v13 = &v12[v2];\n  v14 = *v13;\n  v7 = printf(v11, v14);\n  v15 = v0.data;\n  v16 = &v15[v2];\n  v17 = *v16;\n  return v17;\n}",
+           "text": "__attribute__((nonnull))\n__attribute__((access(read_write, 2, 1)))\nint32_t get_io_get(size_t __len_v0,\n    int32_t* __ptr_v0,\n    uint64_t v1,\n    uint64_t v2) {\n  Slice_i32 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v3 = v0.len;\n  v4 = (v3 <= v1);\n  v5 = (v3 >= v1);\n  v6 = (v2 < v1);\n  if (!(v4 & v5 & v6)) __builtin_unreachable();\n  v8 = (uint8_t*)\"%d\\n\";\n  v9 = 3;\n  v10 = (Slice_u8){ v8, v9 };\n  v11 = v10.data;\n  v12 = v0.data;\n  v13 = &v12[v2];\n  v14 = *v13;\n  v7 = printf(v11, v14);\n  v15 = v0.data;\n  v16 = &v15[v2];\n  v17 = *v16;\n  return v17;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ],
@@ -1940,12 +1940,12 @@
         {
          "h": "Pure and const functions"
         },
-        "A function is declared `pure` when its effect row is empty and it writes nothing through its parameters. Its result then depends only on its arguments and on the memory they point to, and gcc may reuse the result of one call for a second call with the same arguments when no memory is written between them. `get` reads an element of an array and is `pure`; the version with `effects io` prints the element, and is declared with neither attribute.",
+        "A function is declared `pure` when its effect row is empty and it writes nothing through its parameters. Its result then depends only on its arguments and on the memory they point to, and gcc may reuse the result of one call for a second call with the same arguments when no memory is written between them. `get` reads an element of an array and is `pure`; the version with `effects io` prints the element, and is declared with neither attribute. It also has no `restrict`, and its array is `read_write`: the compiler does not follow the address of the text given to `printf`, and assumes that a call that receives it may write any array.",
         {
          "program": "get.ln",
          "from": 1
         },
-        "A function that also takes no reference parameter is declared `const`, since its result depends on the values of its arguments alone; `sq` below is one. Within one C file gcc sees the body of every function and derives both facts itself, so these two attributes take effect where a function is called from another file.",
+        "A function that also receives no reference, not even inside a struct or a union, is declared `const`, since its result depends on the values of its arguments alone; `sq` below is one. Within one C file gcc sees the body of every function and derives both facts itself, so these two attributes take effect where a function is called from another file.",
         {
          "h": "Refinements"
         },
@@ -2461,7 +2461,7 @@
         {
          "label": "Line, block and nested comments",
          "file": "comments.ln",
-         "source": "import std.c.{libc_printf}\n\n// A line comment runs to the end of the line.\nfunc main() i32 effects io {\n    /* A block comment may span lines,\n       /* and nest */ */\n    libc_printf(\"%d\\n\", 6 * /* inline */ 7)\n    return 0\n}",
+         "source": "import std.c.{libc_printf}\n\n// A line comment runs to the end of the line.\nfunc main() i32 effects io {\n    /* A block comment may span lines,\n       /* and nest */ */\n    n i32 = 6 * /* inline */ 7\n    libc_printf(\"%d\\n\", n)\n    return 0\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
@@ -2568,7 +2568,7 @@
         {
          "label": "`x = 10`",
          "file": "bind_immutable.ln",
-         "source": "import std.c.{printf}\n\nfunc main() i32 effects io {\n    x = 10\n    printf(\"%d\\n\", x * 2)\n    return 0\n}",
+         "source": "import std.c.{printf}\n\nfunc main() i32 effects io {\n    x = 10\n    y i32 = x * 2\n    printf(\"%d\\n\", y)\n    return 0\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
@@ -2777,7 +2777,7 @@
         {
          "label": "`y = 30` assigns",
          "file": "bind_vs_assign.ln",
-         "source": "import std.c.{printf}\n\nfunc main() i32 effects io {\n    x = 10\n    var y = 20\n    y = 30\n    printf(\"%d\\n\", x + y)\n    return 0\n}",
+         "source": "import std.c.{printf}\n\nfunc main() i32 effects io {\n    x = 10\n    var y = 20\n    y = 30\n    sum i32 = x + y\n    printf(\"%d\\n\", sum)\n    return 0\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
@@ -2809,7 +2809,25 @@
          "changes": [
           {
            "line": 7,
-           "spans": null
+           "spans": [
+            [
+             4,
+             5
+            ],
+            [
+             8,
+             10
+            ]
+           ]
+          },
+          {
+           "line": 8,
+           "spans": [
+            [
+             19,
+             24
+            ]
+           ]
           }
          ]
         }
@@ -2893,13 +2911,13 @@
         }
        ],
        "prose": [
-        "The integer types are `i8`, `i16`, `i32` and `i64`, their unsigned counterparts `u8` to `u64`, and `isize` and `usize`; `int` is another name for `i32`. A value of a narrower type may be used where a wider one is expected, so `y i32 = x` needs no cast, and in `x + 1000` the result has the wider type. Conversion to a narrower type is not implicit: `b u8 = n` is accepted only if the compiler can prove that `n` fits, and here it is rejected with E086."
+        "The integer types are `i8`, `i16`, `i32` and `i64`, their unsigned counterparts `u8` to `u64`, and `isize` and `usize`; `int` is another name for `i32`. A value of a narrower type may be used where a wider one is expected, so `y i32 = x` needs no cast, and `x + 1000` is computed exactly, in a type that holds every sum. Here the sum is known to fit an `i32`. Conversion to a narrower type is not implicit: `b u8 = n` is accepted only if the compiler can prove that `n` fits, and here it is rejected with E086."
        ],
        "specimens": [
         {
          "label": "`y i32 = x`",
          "file": "ty_widen.ln",
-         "source": "import std.c.{printf}\n\nfunc main() i32 effects io {\n    x u8 = 42\n    y i32 = x\n    z = x + 1000\n    printf(\"%d %d\\n\", y, z)\n    return 0\n}",
+         "source": "import std.c.{printf}\n\nfunc main() i32 effects io {\n    x u8 = 42\n    y i32 = x\n    z i32 = x + 1000\n    printf(\"%d %d\\n\", y, z)\n    return 0\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
@@ -3542,13 +3560,13 @@
        "id": "void",
        "title": "void",
        "prose": [
-        "`void` has no values. It appears only as the target of a pointer, `*void`, which corresponds to a void pointer in C. A variable of type `void` is rejected with E012."
+        "`void` has no values. It appears only as the target of a pointer, `*void`, which corresponds to a void pointer in C. `free` takes it as `mov *void`, since the memory is gone after the call. A variable of type `void` is rejected with E012."
        ],
        "specimens": [
         {
          "label": "`*void`",
          "file": "ty_void_ptr.ln",
-         "source": "extern func free(p *void) effects alloc\n\nfunc release(p *void) effects alloc {\n    free(p)\n}",
+         "source": "extern func free(p mov *void) effects alloc\n\nfunc release(p mov *void) effects alloc {\n    free(mov p)\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
@@ -4045,7 +4063,7 @@
         {
          "label": "`x & 1 == 0`",
          "file": "ex_prec.ln",
-         "source": "import std.c.{printf}\n\nfunc main() i32 effects io {\n    a = 2 + 3 * 4\n    b = (2 + 3) * 4\n    c = 1 << 2 + 1\n    x u8 = 6\n    even = x & 1 == 0\n    printf(\"%d %d %d %d\\n\", a, b, c, even)\n    return 0\n}",
+         "source": "import std.c.{printf}\n\nfunc main() i32 effects io {\n    a i32 = 2 + 3 * 4\n    b i32 = (2 + 3) * 4\n    c i32 = 1 << 2 + 1\n    x u8 = 6\n    even = x & 1 == 0\n    printf(\"%d %d %d %d\\n\", a, b, c, even)\n    return 0\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
@@ -6784,7 +6802,7 @@
         {
          "label": "`@sizeof` of two unions",
          "file": "er_cost.ln",
-         "source": "import std.c.{printf}\n\ntype Small = u8 < 200\n\nfunc main() i32 effects io {\n    a = @sizeof(Small | NotFound | Denied)\n    b = @sizeof(*u8 | NotFound | Denied)\n    printf(\"%d %d\\n\", a, b)\n    return 0\n}",
+         "source": "import std.c.{printf}\n\ntype Small = u8 < 200\n\nfunc main() i32 effects io {\n    a = @sizeof(Small | NotFound | Denied)\n    b = @sizeof(*u8 | NotFound | Denied)\n    printf(\"%zu %zu\\n\", a, b)\n    return 0\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
@@ -7546,7 +7564,7 @@
         }
        ],
        "prose": [
-        "Reading or writing through a raw pointer is allowed only inside an `unsafe` block, which marks the lines whose correctness the compiler does not check. In `main`, `*p = 42` writes `x` through a pointer. The same dereference outside `unsafe` is rejected with E060."
+        "Reading or writing through a raw pointer is allowed only inside an `unsafe` block. There the compiler takes the programmer's word that the pointer is valid, and checks everything else as usual. In `main`, `*p = 42` writes `x` through a pointer. The same dereference outside `unsafe` is rejected with E060."
        ],
        "specimens": [
         {
@@ -7588,19 +7606,32 @@
        "id": "what-unsafe-waives",
        "title": "What unsafe waives",
        "prose": [
-        "`unsafe` waives the proofs about single operations: dereferences, pointer casts, bounds, overflow and division by zero. In `pick`, `a[i]` is accepted without a proof that `i` is in bounds. It does not waive the rules other code relies on. Moving a value twice is still rejected with E002, and storing an unbounded `i32` in a refined type is still rejected with E086."
+        "`unsafe` allows the operations whose safety the compiler cannot check: a read or a write through a raw pointer, a cast between a pointer and an integer, the difference of two pointers, and a variant's field read without a `case`. In `first`, `*p` is accepted, and the compiler believes that `p` points at a `u8`. Every other check stays on inside the block. In `pick`, `a[i]` still needs a proof that `i` is within `a`, and is rejected with E085; moving a value twice is still rejected with E002."
        ],
        "specimens": [
         {
-         "label": "`a[i]` unchecked",
-         "file": "un_waive.ln",
-         "source": "func pick(a u8[], i usize) u8 {\n    unsafe {\n        return a[i]\n    }\n}",
+         "label": "`*p` believed",
+         "file": "un_waive_deref.ln",
+         "source": "func first(p *u8) u8 {\n    unsafe {\n        return *p\n    }\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
           "text": "",
           "code": null,
           "line": null
+         },
+         "modes": []
+        },
+        {
+         "label": "`a[i]` still proved",
+         "file": "un_waive.ln",
+         "source": "func pick(a u8[], i usize) u8 {\n    unsafe {\n        return a[i]\n    }\n}",
+         "expect": "E085",
+         "verdict": {
+          "rc": 1,
+          "text": "[E085] Error Ln 3, Col 16: index is not provably within bounds\n  --> un_waive.ln:3:16\n   |\n 3 |         return a[i]\n   |                ^\n       this index is out of bounds for pick(a, 0), with a = []",
+          "code": "E085",
+          "line": 3
          },
          "modes": []
         },
@@ -7614,19 +7645,6 @@
           "text": "[E002] Error Ln 10, Col 17: this value is moved twice\n  --> un_waive_move.ln:10:17\n    |\n 10 |         consume(mov r)\n    |                 ^",
           "code": "E002",
           "line": 10
-         },
-         "modes": []
-        },
-        {
-         "label": "`s Small = x`",
-         "file": "un_waive_refine.ln",
-         "source": "type Small = i32 >= 0 and <= 10\n\nfunc f(x i32) Small {\n    unsafe {\n        s Small = x\n        return s\n    }\n}",
-         "expect": "E086",
-         "verdict": {
-          "rc": 1,
-          "text": "[E086] Error Ln 5, Col 9: this value is not provably within [0, 10], the refinement of the type it lands in\n  --> un_waive_refine.ln:5:9\n   |\n 5 |         s Small = x\n   |         ^\n       this overflows for f(2147483647)",
-          "code": "E086",
-          "line": 5
          },
          "modes": []
         }

@@ -1,8 +1,0 @@
-type Small = i32 >= 0 and <= 10
-
-func f(x i32) Small {
-    unsafe {
-        s Small = x
-        return s
-    }
-}

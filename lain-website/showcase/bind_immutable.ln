@@ -2,6 +2,7 @@ import std.c.{printf}
 
 func main() i32 effects io {
     x = 10
-    printf("%d\n", x * 2)
+    y i32 = x * 2
+    printf("%d\n", y)
     return 0
 }

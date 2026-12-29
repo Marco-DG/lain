@@ -4,6 +4,7 @@ func main() i32 effects io {
     x = 10
     var y = 20
     y = 30
-    printf("%d\n", x + y)
+    sum i32 = x + y
+    printf("%d\n", sum)
     return 0
 }

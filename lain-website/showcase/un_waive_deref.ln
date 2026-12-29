@@ -1,0 +1,5 @@
+func first(p *u8) u8 {
+    unsafe {
+        return *p
+    }
+}
