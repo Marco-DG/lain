@@ -1,0 +1,12 @@
+// EXPECT: [E087]
+// `s` has at most `n *% 2` bytes, 2 for this n. The call proved `s.len <= 2 * n` of the exact product and passed
+// 4000; the function wrote past `t`, in safe code.
+func clear_last(s u8[<= n *% 2], n u32, var t u8[2]) {
+    if n == 2147483649 and s.len > 0 { t[s.len - 1] = 0 }
+}
+func main() i32 {
+    a u8[4000] = [1 for i in 0..4000]
+    var t u8[2] = [1, 2]
+    clear_last(a[0..4000], 2147483649, var t)
+    return 0
+}

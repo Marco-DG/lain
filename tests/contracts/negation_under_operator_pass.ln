@@ -1,0 +1,10 @@
+// Exits 0. `-a` under an operator that computes at a type, in `requires` and `ensures`: one form on both sides of the call.
+func f(a i32 >= -9 and <= 9, b i32) i32
+    requires (-a & 15) <= 15 or b == 0
+    ensures (-a >> 1) <= 4 or b != 0
+{ return 1 }
+func g(a i32 >= -9 and <= 9) i32 { return f(a, 0) }
+func main() i32 {
+    if g(3) != 1 { return 1 }
+    return 0
+}

@@ -1,0 +1,32 @@
+// Exits 0. A length in a parameter's type is the same number at the call and in the function: the operator's policy,
+// the operands' width and their sign. Each of these ended in exit 70, or was proved of another number.
+func sum(to u8[a +% b], a usize, b usize) usize { return to.len }
+func at_least(to u8[>= n -% 5], n i32) u8 {
+    if n == 9 { return to[3] }
+    return 0
+}
+func narrow(to u8[size *% 2], size u32) usize { return to.len }
+func hands_on(q u8[], size u32) usize {
+    n = (size *% 2) as usize
+    if n <= q.len { return narrow(q[0..n], size) }
+    return 0
+}
+func remainder(a i32 >= 5 and <= 9, b i32 >= 1 and <= 3, s u8[a % b]) usize { return s.len }
+func quotient(a i32 >= 4 and <= 9, s u8[a / 2]) usize { return s.len }
+func same_name(q u8[], b usize, a usize) usize {      // the caller's a and b are the function's b and a
+    if a <= 3 and b <= 3 and q.len >= 6 {
+        n = a + b
+        return sum(q[0..n], b, a)
+    }
+    return 0
+}
+func main() i32 {
+    m u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    if sum(m[0..8], 3, 5) != 8 { return 1 }
+    if at_least(m[0..4], 9) != 4 { return 2 }
+    if hands_on(m[0..8], 3) != 6 { return 3 }
+    if remainder(7, 2, m[0..1]) != 1 { return 4 }
+    if quotient(7, m[0..3]) != 3 { return 5 }
+    if same_name(m[0..8], 2, 3) != 5 { return 7 }
+    return 0
+}

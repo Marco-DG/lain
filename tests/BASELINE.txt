@@ -360,6 +360,13 @@ at=access 4
 at=nonnull 4
 at=pure 4
 ty=Slice_u8 scalar
+### tests/contracts/length_operators_pass.ln
+rc=0
+out=
+at=access 14
+at=nonnull 14
+at=pure 14
+ty=Slice_u8 scalar
 ### tests/contracts/names_destructured_field_pass.ln
 rc=4
 out=
@@ -368,6 +375,10 @@ at=nonnull 2
 at=pure 2
 ty=P struct
 ty=Slice_i32 scalar
+### tests/contracts/negation_under_operator_pass.ln
+rc=0
+out=
+at=const 4
 ### tests/contracts/negative_coefficient_pass.ln
 rc=0
 out=

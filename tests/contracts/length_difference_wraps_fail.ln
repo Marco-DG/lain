@@ -1,0 +1,10 @@
+// EXPECT: [E087]
+// 1 -% 2 is 4294967295 in a u32.
+func f(s u8[>= n -% 2], n u32) u8 {
+    if n == 1 { return s[1000000] }
+    return 0
+}
+func main() i32 {
+    a u8[4] = [1, 2, 3, 4]
+    return f(a[0..4], 1) as i32
+}

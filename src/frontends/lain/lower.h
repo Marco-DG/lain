@@ -1342,7 +1342,7 @@ static IrValue *ir_lower_refinement_rhs_at(LowerCtx *c, Expr *rhs) {
 #define IR_CT_POS(kind, i) ((int32_t)(((kind) << 24) | (((i) & 0xffff) << 8)))
 static bool ir_contract_const(Expr *e, int64_t *v);
 // A length bound with each constant part as its value, folded by what folds it at the call (ir_contract_const, in
-// ir_resolve_len_expr): `u8[>= n + (1 + 3)]` was `n + 4` there and `n + (1 + 3)` here, and the two statements of one
+// ir_len_at_call): `u8[>= n + (1 + 3)]` was `n + 4` there and `n + (1 + 3)` here, and the two statements of one
 // contract did not agree (ck2). A part that names a parameter is none; a value its type cannot hold is not folded.
 static Expr *ir_len_folded(LowerCtx *c, Expr *e) {
     int64_t v; IrType *t = e && e->type ? ir_lower_type(c, e->type) : NULL;
@@ -1744,12 +1744,12 @@ static IrValue *ir_ct_op_at(LowerCtx *c, IrCtEnv *E, Expr *e) {
     if (e->kind == EXPR_UNARY) {
         IrValue *x = ir_ct_conv(c, E, ir_ct_typed(c, E, e->as.unary_expr.right), t);
         if (!x) return NULL;
-        if (e->as.unary_expr.op == TOKEN_MINUS && E->assumed) {
+        if (e->as.unary_expr.op == TOKEN_MINUS) {            // `0 - x` where it is owed too: one form on both sides
             IrValue *r = ir_binop(c->f, c->cur, IR_SUB, ir_const_int(c->f, c->cur, 0, t), x, t);
-            c->cur->instrs_tail->wrap = IR_WRAP_MODULAR;
+            c->cur->instrs_tail->wrap = E->assumed ? IR_WRAP_MODULAR : IR_WRAP_CHECK;
             return r;
         }
-        IrInstr *u = ir_instr(c->f, e->as.unary_expr.op == TOKEN_MINUS ? IR_NEG : IR_BNOT, t, 1);
+        IrInstr *u = ir_instr(c->f, IR_BNOT, t, 1);
         u->operands[0] = x; ir_emit(c->cur, u);
         return u->result;
     }
@@ -2787,24 +2787,59 @@ static void ir_cmp_br(LowerCtx *c, TokenKind op, IrValue *x, IrValue *y, bool xl
     ir_set_br_cond(c->cur, ir_cmp_value(c, op, x, y, xlit, ylit, sgn), tb, fb);
 }
 
-// Recursively resolve a callee-scope length expression at a CALL SITE into caller values —
-// each callee param name is substituted by the matching call argument (ident / `x.len` via
-// ir_resolve_contract_rhs; +/-/* recurse), and a constant is its value. NULL if any leaf is
-// unresolvable, and the caller then REFUSES the call (ir_assert_unresolvable): the callee's entry
-// assumes the length whatever happens here, so emitting nothing was not "fail-closed" but an
-// unlicensed assume.
-static IrValue *ir_resolve_len_expr(LowerCtx *c, Decl *callee, IrInstr *call, Expr *e, IrType *ty) {
-    if (!e) return NULL;
-    { int64_t kv; if (ir_contract_const(e, &kv)) return ir_const_int(c->f, c->cur, kv, ty); }
-    if (e->kind==EXPR_BINARY) {
-        IrOp op; IrWrapMode wrap;
-        if (!ir_bin_op(e->as.binary_expr.op, false, &op, &wrap)) return NULL;
-        IrValue *l = ir_resolve_len_expr(c, callee, call, e->as.binary_expr.left, ty);
-        IrValue *r = ir_resolve_len_expr(c, callee, call, e->as.binary_expr.right, ty);
-        if (!l || !r) return NULL;
-        return ir_binop(c->f, c->cur, op, l, r, ty);
+// ★ A LENGTH BOUND IS THE SAME NUMBER ON BOTH SIDES OF A CALL: ONE LOWERING STATES IT. The function assumes
+// `s.len <= n *% 2` as an expression of its own; the call rebuilt it by hand, at 64 bits and without the operator's
+// policy, so for `n u32` = 2147483649 it proved 4 <= 4294967298 and the function believed 4 <= 2 (a write past another
+// array, in safe code). Here the call's arguments stand for the parameters and the function's own lowering runs.
+// Can every part be read from the arguments? What cannot is refused, as before: a field, a cast, what `var` lends.
+static bool ir_len_from_args(Decl *callee, IrInstr *call, Expr *e) {
+    int64_t kv; IrOp op; IrWrapMode wrap;
+    if (!e) return false;
+    if (e->kind == EXPR_LITERAL || ir_contract_const(e, &kv)) return true;
+    if (e->kind == EXPR_BINARY)
+        return ir_bin_op(e->as.binary_expr.op, false, &op, &wrap) &&
+               ir_len_from_args(callee, call, e->as.binary_expr.left) && ir_len_from_args(callee, call, e->as.binary_expr.right);
+    Expr *r = e; bool is_len = false;
+    if (e->kind == EXPR_MEMBER && e->as.member_expr.member && e->as.member_expr.member->length == 3 &&
+        strncmp(e->as.member_expr.member->name, "len", 3) == 0) { r = e->as.member_expr.target; is_len = true; }
+    if (!r || r->kind != EXPR_IDENTIFIER) return false;
+    Decl *pd; Id *field; int idx = ir_param_resolve(callee, r->as.identifier_expr.id, &pd, &field);
+    if (idx < 0 || field || idx >= call->n_operands || !pd || pd->kind != DECL_VARIABLE) return false;
+    IrValue *av = call->operands[idx];
+    if (!is_len) return av && av->type && av->type->kind == IRT_INT;
+    Type *pt = pd->as.variable_decl.type; while (pt && pt->kind == TYPE_COMPTIME) pt = pt->element_type;
+    return (pt && pt->kind == TYPE_ARRAY && pt->array_len >= 0) || (av && av->type && av->type->kind == IRT_SLICE);
+}
+// The same expression, written where the call is: what it owes there is the call's to prove, and is reported there.
+static Expr *ir_len_placed(LowerCtx *c, Expr *e) {
+    Expr *w = arena_push_aligned(c->a, Expr);
+    *w = *e; w->line = ir_cur_line; w->col = ir_cur_col;
+    if (e->kind == EXPR_BINARY) {
+        w->as.binary_expr.left = ir_len_placed(c, e->as.binary_expr.left);
+        w->as.binary_expr.right = ir_len_placed(c, e->as.binary_expr.right);
+    } else if (e->kind == EXPR_MEMBER) w->as.member_expr.target = ir_len_placed(c, e->as.member_expr.target);
+    return w;
+}
+static IrValue *ir_len_at_call(LowerCtx *c, Decl *callee, IrInstr *call, Expr *e) {
+    if (!ir_len_from_args(callee, call, e)) return NULL;
+    IrLocal *bound = NULL; int k = 0;
+    for (DeclList *p = callee->as.function_decl.params; p; p = p->next, k++) {
+        if (!p->decl || p->decl->kind != DECL_VARIABLE || k >= call->n_operands || !call->operands[k]) continue;
+        IrValue *av = call->operands[k];
+        if (av->type && av->type->kind == IRT_INT) {           // in the parameter's own type, as the function reads it
+            Expr id; memset(&id, 0, sizeof id);
+            id.kind = EXPR_IDENTIFIER; id.as.identifier_expr.id = p->decl->as.variable_decl.name;
+            av = ir_resolve_contract_rhs(c, callee, call, &id, av->type);
+            if (!av) return NULL;
+        }
+        IrLocal *l = arena_push_aligned(c->a, IrLocal); memset(l, 0, sizeof *l);
+        l->name = p->decl->as.variable_decl.name; l->param = av; l->param_at = k; l->next = bound; bound = l;
     }
-    return ir_resolve_contract_rhs(c, callee, call, e, ty);   // literal / param ident / x.len
+    IrLocal *locals = c->locals, *params = c->params; Decl *fdecl = c->fdecl;
+    c->locals = c->params = bound; c->fdecl = callee;
+    IrValue *v = ir_lower_refinement_rhs(c, ir_len_placed(c, ir_len_folded(c, e)), ir_type_int(c->a, 64, false));
+    c->locals = locals; c->params = params; c->fdecl = fdecl;
+    return v;
 }
 
 // C (dependent-length requires — the soundness dual of ir_lower_slice_len_refinement): at a
@@ -2824,7 +2859,7 @@ static void ir_lower_call_slice_len_requires(LowerCtx *c, Decl *callee, IrInstr 
         IrValue *arg = call->operands[idx];
         if (!arg || !arg->type || arg->type->kind!=IRT_SLICE) continue;
         IrValue *L  = ir_slice_len(c->f, c->cur, arg);
-        IrValue *rv = ir_resolve_len_expr(c, callee, call, pty->size_expr, ir_type_int(c->a,64,false));
+        IrValue *rv = ir_len_at_call(c, callee, call, pty->size_expr);
         // Fail-CLOSED means refused. This said `continue // fail-closed` and emitted nothing, while
         // the callee's entry still assumed the length: an unlicensed assume (see ir_contract_const).
         if (!rv || !rv->type || rv->type->kind!=IRT_INT) { ir_assert_unresolvable(c); continue; }

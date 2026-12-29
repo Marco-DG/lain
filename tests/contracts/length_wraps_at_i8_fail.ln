@@ -1,0 +1,10 @@
+// EXPECT: [E087]
+// 127 +% 1 is -128 in an i8: no slice has that length, and the call proved 128.
+func f(a i8, d u8[a +% 1], i usize) u8 {
+    if a == 127 { return d[i] }
+    return 0
+}
+func main() i32 {
+    m u8[128] = [7 for k in 0..128]
+    return f(127, m[0..128], 5000) as i32
+}
