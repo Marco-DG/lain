@@ -1,0 +1,5 @@
+// EXPECT: [E086]
+// The constant in a sum is its value
+K = 3
+func g(n usize <= 100) usize <= n + K { return n + 4 }
+func main() i32 { return 0 }

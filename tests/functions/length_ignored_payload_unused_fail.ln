@@ -1,0 +1,4 @@
+// EXPECT: [E132]
+// Nor does a variant's payload, of a type nothing uses
+type M { A { src u8[<= 4] }, B }
+func main() i32 { return 0 }

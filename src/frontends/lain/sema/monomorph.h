@@ -101,9 +101,12 @@ static Type *mono_subst_type(Type *t, SubstCtx *ctx) {
     }
     if (t->kind == TYPE_SIMPLE && t->base_type) {
         for (int i = 0; i < ctx->n; i++)
-            if (mono_id_eq(t->base_type, ctx->names[i]))
+            if (mono_id_eq(t->base_type, ctx->names[i])) {
+                // flagged in place: a sized slice is one type only by being one node (typecheck.h)
+                if (ctx->concretes[i] && ctx->concretes[i]->kind == TYPE_ARRAY && ctx->concretes[i]->size_expr) ctx->concretes[i]->size_of_param = true;
                 return t->mode == MODE_SHARED ? ctx->concretes[i]
                                               : type_with_mode(sema_arena, ctx->concretes[i], t->mode);
+            }
         // Type-application `Option(T)` → substitute within the type arguments
         // (leaves e.g. `Option(i32)`, which the caller then resolves to Option_i32).
         for (TypeList *ta = t->type_args; ta; ta = ta->next)

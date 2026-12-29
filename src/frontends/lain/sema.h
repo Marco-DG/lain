@@ -3881,6 +3881,43 @@ static void sema_fold_field_lengths(DeclList *decls) {
             diagnostic_show_line(d->line, d->col);
             exit(1);
         }
+        // An exact length named by a constant is the array's own, as a local's and a field's is: `G u8[K]` is `G u8[4]`.
+        if (mt && mt->kind == TYPE_ARRAY && mt->array_len < 0 && mt->size_expr) {
+            sema_bind_const_names(mt->size_expr, 0);
+            bool lay = false; __int128 v = 0;
+            if (!sa_is_const(mt->size_expr, &lay) || lay || !sa_eval(mt->size_expr, &v) || v < 1 || v > INT32_MAX) {
+                fprintf(stderr, "[E132] Error Ln %li, Col %li: the length in this constant's type is not a constant greater than zero, "
+                        "so it would be silently ignored. Write a literal, a module constant, or `u8[]`.\n", (long)d->line, (long)d->col);
+                diagnostic_show_line(d->line, d->col);
+                exit(1);
+            }
+            mt->array_len = (isize)v; mt->size_expr = NULL; mt->size_relop = 0;
+        }
+        Expr *mi = mt ? d->as.variable_decl.init : NULL;
+        if (mt && mt->kind == TYPE_ARRAY && mt->array_len >= 0 && mi && mi->kind == EXPR_STRING && mi->as.string_expr.length != mt->array_len) {
+            fprintf(stderr, "[E012] Error Ln %li, Col %li: this constant's type holds %lld elements and the text has %lld.\n",
+                    (long)d->line, (long)d->col, (long long)mt->array_len, (long long)mi->as.string_expr.length);
+            diagnostic_show_line(d->line, d->col);
+            exit(1);
+        }
+        for (Variant *vr = d && d->kind == DECL_ENUM ? d->as.enum_decl.variants : NULL; vr; vr = vr->next)
+            for (DeclList *f = vr->fields; f; f = f->next) {
+                Type *pt = f->decl && f->decl->kind == DECL_VARIABLE ? f->decl->as.variable_decl.type : NULL;
+                if (!pt || pt->kind != TYPE_ARRAY || pt->array_len >= 0 || !pt->size_expr) continue;
+                if (pt->size_relop == 0 || pt->size_relop == TOKEN_EQUAL_EQUAL) {     // `src u8[K]` is `src u8[4]`, here too
+                    bool lay = false; __int128 v = 0;
+                    sema_bind_const_names(pt->size_expr, 0);
+                    if (sa_is_const(pt->size_expr, &lay) && !lay && sa_eval(pt->size_expr, &v) && v >= 1 && v <= INT32_MAX) {
+                        pt->array_len = (isize)v; pt->size_expr = NULL; pt->size_relop = 0;
+                        continue;
+                    }
+                }
+                fprintf(stderr, "[E132] Error Ln %li, Col %li: the length written in the type of a variant's payload would be silently "
+                        "ignored. A slice's length is kept on a parameter (`s u8[<= 4]`), on a function's result and on a field of a "
+                        "struct. Here, write `u8[]` and test `.len` where it matters.\n", (long)f->decl->line, (long)f->decl->col);
+                diagnostic_show_line(f->decl->line, f->decl->col);
+                exit(1);
+            }
         if (!d || d->kind != DECL_STRUCT) continue;
         Id *sid = d->as.struct_decl.name;
         for (DeclList *f = d->as.struct_decl.fields; f; f = f->next) {

@@ -1,0 +1,4 @@
+// EXPECT: [E012]
+// A constant's text fills its array
+G u8[4] = "abcdefgh"
+func main() i32 { return G[0] as i32 }

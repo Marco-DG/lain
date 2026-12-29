@@ -383,6 +383,37 @@ whose declared return type is \lain{var T}).  When the return type is owned,
 a bare \lain{return expr} already moves \lain{expr}, so \lain{mov} is optional
 there.
 
+\pnum
+A result whose type is a sized slice (\S\,\ref{sec:types.sized-slice}) states its length.  The
+function owes it wherever it returns, an \lain{else return} included~(\diagcode{E086}), and each
+caller assumes it of the value it gets.
+
+\begin{constraint}
+  The length of a result is compared with an integer literal, an integer module constant, a parameter
+  that is not \lain{var}, a parameter's \lain{.len}, or a sum or difference of these; anything else is
+  \illformed{}~(\diagcode{E132}).  A name that is both a parameter and a constant is the parameter.
+\end{constraint}
+
+\begin{laincode}
+// VERIFY: exit 0
+MAX = 4
+
+func first(s u8[]) u8[<= MAX] {
+    if s.len <= MAX { return s }
+    return s[0..MAX]
+}
+
+func take(s u8[], n usize <= s.len) u8[n] { return s[0..n] }
+
+func main() i32 {
+    t u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    w i32[5] = [10, 11, 12, 13, 14]
+    if w[first(t[0..8]).len] != 14 { return 1 }  // at most MAX, so an index of w
+    if take(t[0..8], 3)[2] != 3 { return 2 }     // exactly 3
+    return 0
+}
+\end{laincode}
+
 \begin{note}
   Returning a borrow of a \emph{local} variable is \illformed{}~(\diagcode{E010}); the rule on
   references outliving their storage is stated in full at \S\,\ref{sec:mem.storage}.  This

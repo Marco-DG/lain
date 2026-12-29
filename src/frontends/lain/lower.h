@@ -821,6 +821,12 @@ static IrType *ir_param_type(LowerCtx *c, Type *t) {
 static bool ir_sized_slice(const Type *t) { return t && t->kind == TYPE_ARRAY && t->array_len < 0 && t->size_expr; }
 static void ir_refuse_len(const Type *t, const char *where, isize line, isize col) {
     if (!ir_sized_slice(t)) return;
+    if (t->size_of_param) {
+        fprintf(stderr, "[E132] Error Ln %li, Col %li: a type parameter `T` given `a[i..j]` is a slice of exactly `j - i` elements, a length "
+                "that only the caller can name. For a slice of any length, write `s T[]` and `T[]`.\n", (long)line, (long)col);
+        diagnostic_show_line(line, col);
+        exit(1);
+    }
     fprintf(stderr, "[E132] Error Ln %li, Col %li: the length written in the type of %s would be silently ignored. A slice's length "
             "is kept on a parameter (`s u8[<= 4]`), on a function's result and on a field of a struct. Here, write `u8[]` and test "
             "`.len` where it matters.\n", (long)line, (long)col, where);
@@ -2336,13 +2342,16 @@ static void ir_ct_call_post(LowerCtx *c, Decl *callee, IrInstr *call, Expr **oe,
 // against the call's arguments by the same function that resolves a precondition's: a literal,
 // a parameter, a parameter's `.len` (`usize < a.len`, I.1), or a sum or difference of those.
 static IrValue *ir_resolve_contract_rhs(LowerCtx *c, Decl *callee, IrInstr *call, Expr *rhs, IrType *ty);  // fwd
-enum { IR_RES_LEN = 200 };   // the conjunct number of a result's length, past every written refinement of it
-// The bound's right-hand side, its names of module constants bound (`u8[<= MAX]`); a parameter keeps its own name.
-static Expr *ir_ret_len_rhs(Decl *fn) {
-    Expr *e = fn->as.function_decl.return_type->size_expr;
-    if (!sema_expr_names_param(e, fn->as.function_decl.params, 0)) sema_bind_const_names(e, 0);
+// A result bound's right-hand side, its names of module constants bound: `<= MAX`, and the K of `<= n + K`. A name of a parameter is
+// the parameter's, whatever constant has it.
+static Expr *ir_bind_const_parts(Expr *e, Decl *fn) {
+    if (e && e->kind == EXPR_BINARY) {
+        ir_bind_const_parts(e->as.binary_expr.left, fn); ir_bind_const_parts(e->as.binary_expr.right, fn);
+    } else if (e && !sema_expr_names_param(e, fn->as.function_decl.params, 0)) sema_bind_const_names(e, 0);
     return e;
 }
+enum { IR_RES_LEN = 200 };   // the conjunct number of a result's length, past every written refinement of it
+static Expr *ir_ret_len_rhs(Decl *fn) { return ir_bind_const_parts(fn->as.function_decl.return_type->size_expr, fn); }
 static bool ir_len_cmp(const Type *t, IrCmp *cmp) {
     if (t->size_relop == 0 || t->size_relop == TOKEN_EQUAL_EQUAL) { *cmp = IR_CMP_EQ; return true; }
     return ir_tok_cmp(t->size_relop, false, cmp);
@@ -2370,7 +2379,7 @@ static void ir_lower_return_ensures(LowerCtx *c, Decl *callee, IrValue *v, IrIns
         Expr *con = rc->expr;
         rci++;
         if (!con || con->kind!=EXPR_BINARY) continue;
-        Expr *rhs = con->as.binary_expr.right;
+        Expr *rhs = ir_bind_const_parts(con->as.binary_expr.right, callee);
         IrValue *rv = ir_resolve_contract_rhs(c, callee, call, rhs, v->type);
         if (rv && (!rv->type || rv->type->kind != IRT_INT)) rv = NULL;
         IrCmp cmp;
@@ -2434,7 +2443,7 @@ static IrValue *ir_contract_rhs_in_callee(LowerCtx *c, Expr *rhs, IrType *ty) {
 // a lying/sketchy front-end could then prove a false bound from the returned value.
 static void ir_ret_len_owe(LowerCtx *c, IrValue *v) {
     Decl *fn = c->fdecl;
-    IrCmp cmp;
+    IrCmp cmp = IR_CMP_EQ;
     if (!fn || fn->kind != DECL_FUNCTION || !v || !v->type || v->type->kind != IRT_SLICE) return;
     const Type *t = fn->as.function_decl.return_type;
     if (!ir_sized_slice(t)) return;
@@ -2443,10 +2452,10 @@ static void ir_ret_len_owe(LowerCtx *c, IrValue *v) {
     IrValue *rv = ir_contract_rhs_in_callee(c, ir_ret_len_rhs(fn), ir_type_int(c->a, 64, false));
     c->locals = live;
     if (!rv || !rv->type || rv->type->kind != IRT_INT || !ir_len_cmp(t, &cmp))
-        ir_refuse_len(t, "a result, by something other than constants and parameters,", fn->line, fn->col);
+        ir_refuse_len(t, "a result, by something other than constants and parameters that cannot change (no `var`),", fn->line, fn->col);
     IrValue *cv = ir_icmp(c->f, c->cur, cmp, ir_slice_len(c->f, c->cur, v), rv);
     ir_ct_mark = IR_CT_POS(IR_CT_RES, IR_RES_LEN); ir_ct_mark_call = NULL;
-    ir_assert_coded(c->f, c->cur, cv, 86);
+    ir_assert_coded(c->f, c->cur, cv, t->size_of_param ? 2086 : 1086);
     ir_ct_mark = 0;
 }
 static void ir_lower_return_ensures_assert(LowerCtx *c, IrValue *v) {
@@ -2467,7 +2476,7 @@ static void ir_lower_return_ensures_assert(LowerCtx *c, IrValue *v) {
         Expr *con = rc->expr;
         rci++;
         if (!con || con->kind!=EXPR_BINARY) continue;
-        Expr *rhs = con->as.binary_expr.right;
+        Expr *rhs = ir_bind_const_parts(con->as.binary_expr.right, fn);
         IrValue *rv = ir_contract_rhs_in_callee(c, rhs, rt);
         IrCmp cmp;
         if (con->as.binary_expr.op == TOKEN_EQUAL_EQUAL) cmp = IR_CMP_EQ;             // no caller assumes these two
@@ -2930,10 +2939,10 @@ static void ir_lower_call_slice_len_requires(LowerCtx *c, Decl *callee, IrInstr 
         if (pty->size_relop == TOKEN_EQUAL_EQUAL) {                 // len == expr ⇒ both dirs
             IrValue *ge = ir_icmp(c->f, c->cur, IR_CMP_UGE, L, rv);
             ir_ct_mark = mk ? mk | 1 : 0; ir_ct_mark_call = mk ? call : NULL;
-            ir_assert_coded(c->f, c->cur, ge, 87);
+            ir_assert_coded(c->f, c->cur, ge, pty->size_of_param ? 1087 : 87);
             IrValue *le = ir_icmp(c->f, c->cur, IR_CMP_ULE, L, rv);
             ir_ct_mark = mk ? mk | 0 : 0;
-            ir_assert_coded(c->f, c->cur, le, 87);
+            ir_assert_coded(c->f, c->cur, le, pty->size_of_param ? 1087 : 87);
         } else { IrCmp cmp;
             if (ir_tok_cmp(pty->size_relop, false, &cmp)) {
                 IrValue *cv = ir_icmp(c->f, c->cur, cmp, L, rv);

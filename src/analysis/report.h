@@ -184,6 +184,15 @@ static int ir_report_check(const char *file, Vra *V, VraCheck *c) {
             if (c->diag == 86)
                 ir_diag(file, c->line, c->col, "E086",
                         "return value cannot be proven to satisfy the function's return refinement");
+            else if (c->diag == 1086)
+                ir_diag(file, c->line, c->col, "E086",
+                        "the slice returned here is not provably of the length written in the function's result type");
+            else if (c->diag == 2086)
+                ir_diag(file, c->line, c->col, "E086",
+                        "the slice returned here is not provably as long as the argument: a type parameter `T` given `a[0..3]` is a slice of exactly 3 elements, and a result `T` is one too. For a slice of any length, write `s T[]` and `T[]`");
+            else if (c->diag == 1087)
+                ir_diag(file, c->line, c->col, "E087",
+                        "the slices given for one type parameter are not provably of one length: a type parameter `T` given `a[0..2]` is a slice of exactly 2 elements, for every argument of type `T`. For slices of any length, write `a T[]` and `b T[]`");
             else if (c->diag == 121)
                 ir_diag(file, c->line, c->col, "E121",
                         "a struct field invariant is not proven here — an index field (`pos usize in 0..src.len`) must stay below its container's length, and a relation between fields (`pos <= src.len`, `len <= cap`) must hold; both at construction and after every write to either field. A cursor that may rest at the END of its container, or start on an empty one, is `pos usize in 0..=src.len` (or `pos usize <= src.len`); `in 0..src.len` is an index, always below the length");

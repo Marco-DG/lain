@@ -516,9 +516,49 @@ func main() i32 {
 
 Only a read may name `s.len`: `s[s.len] = 1` is `[E085]`, as on a plain `u8[]`.
 
+**A length in the type.** The brackets may state the length: `u8[<= 4]` has at most four elements,
+`u8[n]` exactly `n`. On a parameter each call must prove it (`[E087]`), and on a result each return
+(`[E086]`). The other side then knows it:
+
+```lain
+// VERIFY: exit 0
+func take(s u8[], n usize <= s.len) u8[n] {
+    return s[0..n]                  // proved here
+}
+
+func main() i32 {
+    t u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    three = take(t[0..8], 3)
+    if three[2] != 3 { return 1 }   // known here: no test of three.len
+    return 0
+}
+```
+
+The length is compared with a number, a module constant, a parameter, a parameter's `.len`, or a sum
+or difference of these. A result's may not name a `var` parameter, whose value can change before the
+return. A struct's field may state its length too, compared with a constant (§2.7).
+
+In any other place nothing would keep the length, so it is refused (`[E132]`): in a local, a module
+constant, a variant's payload, a union's value, a marker's field, and in a function type:
+
+```lain
+func main() i32 {
+    t u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    r u8[<= 4] = t[0..8]            // ERROR [E132]: write u8[]
+    return r[0] as i32
+}
+```
+
+`u8[4]`, with a number alone, is an array of four elements and not a slice (§2.4). A function cannot
+return one (`[E088]`); a result that is a slice of exactly four is `u8[== 4]`. With `K = 4`, `u8[K]` is
+the same array in a local, a module constant, a field and a payload, and a slice of exactly `K`
+elements on a parameter and a result.
+
 ### 2.6 String Literals
 
-String literals have type `u8[:0]` (null-terminated sentinel slice).
+String literals have type `u8[:0]` (null-terminated sentinel slice). One may also fill a fixed array,
+`tag u8[4] = "RIFF"`, and then it has exactly the array's length, with no `0` after it. A longer or a
+shorter one is `[E012]`.
 
 ```lain
 var greeting = "Hello, Lain!"       // Type: u8[:0]

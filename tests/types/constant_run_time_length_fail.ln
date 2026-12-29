@@ -1,0 +1,5 @@
+// EXPECT: [E132]
+// A constant's length is a constant
+func n() usize { return 4 }
+G u8[n()] = [1, 2, 3, 4]
+func main() i32 { return G[0] as i32 }

@@ -1,0 +1,10 @@
+// A payload's length named by a constant is the array's own, as a field's is. Exits 4.
+K = 4
+type M { A { src u8[K] }, B }
+func main() i32 {
+    m = M.A([1, 2, 3, 4])
+    case m {
+        A(s): return s[3] as i32
+        B: return 0
+    }
+}

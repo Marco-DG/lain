@@ -1191,6 +1191,14 @@ at=nonnull 8
 at=pure 8
 ty=Slice_i32 scalar
 ty=Slice_u8 scalar
+### tests/functions/result_length_sum_pass.ln
+rc=0
+out=
+at=access 4
+at=const 2
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
 ### tests/functions/return_refinement_two_loops_pass.ln
 rc=0
 out=
@@ -4462,6 +4470,10 @@ ty=GpioModer scalar
 ### tests/types/paradigm_b_widening_pass.ln
 rc=0
 out=
+### tests/types/payload_named_length_pass.ln
+rc=4
+out=
+ty=M struct
 ### tests/types/quotient_largest_divisor_pass.ln
 rc=7
 out=

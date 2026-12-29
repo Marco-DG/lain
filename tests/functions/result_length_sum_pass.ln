@@ -1,0 +1,21 @@
+// A result's bound may add a module constant to a parameter; a parameter hides the constant of its name.
+K usize = 3
+G u8[K] = "abc"
+func f(s u8[], n usize <= 100) u8[<= n + K] {
+    if s.len <= n + K { return s }
+    return s[0..0]
+}
+func g(n usize <= 100) usize <= n + K { return n + 3 }
+func own(s u8[], K usize <= 100) u8[<= K + K] {
+    if s.len <= K + K { return s }
+    return s[0..0]
+}
+func main() i32 {
+    t u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    w i32[7] = [1, 2, 3, 4, 5, 6, 7]
+    if w[f(t[0..4], 1).len] != 5 { return 1 }
+    if w[g(1)] != 5 { return 2 }
+    if w[own(t[0..5], 3).len] != 6 { return 3 }
+    if G[2] != 'c' { return 4 }
+    return 0
+}

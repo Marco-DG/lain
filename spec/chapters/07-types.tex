@@ -595,7 +595,9 @@ constant of type \lain{int}.
 \pnum
 In a local declaration, \lain{N} may be any constant expression, a module constant
 (\lain{var a u8[K]}) as well as a literal; the local is then a fixed array of \lain{N}
-elements, and an initializer shall have exactly that length (\diagcode{E012}). A length that is
+elements, and an initializer shall have exactly that length (\diagcode{E012}).  A string literal is
+such an initializer for an array of \lain{u8}: \lain{tag u8[4] = "RIFF"} holds its four characters and no
+zero byte. A length that is
 not a constant expression is \illformed{} in a declaration with an initializer
 (\diagcode{E137}): without one, the local is a VLA (the note below). A type alias may name an
 array type, \lain{type Buf4 = u8[K]}, and is that array type.
@@ -726,8 +728,9 @@ coercible to \lain{u8[]}.
 
 \pnum
 A \textit{sized slice type} is a slice type annotated with a size constraint
-on its length.  The constraint is part of the parameter or variable
-declaration, not of the nominal type itself.  The syntax is:
+on its length.  The constraint is part of the declaration of a parameter, of a function's
+result (\S\,\ref{sec:fn.return}) or of a struct's field (\S\,\ref{sec:types.struct.invariants}), not
+of the nominal type itself.  The syntax is:
 
 \begin{center}
 \begin{tabular}{@{}ll@{}}
@@ -736,6 +739,7 @@ declaration, not of the nominal type itself.  The syntax is:
 \midrule
 \lain{T[]}          & unsized dynamic slice (no length constraint) \\
 \lain{T[n]}         & length exactly \lain{n}; \textit{n} is a size expression \\
+\lain{T[== n]}      & the same; with a literal, \lain{T[4]} is an array and \lain{T[== 4]} a slice \\
 \lain{T[>= n]}      & length $\geq$ \lain{n}; \textit{n} is a size expression \\
 \lain{T[> n]}       & length $>$ \lain{n}; \textit{n} is a size expression \\
 \bottomrule
@@ -747,7 +751,7 @@ A \textit{size expression} (\textit{size\_expr}) may be any of:
 
 \begin{itemize}
   \item an integer literal (e.g., \lain{3}, \lain{0});
-  \item an identifier that names a numeric variable in scope (e.g., \lain{n});
+  \item an identifier that names an integer parameter or an integer module constant (e.g., \lain{n});
   \item a member expression of the form \lain{p.len}, where \lain{p} is a
         slice or array parameter in scope (e.g., \lain{a.len}, \lain{src.len});
   \item a binary arithmetic expression over the above
@@ -772,6 +776,15 @@ func slide(src i32[>= 1], out i32[src.len - 1]) {
 }
 \end{laincode}
 \end{example}
+
+\begin{constraint}
+  A length written in the type of a local, a module constant, a variant's payload, a union's value, a
+  marker's field, or a parameter or the result of a function type is \illformed{}~(\diagcode{E132}):
+  nothing would keep it.  An array is not a slice with a length (\S\,\ref{sec:types.array}):
+  \lain{T[4]} is an array in each of these places, and so are, in a local, a module constant and a
+  payload, \lain{T[K]} with an integer module constant \lain{K}, and a local \lain{var a T[n]} without an
+  initializer.  On a parameter and on a result, \lain{T[K]} is a slice.
+\end{constraint}
 
 \pnum
 \textbf{Constraint semantics.}

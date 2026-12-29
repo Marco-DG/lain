@@ -1,0 +1,5 @@
+// EXPECT: [E012]
+// ...also when a constant names the length
+K = 4
+G u8[K] = "abcdefgh"
+func main() i32 { return G[0] as i32 }

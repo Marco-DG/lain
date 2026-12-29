@@ -230,6 +230,7 @@ static Type *parse_type_core(Arena *arena, Parser *parser) {
       if (!parser_match(TOKEN_R_PAREN)) {
         for (;;) {
           Type *pt = parse_moded_core(arena, parser);
+          parser_refuse_len(parser, pt, "a function type's parameter");
           TypeList *node = type_list(arena, pt);
           if (!params) params = node; else tail->next = node;
           tail = node;

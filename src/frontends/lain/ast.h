@@ -107,6 +107,7 @@ typedef struct Type {
     */
     struct Expr *size_expr;
     TokenKind    size_relop;
+    bool         size_of_param;   // a type parameter stands for this type: its length came from an argument (kl1b, for a message)
 
     /* A local `var a T[n]` with a runtime length and NO initializer is an
        OWNED stack array (a VLA), realized in C as `T a[n]` with native

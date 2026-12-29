@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// A payload's list fills its array
+K = 4
+type M { A { src u8[K] }, B }
+func main() i32 {
+    m = M.A([1, 2, 3, 4, 5])
+    return 0
+}
