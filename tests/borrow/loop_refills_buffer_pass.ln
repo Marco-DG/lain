@@ -1,0 +1,51 @@
+// spec: 11 (views): a slice that a call gives back ends with its last use, also over the turn of a loop: the call
+// that fills the buffer again makes a new slice. Read a block, use it, read the next.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type S { s u8[], n i32 }
+func part(var b u8[8]) u8[] {
+    b[0] = b[0] +% 1
+    return b[0..2]
+}
+func sum(s u8[]) u32 {
+    var t u32 = 0
+    for x in s { t = t +% x }
+    return t
+}
+func both(a u8[], b u8[]) u32 { return sum(a) *% 100 +% sum(b) }
+func fresh(var b u8[8], n i32) S { return S(part(var b), n) }
+func main() i32 effects io {
+    var b u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    var t u32 = 0
+    for k in 0..3 {
+        d = part(var b)
+        for x in d { t = t +% x }
+    }
+    libc_printf("%u\n", t)
+    for k in 0..3 { t = t +% sum(part(var b)) }
+    libc_printf("%u\n", t)
+    for k in 0..4 {
+        d = part(var b)
+        if k == 0 { continue }
+        if k == 3 { break }
+        t = t +% sum(d)
+    }
+    libc_printf("%u\n", t)
+    var k = 0
+    while k < 3 decreasing 3 - k {
+        s = fresh(var b, 1)
+        t = t +% sum(s.s)
+        k = k + 1
+    }
+    libc_printf("%u\n", t)
+    var e u8[8] = [9, 9, 9, 9, 9, 9, 9, 9]
+    var o u8[] = "x"
+    for j in 0..3 {
+        d = part(var b)
+        f = part(var e)
+        t = t +% both(d, f)
+        o = part(var b)
+        t = t +% sum(o)
+    }
+    libc_printf("%u\n", t)
+    return 0
+}

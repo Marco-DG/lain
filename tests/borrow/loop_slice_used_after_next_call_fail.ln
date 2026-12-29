@@ -1,0 +1,22 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 18, Col 22: this lends `b` as `var` while `d`, a slice of it, is still used: end the use of `d` first
+// spec: 11 (views): the slice is used after the next call of the same turn.
+func part(var b u8[8]) u8[] {
+    b[0] = b[0] +% 1
+    return b[0..2]
+}
+func sum(s u8[]) u32 {
+    var t u32 = 0
+    for x in s { t = t +% x }
+    return t
+}
+func main() i32 {
+    var b u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    var t u32 = 0
+    for k in 0..3 {
+        d = part(var b)
+        t = t +% sum(part(var b))
+        t = t +% sum(d)
+    }
+    return t as| i32
+}

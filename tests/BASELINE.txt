@@ -73,6 +73,18 @@ rc=0
 out=
 at=nonnull 2
 ty=Foo struct
+### tests/borrow/loop_refills_buffer_pass.ln
+rc=0
+out=15
+out=39
+out=62
+out=107
+out=5927
+at=access 6
+at=nonnull 8
+at=pure 4
+ty=S struct
+ty=Slice_u8 scalar
 ### tests/borrow/raw_write_beside_a_ref_of_another_pass.ln
 rc=0
 out=

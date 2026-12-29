@@ -640,6 +640,9 @@ static void vw_check_creation(Borrow *B, Vw *w, int q, const VwCarrier *c, const
         for (int j = 0; j < src->n && !x; j++) if (vw_conflict(&src->m[j], e)) x = &src->m[j];
         if (!x && !(src->top && e->act != VW_AGAIN && !c->ssa)) continue;
         if (e->act == VW_WRITE && !c->ssa && vw_kills(w, e->q, c)) continue;   // the holder given a new view
+        // The change makes the carrier again: `d = part(var b)` in a loop. The uses that follow are of the new d; the
+        // one of the turn before is gone, unless it was kept, and what keeps it is a carrier with a creation of its own.
+        if (c->ssa && vw_kills(w, e->q, c)) continue;
         if (!vw_walk(w, q, e->q, c)) continue;
         // a call that changes the memory and is handed the slice too uses it: `work(var q)` after
         // `q.v = q.d[0..2]` gave work one place as two fields, and its proofs take two fields for two places
