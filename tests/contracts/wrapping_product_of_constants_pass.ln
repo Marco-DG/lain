@@ -1,0 +1,14 @@
+// Exits 0. `a *% b` of two constants is a number, in a length and in a `requires`, wrapped as the function wraps it.
+func fr(to u8[size *% count], size usize, count usize) usize { return to.len }
+func at_least(to u8[>= size *% count], size usize, count usize) usize { return to.len }
+func req(to u8[], size usize, count usize) usize
+    requires size *% count <= to.len
+{ return to.len }
+func small(to u8[a *% b], a u8, b u8) usize { return to.len }
+func main() i32 {
+    t u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    if fr(t, 2, 4) != 8 or at_least(t, 1, 7) != 8 { return 1 }
+    if req(t[0..8], 4, 2) != 8 or req(t[0..8], 4294967296, 4294967296) != 8 { return 2 }
+    if small(t, 24, 11) != 8 { return 3 }          // 264 in a u8
+    return 0
+}

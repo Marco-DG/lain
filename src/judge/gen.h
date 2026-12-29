@@ -3134,7 +3134,7 @@ static bool jg_wrap_ks(JG *g, const IrInstr *d, __int128 *klo, __int128 *khi, __
         __int128 c; JRange o;                                  // factor c, |c| <= 3 (three cases at most), as
         bool k0 = jg_const_of(g, d->operands[0], &c);          // interp.h wraps the exact product into the type
         if (k0) o = rb; else if (jg_const_of(g, d->operands[1], &c)) o = ra; else return false;
-        if (k0 && jg_const_of(g, d->operands[1], &cv)) return false;   // both constant: folded, not stated here
+        if (k0 && jg_const_of(g, d->operands[1], &cv)) return false;   // both constant: a number (jg_wrap_product)
         if (c > 3 || c < -3) return false;
         slo = c >= 0 ? c * o.lo : c * o.hi; shi = c >= 0 ? c * o.hi : c * o.lo;
     }
@@ -3176,8 +3176,22 @@ static void jb_wrap_k(JB *B, int32_t x, const IrInstr *d, int32_t id, int32_t xa
     JLT u[1]; u[0].var = x; u[0].c = 1; jb_atom(B, origin, u, 1, J_LE, rr->hi);
     u[0].var = x; u[0].c = -1; jb_atom(B, origin, u, 1, J_LE, -rr->lo);
 }
+// A wrapping product of two CONSTANTS is a number: the exact product brought once into the result's w bits, as
+// interp.h does. w <= 64, and a product mod 2^w is that of its factors mod 2^64: no factor is too large.
+static bool jg_wrap_product(JG *g, const IrInstr *d, __int128 *v) {
+    const IrType *rt = d->result ? d->result->type : NULL; __int128 a, b;
+    if (d->op != IR_MUL || !rt || rt->kind != IRT_INT || rt->bits < 1 || rt->bits > 64) return false;
+    if (!jg_const_of(g, d->operands[0], &a) || !jg_const_of(g, d->operands[1], &b)) return false;
+    *v = (__int128)((uint64_t)a * (uint64_t)b) & (((__int128)1 << rt->bits) - 1);
+    if (*v > jg_width_hi(rt)) *v -= (__int128)1 << rt->bits;
+    return true;
+}
 static void jb_wrap(JB *B, int32_t x, const IrInstr *d, int32_t id) {
     JRange rr; __int128 klo, khi, M;
+    if (jg_wrap_product(B->g, d, &M)) {
+        JLT u[1]; u[0].var = x; u[0].c = 1; jb_atom(B, jb_str(B, "def %%v%lld mul.wrap", id, 0, 0), u, 1, J_EQ, M);
+        return;
+    }
     if (!jg_wrap_ks(B->g, d, &klo, &khi, &M, &rr)) return;
     bool taken = false, nocase = false;                        // a case the disjunct's path took, or none
     if (B->jS >= 0 && klo != khi) {

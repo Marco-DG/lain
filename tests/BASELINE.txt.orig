@@ -1,0 +1,5679 @@
+### std/bump.ln
+link=no main
+at=access 2
+at=nonnull 10
+at=pure 6
+ty=BumpAlloc struct
+ty=Slice_u8 scalar
+### std/c.ln
+link=no main
+### std/fs.ln
+link=no main
+at=nonnull 4
+ty=File struct
+ty=Slice_u8 scalar
+### std/io.ln
+link=no main
+at=nonnull 4
+ty=Slice_u8 scalar
+### std/math.ln
+link=no main
+at=const 8
+### std/mem.ln
+link=no main
+### std/option.ln
+link=no main
+### std/result.ln
+link=no main
+### std/string.ln
+link=no main
+at=access 18
+at=nonnull 10
+at=pure 10
+ty=Slice_u8 scalar
+### tests/borrow/array_payload_view_inside_pass.ln
+rc=0
+out=36 3 36 1 24 17
+at=access 2
+at=const 4
+at=nonnull 2
+at=pure 8
+ty=K struct
+ty=Slice_u8 scalar
+ty=U struct
+ty=V struct
+ty=W struct
+### tests/borrow/recursion_footprint_pass.ln
+rc=0
+out=f writes
+out=f writes
+out=11 11 11
+at=nonnull 4
+ty=Bar struct
+ty=Slice_u8 scalar
+### tests/borrow/ref_binding_array_elements_pass.ln
+rc=12
+out=
+ty=S struct
+ty=Slice_u8 scalar
+### tests/borrow/ref_binding_linear_read_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Res struct
+### tests/borrow/ret_borrow_in_truthful_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=Data struct
+### tests/borrow/var_of_places_pass.ln
+rc=44
+out=
+at=const 2
+at=nonnull 4
+at=pure 2
+at=returns_nonnull 2
+ty=P struct
+ty=Slice_i32 scalar
+### tests/codegen/bit_width_bnot_u4_as_index_pass.ln
+rc=5
+out=
+### tests/codegen/bit_width_clz_u16_value_pass.ln
+rc=15
+out=
+at=const 2
+### tests/codegen/bit_width_clz_u64_value_pass.ln
+rc=63
+out=
+at=const 2
+### tests/codegen/bit_width_clz_u8_as_index_pass.ln
+rc=5
+out=
+at=nonnull 2
+at=pure 2
+### tests/codegen/bit_width_clz_u8_value_pass.ln
+rc=7
+out=
+at=const 2
+### tests/codegen/bit_width_ctz_u64_high_bit_pass.ln
+rc=40
+out=
+at=const 2
+### tests/codegen/bit_width_popcount_i8_value_pass.ln
+rc=8
+out=
+at=const 2
+### tests/codegen/bit_width_popcount_negative_i8_as_index_pass.ln
+rc=5
+out=
+at=nonnull 2
+at=pure 2
+### tests/codegen/bit_width_popcount_u64_high_bits_pass.ln
+rc=8
+out=
+at=const 2
+### tests/codegen/bit_width_shl_wrap_u4_as_index_pass.ln
+rc=5
+out=
+### tests/codegen/branch_hint_pass.ln
+rc=0
+out=24 0 1 0 1
+at=access 2
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/codegen/call_kept_write_through_stored_slice_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 14
+ty=In struct
+ty=L struct
+ty=Slice_u8 scalar
+### tests/codegen/case_expression_payload_pass.ln
+rc=0
+out=
+at=const 2
+ty=R struct
+### tests/codegen/const_attr_pointer_reader_pass.ln
+rc=0
+out=
+at=pure 2
+### tests/codegen/fixed_array_param_to_slice_pass.ln
+rc=0
+out=4
+at=access 2
+at=nonnull 4
+at=pure 4
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+### tests/codegen/ownership_abi.ln
+rc=0
+out=
+at=nonnull 6
+at=pure 4
+at=returns_nonnull 2
+ty=Vec2 struct
+### tests/codegen/sized_slice_abi.ln
+rc=0
+out=
+at=access 14
+at=nonnull 6
+ty=Slice_i32 scalar
+### tests/codegen/sizeof_fixed_checked.ln
+rc=0
+out=
+ty=Bits scalar
+ty=Kind scalar
+### tests/codegen/str_eq_literal_pass.ln
+rc=1
+out=
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/codegen/struct_array_field_index_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+ty=M struct
+### tests/codegen/var_prim_abi.ln
+rc=0
+out=
+at=nonnull 6
+at=pure 2
+### tests/codegen/var_result_as_ctor_field_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=S struct
+### tests/codegen/var_result_as_index_pass.ln
+rc=3
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=Ctx struct
+### tests/codegen/var_result_as_operand_pass.ln
+rc=7
+out=
+at=nonnull 6
+at=pure 4
+at=returns_nonnull 4
+ty=Ctx struct
+ty=P struct
+### tests/codegen/var_result_as_shared_arg_pass.ln
+rc=3
+out=
+at=const 2
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=Ctx struct
+### tests/codegen/var_result_field_read_pass.ln
+rc=4
+out=
+at=nonnull 6
+at=pure 4
+at=returns_nonnull 4
+ty=Ctx struct
+ty=P struct
+### tests/codegen/var_result_field_write_pass.ln
+rc=9
+out=
+at=nonnull 6
+at=pure 4
+at=returns_nonnull 4
+ty=Ctx struct
+ty=P struct
+### tests/codegen/var_result_into_typed_local_pass.ln
+rc=3
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=Ctx struct
+### tests/codegen/var_result_into_typed_struct_pass.ln
+rc=5
+out=
+at=nonnull 6
+at=pure 4
+at=returns_nonnull 4
+ty=Ctx struct
+ty=P struct
+### tests/codegen/wrapping_precedence_pass.ln
+rc=0
+out=5 3 4 5
+ty=Slice_u8 scalar
+### tests/contracts/assert_as_invariant_pass.ln
+rc=0
+out=6
+at=const 2
+ty=Slice_u8 scalar
+### tests/contracts/bool_condition_and_xor_pass.ln
+rc=0
+out=
+at=const 4
+### tests/contracts/bound_across_integer_types_pass.ln
+rc=0
+out=
+at=const 8
+at=nonnull 2
+ty=Counter struct
+### tests/contracts/contract_u64_literal_pass.ln
+rc=0
+out=
+at=const 2
+### tests/contracts/contract_words_are_names_pass.ln
+rc=0
+out=
+### tests/contracts/conversion_in_contract_pass.ln
+rc=0
+out=
+at=const 8
+### tests/contracts/cross_module_cursor_pass.ln
+rc=0
+out=6
+at=nonnull 4
+ty=Cursor struct
+ty=Slice_u8 scalar
+### tests/contracts/cursor_lib.ln
+link=no main
+at=nonnull 2
+ty=Cursor struct
+ty=Slice_u8 scalar
+### tests/contracts/exact_arithmetic_pass.ln
+rc=0
+out=
+at=access 2
+at=const 4
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/contracts/exact_or_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/contracts/exact_window_cursor_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 4
+at=pure 2
+ty=Cursor struct
+ty=Slice_u8 scalar
+### tests/contracts/footprint_lib.ln
+link=no main
+at=nonnull 4
+ty=Cursor2 struct
+ty=Slice_u8 scalar
+### tests/contracts/index_bounds_assert_narrow_pass.ln
+rc=7
+out=
+at=nonnull 2
+at=pure 2
+### tests/contracts/index_bounds_requires_narrow_pass.ln
+rc=4
+out=
+at=nonnull 4
+at=pure 4
+### tests/contracts/index_field_element_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=B struct
+### tests/contracts/invariant_total_pass.ln
+rc=0
+out=8589934597
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u32 scalar
+ty=Slice_u8 scalar
+### tests/contracts/invariant_word_is_a_name_pass.ln
+rc=0
+out=
+### tests/contracts/lemma_empty_body_pass.ln
+rc=0
+out=30 50 0
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/contracts/length_bound_constant_part_pass.ln
+rc=7
+out=
+at=access 20
+at=nonnull 20
+at=pure 20
+ty=Slice_u8 scalar
+### tests/contracts/length_bound_generic_slice_pass.ln
+rc=7
+out=
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/contracts/length_operators_pass.ln
+rc=0
+out=
+at=access 14
+at=nonnull 14
+at=pure 14
+ty=Slice_u8 scalar
+### tests/contracts/names_destructured_field_pass.ln
+rc=4
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=P struct
+ty=Slice_i32 scalar
+### tests/contracts/negation_under_operator_pass.ln
+rc=0
+out=
+at=const 4
+### tests/contracts/negative_coefficient_pass.ln
+rc=0
+out=
+at=const 4
+### tests/contracts/one_value_two_parameters_pass.ln
+rc=0
+out=
+at=access 6
+at=const 12
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/contracts/refinement_bound_subtracts_parameter_pass.ln
+rc=0
+out=
+at=const 2
+### tests/contracts/requires_conjuncts_pass.ln
+rc=0
+out=1
+at=const 2
+ty=Slice_u8 scalar
+### tests/contracts/requires_field_pass.ln
+rc=0
+out=7 7
+at=nonnull 4
+at=pure 2
+ty=Cursor struct
+ty=Slice_u8 scalar
+### tests/contracts/requires_forty_parts_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 4
+ty=C struct
+ty=Slice_u8 scalar
+### tests/contracts/requires_index_guarded_pass.ln
+rc=0
+out=16
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/contracts/requires_index_pass.ln
+rc=0
+out=20 16
+at=access 2
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/contracts/requires_negation_pass.ln
+rc=0
+out=1
+at=const 4
+ty=Slice_u8 scalar
+### tests/contracts/table_constant_index_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 2
+ty=Cell struct
+### tests/contracts/typed_operators_pass.ln
+rc=28
+out=
+at=const 8
+at=nonnull 6
+at=pure 2
+ty=C struct
+ty=D struct
+### tests/contracts/typed_remainder_minus_one_pass.ln
+rc=3
+out=
+at=const 2
+### tests/declarations/array_type_alias_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 4
+ty=Holder struct
+### tests/declarations/comprehension_constant_bounds_pass.ln
+rc=0
+out=
+### tests/declarations/constant_literal_takes_field_type_pass.ln
+rc=7
+out=
+at=const 2
+ty=N struct
+ty=Q struct
+ty=__U_i32_Bad_c_i32 struct
+### tests/declarations/const_global_pass.ln
+rc=0
+out=MASK=3 FLAGS[2]=3
+ty=Slice_u8 scalar
+### tests/declarations/discard_positions_pass.ln
+rc=20
+out=
+at=const 4
+at=nonnull 2
+ty=O struct
+### tests/declarations/extern_declared_twice_pass.ln
+rc=0
+out=ok
+ty=Slice_u8 scalar
+### tests/declarations/immutable_decl_pass.ln
+rc=0
+out=a=42 b=10 c=100 d=1 px=1 py=2
+ty=Point struct
+ty=Slice_u8 scalar
+### tests/declarations/immutable_var_coexist_pass.ln
+rc=0
+out=counter=628
+ty=Slice_u8 scalar
+### tests/declarations/implicit_decl_pass.ln
+rc=0
+out=x=42 y=10
+ty=Slice_u8 scalar
+### tests/declarations/local_array_constant_length_pass.ln
+rc=0
+out=
+### tests/declarations/module_const_call_judge_proves_pass.ln
+rc=0
+out=0
+at=const 2
+ty=Slice_u8 scalar
+### tests/declarations/signature_lines_pass.ln
+rc=0
+out=63 6
+at=access 2
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/declarations/single_line_comma_decl_pass.ln
+rc=10
+out=
+ty=Color scalar
+ty=Point struct
+### tests/declarations/toplevel_const_inferred_pass.ln
+rc=0
+out=115
+ty=Slice_u8 scalar
+### tests/declarations/toplevel_string_const_pass.ln
+rc=0
+out=5 5
+ty=Slice_u8 scalar
+### tests/declarations/undefined_pass.ln
+rc=0
+out=Passed.
+ty=Slice_u8 scalar
+### tests/declarations/warn_array_filled_by_call_pass.ln
+link=no main
+at=const 2
+at=nonnull 2
+### tests/declarations/warn_name_in_type_pass.ln
+link=no main
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+ty=Slice_u64 scalar
+### tests/declarations/warn_near_name_pass.ln
+link=no main
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/declarations/warn_never_read_pass.ln
+link=no main
+at=const 2
+### tests/declarations/warn_ref_binding_unused_pass.ln
+rc=42
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=Data struct
+### tests/declarations/warn_ref_binding_written_pass.ln
+rc=0
+out=7 9 6
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=P struct
+ty=Slice_u8 scalar
+### tests/declarations/warn_source_order_pass.ln
+link=no main
+at=const 2
+### tests/declarations/warn_store_pass.ln
+link=no main
+at=const 2
+at=vector_size 1
+### tests/declarations/warn_underscore_pass.ln
+link=no main
+### tests/declarations/warn_var_never_changes_pass.ln
+link=no main
+at=const 2
+### tests/declarations/warn_var_without_value_pass.ln
+link=no main
+at=const 2
+### tests/effects/decl_attributes_reach_c_pass.ln
+rc=2
+out=
+at=cold 2
+at=const 4
+at=hot 2
+at=malloc 1
+at=noreturn 3
+ty=Slice_u8 scalar
+### tests/effects/diverge_acknowledged_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/effects/diverge_row_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/effects/diverge_through_call_acknowledged_pass.ln
+rc=0
+out=10
+ty=Slice_u8 scalar
+### tests/effects/effect_inference_pass.ln
+link=no print
+at=const 2
+at=nonnull 2
+ty=Slice_u8 scalar
+### tests/effects/effects_bound_honest_pass.ln
+rc=0
+out=
+at=nonnull 4
+ty=Slice_u8 scalar
+### tests/effects/effects_row_grants_pass.ln
+rc=2
+out=7
+ty=Slice_u8 scalar
+### tests/effects/func_diverges_via_row_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/effects/panic_func_annotation_pass.ln
+rc=6
+out=
+at=const 2
+ty=Slice_u8 scalar
+### tests/effects/row_licenses_recursion_pass.ln
+rc=0
+out=
+### tests/errors/checked_else_pass.ln
+rc=0
+out=0
+out=255
+out=49
+ty=Slice_u8 scalar
+### tests/errors/else_panic_pass.ln
+rc=0
+out=z
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_NotFound_Denied scalar
+### tests/errors/else_return_owes_as_return_pass.ln
+rc=7
+out=
+at=const 8
+at=nonnull 8
+at=pure 4
+at=returns_nonnull 2
+ty=C struct
+ty=Slice_u8 scalar
+ty=__U_i32_Err_code_i32 struct
+ty=__U_i32_Two_Err_code_i32 struct
+### tests/errors/else_return_pass.ln
+rc=0
+out=TooBig
+out=Denied
+at=pure 6
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_Denied scalar
+ty=__U_ptr_u8_NotFound scalar
+ty=__U_ptr_u8_TooBig scalar
+### tests/errors/else_value_pass.ln
+rc=0
+out=DEFAULT
+out=REAL
+at=pure 4
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_NotFound_Denied scalar
+### tests/errors/near_type_name_var_pass.ln
+rc=254
+out=
+### tests/errors/payload_marker_pass.ln
+rc=0
+out=err line=42
+out=ok=7
+at=const 2
+ty=Slice_u8 scalar
+ty=__U_i32_ParseErr_line_i32 struct
+### tests/errors/try_bool_union_pass.ln
+rc=0
+out=nope
+at=const 4
+ty=Slice_u8 scalar
+ty=__U_bool_Nope scalar
+### tests/errors/try_chain_pass.ln
+rc=0
+out=
+at=pure 6
+ty=__U_ptr_u8_NotFound scalar
+ty=__U_ptr_u8_NotFound_ParseErr scalar
+ty=__U_ptr_u8_ParseErr scalar
+### tests/errors/try_defer_pass.ln
+rc=0
+out=cleanup
+out=nf
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_NotFound scalar
+### tests/errors/try_propagate_pass.ln
+rc=0
+out=ok=f
+at=pure 4
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_NotFound_Denied scalar
+### tests/errors/try_widen_pass.ln
+rc=0
+out=
+at=pure 4
+ty=__U_ptr_u8_NotFound scalar
+ty=__U_ptr_u8_NotFound_ParseErr scalar
+### tests/errors/union_infer_annotated_pass.ln
+rc=0
+out=
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_NotFound scalar
+### tests/examples/fixed_array_arg_pass.ln
+rc=7
+out=
+at=nonnull 4
+at=pure 4
+### tests/examples/kw_match_pass.ln
+rc=1
+out=
+at=nonnull 2
+at=pure 2
+### tests/examples/refine_ident_bound_pass.ln
+rc=42
+out=
+at=const 2
+### tests/examples/simd_lexer_pass.ln
+rc=1
+out=
+at=const 8
+at=nonnull 2
+at=vector_size 2
+### tests/examples/simd_load_checked_pass.ln
+rc=32
+out=
+at=vector_size 2
+### tests/examples/simd_load_pass.ln
+rc=1
+out=
+at=vector_size 2
+### tests/examples/simd_mask_pass.ln
+rc=25
+out=
+at=vector_size 2
+### tests/examples/simd_scan_proven_pass.ln
+rc=50
+out=
+at=nonnull 2
+at=vector_size 2
+### tests/examples/simd_splat_store_pass.ln
+rc=16
+out=
+at=vector_size 2
+### tests/examples/simd_vec_pass.ln
+rc=11
+out=
+at=const 2
+at=vector_size 4
+### tests/examples/simd_vra_count_pass.ln
+rc=32
+out=
+at=vector_size 2
+### tests/examples/soa_output_pass.ln
+rc=10
+out=
+at=nonnull 2
+### tests/examples/vra_and_flow_peek_pass.ln
+rc=0
+out=
+at=nonnull 2
+### tests/examples/vra_struct_field_slice_pass.ln
+rc=0
+out=
+at=const 4
+at=nonnull 2
+ty=Buf struct
+ty=Slice_u8 scalar
+### tests/examples/vra_while_lt_scalar_pass.ln
+rc=0
+out=
+at=nonnull 2
+### tests/examples/vra_while_lt_wide_load_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=vector_size 2
+### tests/expressions/attribute_multiple_pass.ln
+rc=6
+out=
+at=cold 2
+at=const 2
+### tests/expressions/bitwise_pass.ln
+rc=0
+out=12 & 10 = 8
+out=12 | 10 = 14
+out=12 ^ 10 = 6
+out=~12 = -13
+ty=Slice_u8 scalar
+### tests/expressions/compound_assign_pass.ln
+rc=0
+out=10 += 5 = 15
+out=15 -= 3 = 12
+out=12 *= 2 = 24
+out=24 /= 4 = 6
+out=6 %= 4 = 2
+out=255 &= 15 = 15
+out=15 |= 48 = 63
+out=63 ^= 33 = 30
+ty=Slice_u8 scalar
+### tests/expressions/compound_shift_assign_pass.ln
+rc=0
+out=24
+ty=Slice_u8 scalar
+### tests/expressions/exact_compare_64bit_pass.ln
+rc=0
+out=17412687025666528256
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/expressions/exact_compare_guard_pass.ln
+rc=0
+out=30 0 0
+out=0 1
+out=1
+at=access 2
+at=const 4
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/expressions/exact_compare_index_guard_vra_pass.ln
+rc=0
+out=3 0
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/expressions/exact_compare_midpoint_pass.ln
+rc=0
+out=3 5 0
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/expressions/i64_literal_pass.ln
+rc=0
+out=5000000000
+ty=Slice_u8 scalar
+### tests/expressions/logical_not_pass.ln
+rc=0
+out=
+at=const 6
+### tests/expressions/null_compare_pass.ln
+rc=0
+out=
+at=pure 2
+### tests/expressions/numeric_literals_pass.ln
+rc=0
+out=255 165 493 1000000
+ty=Slice_u8 scalar
+### tests/expressions/shift_operators_pass.ln
+rc=0
+out=
+### tests/functions/all_paths_return_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/bounded_trips_termination_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/functions/bounded_while_pass.ln
+rc=0
+out=Result: 10
+at=const 2
+ty=Slice_u8 scalar
+### tests/functions/checked_guard_operand_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/functions/checked_guard_store_rank_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/functions/cursor_advanced_by_callee_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 4
+at=pure 2
+ty=Cursor struct
+ty=Slice_u8 scalar
+### tests/functions/decreasing_binary_search_pass.ln
+rc=0
+out=0
+at=const 2
+ty=Slice_u8 scalar
+### tests/functions/decreasing_both_paths_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/decreasing_halving_pass.ln
+rc=0
+out=7
+ty=Slice_u8 scalar
+### tests/functions/decreasing_halving_signed_pass.ln
+rc=7
+out=
+### tests/functions/decreasing_halving_unsigned_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/decreasing_ok_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/decreasing_var_step_pass.ln
+rc=0
+out=10
+ty=Slice_u8 scalar
+### tests/functions/field_bound_loop_terminates_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=B struct
+### tests/functions/field_counter_terminates_pass.ln
+rc=0
+out=
+at=nonnull 4
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/functions/field_counter_with_pure_call_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 2
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/functions/fnptr_array_to_slice_param_pass.ln
+rc=24
+out=
+at=access 4
+at=nonnull 4
+at=pure 2
+ty=H struct
+ty=S struct
+ty=Slice_i32 scalar
+### tests/functions/fnptr_basic_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/fnptr_by_address_params_pass.ln
+rc=42
+out=
+at=nonnull 12
+at=pure 2
+ty=E scalar
+ty=H struct
+ty=P struct
+ty=U struct
+### tests/functions/fnptr_fixed_array_slice_pass.ln
+rc=6
+out=
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/functions/fnptr_hof_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/fnptr_modes_equal_pass.ln
+rc=7
+out=
+at=const 2
+at=nonnull 2
+at=pure 2
+### tests/functions/fnptr_proc_target_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/fnptr_reference_result_wrapped_pass.ln
+rc=7
+out=
+at=nonnull 4
+at=pure 4
+at=returns_nonnull 2
+### tests/functions/fnptr_var_nested_niche_pass.ln
+rc=21
+out=
+at=nonnull 2
+at=pure 2
+ty=A scalar
+ty=B scalar
+ty=C scalar
+### tests/functions/fnvalue_args_apart_pass.ln
+rc=0
+out=two 5
+out=fields 5
+out=elems 5
+out=ranges 3
+out=ref_after 10
+out=shared_twice 1
+out=shared_slices 1
+out=init 1
+at=access 8
+at=nonnull 10
+at=pure 4
+ty=S struct
+ty=Slice_u8 scalar
+### tests/functions/fnvalue_cast_same_type_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=S struct
+### tests/functions/func_proc_pass.ln
+rc=0
+out=Result: 30
+at=const 2
+ty=Slice_u8 scalar
+### tests/functions/func_pure_pass.ln
+rc=0
+out=
+at=const 4
+### tests/functions/func_recursion_decreasing_pass.ln
+rc=0
+out=55 5
+at=const 4
+ty=Slice_u8 scalar
+### tests/functions/functions_pass.ln
+rc=0
+out=add(10, 20) = 30
+out=fib(10) = 55
+at=const 2
+ty=Slice_u8 scalar
+### tests/functions/gcd_modulo_termination_pass.ln
+rc=12
+out=
+at=const 2
+### tests/functions/ghost_product_rank_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/functions/karr_guarded_ghost_rank_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/functions/loop_advance_or_break_pass.ln
+rc=0
+out=
+at=access 2
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/functions/loop_branch_inner_loop_ranked_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 2
+at=pure 2
+### tests/functions/loop_if_continue_two_phase_pass.ln
+rc=10
+out=
+at=const 2
+### tests/functions/loop_redundant_disequality_ranked_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/max_of_rows_termination_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/min_of_rows_termination_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/mutual_recursion_engine_pass.ln
+rc=33
+out=
+at=const 12
+### tests/functions/mutual_recursion_ranked_pass.ln
+rc=3
+out=
+at=const 12
+### tests/functions/no_result_statement_pass.ln
+rc=3
+out=
+at=nonnull 2
+### tests/functions/noreturn_defer_panic_pass.ln
+rc=0
+out=
+at=noreturn 2
+ty=Slice_u8 scalar
+### tests/functions/owned_array_argument_pass.ln
+rc=41
+out=
+at=nonnull 8
+at=pure 8
+### tests/functions/owned_array_element_kinds_pass.ln
+rc=0
+out=
+at=nonnull 26
+at=pure 26
+ty=P struct
+### tests/functions/parity_step_termination_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/phases_after_prefix_termination_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/functions/popcount_shift_termination_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/recursion_depth_guard_cycle_pass.ln
+rc=0
+out=
+at=const 6
+### tests/functions/recursion_diff_measure_binding_pass.ln
+rc=0
+out=3 0 6
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/functions/recursion_diff_measure_pass.ln
+rc=3
+out=
+at=nonnull 2
+at=pure 2
+### tests/functions/recursion_infer_measure_pass.ln
+rc=0
+out=
+at=const 4
+### tests/functions/recursion_ir_engine_pass.ln
+rc=0
+out=1 5 0
+at=const 6
+ty=Slice_u8 scalar
+### tests/functions/return_refinement_two_loops_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/functions/return_slice_length_pass.ln
+rc=0
+out=
+at=access 2
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/functions/return_var_slice_pass.ln
+rc=12
+out=
+at=access 2
+at=nonnull 4
+at=pure 4
+at=returns_nonnull 2
+ty=Slice_i32 scalar
+### tests/functions/sentinel_return_guard_pass.ln
+rc=0
+out=
+at=access 6
+at=nonnull 10
+at=pure 8
+ty=Cursor struct
+ty=Slice_u8 scalar
+### tests/functions/signature_clauses_own_lines_pass.ln
+rc=0
+out=searching
+out=1 0 7
+at=access 2
+at=const 2
+at=nonnull 2
+ty=Slice_u32 scalar
+ty=Slice_u8 scalar
+### tests/functions/signature_return_type_next_line_pass.ln
+rc=0
+out=1
+at=const 2
+ty=Slice_u8 scalar
+### tests/functions/skip_comment_termination_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/functions/skip_identifier_termination_pass.ln
+rc=0
+out=
+at=access 2
+at=const 4
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/functions/string_return_pass.ln
+rc=0
+out=[hi there]
+at=const 2
+ty=Slice_u8 scalar
+### tests/functions/termination_pass.ln
+rc=45
+out=
+at=const 2
+### tests/functions/tokenizer_termination_pass.ln
+rc=0
+out=
+at=access 2
+at=const 4
+at=nonnull 2
+at=pure 2
+ty=Counts struct
+ty=Kind scalar
+ty=Slice_u8 scalar
+### tests/functions/transition_invariant_termination_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/functions/two_bounds_walk_termination_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/functions/ufcs_over_same_named_field_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=P struct
+### tests/functions/ufcs_pass.ln
+rc=15
+out=
+at=nonnull 4
+at=pure 2
+ty=Counter struct
+### tests/functions/ufcs_primitive_pass.ln
+rc=0
+out=20
+at=const 4
+ty=Slice_u8 scalar
+### tests/functions/unsigned_euclid_wrapping_termination_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/var_vector_and_function_pointer_pass.ln
+rc=7
+out=
+at=const 4
+at=nonnull 14
+at=vector_size 2
+ty=G struct
+ty=S struct
+### tests/functions/while_const_decrease_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/while_infer_measure_pass.ln
+rc=0
+out=
+at=const 6
+### tests/functions/wrap_affine_equality_termination_pass.ln
+rc=0
+out=
+at=const 2
+### tests/functions/wrapping_step_termination_pass.ln
+rc=0
+out=
+at=const 6
+### tests/generics/comptime_if_pass.ln
+rc=0
+out=Running on Linux
+out=Done
+ty=Slice_u8 scalar
+### tests/generics/generic_arg_spelling_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Box_i32 struct
+ty=Box_u64 struct
+ty=Option_i32 struct
+### tests/generics/generic_body_forms_pass.ln
+rc=0
+out=12 8
+at=const 4
+ty=Slice_u8 scalar
+### tests/generics/generic_box_linear_consumed_pass.ln
+rc=0
+out=
+ty=Box_Resource struct
+ty=Resource struct
+### tests/generics/generic_box_plain_is_free_pass.ln
+rc=10
+out=
+ty=Box_i32 struct
+### tests/generics/generic_combinator_pass.ln
+rc=0
+out=
+at=const 4
+ty=Option_i32 struct
+### tests/generics/generic_destruct_param_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Box_i32 struct
+### tests/generics/generic_dup_plain_pass.ln
+rc=6
+out=
+at=const 2
+ty=Pair_i32 struct
+### tests/generics/generic_enum_option_pass.ln
+rc=0
+out=
+at=const 2
+ty=Option_i32 struct
+### tests/generics/generic_enum_result_pass.ln
+rc=0
+out=
+at=const 2
+ty=Result_i32_i32 struct
+### tests/generics/generic_func_called_twice_pass.ln
+rc=0
+out=
+at=const 2
+### tests/generics/generic_func_explicit_pass.ln
+rc=0
+out=
+at=const 4
+### tests/generics/generic_func_infer_pass.ln
+rc=0
+out=
+at=const 4
+### tests/generics/generic_instance_field_beside_var_param_pass.ln
+rc=8
+out=
+at=nonnull 2
+ty=P_i32 struct
+ty=W struct
+### tests/generics/generic_instance_return_beside_var_param_pass.ln
+rc=7
+out=
+at=const 2
+at=nonnull 2
+ty=P_i32 struct
+### tests/generics/generic_instance_shared_beside_mov_param_pass.ln
+rc=2
+out=
+at=nonnull 2
+at=pure 2
+ty=A_i64 struct
+### tests/generics/generic_instance_shared_beside_var_param_pass.ln
+rc=6
+out=
+at=nonnull 4
+at=pure 2
+ty=P_i32 struct
+### tests/generics/generic_mov_param_consumes_pass.ln
+rc=0
+out=
+ty=Resource struct
+### tests/generics/generic_nested_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Box_i32 struct
+ty=Option_i32 struct
+### tests/generics/generic_option_map_pass.ln
+rc=0
+out=
+at=const 4
+ty=Option_i32 struct
+### tests/generics/generic_param_keeps_mode_pass.ln
+rc=0
+out=1
+out=2
+out=4
+out=3
+out=5
+out=7
+out=6
+at=nonnull 2
+ty=Pair_Res struct
+ty=Res struct
+ty=Slice_u8 scalar
+### tests/generics/generic_return_unannotated_pass.ln
+rc=0
+out=
+at=const 2
+ty=Option_i32 struct
+### tests/generics/generic_sizeof_alignof_instance_pass.ln
+rc=0
+out=u8 1 1
+out=i16 2 2
+out=Big 24 24
+out=align u8 1 1
+out=align Big 8 8
+at=const 10
+ty=Big struct
+ty=Slice_u8 scalar
+### tests/generics/generic_std_option_pass.ln
+rc=0
+out=
+at=const 6
+ty=Option_i32 struct
+### tests/generics/generic_std_result_pass.ln
+rc=0
+out=
+at=const 8
+ty=Option_i32 struct
+ty=Result_i32_i32 struct
+### tests/generics/generic_struct_infer_pass.ln
+rc=0
+out=
+ty=Pair_i32 struct
+### tests/generics/generic_struct_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Pair_i32 struct
+### tests/generics/generic_type_alias_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Option_i32 struct
+ty=Pair_u8 struct
+### tests/generics/infer_from_var_argument_pass.ln
+rc=7
+out=
+at=nonnull 6
+ty=P struct
+### tests/generics/named_construction_inferred_pass.ln
+rc=0
+out=300 1 7 0
+ty=Slice_u8 scalar
+ty=Two_i32_bool struct
+### tests/generics/value_argument_zero_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+ty=Tag_0 struct
+ty=Upto_0 struct
+### tests/generics/var_param_function_pointer_pass.ln
+rc=0
+out=
+at=const 4
+at=nonnull 4
+### tests/generics/var_param_type_argument_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 4
+at=pure 2
+ty=H struct
+ty=V struct
+### tests/ir/adt_sum1.ln
+rc=0
+out=
+at=const 2
+ty=Shape struct
+### tests/ir/alias1.ln
+rc=0
+out=
+at=const 2
+### tests/ir/array1.ln
+rc=0
+out=
+### tests/ir/array2.ln
+rc=0
+out=
+### tests/ir/array3.ln
+rc=0
+out=
+### tests/ir/bitcount1.ln
+rc=0
+out=
+### tests/ir/comp1.ln
+rc=0
+out=
+### tests/ir/forloop1.ln
+rc=0
+out=
+### tests/ir/globals1.ln
+rc=0
+out=
+### tests/ir/inloop1.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/ir/match1.ln
+rc=0
+out=
+at=const 2
+### tests/ir/rvalue_field1.ln
+rc=0
+out=
+at=const 4
+ty=P struct
+ty=Q struct
+### tests/ir/shortcircuit1.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/ir/slice1.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/ir/str1.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/ir/struct1.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Vec struct
+### tests/ir/subslice1.ln
+rc=0
+out=
+ty=Slice_i32 scalar
+### tests/ir/sum_maxi.ln
+rc=0
+out=
+at=const 4
+### tests/match/arm_array_through_pointer_pass.ln
+rc=7
+out=
+at=const 4
+at=pure 2
+ty=K scalar
+ty=P struct
+ty=__U_arr2_P_Err_code_i32 struct
+ty=__U_arr4_f32_Err_code_i32 struct
+### tests/match/arm_binding_reused_pass.ln
+rc=21
+out=
+at=const 2
+ty=E struct
+ty=K scalar
+### tests/match/array_arms_pass.ln
+rc=56
+out=
+at=nonnull 2
+at=pure 2
+ty=P struct
+ty=U struct
+### tests/match/array_else_default_pass.ln
+rc=50
+out=
+at=nonnull 2
+at=pure 4
+ty=__U_arr4_i32_Bad_code_i32 struct
+### tests/match/bool_exhaustive_pass.ln
+rc=1
+out=
+at=const 2
+### tests/match/case_arms_first_literal_pass.ln
+rc=9
+out=
+at=const 2
+### tests/match/case_arms_owned_both_pass.ln
+rc=0
+out=
+### tests/match/case_arms_slice_then_array_pass.ln
+rc=9
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/match/case_expr_payload_moved_pass.ln
+rc=0
+out=
+ty=Opt scalar
+### tests/match/case_expr_payload_width_pass.ln
+rc=7
+out=
+at=const 2
+ty=E struct
+ty=Pt struct
+### tests/match/match_advanced_pass.ln
+rc=0
+out=Kind is: 1
+out=Desc is: 10
+ty=Slice_u8 scalar
+### tests/match/niche/bool_payload_pass.ln
+rc=0
+out=
+### tests/match/niche/case_pointer_match_pass.ln
+rc=0
+out=ok: None branch
+out=ok: Some branch
+ty=OptionByte scalar
+ty=Slice_u8 scalar
+### tests/match/niche/generic_pointer_niche_pass.ln
+rc=0
+out=
+ty=Option_ptr_u8 scalar
+ty=Slice_u8 scalar
+### tests/match/niche/linear_adt_payload_mov_pass.ln
+rc=0
+out=
+ty=Box scalar
+### tests/match/niche/multi_empty_pointer_pass.ln
+rc=0
+out=
+### tests/match/niche/multi_payload_runtime_pass.ln
+rc=0
+out=r1=NotFound
+out=r2=Permission
+out=r3=OOM
+out=r4=Ok
+ty=FileErr scalar
+ty=FileResult struct
+ty=Slice_u8 scalar
+### tests/match/niche/multi_payload_tagged_pass.ln
+rc=0
+out=
+### tests/match/niche/nested_cascade_pass.ln
+rc=0
+out=
+### tests/match/niche/nested_runtime_pass.ln
+rc=0
+out=r1=NotFound
+out=r2=Permission
+out=r3=OOM
+out=r4=Ok
+out=r5=Ok
+ty=InnerOpt scalar
+ty=OuterResult scalar
+ty=Slice_u8 scalar
+### tests/match/niche/option_pointer_pass.ln
+rc=0
+out=
+### tests/match/niche/pointer_array_pass.ln
+rc=0
+out=
+### tests/match/niche/pure_empty_enum_pass.ln
+rc=0
+out=
+### tests/match/niche/refinement_below_only_pass.ln
+rc=0
+out=
+### tests/match/niche/refinement_payload_pass.ln
+rc=0
+out=
+### tests/match/niche/refinement_runtime_pass.ln
+rc=0
+out=r1=NoData
+out=r2=SensorFault
+out=r3=Ok(500)
+ty=Reading scalar
+ty=Slice_u8 scalar
+### tests/match/niche/refinement_split_pass.ln
+rc=0
+out=
+### tests/match/optional_construct_pass.ln
+rc=0
+out=
+at=const 2
+at=pure 2
+ty=__U_ptr_u8_none scalar
+### tests/match/optional_narrow_pass.ln
+rc=0
+out=
+at=const 2
+at=pure 2
+ty=__U_ptr_u8_none scalar
+### tests/match/pattern_beside_void_function_pass.ln
+rc=5
+out=
+at=const 4
+at=nonnull 2
+ty=Box struct
+### tests/match/range_pattern_exclusive_pass.ln
+rc=0
+out=
+at=const 2
+### tests/match/string_patterns_pass.ln
+rc=0
+out=0 1 2 3 9 4 5 5 9 | 10 20 10 40 | 2
+at=access 4
+at=const 2
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/match/tested_sum_stays_a_sum_pass.ln
+rc=7
+out=
+at=const 8
+at=pure 4
+ty=G_i32 struct
+ty=O struct
+ty=R scalar
+ty=__U_ptr_i32_none scalar
+### tests/match/union_case_runtime_pass.ln
+rc=0
+out=ok=hi
+out=bad=nf
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_NotFound_Denied scalar
+### tests/match/union_construct_pass.ln
+rc=0
+out=
+at=pure 2
+ty=__U_ptr_u8_NotFound_Denied scalar
+### tests/match/union_if_narrow_runtime_pass.ln
+rc=0
+out=a=some
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+### tests/match/union_narrow_is_value_pass.ln
+rc=0
+out=7 7 5 0
+at=pure 10
+ty=P struct
+ty=Slice_u8 scalar
+ty=__U_ptr_P_none scalar
+ty=__U_ptr_u8_none scalar
+### tests/match/union_narrow_write_pass.ln
+rc=0
+out=none
+out=9
+at=const 2
+at=pure 4
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+### tests/match/union_optionality_unify_pass.ln
+rc=0
+out=take(a)=1 take(b)=0 (want 1 0)
+at=const 2
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+### tests/match/union_param_construct_pass.ln
+rc=0
+out=9 5
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+### tests/match/union_passthrough_pass.ln
+rc=0
+out=
+at=const 4
+ty=__U_ptr_u8_NotFound_Denied scalar
+### tests/match/union_pointer_layout_pass.ln
+rc=0
+out=
+at=const 2
+ty=__U_ptr_u8_NotFound_Denied scalar
+### tests/match/union_struct_field_pass.ln
+rc=0
+out=
+### tests/memory/array_comprehension_pass.ln
+rc=0
+out=sq[7]=49 inc[0]=2
+ty=Slice_u8 scalar
+### tests/memory/array_full_fill_index_read_pass.ln
+rc=0
+out=
+at=const 4
+### tests/memory/array_literal_pass.ln
+rc=0
+out=
+### tests/memory/array_ref_of_uninit_pass.ln
+rc=0
+out=
+ty=Slice_i32 scalar
+### tests/memory/array_value_copy_pass.ln
+rc=14
+out=
+### tests/memory/field_branch_merge_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Point struct
+### tests/memory/field_construct_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Point struct
+### tests/memory/field_nested_branch_merge_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Inner struct
+ty=Outer struct
+### tests/memory/field_nested_construct_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Inner struct
+ty=Outer struct
+### tests/memory/fixed_array_outparam_pass.ln
+rc=99
+out=
+at=nonnull 2
+### tests/memory/init_paths_any_depth_pass.ln
+rc=0
+out=
+ty=A struct
+ty=B struct
+ty=C struct
+ty=P struct
+ty=S struct
+### tests/memory/init_wide_struct_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=W struct
+### tests/memory/loop_fill_whole_pass.ln
+rc=0
+out=
+### tests/memory/loop_fill_with_running_total_pass.ln
+rc=0
+out=
+### tests/memory/uninit_if_pass.ln
+rc=0
+out=
+### tests/memory/uninit_pass.ln
+rc=0
+out=
+### tests/memory/wide_store_initialises_its_span_pass.ln
+rc=0
+out=
+at=vector_size 1
+### tests/memory/written_struct_through_function_value_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+ty=P struct
+### tests/modules/boundary_lib.ln
+link=no main
+at=const 6
+### tests/modules/const_table_mod.ln
+link=no main
+at=const 4
+### tests/modules/declared_range_crosses_module_pass.ln
+rc=0
+out=
+at=const 8
+### tests/modules/import_through_loaded_module_pass.ln
+rc=0
+out=ok
+at=nonnull 4
+ty=Slice_u8 scalar
+### tests/modules/inline_refined_lib.ln
+link=no main
+at=const 2
+ty=D struct
+### tests/modules/local_named_like_qualifier_pass.ln
+rc=0
+out=9
+out=3 2
+out=11
+at=nonnull 2
+at=pure 2
+ty=P struct
+ty=Slice_u8 scalar
+### tests/modules/module_alias_pass.ln
+rc=0
+out=via alias
+at=nonnull 4
+ty=Slice_u8 scalar
+### tests/modules/module_qualified_access_pass.ln
+rc=0
+out=hi
+out=also unqualified
+at=nonnull 4
+ty=Slice_u8 scalar
+### tests/modules/qualifier_through_import_pass.ln
+rc=0
+out=io
+out=alias
+at=const 8
+at=nonnull 4
+ty=Slice_u8 scalar
+### tests/ownership/array_element_consume_pass.ln
+rc=0
+out=
+ty=R struct
+### tests/ownership/array_element_nested_field_pass.ln
+rc=0
+out=
+ty=H struct
+ty=R struct
+### tests/ownership/array_whole_move_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=R struct
+### tests/ownership/block_nll_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Resource struct
+### tests/ownership/block_scoped_borrow_release_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=Cell struct
+### tests/ownership/block_scope_pass.ln
+rc=0
+out=inner = 42
+out=outer = 100
+out=outer = 100
+out=i = 0
+out=i = 1
+out=i = 2
+ty=Slice_u8 scalar
+### tests/ownership/borrow_basic_pass.ln
+rc=11
+out=
+at=nonnull 4
+at=pure 2
+ty=Point struct
+### tests/ownership/borrow_pass.ln
+rc=11
+out=
+at=const 2
+at=nonnull 4
+at=pure 2
+ty=Counter struct
+### tests/ownership/borrow_valid_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Resource struct
+### tests/ownership/call_mode_mov_in_case_arms_pass.ln
+rc=3
+out=
+at=const 2
+ty=R struct
+### tests/ownership/call_mode_mov_into_array_literal_pass.ln
+rc=7
+out=
+ty=R struct
+### tests/ownership/call_mode_places_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+at=returns_nonnull 2
+ty=P struct
+### tests/ownership/call_mode_temporary_to_mov_param_pass.ln
+rc=0
+out=
+at=const 4
+ty=R struct
+### tests/ownership/call_mode_var_in_nested_positions_pass.ln
+rc=18
+out=
+at=nonnull 2
+### tests/ownership/call_mode_var_result_to_var_param_pass.ln
+rc=3
+out=
+at=nonnull 4
+at=pure 2
+at=returns_nonnull 2
+ty=Ctx struct
+### tests/ownership/coarg_alias_disjoint_offset_pass.ln
+rc=34
+out=
+at=access 4
+at=nonnull 4
+at=pure 2
+ty=Slice_i32 scalar
+### tests/ownership/coarg_alias_element_disjoint_pass.ln
+rc=0
+out=
+at=nonnull 2
+### tests/ownership/coarg_alias_subslice_disjoint_pass.ln
+rc=6
+out=
+at=access 4
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/ownership/coarg_disjoint_fields_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=Inner struct
+ty=Outer struct
+### tests/ownership/concat_pass.ln
+rc=1
+out=
+at=access 6
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/ownership/copied_out_then_reassigned_pass.ln
+rc=0
+out=8
+ty=F struct
+ty=Slice_u8 scalar
+### tests/ownership/defer_consume_pass.ln
+rc=0
+out=
+ty=Resource struct
+### tests/ownership/defer_consume_scope_pass.ln
+rc=42
+out=
+at=nonnull 2
+at=pure 2
+ty=Resource struct
+### tests/ownership/dependent_size_guarded_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/ownership/destructure_borrowed_read_pass.ln
+rc=0
+out=3
+out=7
+out=8
+at=nonnull 2
+at=pure 2
+ty=Res struct
+ty=Slice_u8 scalar
+ty=Two struct
+### tests/ownership/destructure_linear_fields_pass.ln
+rc=0
+out=1
+out=2
+out=4
+out=3
+out=5
+out=6
+ty=PRes struct
+ty=PTwo struct
+ty=Res struct
+ty=Slice_u8 scalar
+ty=Two struct
+### tests/ownership/direct_var_borrow_pass.ln
+rc=43
+out=
+at=nonnull 4
+at=pure 2
+ty=Data struct
+### tests/ownership/div_index_pass.ln
+rc=12
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/ownership/elif_borrow_pass.ln
+link=no close_handle
+ty=Resource struct
+### tests/ownership/extern_spelling_written_pass.ln
+link=no bump sink
+### tests/ownership/field_consume_pass.ln
+rc=42
+out=
+at=nonnull 2
+at=pure 2
+ty=Resource struct
+### tests/ownership/immutability_pass.ln
+rc=20
+out=
+### tests/ownership/len_minus1_pass.ln
+rc=3
+out=
+at=access 4
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/ownership/linear_field_copy_out_rest_pass.ln
+rc=0
+out=
+ty=Res struct
+ty=Two struct
+### tests/ownership/loop_reassign_consume_pass.ln
+rc=134
+out=
+at=nonnull 4
+ty=File struct
+ty=Slice_u8 scalar
+### tests/ownership/match_borrow_pass.ln
+rc=43
+out=
+### tests/ownership/mode_before_uninitialised_pass.ln
+link=no acquire release
+### tests/ownership/mode_positions_pass.ln
+rc=9
+out=
+at=const 4
+at=nonnull 6
+at=pure 2
+at=returns_nonnull 2
+ty=H struct
+### tests/ownership/mod_index_pass.ln
+rc=10
+out=
+at=access 6
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/ownership/move_basic_pass.ln
+rc=0
+out=
+at=const 2
+ty=Resource struct
+### tests/ownership/move_computed_index_refill_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 2
+ty=F struct
+ty=Slice_u8 scalar
+### tests/ownership/move_computed_index_transform_pass.ln
+rc=0
+out=
+at=const 4
+at=nonnull 2
+ty=F struct
+ty=Slice_u8 scalar
+### tests/ownership/moved_field_sibling_read_pass.ln
+link=no release
+ty=Inner struct
+ty=Outer struct
+### tests/ownership/move_whole_array_of_linear_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=R struct
+### tests/ownership/mov_local_pointer_pass.ln
+link=no acquire release
+### tests/ownership/mov_param_type_not_shared_pass.ln
+rc=1
+out=
+at=const 2
+ty=Counter struct
+### tests/ownership/mov_return_typed_pass.ln
+rc=0
+out=
+at=pure 2
+### tests/ownership/mov_syntax_pass.ln
+rc=0
+out=
+at=const 2
+ty=Foo struct
+### tests/ownership/multi_var_param_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 4
+at=returns_nonnull 2
+ty=Data struct
+### tests/ownership/multi_var_param_precise_pass.ln
+rc=0
+out=
+at=nonnull 6
+at=pure 6
+at=returns_nonnull 2
+ty=Data struct
+### tests/ownership/nll_last_use_pass.ln
+rc=42
+out=
+at=nonnull 4
+at=pure 4
+at=returns_nonnull 2
+ty=Data struct
+### tests/ownership/nll_while_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+ty=Lexer struct
+### tests/ownership/overwrite_after_move_pass.ln
+rc=0
+out=
+ty=Res struct
+### tests/ownership/owned_ptr_explicit_cast_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/ownership/owned_ptr_generic_field_released_pass.ln
+rc=0
+out=
+ty=BoxT_ptr_u8 struct
+### tests/ownership/owned_ptr_optional_narrowed_released_pass.ln
+rc=0
+out=
+ty=__U_ptr_u8_none scalar
+### tests/ownership/owned_ptr_sources_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+ty=Buf struct
+ty=File struct
+ty=Slice_u8 scalar
+### tests/ownership/owner_reassign_after_release_pass.ln
+rc=99
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=Data struct
+### tests/ownership/ownership_pass.ln
+rc=0
+out=Point(10, 20)
+out=Point(11, 21)
+out=Moved Point(11, 21)
+at=nonnull 4
+ty=Point struct
+ty=Slice_u8 scalar
+### tests/ownership/reborrow_chain_pass.ln
+rc=100
+out=
+at=nonnull 4
+at=pure 4
+at=returns_nonnull 2
+ty=Data struct
+### tests/ownership/reborrow_pass.ln
+rc=42
+out=
+at=nonnull 6
+at=pure 6
+at=returns_nonnull 4
+ty=Data struct
+### tests/ownership/ref_binding_slice_elements_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/ownership/return_borrow_var_param_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=Cell struct
+### tests/ownership/return_slice_borrows_active_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/ownership/return_slice_borrows_param_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/ownership/reverse_pass.ln
+rc=4
+out=
+at=access 4
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/ownership/scalar_var_shared_pass.ln
+rc=6
+out=
+at=nonnull 2
+### tests/ownership/sequential_borrow_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+ty=Counter struct
+### tests/ownership/sized_literal_pass.ln
+rc=0
+out=
+at=access 6
+at=nonnull 6
+at=pure 6
+ty=Slice_i32 scalar
+### tests/ownership/slide_pass.ln
+rc=1
+out=
+at=access 4
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/ownership/struct_field_param_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/ownership/subslice_pass.ln
+rc=60
+out=
+ty=Slice_i32 scalar
+### tests/ownership/two_phase_borrow_pass.ln
+rc=20
+out=
+at=nonnull 4
+at=pure 2
+ty=Vec struct
+### tests/ownership/two_shared_same_call_pass.ln
+rc=5
+out=
+at=nonnull 2
+at=pure 2
+ty=Vec struct
+### tests/ownership/u1_index_pass.ln
+rc=20
+out=
+at=nonnull 2
+at=pure 2
+### tests/ownership/variant_field_mov_prefix_pass.ln
+rc=0
+out=
+### tests/ownership/var_prim_forward_pass.ln
+rc=42
+out=
+at=nonnull 4
+### tests/ownership/var_prim_read_pass.ln
+rc=42
+out=
+at=nonnull 2
+at=pure 2
+### tests/ownership/var_prim_write_pass.ln
+rc=42
+out=
+at=nonnull 2
+### tests/ownership/var_struct_whole_write_pass.ln
+rc=0
+out=
+at=nonnull 4
+ty=P struct
+### tests/ownership/var_union_param_write_pass.ln
+rc=0
+out=present
+out=none
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+### tests/statements/assert_bare_predicate_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/statements/body_brace_own_line_pass.ln
+rc=0
+out=16 5
+at=const 2
+ty=Slice_u8 scalar
+### tests/statements/break_continue_nested_pass.ln
+rc=0
+out=10 1
+at=nonnull 2
+at=pure 2
+ty=K scalar
+ty=Slice_u8 scalar
+### tests/statements/control_flow_pass.ln
+rc=0
+out=
+### tests/statements/defer_after_return_value_pass.ln
+rc=0
+out=5 1
+at=const 2
+ty=F struct
+ty=Slice_u8 scalar
+### tests/statements/defer_basic_pass.ln
+rc=0
+out=12-3
+ty=Slice_u8 scalar
+### tests/statements/defer_loop_pass.ln
+rc=0
+out=A1-1--2-A3-3-END
+ty=Slice_u8 scalar
+### tests/statements/defer_many_pass.ln
+rc=0
+out=body: 69 68 67 66 65 64 63 62 61 60 59 58 57 56 55 54 53 52 51 50 49 48 47 46 45 44 43 42 41 40 39 38 37 36 35 34 33 32 31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 0 
+ty=Slice_u8 scalar
+### tests/statements/defer_names_where_written_pass.ln
+rc=13
+out=
+at=nonnull 4
+ty=__U_i32_r0_9_none scalar
+### tests/statements/defer_nested_pass.ln
+rc=0
+out=body outer inner | body twice | 5 4 3 2 6 1 | body b0 d0 d1 b2 d2 d3 |
+ty=Slice_u8 scalar
+### tests/statements/defer_return_pass.ln
+rc=0
+out=1234-
+ty=Slice_u8 scalar
+### tests/statements/for_bound_call_runs_once_pass.ln
+rc=31
+out=K
+at=nonnull 2
+ty=Slice_u8 scalar
+### tests/statements/for_bound_evaluated_once_pass.ln
+rc=6
+out=
+### tests/statements/for_call_bound_through_parameter_terminates_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/statements/for_continue_pass.ln
+rc=0
+out=0 2 4 | 1 3 | 01 03 11 13 i1 21 23 i2 | b0 d0 d1 b2 d2 |
+at=nonnull 2
+ty=Slice_u8 scalar
+### tests/statements/for_hoisted_call_bound_pass.ln
+rc=5
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/statements/for_pure_call_bound_terminates_pass.ln
+rc=5
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/statements/for_slice_iterable_evaluated_once_pass.ln
+rc=61
+out=K
+at=access 2
+at=nonnull 2
+ty=Slice_u8 scalar
+### tests/statements/for_two_var_pass.ln
+rc=0
+out=for i, val in 0..5:
+out=  i=0, val=0
+out=  i=1, val=1
+out=  i=2, val=2
+out=  i=3, val=3
+out=  i=4, val=4
+ty=Slice_u8 scalar
+### tests/statements/immutable_readonly_param_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/statements/loop_variable_scope_ends_pass.ln
+rc=0
+out=14
+ty=Slice_u8 scalar
+### tests/statements/multiline_brackets_pass.ln
+rc=0
+out=6 1 30
+at=const 4
+ty=Slice_u8 scalar
+### tests/statements/panic_basic_pass.ln
+rc=42
+out=
+ty=Slice_u8 scalar
+### tests/statements/panic_no_defer_pass.ln
+rc=7
+out=
+ty=Slice_u8 scalar
+### tests/statements/semicolon_same_line_pass.ln
+rc=11
+out=
+### tests/statements/star_scan_stops_at_line_end_pass.ln
+rc=0
+out=
+### tests/statements/while_loop_pass.ln
+rc=0
+out=Testing while loop (0 to 9):
+out=0 1 2 3 4 5 6 7 8 9 
+out=Done.
+out=Testing break:
+out=0 1 2 
+out=Done break.
+out=Testing continue (skip 2):
+out=1 3 4 5 
+out=Done continue.
+ty=Slice_u8 scalar
+### tests/stdlib/bump_smoke_pass.ln
+rc=0
+out=bump: ok
+at=access 2
+at=nonnull 10
+at=pure 6
+ty=BumpAlloc struct
+ty=Slice_u8 scalar
+### tests/stdlib/dummy.ln
+link=no main
+at=const 2
+### tests/stdlib/dummy_private.ln
+link=no main
+at=const 4
+### tests/stdlib/extern_smoke_pass.ln
+rc=0
+out=Testing extern keyword...
+out=abs(-42) = 42 (OK)
+out=malloc and free (OK)
+out=All extern tests passed.
+at=nonnull 4
+ty=Slice_u8 scalar
+### tests/stdlib/fs_smoke_pass.ln
+rc=0
+out=Opening file: test_output.txt
+out=Writing to file...
+out=Closing file...
+out=Done.
+at=nonnull 4
+ty=File struct
+ty=Slice_u8 scalar
+### tests/stdlib/import_pass.ln
+rc=0
+out=
+at=const 2
+### tests/stdlib/io_smoke_pass.ln
+rc=0
+out=Hello World!
+out=Partial line... Done.
+at=nonnull 4
+ty=Slice_u8 scalar
+### tests/stdlib/math_pass.ln
+rc=0
+out=10 + 3 = 13
+out=10 - 3 = 7
+out=10 * 3 = 30
+out=10 / 3 = 3
+out=10 % 3 = 1
+ty=Slice_u8 scalar
+### tests/stdlib/math_smoke_pass.ln
+rc=0
+out=
+at=const 8
+### tests/stdlib/math_test_pass.ln
+rc=0
+out=
+at=const 8
+### tests/stdlib/mem_smoke_pass.ln
+rc=0
+out=mem: ok
+ty=Slice_u8 scalar
+### tests/stdlib/private_pub_pass.ln
+rc=0
+out=
+at=const 4
+### tests/stdlib/string_pass.ln
+rc=0
+out=1 0 1 0
+out=1 0 1 1
+out=2 5
+out=l
+out=-1 0 1 0
+at=access 18
+at=nonnull 10
+at=pure 10
+ty=Slice_u8 scalar
+### tests/trust/accum_counter_every_trip_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/accum_one_update_per_trip_pass.ln
+rc=0
+out=7 240 65200
+at=const 6
+ty=Slice_u8 scalar
+### tests/trust/adt_payload_pass.ln
+rc=0
+out=r 42
+ty=Shape struct
+ty=Slice_u8 scalar
+### tests/trust/algo_max_pass.ln
+rc=0
+out=111
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/trust/alias_distinct_pass.ln
+rc=0
+out=11 22 33 44
+at=access 4
+at=nonnull 2
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+### tests/trust/alias_negative_bound_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/bare_variant_allowed_pass.ln
+rc=0
+out=red blue 10 20 nf 9 
+at=const 4
+ty=Color scalar
+ty=Slice_u8 scalar
+ty=__U_u8_r0_199_NotFound scalar
+### tests/trust/binary_search_slice_pass.ln
+rc=0
+out=0 0
+out=0 0
+out=0 1
+out=0 1
+out=0 2
+out=0 2
+out=1 3
+out=1 3
+out=1 4
+out=1 4
+out=1 5
+out=1 5
+out=1 6
+out=1 6
+out=1 7
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+### tests/trust/bit_iteration_loop_pass.ln
+rc=0
+out=8 8 0 37
+at=const 6
+ty=Slice_u8 scalar
+### tests/trust/bitnot_unsigned_pass.ln
+rc=0
+out=250
+out=4294967295
+out=4294967283
+out=18446744073709551615
+out=18446744073709551614
+out=-13
+at=const 8
+ty=Slice_u8 scalar
+### tests/trust/bitwise_precedence_pass.ln
+rc=0
+out=
+### tests/trust/block_local_var_write_pass.ln
+rc=0
+out=
+at=nonnull 4
+ty=P struct
+### tests/trust/bool_typing_pass.ln
+rc=0
+out=
+at=const 6
+### tests/trust/borrow_write_reaches_owner_pass.ln
+rc=0
+out=42
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=Cell struct
+ty=Slice_u8 scalar
+### tests/trust/bounds_edge_pass.ln
+rc=0
+out=10 50
+ty=Slice_u8 scalar
+### tests/trust/bounds_mod_pass.ln
+rc=0
+out=327
+ty=Slice_u8 scalar
+### tests/trust/bounds_nested_pass.ln
+rc=0
+out=21
+ty=Slice_u8 scalar
+### tests/trust/bounds_scan_pass.ln
+rc=0
+out=198
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/trust/calculator_pass.ln
+rc=0
+out=
+at=access 10
+at=const 2
+at=nonnull 8
+ty=Slice_Token scalar
+ty=Slice_u8 scalar
+ty=Token struct
+### tests/trust/call_refine_product_pass.ln
+rc=0
+out=
+at=const 6
+### tests/trust/case_instance_qualified_pass.ln
+rc=0
+out=
+at=const 2
+ty=Opt_i32 struct
+### tests/trust/case_negative_pattern_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/case_qualified_variants_pass.ln
+rc=0
+out=
+at=const 8
+ty=Color scalar
+ty=Opt_i32 struct
+### tests/trust/cast_chain_pass.ln
+rc=0
+out=
+### tests/trust/cast_checked_pass.ln
+rc=0
+out=255
+ty=Slice_u8 scalar
+### tests/trust/cast_policy_boundaries_pass.ln
+rc=0
+out=
+at=const 38
+### tests/trust/char_escape_forms_pass.ln
+rc=0
+out=
+### tests/trust/char_literal_high_byte_pass.ln
+rc=0
+out=
+### tests/trust/char_literal_values_pass.ln
+rc=0
+out=
+### tests/trust/comprehension_pass.ln
+rc=0
+out=0 7
+ty=Slice_u8 scalar
+### tests/trust/constant_shift_typed_by_value_pass.ln
+rc=0
+out=
+### tests/trust/constant_table_element_exact_pass.ln
+rc=0
+out=20 7
+ty=Slice_u8 scalar
+### tests/trust/const_generic_struct_pass.ln
+rc=0
+out=
+at=nonnull 6
+at=pure 6
+ty=Buf_16 struct
+ty=Buf_4 struct
+ty=Buf_8 struct
+ty=Ring_8 struct
+### tests/trust/convert_days_pass.ln
+rc=0
+out=1: 1980-01-01
+out=366: 1980-12-31
+out=10593: 2008-12-31
+out=10594: 2009-01-01
+out=1000000: 4717-11-27
+at=const 2
+at=nonnull 2
+ty=Slice_u8 scalar
+ty=SystemTime struct
+### tests/trust/count_up_past_2_31_pass.ln
+rc=0
+out=2147483649 30000000000
+ty=Slice_u8 scalar
+### tests/trust/ctz_popcount_range_pass.ln
+rc=0
+out=10 25 18 33 12
+at=const 4
+ty=Slice_u8 scalar
+### tests/trust/div_early_return_guard_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/div_guard_ne_zero_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/divrem_widened_negative_divisor_pass.ln
+rc=0
+out=3 3 -1 -63
+at=const 6
+ty=Slice_u8 scalar
+### tests/trust/div_safe_pass.ln
+rc=0
+out=25
+at=const 2
+ty=Slice_u8 scalar
+### tests/trust/div_wrapping_saturating_pass.ln
+rc=0
+out=
+at=const 12
+### tests/trust/element_type_range_through_local_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 4
+### tests/trust/enum_backing_width_pass.ln
+rc=0
+out=
+at=const 4
+at=nonnull 4
+at=pure 4
+ty=Kind scalar
+ty=One scalar
+ty=Rec struct
+ty=Token struct
+ty=Wide scalar
+### tests/trust/enum_many_variants_width_pass.ln
+rc=0
+out=
+at=const 4
+at=nonnull 4
+at=pure 4
+ty=Op scalar
+ty=Wide scalar
+### tests/trust/enum_match_pass.ln
+rc=0
+out=2
+at=const 2
+ty=Color scalar
+ty=Slice_u8 scalar
+### tests/trust/enum_niche_pass.ln
+rc=0
+out=
+at=const 8
+ty=K scalar
+ty=Opt scalar
+ty=OptOpt scalar
+ty=__U_K_Missing scalar
+### tests/trust/escape_allowed_pass.ln
+rc=0
+out=
+at=access 22
+at=const 4
+at=nonnull 20
+at=pure 18
+ty=A struct
+ty=Sh struct
+ty=Slice_u32 scalar
+ty=St struct
+### tests/trust/extern_var_out_param_pass.ln
+rc=0
+out=4 0.50 3 0.25
+ty=Slice_u8 scalar
+### tests/trust/f32_literals_and_widening_pass.ln
+rc=0
+out=2.7500 -1.0000 1.5000 0.1250 1.2500
+at=const 8
+ty=Slice_u8 scalar
+### tests/trust/falling_measure_trips_pass.ln
+rc=0
+out=1980 2008 4717 255
+at=const 6
+ty=Slice_u8 scalar
+### tests/trust/fixed_array_len_refinement_pass.ln
+rc=0
+out=
+at=nonnull 8
+at=pure 8
+ty=L struct
+### tests/trust/fixed_array_slice_arg_guarded_pass.ln
+rc=0
+out=7 0 1
+at=access 2
+at=nonnull 4
+at=pure 4
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+### tests/trust/float_division_by_zero_pass.ln
+rc=0
+out=inf -inf 1 0.250000 2.750000
+at=const 6
+at=vector_size 1
+ty=Slice_u8 scalar
+### tests/trust/float_exponent_without_fraction_pass.ln
+rc=0
+out=1000000000.000 0.0050 200.0 1000000.0 485
+ty=Slice_u8 scalar
+### tests/trust/float_literal_forms_pass.ln
+rc=0
+out=
+### tests/trust/float_slot_constant_converts_pass.ln
+rc=0
+out=
+### tests/trust/float_to_int_tiers_pass.ln
+rc=0
+out=32767 -32768 0 0
+out=-9223372036854775808 0
+out=40 10 -1
+out=0 32767 -32768 -123 32767
+out=0 255 255
+out=0 18446744073709551615 12345
+out=-1 -1 -32768 -1 -1
+out=0 7 7
+out=-32768 3
+at=access 2
+at=const 14
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+### tests/trust/fnptr_callback_conversion_pass.ln
+rc=0
+out=
+at=const 4
+### tests/trust/fnptr_from_call_pass.ln
+rc=0
+out=
+at=const 4
+### tests/trust/fnptr_inferred_local_pass.ln
+rc=0
+out=
+at=const 4
+### tests/trust/fnptr_refined_allowed_pass.ln
+rc=0
+out=
+at=const 12
+### tests/trust/fnptr_row_subsumption_pass.ln
+rc=0
+out=io ok
+at=const 2
+ty=S struct
+ty=Slice_u8 scalar
+### tests/trust/for_signed_range_negative_pass.ln
+rc=0
+out=
+### tests/trust/frame_unattributed_writes_pass.ln
+rc=0
+out=
+at=nonnull 2
+### tests/trust/function_value_positions_pass.ln
+rc=0
+out=5 10 9 8
+at=const 4
+ty=Slice_u8 scalar
+### tests/trust/generic_array_type_arg_pass.ln
+rc=0
+out=
+at=pure 2
+ty=G_arr4_u8 struct
+ty=G_arr8_u8 struct
+### tests/trust/generic_instance_sizeof_pass.ln
+rc=0
+out=
+at=const 4
+ty=Pair_u64 struct
+ty=Pair_u8 struct
+### tests/trust/generic_refined_alias_order_pass.ln
+rc=0
+out=
+at=const 6
+ty=Option_u8_r0_199 scalar
+ty=Option_u8_r0_199_ne7 scalar
+ty=Option_u8_r0_199_ne9 scalar
+### tests/trust/generic_refined_alias_pass.ln
+rc=0
+out=
+at=const 10
+ty=Option_u8 struct
+ty=Option_u8_r0_199 scalar
+### tests/trust/hex_escape_values_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/trust/hex_literal_bits_pass.ln
+rc=0
+out=
+at=const 8
+### tests/trust/i64_min_divisor_pass.ln
+rc=0
+out=
+### tests/trust/immutable_pointer_decl_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/immutable_storage_pass.ln
+rc=0
+out=
+at=access 6
+at=nonnull 8
+at=pure 4
+ty=Lx struct
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+### tests/trust/imported_module_constant_pass.ln
+rc=0
+out=7 20 30
+at=const 4
+ty=Slice_u8 scalar
+### tests/trust/indirect_call_refined_param_pass.ln
+rc=0
+out=
+at=const 2
+ty=Op struct
+### tests/trust/in_index_test_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/trust/instance_fnptr_distinct_pass.ln
+rc=0
+out=
+at=const 4
+at=nonnull 6
+ty=Box_fn_i32_to_i32 struct
+ty=Box_fn_u8_to_u8 struct
+### tests/trust/instance_named_like_declaration_pass.ln
+rc=0
+out=
+at=const 4
+at=nonnull 2
+at=pure 2
+ty=Box_i32 struct
+ty=Box_i32_2 struct
+### tests/trust/instance_reused_pass.ln
+rc=0
+out=
+at=const 14
+at=nonnull 6
+at=pure 2
+ty=Box_fn_i32_to_i32 struct
+ty=Two_i32_u8 struct
+ty=__U_i32_NotFound_Err_code_i32 struct
+ty=__U_u8_r0_199_none scalar
+### tests/trust/instance_shapes_distinct_pass.ln
+rc=0
+out=
+at=const 8
+at=nonnull 4
+at=pure 4
+ty=Box_mutptr_i32 struct
+ty=Box_ptr_i32 struct
+ty=__U_i32_Err_col_u32 struct
+ty=__U_i32_Err_line_u32 struct
+### tests/trust/instance_underscore_distinct_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 4
+ty=My struct
+ty=My_Type struct
+ty=Pair_My_Type_X struct
+ty=Pair_My_Type_X_2 struct
+ty=Type_X struct
+ty=X struct
+### tests/trust/integer_address_function_value_pass.ln
+rc=0
+out=
+at=nonnull 2
+### tests/trust/integer_address_plain_cast_pass.ln
+rc=0
+out=
+at=nonnull 2
+### tests/trust/integer_address_unused_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/trust/interproc_bounds_pass.ln
+rc=0
+out=30
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+### tests/trust/join_subtracted_partner_pass.ln
+rc=0
+out=2 1 2
+at=access 2
+at=const 2
+at=nonnull 4
+at=pure 2
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/trust/judge_bool_guard_pass.ln
+rc=0
+out=
+at=const 8
+### tests/trust/judge_callee_contracts_pass.ln
+rc=0
+out=
+at=const 14
+### tests/trust/judge_field_cells_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 4
+at=pure 2
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/trust/judge_fill_count_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/trust/judge_frame_summary_chain_pass.ln
+rc=0
+out=
+at=nonnull 6
+ty=P struct
+ty=Slice_u8 scalar
+### tests/trust/judge_frame_summary_or_guard_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+ty=P struct
+ty=Slice_u8 scalar
+### tests/trust/judge_frame_summary_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=Q struct
+### tests/trust/judge_frame_summary_passthrough_pass.ln
+rc=0
+out=
+at=nonnull 6
+ty=P struct
+ty=Slice_u8 scalar
+### tests/trust/judge_frame_summary_read_by_call_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 4
+at=pure 2
+ty=P struct
+ty=Slice_u8 scalar
+### tests/trust/judge_frame_summary_recursion_pass.ln
+rc=0
+out=
+at=nonnull 6
+ty=P struct
+ty=Slice_u8 scalar
+### tests/trust/judge_hull_nested_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/judge_inv_finder_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/trust/judge_inv_loops_pass.ln
+rc=0
+out=
+at=access 2
+at=const 4
+at=nonnull 4
+at=pure 2
+ty=Slice_i32 scalar
+### tests/trust/judge_join_stale_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/trust/judge_load_twin_pass.ln
+rc=0
+out=
+at=nonnull 8
+### tests/trust/judge_one_case_pass.ln
+rc=0
+out=
+### tests/trust/judge_param_guard_pass.ln
+rc=0
+out=
+at=const 6
+### tests/trust/judge_popcount_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 4
+ty=Bits struct
+ty=Bits3 struct
+### tests/trust/judge_product_box_pass.ln
+rc=0
+out=
+at=const 4
+### tests/trust/judge_quotient_bound_pass.ln
+rc=0
+out=
+at=const 4
+### tests/trust/judge_signed_division_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/judge_sign_facts_pass.ln
+rc=0
+out=
+at=const 4
+### tests/trust/judge_square_box_pass.ln
+rc=0
+out=
+at=const 8
+### tests/trust/judge_static_eval_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/judge_stored_cmp_pass.ln
+rc=0
+out=
+at=const 14
+### tests/trust/judge_trip_bound_pass.ln
+rc=0
+out=
+at=access 2
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/trust/judge_wrap_facts_pass.ln
+rc=0
+out=
+at=const 6
+### tests/trust/known_type_names_pass.ln
+rc=0
+out=
+at=const 6
+at=nonnull 4
+at=pure 8
+ty=Buf_4 struct
+ty=Color scalar
+ty=Option_bool scalar
+ty=Pair_i32 struct
+ty=__U_u8_r0_199_none scalar
+### tests/trust/leading_zero_allowed_pass.ln
+rc=0
+out=
+### tests/trust/linear_free_pass.ln
+rc=0
+out=alloc-freed-once
+ty=Slice_u8 scalar
+### tests/trust/linear_struct_field_free_pass.ln
+rc=0
+out=struct-field-freed-once 0
+at=nonnull 2
+at=pure 2
+ty=Res struct
+ty=Slice_u8 scalar
+### tests/trust/list_membership_pass.ln
+rc=0
+out=1011
+out=1110 507
+out=110 10 110
+at=const 10
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/trust/local_slice_scan_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/trust/loop_exit_chain_pass.ln
+rc=0
+out=0 10 7 0
+at=const 6
+ty=Slice_u8 scalar
+### tests/trust/loop_measure_shapes_pass.ln
+rc=0
+out=
+at=const 8
+at=nonnull 2
+at=pure 2
+### tests/trust/main_argc_argv_pass.ln
+rc=0
+out=args=1 shown=0
+ty=Slice_u8 scalar
+### tests/trust/mask_symbolic_len_pass.ln
+rc=0
+out=1340
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+### tests/trust/mixed_compare_guard_pass.ln
+rc=0
+out=0 2 8
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/trust/mixed_compare_loop_pass.ln
+rc=0
+out=4096 4096 40
+at=const 2
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/trust/mixed_compare_pass.ln
+rc=0
+out=1 0 1 0
+out=1 1 1 1
+out=1 1 1 1
+out=0 1 1 0
+at=const 16
+ty=Slice_u8 scalar
+### tests/trust/mixed_sign_bitwise_pass.ln
+rc=0
+out=-1 -5 65535
+at=const 4
+ty=Slice_u8 scalar
+### tests/trust/mixed_sign_division_pass.ln
+rc=0
+out=20
+out=-33 -1
+out=0
+out=-14 -2147483648
+out=-33
+at=const 14
+ty=Slice_u8 scalar
+### tests/trust/module_comprehension_cast_pass.ln
+rc=0
+out=
+### tests/trust/module_comprehension_table_pass.ln
+rc=0
+out=
+at=const 4
+at=nonnull 2
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/trust/module_constant_uses_typed_pass.ln
+rc=0
+out=7 2 3 50 4999999999
+ty=Slice_u8 scalar
+### tests/trust/module_const_from_call_pass.ln
+rc=0
+out=
+at=const 12
+### tests/trust/module_const_not_unsigned_pass.ln
+rc=0
+out=
+ty=T struct
+### tests/trust/module_table_slice_leak_pass.ln
+rc=0
+out=
+at=const 4
+ty=Slice_i32 scalar
+### tests/trust/module_table_slice_return_pass.ln
+rc=0
+out=
+at=const 4
+ty=Slice_i32 scalar
+### tests/trust/module_table_static_pass.ln
+rc=0
+out=
+at=const 4
+### tests/trust/mov_scalar_field_pass.ln
+rc=0
+out=closed
+out=closed
+out=1 0 5
+at=const 2
+ty=Counter struct
+ty=Fd struct
+ty=Slice_u8 scalar
+### tests/trust/mul_narrowing_provable_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/mul_narrowing_wrapping_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/mutual_recursion_cycle_ranked_pass.ln
+rc=0
+out=7
+out=14
+out=15
+at=const 14
+ty=Slice_u8 scalar
+### tests/trust/named_bound_pass.ln
+rc=0
+out=
+at=const 10
+ty=Item struct
+### tests/trust/negate_float_pass.ln
+rc=0
+out=-2.50 -9.00 0.25 -1.25 -5.00
+at=const 8
+at=vector_size 1
+ty=Slice_u8 scalar
+### tests/trust/neg_width_pass.ln
+rc=0
+out=-5000000000
+out=5000000000
+out=-4294967296
+out=-7
+at=const 2
+ty=Slice_u8 scalar
+### tests/trust/nested_field_guard_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 8
+at=pure 8
+ty=A struct
+ty=B struct
+ty=C struct
+ty=Slice_i32 scalar
+### tests/trust/niche_bool_both_paths_pass.ln
+rc=0
+out=a=1
+out=b=0
+out=c=nope
+at=const 2
+ty=Slice_u8 scalar
+ty=__U_bool_Nope scalar
+### tests/trust/niche_multi_pass.ln
+rc=0
+out=denied
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_NotFound_Denied scalar
+### tests/trust/niche_refined_pass.ln
+rc=0
+out=7
+at=const 2
+ty=Slice_u8 scalar
+ty=__U_i32_r0_9_TooBig scalar
+### tests/trust/niche_union_pass.ln
+rc=0
+out=OK
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_NotFound scalar
+### tests/trust/noreturn_call_ends_path_pass.ln
+rc=0
+out=
+at=noreturn 7
+ty=Slice_u8 scalar
+### tests/trust/noreturn_verified_pass.ln
+rc=0
+out=
+at=noreturn 6
+ty=Slice_u8 scalar
+### tests/trust/overflow_checked_pass.ln
+rc=0
+out=0
+ty=Slice_u8 scalar
+### tests/trust/overflow_narrow_pass.ln
+rc=0
+out=3600000000
+ty=Slice_u8 scalar
+### tests/trust/overflow_sub_pass.ln
+rc=0
+out=-197
+ty=Slice_u8 scalar
+### tests/trust/overflow_widen_pass.ln
+rc=0
+out=2000000000
+ty=Slice_u8 scalar
+### tests/trust/packed_struct_bits_pass.ln
+rc=0
+out=
+at=const 12
+at=nonnull 2
+ty=Header scalar
+ty=Signed scalar
+ty=Wide scalar
+### tests/trust/panic_statement_ends_path_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+ty=Slice_u8 scalar
+### tests/trust/param_bound_wide_constant_pass.ln
+rc=0
+out=1 500000
+at=const 2
+ty=Slice_u8 scalar
+### tests/trust/paren_postfix_pass.ln
+rc=0
+out=5 3 2 5
+ty=P struct
+ty=Slice_u8 scalar
+### tests/trust/payload_marker_pass.ln
+rc=0
+out=1234
+at=const 2
+ty=Slice_u8 scalar
+ty=__U_i32_ParseErr_line_i32 struct
+### tests/trust/payload_marker_try_pass.ln
+rc=0
+out=line=99
+at=const 4
+ty=Slice_u8 scalar
+ty=__U_i32_NotFound_ParseErr_line_i32 struct
+### tests/trust/payload_pattern_not_a_call_pass.ln
+rc=0
+out=5
+at=const 2
+ty=Box struct
+ty=Slice_u8 scalar
+### tests/trust/policy_op_literal_left_pass.ln
+rc=0
+out=
+at=const 14
+### tests/trust/policy_op_literal_left_widths_pass.ln
+rc=0
+out=
+at=const 12
+### tests/trust/policy_op_one_type_pass.ln
+rc=0
+out=
+at=const 34
+### tests/trust/ptr_field_access_allowed_pass.ln
+rc=0
+out=3 8
+at=nonnull 4
+at=pure 2
+ty=In struct
+ty=S struct
+ty=Slice_u8 scalar
+### tests/trust/ptr_to_var_element_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+ty=Slice_u8 scalar
+### tests/trust/range_membership_eval_pass.ln
+rc=0
+out=xab 1
+out=0 1 0
+out=2 7 34 42
+at=access 2
+at=const 4
+at=nonnull 2
+at=pure 2
+ty=Pct struct
+ty=Slice_u8 scalar
+### tests/trust/range_membership_pass.ln
+rc=0
+out=110 10 00
+at=const 6
+ty=Slice_u8 scalar
+### tests/trust/range_membership_signed_pass.ln
+rc=0
+out=1110
+at=const 2
+ty=Slice_u8 scalar
+### tests/trust/range_membership_variable_bounds_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/trust/raw_pointer_params_may_alias_pass.ln
+rc=0
+out=
+### tests/trust/recursion_through_own_pointer_ranked_pass.ln
+rc=0
+out=2
+ty=Slice_u8 scalar
+### tests/trust/recursion_through_pointer_ranked_pass.ln
+rc=0
+out=40
+ty=Slice_u8 scalar
+### tests/trust/ref_binding_read_through_pass.ln
+rc=0
+out=10 5
+out=6
+out=4 9
+out=5 6
+out=7
+out=15 8
+out=10 20
+out=8
+out=70 40
+at=const 2
+at=nonnull 8
+at=pure 4
+at=returns_nonnull 4
+ty=D struct
+ty=P struct
+ty=Slice_u8 scalar
+ty=W struct
+### tests/trust/refined_element_same_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 6
+at=pure 2
+ty=Slice_i32 scalar
+### tests/trust/remainder_below_dividend_pass.ln
+rc=0
+out=
+at=const 6
+### tests/trust/restrict_raw_alias_pass.ln
+rc=0
+out=
+at=access 2
+ty=Slice_u8 scalar
+### tests/trust/return_negative_bound_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/return_range_pass.ln
+rc=0
+out=255 0 70
+at=const 2
+ty=Slice_u8 scalar
+### tests/trust/return_refinement_param_len_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/trust/saturating_checked_widths_pass.ln
+rc=0
+out=
+at=const 24
+### tests/trust/saturating_i64_pass.ln
+rc=0
+out=
+### tests/trust/saturating_pass.ln
+rc=0
+out=255
+ty=Slice_u8 scalar
+### tests/trust/saturating_u64_pass.ln
+rc=0
+out=
+### tests/trust/sentinel_zero_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/trust/shift_constant_range_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 2
+at=pure 2
+### tests/trust/shift_index_as_division_pass.ln
+rc=0
+out=
+at=const 6
+### tests/trust/shift_left_operand_type_pass.ln
+rc=0
+out=
+at=const 6
+### tests/trust/shift_negative_operand_pass.ln
+rc=0
+out=
+at=const 6
+### tests/trust/shift_unsigned_high_bit_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/shift_variable_guarded_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/shift_wrapping_pass.ln
+rc=0
+out=
+at=access 2
+at=const 6
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/trust/shl_top_bit_pass.ln
+rc=0
+out=
+at=const 8
+at=nonnull 4
+at=pure 2
+ty=Bits struct
+### tests/trust/signed_shift_negative_pass.ln
+rc=0
+out=
+at=const 4
+### tests/trust/simd_f64_lanes_pass.ln
+rc=0
+out=
+at=vector_size 2
+### tests/trust/simd_float_scalar_and_mask_pass.ln
+rc=0
+out=
+at=vector_size 4
+### tests/trust/simd_lane_write_pass.ln
+rc=0
+out=
+at=const 2
+at=vector_size 2
+ty=Pair struct
+### tests/trust/simd_load_raw_pointer_pass.ln
+rc=0
+out=
+at=pure 2
+at=vector_size 1
+### tests/trust/simd_mask_value_pass.ln
+rc=0
+out=
+at=const 2
+at=vector_size 2
+### tests/trust/simd_shuffle_pass.ln
+rc=0
+out=
+at=vector_size 3
+### tests/trust/simd_signed_lanes_wrap_pass.ln
+rc=0
+out=
+at=vector_size 8
+### tests/trust/sizeof_fixed_layout_pass.ln
+rc=0
+out=
+at=nonnull 14
+at=pure 14
+at=vector_size 1
+ty=Kind scalar
+ty=Pair scalar
+### tests/trust/slice_len_bound_lexer_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 4
+at=pure 2
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/trust/slice_len_pass.ln
+rc=0
+out=5
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/trust/slice_literal_arg_pass.ln
+rc=0
+out=5
+out=3
+at=access 2
+at=nonnull 2
+ty=Slice_u8 scalar
+### tests/trust/slice_rewritten_length_pass.ln
+rc=0
+out=
+at=const 2
+at=pure 4
+ty=Slice_i32 scalar
+ty=W struct
+### tests/trust/square_bound_exact_compare_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/square_bound_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/string_sentinel_terminated_pass.ln
+rc=0
+out=[hello]
+out=[world]
+at=nonnull 2
+ty=Slice_u8 scalar
+### tests/trust/struct_byte_view_ordered_pass.ln
+rc=0
+out=
+at=pure 4
+ty=Bits scalar
+ty=Ext struct
+ty=Free struct
+ty=Hdr struct
+ty=One struct
+### tests/trust/struct_field_pass.ln
+rc=0
+out=13 4
+ty=Point struct
+ty=Slice_u8 scalar
+### tests/trust/struct_reorder_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 4
+at=pure 2
+ty=Buf struct
+ty=Kind scalar
+ty=Mixed struct
+ty=Pair_u64 struct
+ty=Slice_u8 scalar
+ty=Token struct
+### tests/trust/sub_guard_window_scan_pass.ln
+rc=0
+out=36 0
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/trust/subslice_empty_at_end_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/trust/subslice_pass.ln
+rc=0
+out=20 40
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+### tests/trust/substring_search_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/trust/sum_array_payload_pass.ln
+rc=0
+out=
+at=const 4
+at=pure 4
+ty=Sh struct
+### tests/trust/sum_byte_view_ordered_pass.ln
+rc=0
+out=
+at=pure 4
+ty=Ext struct
+ty=Single struct
+ty=Wire struct
+ty=WireC struct
+### tests/trust/sum_payload_reorder_pass.ln
+rc=0
+out=
+at=const 4
+ty=ExtSum struct
+ty=Sh struct
+ty=Two_u64 struct
+ty=Wire struct
+### tests/trust/sum_single_payload_no_tag_pass.ln
+rc=0
+out=
+at=const 6
+ty=Count scalar
+ty=Flag scalar
+### tests/trust/sum_tag_width_pass.ln
+rc=0
+out=
+at=const 8
+ty=Big struct
+ty=FE struct
+ty=H struct
+ty=Holder struct
+ty=KE struct
+ty=Outer struct
+ty=S struct
+ty=SE struct
+ty=T struct
+ty=Two_u8 struct
+ty=W struct
+### tests/trust/termination_call_progress_pass.ln
+rc=0
+out=
+at=const 4
+### tests/trust/termination_dead_edge_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/tokenizer_pass.ln
+rc=0
+out=
+at=access 4
+at=const 2
+at=nonnull 2
+ty=Slice_Token scalar
+ty=Slice_u8 scalar
+ty=Token struct
+### tests/trust/try_defer_pass.ln
+rc=0
+out=cleanup
+out=got Err
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_Err scalar
+### tests/trust/try_widening_keeps_payload_pass.ln
+rc=0
+out=val=5 nf line=99 at=7:12 val=6 line=99 at=7:12 
+at=const 6
+ty=Slice_u8 scalar
+ty=__U_i32_NotFound_ParseErr_line_i32_At_line_i32_col_i32 struct
+ty=__U_i64_NotFound_ParseErr_line_i32_At_line_i32_col_i32 struct
+### tests/trust/type_range_at_every_source_pass.ln
+rc=0
+out=
+at=const 8
+at=nonnull 2
+at=pure 2
+ty=Opt struct
+ty=P struct
+### tests/trust/u64_literal_above_i64_pass.ln
+rc=0
+out=10000000000000000000 18446744073709551615 9223372036854775807 9223372036854775808 1 0
+at=const 2
+ty=Slice_u8 scalar
+### tests/trust/u64_sum_under_partner_pass.ln
+rc=0
+out=
+at=const 4
+### tests/trust/union_arg_pass.ln
+rc=0
+out=nf ok nf ok 
+at=const 2
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_NotFound scalar
+ty=__U_u8_r0_199_Missing scalar
+### tests/trust/union_arg_same_markers_pass.ln
+rc=0
+out=nf ok 7 199 
+at=const 2
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_NotFound scalar
+ty=__U_u8_r0_199_NotFound scalar
+### tests/trust/union_else_payload_marker_pass.ln
+rc=0
+out=
+at=const 4
+ty=__U_i32_NotFound_ParseErr_line_i32 struct
+### tests/trust/union_if_tagged_local_pass.ln
+rc=0
+out=
+at=const 4
+ty=__U_i32_Err_code_i32 struct
+### tests/trust/union_narrowing_pass.ln
+rc=0
+out=
+at=const 12
+at=pure 8
+ty=Slice_u8 scalar
+ty=__U_i32_NotFound_Err_code_i32 struct
+ty=__U_ptr_u8_NotFound_Denied scalar
+ty=__U_u8_r0_199_NotFound_Denied scalar
+### tests/trust/union_presence_test_pass.ln
+rc=0
+out=100 100 1100 110
+at=const 12
+at=pure 4
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none_Denied scalar
+ty=__U_ptr_u8_NotFound_Denied scalar
+ty=__U_u8_r0_199_NotFound scalar
+ty=__U_u8_r0_199_NotFound_Denied scalar
+### tests/trust/union_refined_alias_pass.ln
+rc=0
+out=ok nf size=1
+at=const 2
+ty=Slice_u8 scalar
+ty=__U_u8_r0_199_NotFound scalar
+### tests/trust/union_shared_marker_pass.ln
+rc=0
+out=nf ok nf ok 
+at=const 2
+at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_NotFound scalar
+ty=__U_u8_r0_199_NotFound scalar
+### tests/trust/unsafe_field_invariant_kept_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Buf struct
+ty=D struct
+### tests/trust/unsafe_narrow_odd_width_pass.ln
+rc=0
+out=
+at=const 16
+at=nonnull 2
+at=pure 2
+ty=S struct
+### tests/trust/unsafe_wrap_landings_pass.ln
+rc=0
+out=44 44 -56 44 5
+at=const 2
+ty=Box struct
+ty=Pair struct
+ty=Slice_u8 scalar
+### tests/trust/unsafe_wrap_signed_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/unsafe_wrap_then_safe_pass.ln
+rc=0
+out=
+at=const 4
+ty=S struct
+### tests/trust/usize_underflow_guarded_pass.ln
+rc=0
+out=
+at=const 2
+### tests/trust/variant_field_refinement_pass.ln
+rc=0
+out=
+at=const 2
+ty=Opt scalar
+ty=Shape scalar
+### tests/trust/variant_name_suffix_pass.ln
+rc=0
+out=red dark_red blue red dark_red blue light_grey grey not_found found value 
+at=pure 2
+ty=Shade scalar
+ty=Slice_u8 scalar
+ty=Tone scalar
+ty=__U_ptr_u8_Found_Not_Found scalar
+### tests/trust/vector_division_min_wraps_pass.ln
+rc=0
+out=-2147483648 -7 9 -100 / 0 0 0 0
+out=-715827882 2 -3 33
+out=-2147483648 -7 -4 -33 / 0 0 -1 1
+at=const 8
+at=vector_size 3
+ty=Slice_u8 scalar
+### tests/trust/vector_lane_constants_pass.ln
+rc=0
+out=33 -50 -14 -7
+out=5 1 0 0
+out=-3 3 -3 -3
+out=2 9 2 9
+out=1 2 65536 2147483648
+out=-64 -32 -4 -1
+out=128 128
+at=const 14
+at=vector_size 7
+ty=Slice_u8 scalar
+### tests/trust/vector_lane_signedness_pass.ln
+rc=0
+out=-4 -1 3 -1
+out=-4096 -1 0 4095 -13 12 -1 0
+out=-1 199 106 92 / -33 33 2 -2
+at=const 8
+at=vector_size 5
+ty=Slice_u8 scalar
+### tests/trust/view_facts_kept_pass.ln
+rc=0
+out=
+at=access 8
+at=nonnull 12
+at=pure 12
+ty=Cursor struct
+ty=In struct
+ty=Slice_u8 scalar
+### tests/trust/vla_large_probed_pass.ln
+rc=0
+out=7
+ty=Slice_u8 scalar
+### tests/trust/vla_signed_length_guarded_pass.ln
+rc=0
+out=0 1 7
+ty=Slice_u8 scalar
+### tests/trust/vla_wide_element_bounded_pass.ln
+rc=0
+out=0 1 7
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+### tests/trust/void_return_written_pass.ln
+rc=0
+out=show 7
+out=plain 8
+out=show 9
+ty=Slice_u8 scalar
+### tests/trust/widening_arith_promotion_pass.ln
+rc=0
+out=3600000000
+out=900000000
+ty=Slice_u8 scalar
+### tests/trust/window_start_length_three_var_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/trust/wrapping_arithmetic_widths_pass.ln
+rc=0
+out=
+### tests/trust/wrapping_constant_expressions_pass.ln
+rc=0
+out=44 4 255 -128 -1 0 4
+ty=Slice_u8 scalar
+### tests/trust/wrapping_division_narrow_dividend_pass.ln
+rc=0
+out=
+at=const 14
+at=nonnull 2
+at=pure 2
+### tests/trust/wrapping_literals_destination_type_pass.ln
+rc=0
+out=4 -128 255 3 4 44
+at=const 2
+ty=Slice_u8 scalar
+### tests/trust/wrapping_pass.ln
+rc=0
+out=4
+ty=Slice_u8 scalar
+### tests/trust/written_measures_pass.ln
+rc=0
+out=
+at=access 2
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/types/adt_array_param_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=P struct
+### tests/types/adt_match_member_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Inner struct
+ty=Outer struct
+### tests/types/adt_match_param_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 2
+ty=Sh struct
+### tests/types/adt_pass.ln
+rc=0
+out=Circle radius: 10
+ty=Shape struct
+ty=Slice_u8 scalar
+### tests/types/adt_struct_payload_pass.ln
+rc=0
+out=
+at=const 2
+ty=P struct
+ty=S struct
+### tests/types/alias_operand_width_pass.ln
+rc=7
+out=
+at=const 18
+ty=S struct
+### tests/types/array_decay_pass.ln
+rc=104
+out=
+at=nonnull 2
+at=pure 2
+### tests/types/array_literal_in_case_pass.ln
+rc=7
+out=
+at=pure 2
+### tests/types/array_literal_pass.ln
+rc=0
+out=arr[0]=10, arr[2]=30, arr[4]=50
+ty=Slice_u8 scalar
+### tests/types/array_literal_takes_destination_type_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 4
+at=pure 4
+ty=L struct
+ty=Slice_u8 scalar
+### tests/types/array_of_rows_pass.ln
+rc=7
+out=
+at=nonnull 2
+at=pure 2
+ty=Row struct
+ty=Slice_u8 scalar
+### tests/types/array_of_structs_with_a_vector_pass.ln
+rc=5
+out=
+at=const 2
+at=vector_size 1
+ty=Row struct
+### tests/types/arrays_pass.ln
+rc=0
+out=arr[0]=10, arr[1]=20
+ty=Slice_u8 scalar
+### tests/types/array_to_slice_every_boundary_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 6
+at=pure 6
+ty=Slice_u8 scalar
+ty=W struct
+### tests/types/bitwise_inferred_variable_pass.ln
+rc=7
+out=
+at=const 6
+at=nonnull 2
+### tests/types/bitwise_mixed_widths_pass.ln
+rc=7
+out=
+at=const 12
+### tests/types/bitwise_negated_operand_pass.ln
+rc=7
+out=
+at=const 16
+### tests/types/bitwise_order_i32_u32_pass.ln
+rc=0
+out=
+at=const 4
+### tests/types/bitwise_order_i64_u64_pass.ln
+rc=0
+out=
+at=const 4
+### tests/types/bitwise_width_boundaries_pass.ln
+rc=7
+out=
+at=const 32
+### tests/types/bool_pass.ln
+rc=0
+out=x is true
+out=y is false
+out=true = 1, false = 0
+ty=Slice_u8 scalar
+### tests/types/cast_pass.ln
+rc=0
+out=x = 1000, y (as u8) = 232
+out=big = 42
+ty=Slice_u8 scalar
+### tests/types/cast_refined_clamp_constant_pass.ln
+rc=36
+out=
+### tests/types/cast_refined_clamp_pass.ln
+rc=33
+out=
+at=const 10
+### tests/types/cast_refined_wrap_then_convert_pass.ln
+rc=2
+out=
+at=const 2
+### tests/types/cast_tiers_pass.ln
+rc=168
+out=
+ty=Slice_u8 scalar
+### tests/types/character_literal_pass.ln
+rc=0
+out=char: A
+out=char as i32: 65
+out=newline as i32: 10
+out=tab as i32: 9
+ty=Slice_u8 scalar
+### tests/types/condition_advice_pass.ln
+rc=7
+out=
+ty=Slice_i32 scalar
+### tests/types/condition_integer_pass.ln
+rc=2
+out=
+### tests/types/condition_optional_pass.ln
+rc=5
+out=
+at=const 2
+ty=Option_i32 struct
+ty=__U_i32_r0_9_none scalar
+### tests/types/count_binding_infers_usize_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/types/destructuring_pass.ln
+rc=0
+out=Point: x=10, y=20
+ty=Point struct
+ty=Slice_u8 scalar
+### tests/types/div_quotient_proven_pass.ln
+rc=0
+out=
+at=const 6
+### tests/types/enum_exhaustive_pass.ln
+rc=0
+out=Running
+ty=Slice_u8 scalar
+ty=Status scalar
+### tests/types/enums_pass.ln
+rc=0
+out=Color is Red
+ty=Color scalar
+ty=Slice_u8 scalar
+### tests/types/enum_tag_smallest_width_pass.ln
+rc=0
+out=
+ty=Token struct
+ty=TokenKind scalar
+ty=TokenNarrowFirst struct
+ty=TokenOrdered struct
+### tests/types/extern_callback_pointer_pass.ln
+link=no each
+at=pure 2
+ty=P struct
+### tests/types/f32_literal_rounds_everywhere_pass.ln
+rc=4
+out=
+at=const 4
+at=vector_size 1
+ty=P struct
+ty=U struct
+### tests/types/float_int_literal_promote_pass.ln
+rc=0
+out=
+at=const 2
+### tests/types/float_pass.ln
+rc=0
+out=f32: 3.140000
+out=f64: 2.718280
+out=sum: 10.500000
+out=diff: 5.250000
+ty=Slice_u8 scalar
+### tests/types/index_tested_union_pass.ln
+rc=7
+out=
+ty=__U_i32_r0_3_none scalar
+### tests/types/int_alias_pass.ln
+rc=0
+out=z=15 w=30 f=3.000000 g=4.500000
+at=const 4
+ty=Slice_u8 scalar
+### tests/types/integer_iN_arbitrary_pass.ln
+rc=0
+out=
+### tests/types/integer_types_pass.ln
+rc=0
+out=i32: 42
+out=u8: 255
+out=i64: 1000000
+out=u32: 12345
+ty=Slice_u8 scalar
+### tests/types/isize_alias_pass.ln
+rc=0
+out=
+at=const 2
+### tests/types/lent_struct_through_function_value_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=P struct
+### tests/types/local_array_pass.ln
+rc=58
+out=
+### tests/types/named_construction_pass.ln
+rc=0
+out=2 1 
+out=1 2 7
+out=10 12
+out=err 9:3
+out=ok 5
+at=const 4
+ty=Shape struct
+ty=Slice_u8 scalar
+ty=Span struct
+ty=__U_i32_ParseErr_line_i32_col_i32 struct
+### tests/types/null_zero_ptr_pass.ln
+rc=0
+out=
+### tests/types/overflow_boundary_safe_pass.ln
+rc=0
+out=
+at=const 4
+### tests/types/overflow_operators_pass.ln
+rc=0
+out=
+### tests/types/overflow_wrap_explicit_pass.ln
+rc=0
+out=
+### tests/types/packed_alternative_pass.ln
+rc=0
+out=
+ty=Kind scalar
+ty=Tok struct
+### tests/types/packed_mixed_widths_pass.ln
+rc=0
+out=
+ty=Header scalar
+### tests/types/packed_struct_pass.ln
+rc=0
+out=
+ty=GpioModer scalar
+### tests/types/packed_struct_reconstruct_pass.ln
+rc=0
+out=
+ty=GpioModer scalar
+### tests/types/paradigm_b_widening_pass.ln
+rc=0
+out=
+### tests/types/quotient_largest_divisor_pass.ln
+rc=7
+out=
+at=const 8
+at=nonnull 2
+at=pure 2
+### tests/types/quotient_mixed_signs_pass.ln
+rc=7
+out=
+at=const 10
+### tests/types/range_refinement_cursor_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=L struct
+ty=Slice_u8 scalar
+### tests/types/range_refinement_index_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=L struct
+ty=Slice_u8 scalar
+### tests/types/refinement_alias_int_pass.ln
+rc=0
+out=
+### tests/types/refinement_type_alias_pass.ln
+rc=0
+out=
+### tests/types/returned_reference_argument_pass.ln
+rc=53
+out=
+at=const 2
+at=nonnull 10
+at=pure 6
+at=returns_nonnull 4
+ty=P struct
+### tests/types/sentinel_scan_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/types/simd_lane_equals_element_u32_pass.ln
+rc=0
+out=
+at=vector_size 1
+### tests/types/sizeof_alignof_pass.ln
+rc=0
+out=
+ty=Only struct
+ty=Slice_u8 scalar
+### tests/types/sizeof_at_least_one_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=E struct
+ty=Holder struct
+ty=Pair struct
+ty=Shape struct
+ty=Slice_u8 scalar
+### tests/types/sizeof_slice_and_vector_fields_pass.ln
+rc=0
+out=40 8
+out=96
+out=48 16
+at=vector_size 2
+ty=A struct
+ty=R struct
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+ty=V struct
+### tests/types/slice_codegen_pass.ln
+rc=7
+out=
+ty=Slice_i32 scalar
+### tests/types/static_assert_layout_pass.ln
+rc=0
+out=
+ty=Token struct
+### tests/types/string_escape_pass.ln
+rc=0
+out=he said "hi"
+out=tab:	here
+out=backslash: \
+ty=Slice_u8 scalar
+### tests/types/string_slices_pass.ln
+rc=0
+out=Length: 14
+out=Content: Hello Sentinel
+out=Length: 8
+out=Content: Explicit
+at=nonnull 2
+ty=Slice_u8 scalar
+### tests/types/struct_ctor_array_field_layout_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+ty=W struct
+### tests/types/struct_ctor_sentinel_to_slice_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/types/struct_equality_pass.ln
+rc=0
+out=1 0 0 0 0
+out=1 1 0
+out=1 0 1
+at=pure 2
+ty=Kind scalar
+ty=Pos struct
+ty=Slice_u32 scalar
+ty=Slice_u8 scalar
+ty=Tok struct
+### tests/types/struct_ordered_pass.ln
+rc=0
+out=
+ty=Hdr struct
+ty=Inner struct
+ty=Local struct
+ty=Wire struct
+### tests/types/structs_pass.ln
+rc=0
+out=v = {10, 20}
+out=v2.x = 30, v.x = 10
+ty=Slice_u8 scalar
+ty=Vec2 struct
+### tests/types/sub_slice_basic_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/types/unsafe_adt_pass.ln
+rc=0
+out=Radius is 10
+ty=Shape struct
+ty=Slice_u8 scalar
+### tests/types/usize_alias_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/types/var_slice_param_write_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/types/vector_compare_same_type_pass.ln
+rc=0
+out=-1 0 0 -1 / -1 0 -1 -1
+at=const 4
+at=vector_size 2
+ty=Slice_u8 scalar
+### tests/types/vector_lanes_convert_pass.ln
+rc=0
+out=65 -128 0 4294967296 232
+out=2 254 12 232 255
+out=1 1.5
+at=const 4
+at=vector_size 5
+ty=Pair struct
+ty=Slice_u8 scalar
+### tests/types/vector_literal_positions_pass.ln
+rc=7
+out=
+at=const 12
+at=vector_size 3
+ty=B struct
+ty=Q struct
+ty=S struct
+ty=U struct
+ty=__U_f32_Bad_code_i32 struct
+ty=__U_vec4_f32_Bad_code_i32 struct
+### tests/types/vla_stack_array_pass.ln
+rc=4
+out=
+ty=Slice_u8 scalar
+### tests/types/volatile_access_pass.ln
+rc=0
+out=2 10 7 9 1
+ty=Dev struct
+ty=Slice_u8 scalar
+### tests/types/volatile_place_shapes_pass.ln
+rc=0
+out=55 18 -2
+at=const 2
+ty=Dev struct
+ty=Mode scalar
+ty=Slice_u8 scalar
+### tests/types/vra_l1_autosize_pass.ln
+rc=0
+out=
+at=const 2
+### tests/types/vra_l2_int_concretize_pass.ln
+rc=0
+out=
+at=const 2
+### tests/unsafe/address_of_array_pass.ln
+rc=7
+out=
+at=nonnull 4
+at=pure 4
+ty=P struct
+ty=S struct
+### tests/unsafe/callee_lends_through_recursion_pass.ln
+rc=0
+out=
+at=nonnull 6
+at=pure 2
+ty=P struct
+ty=Slice_u8 scalar
+### tests/unsafe/callee_lends_without_keeping_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=H struct
+### tests/unsafe/call_kept_write_through_stored_pointer_pass.ln
+rc=0
+out=
+at=nonnull 4
+ty=B struct
+### tests/unsafe/cast_to_owner_pass.ln
+rc=0
+out=adopted 16 bytes
+at=pure 2
+ty=Buf struct
+ty=Slice_u8 scalar
+### tests/unsafe/loop_written_measure_pass.ln
+rc=0
+out=3 9 0
+at=access 2
+at=nonnull 2
+ty=Slice_u32 scalar
+ty=Slice_u8 scalar
+### tests/unsafe/pointer_arithmetic_pass.ln
+rc=7
+out=
+at=const 2
+at=nonnull 6
+at=pure 10
+ty=P struct
+ty=__U_ptr_u32_none scalar
+### tests/unsafe/pointer_difference_struct_pass.ln
+rc=7
+out=
+at=pure 2
+ty=P struct
+### tests/unsafe/pointer_difference_u32_pass.ln
+rc=7
+out=
+at=pure 2
+### tests/unsafe/pointer_difference_u8_pass.ln
+rc=7
+out=
+at=pure 2
+### tests/unsafe/pointer_step_no_fields_pass.ln
+rc=0
+out=
+at=pure 2
+ty=E struct
+ty=Holder struct
+### tests/unsafe/ptr_var_write_pass.ln
+rc=0
+out=111
+ty=Slice_u8 scalar
+### tests/unsafe/ptr_write_param_pass.ln
+rc=0
+out=42
+ty=Slice_u8 scalar
+### tests/unsafe/strict_alias_bytes_pass.ln
+rc=0
+out=struct through bytes: 0
+out=u64 written as two u32: 0
+out=u64 read as two u32: 10
+out=u32 written as a struct: 0
+ty=Pair struct
+ty=Slice_u8 scalar
+### tests/unsafe/strict_alias_pun_pass.ln
+rc=0
+out=i32 written as f32: 0
+out=f32 written as u32: 0
+out=f32 read as u32: 0
+out=u32 read as f32: 0
+out=through a borrow: 0
+out=beside a slice: 0
+at=access 2
+at=nonnull 2
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+### tests/unsafe/unsafe_nested_pass.ln
+rc=0
+out=
+### tests/unsafe/unsafe_raw_pointer_index_pass.ln
+rc=0
+out=6 7 6
+at=vector_size 1
+ty=Slice_u8 scalar
+### tests/unsafe/unsafe_valid_pass.ln
+rc=0
+out=
+### tests/unsafe/void_pointer_cast_first_pass.ln
+rc=7
+out=
+### tests/unsafe/wide_comparison_pass.ln
+rc=0
+out=
+at=const 12
+### tests/verification/assert_bool_guarded_pass.ln
+rc=0
+out=
+at=const 4
+### tests/verification/assert_conjunction_pass.ln
+rc=8
+out=
+at=access 2
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/verification/assert_predicate_forms_pass.ln
+rc=7
+out=
+at=const 2
+### tests/verification/assert_proven_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/verification/assume_in_unsafe_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/verification/requires_as_guarded_pass.ln
+rc=1
+out=
+at=const 2
+### tests/verification/struct_array_field_from_constructor_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=B struct
+### tests/vra/accum_bound_after_loop_pass.ln
+rc=0
+out=
+### tests/vra/accum_offset_guard_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i8 scalar
+### tests/vra/alias/call_does_not_erase_guard_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+### tests/vra/binary_search_in_loop_pass.ln
+rc=0
+out=idx=3
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/vra/binary_search_sum_midpoint_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/bitwise_and_i32_u32_index_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/bitwise_and_i64_u64_far_index_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/bitwise_and_i64_u64_index_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/bitwise_and_isize_usize_index_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/bitwise_or_xor_range_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/bounded_counter_return_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/vra/bounds/accum_after_loop_index_pass.ln
+rc=0
+out=
+### tests/vra/bounds/bounds_pass.ln
+rc=0
+out=arr[0]=10, arr[4]=50, arr[3]=40
+ty=Slice_u8 scalar
+### tests/vra/bounds/call_result_slice_len_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 4
+at=pure 4
+ty=Slice_i32 scalar
+### tests/vra/bounds/dependent_array_pass.ln
+rc=0
+out=
+at=access 6
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/vra/bounds/diff_constraint_vardecl_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_i32 scalar
+### tests/vra/bounds/equation_constraints_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/bounds/field_refinement_read_pass.ln
+rc=30
+out=
+at=nonnull 4
+at=pure 4
+ty=Box struct
+### tests/vra/bounds/fixed_array_part_of_longer_pass.ln
+rc=13
+out=
+at=nonnull 6
+at=pure 4
+ty=P struct
+ty=Slice_i32 scalar
+### tests/vra/bounds/fixed_array_same_length_boundaries_pass.ln
+rc=15
+out=
+at=nonnull 2
+at=pure 2
+ty=Box struct
+ty=O struct
+### tests/vra/bounds/fixed_len_named_const_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 4
+at=pure 4
+ty=Frame struct
+ty=Slice_u8 scalar
+### tests/vra/bounds/in_condition_pass.ln
+rc=0
+out=find_char: 2
+out=peek_safe: 98
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/vra/bounds/in_field_forwarded_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/vra/bounds/in_keyword_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/bounds/interprocedural_return_range_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/bounds/or_guard_bounds_pass.ln
+rc=20
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/bounds/range_if_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/bounds/range_linear_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/bounds/range_relational_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/bounds/return_constraints_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/bounds/sub_guard_simd_scan_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+at=vector_size 2
+ty=Slice_u8 scalar
+### tests/vra/bounds/sub_slice_empty_pass.ln
+rc=0
+out=
+ty=Slice_i32 scalar
+### tests/vra/bounds/subslice_inbounds_pass.ln
+rc=7
+out=
+ty=Slice_i32 scalar
+### tests/vra/bounds/sub_slice_valid_pass.ln
+rc=0
+out=
+ty=Slice_i32 scalar
+### tests/vra/bounds/vra_body_return_inference_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/bounds/vra_loop_lower_bound_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/bounds/window_two_ends_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/vra/callsite_return_range_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/cast_to_bool_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/constant_table_read_in_loop_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/vra/correlated_div_range_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/ctz_guarded_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/div_guard_strict_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/element_range_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/element_range_scalar_store_replayed_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/element_range_subslice_pass.ln
+rc=0
+out=
+ty=Slice_i32 scalar
+### tests/vra/element_read_across_pure_call_pass.ln
+rc=0
+out=
+at=access 2
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/vra/element_read_twice_dead_branch_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/vra/elem_range_through_copy_pass.ln
+rc=0
+out=
+### tests/vra/empty_check_narrows_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/equal_indices_read_one_element_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/vra/field_bound_accumulator_pass.ln
+rc=8
+out=
+ty=B struct
+### tests/vra/field_counter_fixpoint_converges_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 6
+ty=L struct
+ty=Slice_u8 scalar
+### tests/vra/fixed_array_len_guard_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/guard_counter_nonstrict_pass.ln
+rc=0
+out=
+### tests/vra/guard_counter_nonstrict_slice_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/vra/guard_counter_offset_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/guard_counter_step_two_pass.ln
+rc=0
+out=
+### tests/vra/guard_counter_step_two_slice_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/vra/guard_counter_unknown_start_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/vra/guards/affine_loop_post_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/guards/affine_step_neg_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/guards/and_chain_in_guard_pass.ln
+rc=0
+out=
+### tests/vra/guards/array_index_safe_pass.ln
+rc=0
+out=
+### tests/vra/guards/constraint_param_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/guards/guarded_compound_index_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/guards/if_narrows_then_branch_pass.ln
+rc=0
+out=
+### tests/vra/guards/in_guard_dynamic_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/guards/in_guard_narrows_pass.ln
+rc=0
+out=
+### tests/vra/guards/literal_widening_pass.ln
+rc=0
+out=
+### tests/vra/guards/return_constrained_to_unsigned_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/guards/subtraction_widened_explicit_cast_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/guards/vra_len_guard_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/guards/vra_reverse_plain_slice_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/guards/while_decreasing_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/in_guard_false_edge_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/insertion_sort_pass.ln
+rc=1
+out=
+at=access 2
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/vra/invariant/capacity_invariant_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+ty=Buf struct
+### tests/vra/invariant/position_invariant_lexer_pass.ln
+rc=0
+out=
+at=nonnull 10
+at=pure 6
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/vra/invariant/slice_len_bound_const_expr_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/vra/invariant/slice_len_bound_named_const_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/vra/invariant/struct_in_assign_ok_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+ty=Cur struct
+ty=Slice_u8 scalar
+### tests/vra/invariant/struct_in_basic_pass.ln
+rc=0
+out=ch=h
+at=nonnull 2
+at=pure 2
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/vra/invariant/struct_in_interprocedural_pass.ln
+rc=0
+out=h
+at=nonnull 4
+at=pure 2
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/vra/invariant/struct_in_mutation_pass.ln
+rc=0
+out=pos=2
+ty=Buf struct
+ty=Slice_u8 scalar
+### tests/vra/invariant/struct_in_reset_and_share_pass.ln
+rc=0
+out=
+at=nonnull 6
+at=pure 2
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/vra/length_equality_guard_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/vra/len_guard_narrows_pass.ln
+rc=0
+out=
+at=access 6
+at=nonnull 6
+at=pure 6
+ty=Slice_i32 scalar
+### tests/vra/lhs_offset_guard_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/vra/loop_reverse_index_pass.ln
+rc=28
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/mask_bounds_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/masked_ring_index_pass.ln
+rc=42
+out=
+at=nonnull 2
+### tests/vra/matrix_const_stride_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/matrix_symbolic_2d_pass.ln
+rc=78
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/midpoint_identity_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/midpoint_in_bounds_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/negated_and_assume_pass.ln
+rc=0
+out=
+at=const 8
+### tests/vra/negative_refinement_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Delta struct
+### tests/vra/noreturn_call_dead_code_pass.ln
+rc=0
+out=
+at=noreturn 2
+ty=Slice_u8 scalar
+### tests/vra/offset_condition_measure_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/vra/one_armed_clamp_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/overflow/accum_trip_bound_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/overflow/accumulator_refined_element_pass.ln
+rc=64
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/overflow/cast_to_narrow_pass.ln
+rc=0
+out=
+### tests/vra/overflow/checked_mul_keeps_value_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/vra/overflow/checked_ops_pass.ln
+rc=50
+out=
+ty=Slice_u8 scalar
+### tests/vra/overflow/loop_accumulator_bounded_pass.ln
+rc=0
+out=120
+at=const 2
+ty=Slice_u8 scalar
+### tests/vra/overflow/mixed_signed_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/overflow/modular_accumulator_bounded_pass.ln
+rc=0
+out=
+### tests/vra/overflow/overflow_cond_widened_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/overflow/overflow_escapes_pass.ln
+rc=0
+out=
+at=const 6
+### tests/vra/overflow/overflow_mul_widened_pass.ln
+rc=0
+out=
+### tests/vra/overflow/saturating_in_loop_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/overflow/u16_mul_widened_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/overflow/u16_to_u8_assign_pass.ln
+rc=0
+out=
+### tests/vra/overflow/u8_saturating_pass.ln
+rc=0
+out=
+### tests/vra/overflow/u8_wrap_pass.ln
+rc=0
+out=
+### tests/vra/overflow/usize_widen_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/overflow/vra_const_folding_pass.ln
+rc=0
+out=
+### tests/vra/overflow/vra_return_range_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/overflow/widening_pass.ln
+rc=0
+out=
+### tests/vra/post_loop_negation_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/product_of_constant_cell_index_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/rate_counter_bounded_pass.ln
+rc=0
+out=
+### tests/vra/ref_binding_precise_pass.ln
+rc=4
+out=
+### tests/vra/ref_field_precise_pass.ln
+rc=0
+out=
+ty=P struct
+ty=Q struct
+### tests/vra/refine_expr_bound_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/refinement/alias_param_seeds_bounds_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/vra/refinement/alias_valid_pass.ln
+rc=50
+out=
+at=const 2
+### tests/vra/refinement/callsite_len_forwarded_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_i32 scalar
+### tests/vra/refinement/callsite_len_same_name_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_i32 scalar
+### tests/vra/refinement/cast_excluded_value_pass.ln
+rc=0
+out=
+at=const 14
+### tests/vra/refinement/checked_cast_open_end_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/refinement/checked_cast_refined_pass.ln
+rc=0
+out=
+at=const 26
+at=nonnull 2
+at=pure 2
+### tests/vra/refinement/composed_constraints_pass.ln
+rc=0
+out=
+### tests/vra/refinement/div_guard_nonzero_ir_pass.ln
+rc=0
+out=95
+at=const 6
+ty=Slice_u8 scalar
+### tests/vra/refinement/divisor_range_proven_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/refinement/equal_constraint_pass.ln
+rc=0
+out=
+### tests/vra/refinement/fnptr_var_same_refinement_pass.ln
+rc=7
+out=
+at=const 2
+at=nonnull 8
+at=pure 2
+### tests/vra/refinement/ifguard_chains_to_refinement_pass.ln
+rc=6
+out=
+at=const 8
+### tests/vra/refinement/inline_field_constant_bound_lent_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=D struct
+### tests/vra/refinement/inline_field_lent_same_refinement_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=D struct
+### tests/vra/refinement/inline_field_over_alias_lent_same_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=D struct
+### tests/vra/refinement/inline_field_relation_increment_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=Lexer struct
+ty=Slice_u8 scalar
+### tests/vra/refinement/inline_param_written_in_range_through_reference_pass.ln
+rc=0
+out=
+at=nonnull 2
+### tests/vra/refinement/inline_refinement_shared_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=A struct
+ty=B struct
+### tests/vra/refinement/inline_var_result_same_refinement_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=D struct
+### tests/vra/refinement/len_param_refinement_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/refinement/ne_alias_divisor_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/refinement/nonzero_guard_via_slot_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 4
+### tests/vra/refinement/nonzero_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/refinement/peek_offset_decl_pass.ln
+rc=4
+out=
+at=const 6
+### tests/vra/refinement/refined_alias_range_on_type_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/refinement/refinement_narrow_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/refinement/refinement_reflexivity_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/refinement/refinement_runtime_alias_pass.ln
+rc=0
+out=80 -> 40
+at=const 2
+ty=Slice_u8 scalar
+### tests/vra/refinement/result_equal_pass.ln
+rc=7
+out=
+at=const 6
+### tests/vra/refinement/return_refinement_proven_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/refinement/return_refinement_wide_literal_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/refinement/struct_field_refinement_pass.ln
+rc=0
+out=
+ty=Config struct
+### tests/vra/refinement/var_param_inline_refinement_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+### tests/vra/refinement/wide_store_plain_alias_pass.ln
+rc=7
+out=
+at=vector_size 3
+### tests/vra/refinement/within_bound_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/refinement/wrap_precise_when_no_wrap_pass.ln
+rc=2
+out=
+at=const 4
+### tests/vra/refine_relational_param_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/remainder_widened_dividend_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/return_refinement_param_pass.ln
+rc=0
+out=
+at=const 4
+### tests/vra/running_total_field_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Tot struct
+### tests/vra/running_total_u64_of_u32_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u32 scalar
+### tests/vra/sequential_array_loops_pass.ln
+rc=0
+out=
+### tests/vra/shl_u64_top_bit_vra_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/sized_param_constant_length_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
+### tests/vra/slice_length_guard_exact_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/vra/sliding_window_exact_guard_pass.ln
+rc=0
+out=15 0
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+### tests/vra/sliding_window_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/vra/srem_negative_divisor_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/struct_field_cell_pass.ln
+rc=0
+out=
+ty=Point struct
+### tests/vra/struct_field_constructor_pass.ln
+rc=0
+out=
+ty=Point struct
+### tests/vra/struct_param_field_store_pass.ln
+rc=0
+out=
+at=nonnull 6
+ty=L struct
+### tests/vra/sum_guard_invariant_pass.ln
+rc=0
+out=
+at=const 2
+### tests/vra/two_pointer_reverse_pass.ln
+rc=5
+out=
+at=access 2
+at=nonnull 2
+ty=Slice_i32 scalar
+### tests/vra/type_range_extern_call_pass.ln
+link=no get
+### tests/vra/udiv_nonconstant_divisor_pass.ln
+rc=0
+out=
+at=const 6
+### tests/vra/while_and_conjunct_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 4

@@ -6122,6 +6122,28 @@ int main(void) {
     }
     printf("  a place a call or an opaque may write by an integer address is fresh after it, the callee known or not\n");
 
+    // 115. A wrapping product of two constants is its value: the exact product, once brought into the result's type
+    {
+        static const struct { int bits; bool s; int64_t a, b; const char *want; } R[] = {
+            {64, false, 2, 4, "8"}, {64, false, 4294967296, 4294967296, "0"}, {64, false, -1, -1, "1"},   // 2^64 - 1, twice
+            {64, false, INT64_MIN, 3, "9223372036854775808"}, {64, true, INT64_MIN, -1, "-9223372036854775808"},
+            {64, true, INT64_MAX, 2, "-2"}, {32, false, 2147483649, 2, "2"}, {32, true, 65536, 32768, "-2147483648"},
+            {8, false, 200, 2, "144"}, {8, false, 16, 16, "0"}, {8, true, 100, 2, "-56"}, {8, true, -128, -128, "0"}, {8, true, -3, 5, "-15"},
+        };
+        for (size_t c = 0; c < sizeof R / sizeof *R; c++) {
+            IrType *t = ir_type_int(&A, R[c].bits, R[c].s);
+            IrFunc *f = ir_func_new(&A, nm("prod115"), t, IR_FUNC_PURE); IrBlock *b = f->entry;
+            IrInstr *mi = ir_instr(f, IR_MUL, t, 2); mi->operands[0] = ir_const_int(f, b, R[c].a, t); mi->operands[1] = ir_const_int(f, b, R[c].b, t);
+            mi->wrap = IR_WRAP_MODULAR; ir_emit(b, mi); IrValue *m = mi->result;
+            ir_assert(f, b, ir_icmp(f, b, IR_CMP_EQ, m, ir_const_int(f, b, 0, t)));
+            ir_set_ret(b, m);
+            char *x = gen_text(f), key[96]; snprintf(key, sizeof key, "def %%v%d mul.wrap : 1*%%v%d = %s\n", m->id, m->id, R[c].want);
+            CHECK(x && strstr(x, key), "115: %lld *%% %lld as %c%d is %s:\n%s", (long long)R[c].a, (long long)R[c].b, R[c].s ? 'i' : 'u', R[c].bits, R[c].want, x ? x : "");
+            free(x);
+        }
+    }
+    printf("  a wrapping product of two constants: its value\n");
+
     printf("%s\n", failures ? "test_judge_gen: FAILED" : "test_judge_gen: all passed");
     return failures ? 1 : 0;
 }

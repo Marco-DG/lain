@@ -1,0 +1,9 @@
+// EXPECT: [E012]
+// 2 *% 5 is 10: more than there are.
+func req(to u8[], size usize, count usize) usize
+    requires size *% count <= to.len
+{ return to.len }
+func main() i32 {
+    t u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    return req(t[0..8], 2, 5) as% i32
+}

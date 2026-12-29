@@ -1,0 +1,8 @@
+// EXPECT: [E087]
+// 16 *% 32 of two u8 is 0, not the 512 elements given.
+func small(to u8[a *% b], a u8, b u8) usize { return to.len }
+func main() i32 {
+    var t u8[512]
+    for i in 0..512 { t[i] = 0 }
+    return small(t, 16, 32) as% i32
+}

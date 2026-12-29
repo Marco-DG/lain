@@ -455,6 +455,13 @@ ty=D struct
 rc=3
 out=
 at=const 2
+### tests/contracts/wrapping_product_of_constants_pass.ln
+rc=0
+out=
+at=access 8
+at=nonnull 8
+at=pure 8
+ty=Slice_u8 scalar
 ### tests/declarations/array_type_alias_pass.ln
 rc=0
 out=
