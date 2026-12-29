@@ -4362,9 +4362,9 @@ arithmetic result, a narrowing and a divisor each have a safe spelling (an in-gu
 > [!WARNING]
 > **A raw pointer is believed.** `unsafe { *p }` reads whatever `p` points at, and nothing checks
 > that it points at a live value of its type. A value written through it must respect the type it
-> lands in: one outside a refinement, or one that breaks a struct invariant, makes the safe code that
-> later reads it wrong, since that code may assume the fact without proof (undefined behaviour,
-> specification chapter 18).
+> lands in: one outside a refinement, one that breaks a struct invariant, or a slice longer than its
+> field's bound is undefined behaviour at the write itself, since the safe code that reads the place
+> may assume the fact without proof (§11.3).
 
 An array keeps its proof inside the block:
 
@@ -4558,8 +4558,34 @@ write through `&s.v` is defined, and the compiler then no longer takes `s.v < 4`
 any bytes, and a later read of the place assumes them to be a value of its type. A `bool` is the
 byte 0 or 1, so writing 2 into one, as `*(&v as *var u8) = 2` does, is undefined behaviour: the C
 it is compiled to may then find both `v` and `!v` false. Writing into an enumeration a value that
-is none of its variants, or into a refined field a value its predicate excludes, is undefined in
-the same way (Specification, chapter 18).
+is none of its variants is undefined in the same way.
+
+So is a store that leaves a refined place outside its refinement, two related fields
+(`len u32 <= cap`) out of their relation, or a slice field (`src u8[<= 4096]`) longer than its bound.
+It is undefined at the store itself, even if nothing reads the place afterwards or a later store puts
+a good value there (Specification, chapter 18).
+
+If the pointer's own type states the fact, the store must be proved instead, in `unsafe` too. The
+address of a field keeps the field's refinement, and a cast takes it away:
+
+```lain
+type D { v i32 >= 0 and <= 3 }
+
+func main() i32 {
+    var d = D(1)
+    h i32 = 100
+    unsafe {
+        p = &d.v                  // its type has the refinement
+        *p = h                    // ERROR [E086]
+        q = &d.v as *var i32      // a plain pointer
+        *q = h                    // undefined, and not refused
+    }
+    return 0
+}
+```
+
+A relation between two fields is no part of a field's address. With `p` a pointer to the struct,
+`p.len = x` must be proved (`[E121]`), while a store through `q = &p.len` is believed.
 
 **A call through a function pointer needs the function's own type.** A cast from one
 function-pointer type to another is `[E012]`, or `[E122]` when only the `var` or the `mov` of a

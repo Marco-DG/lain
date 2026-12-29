@@ -262,13 +262,22 @@ incorrect}:
         that variant (\S\,\ref{sec:mem.adt-layout}).
   \item Writing into a tagged sum's tag a value that is none of its variants: no
         \lain{case} arm matches it.
-  \item Writing, through a raw pointer, a value that does not satisfy a refined type's predicate
-        or a struct field's invariant.  This is the same kind of violation as the two items above,
-        for the same reason: the predicate and the invariant are premises
+  \item Storing through a raw pointer so that a place no longer satisfies its refined type's
+        predicate, a field invariant (\S\,\ref{sec:types.struct.invariants}) or the length bound of a
+        slice field, as \lain{src u8[<= 4096]}.  The behavior is undefined at the store, and not
+        at a later use: it is so when the place is never read again, and when a later store
+        restores the fact.  This is the same kind of violation as the two items above,
+        for the same reason: the predicate, the invariant and the bound are premises
         (\S\,\ref{sec:unsafe.not-disabled}), and every later read is entitled to assume them
         without proof.  With \lain{type D \{ v i32 >= 0 and <= 3 \}}, the write
-        \lain{*(\&d.v as *var i32) = 100} makes a subsequent \lain{t[d.v]} read outside
-        \lain{t i32[4]} although the index was proven in bounds.
+        \lain{*(\&d.v as *var i32) = 100} would make a subsequent \lain{t[d.v]} read outside
+        \lain{t i32[4]} although the index was proven in bounds.  This item is about a pointer whose
+        type does not state the fact.  Where it does, the store is checked as a store by name is:
+        \lain{*p = x} with a \lain{p *var Small}, for \lain{type Small = i32 >= 0 and <= 3}, owes
+        the predicate~(\diagcode{E086}), and \lain{p.len = x} with a \lain{p *var C}, for
+        \lain{type C \{ cap u32, len u32 <= cap \}}, owes the invariant~(\diagcode{E121}).  The
+        address of a field has the field's refinement in its type, and no invariant that relates
+        the field to another.
   \item Writing, through a raw pointer or a cast that reinterprets bytes, a slice whose length
         exceeds the bound of \S\,\ref{sec:types.slice}.  The bound is a premise of the same kind
         as a refinement (\S\,\ref{sec:unsafe.not-disabled}): every later read of the slice
@@ -289,7 +298,7 @@ incorrect}:
 \end{itemize}
 
 \pnum
-The rule is about the \emph{value}, not about the pointer.  Writing a value that does satisfy the
+The rule is about the \emph{value} the place then holds.  Writing a value that does satisfy the
 predicate is well defined, and the reads that follow remain correct, so a raw pointer into refined
 storage is not in itself an error:
 
