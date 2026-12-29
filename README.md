@@ -528,8 +528,8 @@ local declarations left out. The slice arrives as its length and pointer, `v1` i
 is `i`:
 
 ```c
-__attribute__((pure)) __attribute__((nonnull)) __attribute__((access(read_only, 2, 1)))
-int32_t get_get(size_t __len_v0, int32_t* restrict __ptr_v0, uint64_t v1, uint64_t v2) {
+static __attribute__((pure)) __attribute__((nonnull)) __attribute__((access(read_only, 2, 1)))
+int32_t lain_f_get(size_t __len_v0, int32_t* restrict __ptr_v0, uint64_t v1, uint64_t v2) {
   Slice_i32 v0 = { __ptr_v0, __len_v0 };
  L0: ;
   v3 = v0.len;
@@ -562,7 +562,7 @@ func dot(a i32[n], b i32[n], n usize >= 4) i32 {
 
 ```asm
 ; without the hint (n unknown)   ; with `if (!(... & n >= 4)) __builtin_unreachable();`
-dot_dot:                          dot_dot:
+lain_f_dot:                       lain_f_dot:
   endbr64                           endbr64
   test %r8,%r8                      xor  %eax,%eax
   je   <return 0>                   xor  %edi,%edi
@@ -576,7 +576,7 @@ The same guarantee in C has to be a runtime check, because the callee cannot see
 
 ```asm
 ; Lain                          ; C: if (i >= n) abort();      ; Rust: a[i]
-get_get:                        get_checked:                    get_rs:
+lain_f_get:                     get_checked:                    get_rs:
   endbr64                         endbr64                         cmp  %rsi,%rdx
   mov  (%rsi,%rcx,4),%eax         cmp  %rsi,%rdx                  jae  <panic>
   ret                             jae  <abort>                    mov  (%rdi,%rdx,4),%eax
@@ -585,7 +585,8 @@ get_get:                        get_checked:                    get_rs:
 ```
 
 gcc and LLVM both keep their check, and neither is doing anything wrong: the information that
-would remove it is in another translation unit.
+would remove it is in another translation unit. (The emitted functions are `static`, and gcc drops one
+that nothing calls. To look at a function on its own, compile the C with `-Dstatic=`.)
 
 **This is the honest shape of the advantage.** Inside a single function an optimiser is often as
 good, when one loop counter explains the index. The masked index in the table above,
@@ -761,20 +762,21 @@ func apply(out var i32[], p i32, q i32) {
 `scale` has no effects, so it is declared to the C compiler as `const`:
 
 ```c
-__attribute__((const)) int32_t licm_scale(int32_t, int32_t);
+static __attribute__((const)) int32_t lain_f_scale(int32_t, int32_t);
 ```
 
-Compiled separately, so the annotation is all gcc has to go on:
+A program is one C file, and there gcc also sees the body of `scale`. Here `apply` is compiled without
+it, so the annotation is all gcc has to go on:
 
 ```asm
 ; effect set known                       ; effect set withheld
-licm_apply:                              licm_apply:
+lain_f_apply:                            lain_f_apply:
   ...                                      ...
-  call  <licm_scale>   ; once, here      <loop>:
+  call  <lain_f_scale>   ; once, here    <loop>:
 <loop>:                                    mov   (%r15,%rbx,4),%ebp
   add   %eax,(%rdx)    ; reuse result      mov   %r14d,%esi
   add   %eax,0x4(%rdx)                     mov   %r13d,%edi
-  add   $0x8,%rdx                          call  <licm_scale>   ; once per element
+  add   $0x8,%rdx                          call  <lain_f_scale>   ; once per element
   cmp   %rcx,%rdx                          add   %eax,%ebp
   jne   <loop>                             mov   %ebp,(%r15,%rbx,4)
                                            add   $0x1,%rbx
@@ -1057,12 +1059,12 @@ This is the declaration it produces. Each array crosses the boundary as a length
 pointer:
 
 ```c
-__attribute__((nonnull))
+static __attribute__((nonnull))
 __attribute__((access(read_write, 2, 1)))
 __attribute__((access(read_only, 4, 3)))
 __attribute__((access(read_only, 6, 5)))
-void vec_add(size_t, int32_t* restrict, size_t, int32_t* restrict,
-             size_t, int32_t* restrict, uint64_t);
+void lain_f_add(size_t, int32_t* restrict, size_t, int32_t* restrict,
+                size_t, int32_t* restrict, uint64_t);
 ```
 
 None of these facts was written by the programmer:
@@ -1070,16 +1072,13 @@ None of these facts was written by the programmer:
 | C annotation | Derived from | What it is in C |
 |:---|:---|:---|
 | `restrict` | The borrow checker rejects any program where two reference parameters could name the same object. A raw pointer among the parameters takes it away from all of them | A claim the C compiler trusts. **UB if wrong** |
-| `access(read_only, p, n)`, `access(read_write, p, n)` | The declared length: parameter *n* holds the length of the array at *p*. Whether the function writes the array is computed from its body | A claim the C compiler trusts, and checks C callers against |
+| `access(read_only, p, n)`, `access(read_write, p, n)` | The declared length: parameter *n* holds the length of the array at *p*. Whether the function writes the array is computed from its body | A claim the C compiler trusts |
 | `pure` / `const` | An empty effect set and no write through a parameter: no I/O, no allocation, **no panic**. `const` when there is also no reference parameter | A claim the C compiler trusts. If it is wrong, calls that had to happen get deleted |
 | `nonnull` | A borrow can never be null | A claim the C compiler trusts |
 | `if (!c) __builtin_unreachable();` on entry | A refinement on a parameter, checked at every call | A claim the C compiler trusts |
 
 At -O3 gcc vectorizes the loop of `add` as it is; with `restrict` removed from the same C, it
-versions the loop for possible aliasing, adding a run-time overlap test and a second loop. A C
-program that calls `vec_add` is checked against the declaration, and gcc warns, at -O0 as at -O2,
-when it passes an array shorter than the length it states (`-Wstringop-overread`), the same array as
-`out` and `a` (`-Wrestrict`), or a null pointer (`-Wnonnull`).
+versions the loop for possible aliasing, adding a run-time overlap test and a second loop.
 
 ## Targets
 

@@ -1136,7 +1136,7 @@ Every parameter, variable and field has one of three ownership modes:
 
 | Mode | Syntax | Semantics | C Emission |
 |:-----|:-------|:----------|:-----------|
-| **Shared** | `p T` | Immutable borrow. Multiple shared references can coexist. | `const T*` |
+| **Shared** | `p T` | Immutable borrow. Multiple shared references can coexist. | `T*` for a struct or an array, `T` for a number |
 | **Mutable** | `var p T` | Exclusive read-write borrow. Only one at a time. | `T*` |
 | **Owned** | `mov p T` | Ownership transfer. Value must be consumed exactly once. | `T` (by value) |
 
