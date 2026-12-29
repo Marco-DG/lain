@@ -1,0 +1,19 @@
+// A function value that returns a slice, and one that takes a function that takes a slice. Exits 0.
+func tail(s u8[]) u8[] {
+    if s.len < 1 { return s }
+    return s[1..s.len]
+}
+func size(s u8[]) usize { return s.len }
+func on(f *func(u8[]) usize, s u8[]) usize { return f(s) }
+func neg(f *func(i32) i32, x i32) i32 { return f(x) }
+func inc(x i32) i32 { return x +% 1 }
+func main() i32 {
+    var b u8[4] = [5, 6, 7, 8]
+    t = tail
+    if t(b[0..4]).len != 3 { return 1 }
+    h = on
+    if h(size, b[0..2]) != 2 { return 2 }
+    n = neg
+    if n(inc, 4) != 5 { return 3 }
+    return 0
+}

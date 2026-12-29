@@ -1028,6 +1028,21 @@ out=
 at=nonnull 4
 at=pure 4
 at=returns_nonnull 2
+### tests/functions/fnptr_returns_slice_pass.ln
+rc=0
+out=
+at=access 6
+at=const 2
+at=nonnull 6
+at=pure 4
+ty=Slice_u8 scalar
+### tests/functions/fnptr_slice_beside_another_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 2
+ty=Slice_u8 scalar
 ### tests/functions/fnptr_var_nested_niche_pass.ln
 rc=21
 out=

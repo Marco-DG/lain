@@ -34,6 +34,13 @@ static int ir_slice_tag(const IrType *e, char *buf, int n) {
                         if (e->sname) { IrName *nm=e->sname;
                             return snprintf(buf, n, "%.*s", (int)nm->length, nm->name); }
                         return snprintf(buf, n, "v");
+        case IRT_ARRAY: { int k=snprintf(buf,n,"a%lld_", (long long)e->array_len); return k + ir_slice_tag(e->elem, buf+k, n-k); }
+        case IRT_FUNC: {     // F, the number of parameters, the result, the parameters, E
+            int k = snprintf(buf, n, "F%d", e->n_fields);
+            k += e->elem ? ir_slice_tag(e->elem, buf+k, n-k) : snprintf(buf+k, k < n ? (size_t)(n-k) : 0, "v");
+            for (int i = 0; i < e->n_fields && k < n; i++) { k += snprintf(buf+k, (size_t)(n-k), "_"); k += ir_slice_tag(e->fields[i], buf+k, n-k); }
+            return k < n ? k + snprintf(buf+k, (size_t)(n-k), "E") : k;
+        }
         default:        return snprintf(buf, n, "v");
     }
 }
@@ -51,7 +58,7 @@ static void ir_ctype(const IrType *t, FILE *o) {
             // Named from the SIGNATURE rather than a counter, so two independent mentions of
             // the same type produce the same name without sharing state.
             char b[192]; int k = snprintf(b, sizeof b, "Fn_");
-            k += ir_slice_tag(t->elem, b+k, (int)sizeof b - k);
+            k += t->elem ? ir_slice_tag(t->elem, b+k, (int)sizeof b - k) : snprintf(b+k, sizeof b - (size_t)k, "v");
             for (int i2=0;i2<t->n_fields;i2++) {
                 k += snprintf(b+k, sizeof b - (size_t)k, "_");
                 k += ir_slice_tag(t->fields[i2], b+k, (int)sizeof b - k);
@@ -1786,15 +1793,9 @@ static void ir_ts_visit(IrTypeSet *ts, IrType *t) {
     switch (t->kind) {
         case IRT_PTR: case IRT_ARRAY: ir_ts_visit(ts, t->elem); break;
         case IRT_FUNC: {     // one typedef per distinct signature
-            char mine[192]; { int k = snprintf(mine,sizeof mine,"Fn_");
-                k += ir_slice_tag(t->elem, mine+k, (int)sizeof mine - k);
-                for (int i2=0;i2<t->n_fields;i2++) { k += snprintf(mine+k,sizeof mine-(size_t)k,"_");
-                    k += ir_slice_tag(t->fields[i2], mine+k, (int)sizeof mine - k); } }
+            char mine[192], other[192]; ir_slice_tag(t, mine, sizeof mine);
             for (int i2=0;i2<ts->n_fn;i2++) {
-                char other[192]; { IrType *f2=ts->fns[i2]; int k = snprintf(other,sizeof other,"Fn_");
-                    k += ir_slice_tag(f2->elem, other+k, (int)sizeof other - k);
-                    for (int j=0;j<f2->n_fields;j++) { k += snprintf(other+k,sizeof other-(size_t)k,"_");
-                        k += ir_slice_tag(f2->fields[j], other+k, (int)sizeof other - k); } }
+                ir_slice_tag(ts->fns[i2], other, sizeof other);
                 if (strcmp(mine, other)==0) return;
             }
             ir_ts_visit(ts, t->elem);
@@ -1835,6 +1836,40 @@ static void ir_ts_visit(IrTypeSet *ts, IrType *t) {
             break;
         default: break;
     }
+}
+static void ir_emit_one_slice(IrType *sl, FILE *o);
+// The typedefs of slices and function types, each after the ones it names. A function type passes a
+// slice as every definition and every call do, (length, pointer), and may return one. Written by value
+// and before `Slice_T` was declared, `(uint8_t *, Slice_u8)` was C that gcc refuses, and `(Slice_u8)`
+// alone an old-style declaration that says nothing of its parameter.
+typedef struct { bool fn[64], sl[256]; } IrSigDone;
+static void ir_emit_sig_typedefs(IrTypeSet *ts, const IrType *t, IrSigDone *done, FILE *o) {
+    while (t && (t->kind == IRT_PTR || t->kind == IRT_ARRAY)) t = t->elem;
+    if (!t || (t->kind != IRT_SLICE && t->kind != IRT_FUNC)) return;
+    bool f = t->kind == IRT_FUNC;
+    char mine[192], other[192];
+    ir_slice_tag(t, mine, sizeof mine);
+    int i = 0, n = f ? ts->n_fn : ts->n_slice;
+    for (; i < n; i++) { ir_slice_tag(f ? ts->fns[i] : ts->slices[i], other, sizeof other); if (!strcmp(mine, other)) break; }
+    if (i == n || (f ? done->fn[i] : done->sl[i])) return;
+    if (f) done->fn[i] = true; else done->sl[i] = true;
+    ir_emit_sig_typedefs(ts, t->elem, done, o);
+    if (!f) { ir_emit_one_slice(ts->slices[i], o); return; }
+    for (int k = 0; k < t->n_fields; k++) {
+        const IrType *p = t->fields[k];
+        ir_emit_sig_typedefs(ts, ir_c_slice_split(p) ? p->elem : p, done, o);
+    }
+    fputs("typedef ", o);
+    if (t->elem) ir_ctype(t->elem, o); else fputs("void", o);
+    fputs(" (*", o); ir_ctype(t, o); fputs(")(", o);
+    for (int k = 0; k < t->n_fields; k++) {
+        const IrType *p = t->fields[k];
+        if (k) fputs(", ", o);
+        if (ir_c_slice_split(p)) { fputs("size_t, ", o); ir_ctype(p->elem, o); fputc('*', o); }
+        else ir_ctype(p, o);
+    }
+    if (!t->n_fields) fputs("void", o);
+    fputs(");\n", o);
 }
 static void ir_emit_one_slice(IrType *sl, FILE *o) {
     char tag[128]; ir_slice_tag(sl->elem, tag, sizeof tag);
@@ -2047,17 +2082,7 @@ static void ir_emit_type_decls(IrFunc *funcs, FILE *o, Arena *a) {
     // declaration, so its typedef precedes the arrows that name it (fa2: `*func(var P)` is `P *`).
     bool done[256]; for (int i=0;i<ts.n_struct;i++) done[i]=false;
     for (int i=0;i<ts.n_struct;i++) ir_emit_scalar_typedef(&ts, i, done, o);
-    for (int i=0;i<ts.n_fn;i++) {          // function-pointer typedefs
-        IrType *ft = ts.fns[i];
-        fputs("typedef ", o);
-        if (ft->elem) ir_ctype(ft->elem, o); else fputs("void", o);
-        fputs(" (*", o); ir_ctype(ft, o); fputs(")(", o);
-        for (int k=0;k<ft->n_fields;k++) { if (k) fputs(", ", o); ir_ctype(ft->fields[k], o); }
-        if (!ft->n_fields) fputs("void", o);
-        fputs(");\n", o);
-    }
-    if (ts.n_fn) fputc('\n', o);
-    // SIMD vectors first: they are primitives, and a slice or struct may contain one.
+    // SIMD vectors first: they are primitives, and an arrow, a slice or a struct may name one.
     for (int i=0;i<ts.n_vec;i++) {
         IrType *v = ts.vecs[i];
         int lanes = (int)v->array_len;
@@ -2067,7 +2092,9 @@ static void ir_emit_type_decls(IrFunc *funcs, FILE *o, Arena *a) {
         fprintf(o, " Vec_%d_%s __attribute__((vector_size(%d)));\n", lanes, tag, bytes);
     }
     if (ts.n_vec) fputc('\n', o);
-    for (int i=0;i<ts.n_slice;i++) ir_emit_one_slice(ts.slices[i], o);
+    IrSigDone sig; memset(&sig, 0, sizeof sig);
+    for (int i=0;i<ts.n_fn;i++) ir_emit_sig_typedefs(&ts, ts.fns[i], &sig, o);
+    for (int i=0;i<ts.n_slice;i++) ir_emit_sig_typedefs(&ts, ts.slices[i], &sig, o);
     // Bodies in DEPENDENCY order: a struct that contains another BY VALUE needs the inner
     // one complete first. Reverse discovery order is not that — it works only when the
     // container happens to be discovered first, and `func mk() P` before `func mq() Q`

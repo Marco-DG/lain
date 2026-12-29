@@ -1,0 +1,20 @@
+// A slice beside another parameter, through a function value: the C type of `*func(var u8[4], u8[]) u8`
+// took the slice by value and named its type before declaring it, and gcc refused it. Exits 0.
+func put(var a u8[4], s u8[]) u8 {
+    if s.len < 1 { return 0 }
+    a[0] = s[0]
+    return a[0]
+}
+func at(s u8[], i usize) u8 {
+    if i < s.len { return s[i] }
+    return 0
+}
+func main() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    f = put
+    if f(var a, b[0..2]) != 5 { return 1 }
+    g = at
+    if g(b[0..4], 3) != 8 { return 2 }
+    return 0
+}
