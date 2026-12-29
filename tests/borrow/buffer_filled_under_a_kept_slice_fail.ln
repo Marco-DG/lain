@@ -1,0 +1,19 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 16, Col 9: this lends `buf` as `var` while `l`, which holds a slice of it, is still used: end the use of `l` first, or copy the value
+// spec: 11.2 (E004): l is stored over on every turn, but with the slice it had.
+type Line { s u8[], n i32 }
+func read(var l Line, var buf u8[4]) {
+    buf[0] = 9
+    l.s = buf[0..2]
+}
+func main() i32 {
+    var buf = [0 as u8, 1, 2, 3]
+    var l = Line("", 0)
+    for i in 0..3 {
+        k = l
+        l = Line("", 0)
+        l = k
+        read(var l, var buf)
+    }
+    return l.n
+}

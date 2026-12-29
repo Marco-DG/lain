@@ -1,0 +1,16 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 13, Col 9: `l` still holds a slice of `buf` from the turn before, and this call is given both: make `l` new inside the loop, or give `l.s` another slice first
+// spec: 11.2 (E004): l keeps the slice of buf from the turn before, and read fills buf while it has that l.
+type Line { s u8[], n i32 }
+func read(var l Line, var buf u8[4]) {
+    buf[0] = 9
+    l.s = buf[0..2]
+}
+func main() i32 {
+    var buf = [0 as u8, 1, 2, 3]
+    var l = Line("", 0)
+    for i in 0..3 {
+        read(var l, var buf)
+    }
+    return l.n
+}

@@ -24,9 +24,10 @@
 
 // code: 10 = dangling return (E010) ; 4 = conflicting co-argument borrows (E004-class)
 // view: 0, or 1 + what changed memory a slice still views (view.h): 1 a write, 2 a `var` loan, 3 a move,
-// 4 a temporary made again. `owner` and `holder` are the two names, where the program
+// 4 a temporary made again, 5 a call given both the holder and what it views (`field`: the holder's only slice, `loop`:
+// it was left there a turn before). `owner` and `holder` are the two names, where the program
 // gave them; `holds`: the holder is not the slice but a value that has it inside; `self`: it is the owner.
-typedef struct { isize line, col; int code; int view; bool holds, self, addr, loop; IrName *owner, *holder; } BorrowFinding;
+typedef struct { isize line, col; int code; int view; bool holds, self, addr, loop; IrName *owner, *holder, *field; } BorrowFinding;
 typedef struct { IrFunc *f; IrInstr **def; int nvar; BorrowFinding *finds; int nfinds, cap; } Borrow;
 
 static void bor_add(Borrow *B, isize line, isize col, int code) {

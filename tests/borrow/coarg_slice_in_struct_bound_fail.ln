@@ -1,5 +1,5 @@
 // EXPECT: [E004]
-// EXPECT-TEXT: conflicting borrows of the same value
+// EXPECT-TEXT: `v` still holds a slice of `a`, and this call is given both
 // The slice is inside a struct in a variable.
 type V { s u8[] }
 func wv(var p u8[4], v V) u8 {

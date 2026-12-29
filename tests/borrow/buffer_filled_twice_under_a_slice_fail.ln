@@ -1,0 +1,16 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 13, Col 5: `l` still holds a slice of `buf`, and this call is given both: make `l` new before the call, or store a new value in all of `l` first
+// spec: 11.2 (E004): after the first call l holds a slice of buf, and the second fills buf again.
+type Line { s u8[], t u8[] }
+func read(var l Line, var buf u8[4]) {
+    buf[0] = 9
+    l.s = buf[0..2]
+}
+func main() i32 {
+    var buf = [0 as u8, 1, 2, 3]
+    var l = Line("", "")
+    read(var l, var buf)
+    read(var l, var buf)
+    if l.s.len > 0 { return l.s[0] as i32 }
+    return 0
+}

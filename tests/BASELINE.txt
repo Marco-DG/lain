@@ -76,6 +76,13 @@ at=pure 2
 ty=Blk struct
 ty=S struct
 ty=Slice_u8 scalar
+### tests/borrow/buffer_filled_and_viewed_pass.ln
+rc=0
+out=9 9 9 5 5 8 8 7
+at=nonnull 6
+at=pure 2
+ty=Line struct
+ty=Slice_u8 scalar
 ### tests/borrow/call_ref_beside_unrelated_binding_pass.ln
 rc=0
 out=

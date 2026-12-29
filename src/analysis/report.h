@@ -506,7 +506,13 @@ static int ir_report_findings(IrFunc *f, IrFunc *mod, const char *file, bool num
                                        fi->holds ? "which holds a slice of it" : "a slice of it");
                               snprintf(use, sizeof use, "end the use of `%.*s` first", (int)fi->holder->length, fi->holder->name); }
             else            { snprintf(hold, sizeof hold, "a slice of it"); snprintf(use, sizeof use, "end the use of the slice first"); }
-            if (fi->loop && fi->view != 1 && fi->view != 4) { // ea1: `for x in v.items { grow(var v) }`
+            if (fi->view == 5) {                              // `read(var l, var b)`, l left with a slice of b
+                char it[160]; const char *l = fi->holder->name; int ln = (int)fi->holder->length;
+                if (fi->field) snprintf(it, sizeof it, "give `%.*s.%.*s` another slice", ln, l, (int)fi->field->length, fi->field->name);
+                else           snprintf(it, sizeof it, "store a new value in all of `%.*s`", ln, l);
+                snprintf(vmsg, sizeof vmsg, "`%.*s` still holds a slice of %s%s, and this call is given both: make `%.*s` new %s, or %s first",
+                         ln, l, own, fi->loop ? " from the turn before" : "", ln, l, fi->loop ? "inside the loop" : "before the call", it);
+            } else if (fi->loop && fi->view != 1 && fi->view != 4) { // ea1: `for x in v.items { grow(var v) }`
                 snprintf(vmsg, sizeof vmsg, "this %s %s%s inside a loop that still reads its elements: do this after the loop, or "
                          "loop over an index and compare it with the length on every turn",
                          fi->view == 2 ? "lends" : "moves", own, fi->view == 2 ? " as `var`" : "");
