@@ -1,0 +1,4 @@
+// EXPECT: [E086]
+// Each return owes the length of the result
+func f(s u8[]) u8[<= 4] { return s }
+func main() i32 { return 0 }

@@ -815,6 +815,18 @@ static IrType *ir_param_type(LowerCtx *c, Type *t) {
     ptr->elem = pt; ptr->ptr_mut = mut; ptr->borrowed = true;
     return ptr;
 }
+// ★ A WRITTEN LENGTH IS KEPT, OR IT IS REFUSED (kl1). `u8[<= 4]` and `u8[n]` were read everywhere a type stands and kept on a
+// parameter, a struct's field and a run-time array alone: `r u8[<= 4] = t[0..8]` had eight elements. A function's result keeps its
+// own now (ir_ret_len). The other places refuse it.
+static bool ir_sized_slice(const Type *t) { return t && t->kind == TYPE_ARRAY && t->array_len < 0 && t->size_expr; }
+static void ir_refuse_len(const Type *t, const char *where, isize line, isize col) {
+    if (!ir_sized_slice(t)) return;
+    fprintf(stderr, "[E132] Error Ln %li, Col %li: the length written in the type of %s would be silently ignored. A slice's length "
+            "is kept on a parameter (`s u8[<= 4]`), on a function's result and on a field of a struct. Here, write `u8[]` and test "
+            "`.len` where it matters.\n", (long)line, (long)col, where);
+    diagnostic_show_line(line, col);
+    exit(1);
+}
 static IrType *ir_lower_type_impl(LowerCtx *c, Type *t) {
     if (!t) return ir_type_new(c->a, IRT_UNIT);
     // `T | m1 | m2` — an error union. It had NO case here at all, so it silently lowered to
@@ -950,6 +962,7 @@ static IrType *ir_lower_type_impl(LowerCtx *c, Type *t) {
                     pt->field_names = arena_push_many_aligned(c->a, IrName*, nf);
                     int j=0; for (DeclList *fl=v->fields; fl; fl=fl->next) {
                         if (!fl->decl || fl->decl->kind!=DECL_VARIABLE) continue;
+                        ir_refuse_len(fl->decl->as.variable_decl.type, "a variant's payload", fl->decl->line, fl->decl->col);
                         // A variant field's refinement is its type's, exactly as a struct field's
                         // is (below): the payload's narrowing at construction is checked into it,
                         // and a read of the payload may assume it (I.66).
@@ -2323,7 +2336,34 @@ static void ir_ct_call_post(LowerCtx *c, Decl *callee, IrInstr *call, Expr **oe,
 // against the call's arguments by the same function that resolves a precondition's: a literal,
 // a parameter, a parameter's `.len` (`usize < a.len`, I.1), or a sum or difference of those.
 static IrValue *ir_resolve_contract_rhs(LowerCtx *c, Decl *callee, IrInstr *call, Expr *rhs, IrType *ty);  // fwd
+enum { IR_RES_LEN = 200 };   // the conjunct number of a result's length, past every written refinement of it
+// The bound's right-hand side, its names of module constants bound (`u8[<= MAX]`); a parameter keeps its own name.
+static Expr *ir_ret_len_rhs(Decl *fn) {
+    Expr *e = fn->as.function_decl.return_type->size_expr;
+    if (!sema_expr_names_param(e, fn->as.function_decl.params, 0)) sema_bind_const_names(e, 0);
+    return e;
+}
+static bool ir_len_cmp(const Type *t, IrCmp *cmp) {
+    if (t->size_relop == 0 || t->size_relop == TOKEN_EQUAL_EQUAL) { *cmp = IR_CMP_EQ; return true; }
+    return ir_tok_cmp(t->size_relop, false, cmp);
+}
+// A result's written length, at a call: `slice_len(v) OP <that>`, the right-hand side resolved as a refinement's is.
+static void ir_ret_len_learn(LowerCtx *c, Decl *callee, IrValue *v, IrInstr *call) {
+    if (!callee || (callee->kind != DECL_FUNCTION && callee->kind != DECL_EXTERN_FUNCTION) || !v || !v->type || v->type->kind != IRT_SLICE) return;
+    const Type *t = callee->as.function_decl.return_type;
+    IrCmp cmp;
+    if (!ir_sized_slice(t) || !ir_len_cmp(t, &cmp)) return;
+    IrType *u = ir_type_int(c->a, 64, false);
+    IrValue *rv = ir_resolve_contract_rhs(c, callee, call, ir_ret_len_rhs(callee), u);
+    if (!rv || !rv->type || rv->type->kind != IRT_INT) return;
+    IrValue *cv = ir_icmp(c->f, c->cur, cmp, ir_slice_len(c->f, c->cur, v), rv);
+    ir_ct_mark = IR_CT_POS(IR_CT_RES, IR_RES_LEN); ir_ct_mark_call = call;
+    if (callee->as.function_decl.body) ir_assume(c->f, c->cur, cv);
+    else                               ir_assume_trusted(c->f, c->cur, cv);
+    ir_ct_mark = 0; ir_ct_mark_call = NULL;
+}
 static void ir_lower_return_ensures(LowerCtx *c, Decl *callee, IrValue *v, IrInstr *call) {
+    ir_ret_len_learn(c, callee, v, call);
     if (!callee || callee->kind==DECL_STRUCT || !v || !v->type || v->type->kind!=IRT_INT) return;
     int rci = -1;
     for (ExprList *rc = callee->as.function_decl.return_constraints; rc; rc = rc->next) {
@@ -2392,7 +2432,25 @@ static IrValue *ir_contract_rhs_in_callee(LowerCtx *c, Expr *rhs, IrType *ty) {
 // must PROVE its own postcondition; only that discharge licenses the caller's post-call
 // `assume`. Without this, the caller would trust a front-end ensures the IR never checks —
 // a lying/sketchy front-end could then prove a false bound from the returned value.
+static void ir_ret_len_owe(LowerCtx *c, IrValue *v) {
+    Decl *fn = c->fdecl;
+    IrCmp cmp;
+    if (!fn || fn->kind != DECL_FUNCTION || !v || !v->type || v->type->kind != IRT_SLICE) return;
+    const Type *t = fn->as.function_decl.return_type;
+    if (!ir_sized_slice(t)) return;
+    IrLocal *live = c->locals;                                 // the bound names a parameter, whatever is bound here (hole 53)
+    c->locals = c->params;
+    IrValue *rv = ir_contract_rhs_in_callee(c, ir_ret_len_rhs(fn), ir_type_int(c->a, 64, false));
+    c->locals = live;
+    if (!rv || !rv->type || rv->type->kind != IRT_INT || !ir_len_cmp(t, &cmp))
+        ir_refuse_len(t, "a result, by something other than constants and parameters,", fn->line, fn->col);
+    IrValue *cv = ir_icmp(c->f, c->cur, cmp, ir_slice_len(c->f, c->cur, v), rv);
+    ir_ct_mark = IR_CT_POS(IR_CT_RES, IR_RES_LEN); ir_ct_mark_call = NULL;
+    ir_assert_coded(c->f, c->cur, cv, 86);
+    ir_ct_mark = 0;
+}
 static void ir_lower_return_ensures_assert(LowerCtx *c, IrValue *v) {
+    ir_ret_len_owe(c, v);
     Decl *fn = c->fdecl;
     if (!fn || fn->kind==DECL_STRUCT || !v || !v->type || v->type->kind!=IRT_INT) return;
     // The right-hand side and the comparison are the DECLARED return type's, as at the call site

@@ -1,0 +1,4 @@
+// EXPECT: [E132]
+// Nor does a module constant
+G u8[<= 4] = "abcdefgh"
+func main() i32 { return 0 }

@@ -1,0 +1,5 @@
+// EXPECT: [E086]
+// ...a length named by a constant too
+MAX = 4
+func f(s u8[]) u8[<= MAX] { return s }
+func main() i32 { return 0 }

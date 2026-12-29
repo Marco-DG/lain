@@ -98,6 +98,16 @@ static void parser_refuse_named_mode(Parser *parser, const Id *name, bool bindin
   parser_refuse_mode(parser, h);
 }
 static Type *parse_union_tail(Arena *arena, Parser *parser, Type *t);
+// A length written where nothing keeps it (kl1; lower.h, ir_refuse_len, says where one is kept).
+static void diagnostic_show_line(isize line, isize col);   // sema.h
+static void parser_refuse_len(Parser *parser, const Type *t, const char *where) {
+  if (!t || t->kind != TYPE_ARRAY || t->array_len >= 0 || !t->size_expr) return;
+  fprintf(stderr, "[E132] Error Ln %li, Col %li: the length written in the type of %s would be silently ignored. A slice's length is "
+          "kept on a parameter (`s u8[<= 4]`), on a function's result and on a field of a struct. Here, write `u8[]` and test "
+          "`.len` where it matters.\n", (long)parser->line, (long)parser->column, where);
+  diagnostic_show_line(parser->line, parser->column);
+  exit(1);
+}
 // `mov name T`: T owned. A union owns its value, as a result `mov T | none` does.
 static Type *type_prefix_move(Arena *arena, Type *t) {
   if (!t || t->kind != TYPE_UNION || !t->element_type) return type_move(arena, t);
@@ -148,6 +158,7 @@ static Type *parse_union_tail(Arena *arena, Parser *parser, Type *t) {
           parser_advance();
           if (parser_match(TOKEN_KEYWORD_MOV)) parser_refuse_named_mode(parser, fname, false);
           Type *ftype = parse_type(arena, parser);
+          parser_refuse_len(parser, ftype, "a marker's field");
           if (fmov) ftype = type_prefix_move(arena, ftype);
           *ft = decl_list(arena, decl_variable(arena, fname, ftype));
           ft = &(*ft)->next;
@@ -159,6 +170,7 @@ static Type *parse_union_tail(Arena *arena, Parser *parser, Type *t) {
       }
       *mt = node; mt = &node->next;
     }
+    parser_refuse_len(parser, t, "a union's value");
     t = type_union(arena, t, markers);
   }
   return t;
@@ -233,6 +245,7 @@ static Type *parse_type_core(Arena *arena, Parser *parser) {
           parser_match(TOKEN_KEYWORD_MOV) || parser_match(TOKEN_KEYWORD_VAR) ||
           parser_match(TOKEN_QUESTION)) {
         ret = parse_moded_core(arena, parser);
+        parser_refuse_len(parser, ret, "a function type's result");
       }
       EffectSet row = 0; (void)parse_effects_clause(parser, &row);
       return type_func(arena, params, ret, row);

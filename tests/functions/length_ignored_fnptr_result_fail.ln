@@ -1,0 +1,7 @@
+// EXPECT: [E132]
+// Nor a function type's result
+func g(s u8[]) u8[] { return s }
+func main() i32 {
+    h *func(u8[]) u8[<= 4] = g
+    return 0
+}

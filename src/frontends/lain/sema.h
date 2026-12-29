@@ -3874,6 +3874,13 @@ static void sema_bind_const_names(Expr *e, int depth) {
 static void sema_fold_field_lengths(DeclList *decls) {
     for (DeclList *dl = decls; dl; dl = dl->next) {
         Decl *d = dl->decl;
+        Type *mt = d && d->kind == DECL_VARIABLE ? d->as.variable_decl.type : NULL;
+        if (mt && mt->kind == TYPE_ARRAY && mt->array_len < 0 && mt->size_expr && mt->size_relop != 0 && mt->size_relop != TOKEN_EQUAL_EQUAL) {
+            fprintf(stderr, "[E132] Error Ln %li, Col %li: the length bound in this constant's type would be silently ignored. Write "
+                    "`u8[]`: the constant's own length is known where it is used.\n", (long)d->line, (long)d->col);
+            diagnostic_show_line(d->line, d->col);
+            exit(1);
+        }
         if (!d || d->kind != DECL_STRUCT) continue;
         Id *sid = d->as.struct_decl.name;
         for (DeclList *f = d->as.struct_decl.fields; f; f = f->next) {

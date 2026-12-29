@@ -1,0 +1,19 @@
+// A length written in a result's type is kept: owed at each return, known to each caller.
+MAX = 4
+func first(s u8[]) u8[<= MAX] {
+    if s.len <= MAX { return s }
+    return s[0..MAX]
+}
+func take(s u8[], n usize <= s.len) u8[n] { return s[0..n] }
+func same(s u8[]) u8[s.len] { return s }
+func head(T type, s T[], n usize <= s.len) T[n] { return s[0..n] }
+func main() i32 {
+    t u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    w i32[5] = [1, 2, 3, 4, 5]
+    k i32[4] = [1, 2, 3, 4]
+    if w[first(t[0..8]).len] != 5 { return 1 }
+    if take(t[0..8], 3)[2] != 3 { return 2 }
+    if same(t[0..8])[7] != 8 { return 3 }
+    if head(i32, k[0..4], 2)[1] != 2 { return 4 }
+    return 0
+}

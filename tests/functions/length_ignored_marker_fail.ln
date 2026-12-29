@@ -1,0 +1,4 @@
+// EXPECT: [E132]
+// Nor a marker's field
+func g() i32 | Err(c u8[<= 4]) { return 1 }
+func main() i32 { return 0 }

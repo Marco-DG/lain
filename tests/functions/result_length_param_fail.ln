@@ -1,0 +1,4 @@
+// EXPECT: [E086]
+// ...and one named by a parameter
+func f(n usize, s u8[]) u8[n] { return s }
+func main() i32 { return 0 }

@@ -1,0 +1,8 @@
+// EXPECT: [E086]
+// `else return` leaves as `return` does
+func g() i32 | Err(c i32) { return Err(1) }
+func f(s u8[]) u8[<= 4] {
+    x = g() else return s
+    return s[0..0]
+}
+func main() i32 { return 0 }

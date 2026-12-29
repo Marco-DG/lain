@@ -1,0 +1,10 @@
+// EXPECT: [E132]
+// Nor a variant's payload
+type M { A { src u8[<= 4] }, B }
+func main() i32 {
+    m = M.B
+    case m {
+        A(s): return 1
+        B: return 0
+    }
+}

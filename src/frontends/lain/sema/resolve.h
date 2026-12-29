@@ -1201,6 +1201,13 @@ void sema_resolve_stmt(Stmt *s) {
     // array and the literal is checked against it (E012); a runtime length with an initializer
     // is refused. (A length computed by a call is a runtime value until step 3 of DECIDE-W: the
     // front end needs it before compile-time evaluation runs.)
+    if (ty && ty->kind == TYPE_ARRAY && ty->array_len < 0 && ty->size_expr && ty->size_relop != 0 && ty->size_relop != TOKEN_EQUAL_EQUAL) {
+        fprintf(stderr, "[E132] Error Ln %li, Col %li: the length bound in this declaration's type would be silently ignored. A slice's "
+                "length is kept on a parameter (`s u8[<= 4]`), on a function's result and on a field of a struct. Here, write `u8[]` "
+                "and test `.len` where it matters.\n", (long)s->line, (long)s->col);
+        diagnostic_show_line(s->line, s->col);
+        exit(1);
+    }
     if (ty && ty->kind == TYPE_ARRAY && ty->array_len < 0 && ty->size_expr
         && (ty->size_relop == 0 || ty->size_relop == TOKEN_EQUAL_EQUAL)) {
         sema_resolve_expr(ty->size_expr);

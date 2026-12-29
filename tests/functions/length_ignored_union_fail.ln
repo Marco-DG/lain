@@ -1,0 +1,4 @@
+// EXPECT: [E132]
+// Nor a union's value
+func f(s u8[]) u8[<= 4] | Err(c i32) { return s }
+func main() i32 { return 0 }
