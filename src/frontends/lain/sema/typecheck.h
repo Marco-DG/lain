@@ -5356,7 +5356,13 @@ static void sema_infer_expr_kind(Expr *e) {
         diagnostic_show_line(e->line, e->col); exit(1);
     }
     e->type = type_mut(sema_arena, e->as.mut_expr.expr->type);
-    if (sema_walk_phase) sema_check_place_writable(e->as.mut_expr.expr, e->line, e->col, "lend as `var`");
+    // `f(var s)` of a NAME that holds a slice lends the slice's elements: a `var T[]` parameter cannot give s another
+    // slice (E009). So it is the slice that is asked, below, and not the name's `var`: `s = var a[0..4]` may be lent, as
+    // `var s[0..2]` is. A text is asked for the name's: declared `var`, it is a copy that may be written.
+    Expr *named = e->as.mut_expr.expr; OwnershipMode held;
+    bool elements = named->kind == EXPR_IDENTIFIER && named->made_line && sema_slice_mode(sema_bare_type(named), &held) &&
+                    held != MODE_OWNED && !(held == MODE_SHARED && resolve_type_alias(sema_bare_type(named))->kind == TYPE_SLICE);
+    if (sema_walk_phase && !elements) sema_check_place_writable(e->as.mut_expr.expr, e->line, e->col, "lend as `var`");
     // `var a[0..4]` makes the slice here, with `var`: only what it is taken from is asked about, above.
     Expr *lent = e->as.mut_expr.expr;
     if (sema_walk_phase && !sema_is_part(lent) && !sema_slice_writable(lent, (long)e->line))

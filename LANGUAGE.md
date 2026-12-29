@@ -512,6 +512,8 @@ func main() i32 {
    |     ^
 ```
 
+The name needs no `var` for that: with `s = var a[0..3]`, `s[0] = 9` writes a[0] and `fill(var s)` lends
+the elements. A `var` before the name lets the name be given another slice, and only that:
 `var s = a[0..3]` is a slice that can be replaced (`s = b[0..2]`) and not written through, and so is
 `var s u8[] = var a[0..3]`: the type `u8[]` is a read-only slice, as it is for a parameter. A text is
 the one exception: `var s = "abc"` is a copy, and may be written unless `s` is also given another

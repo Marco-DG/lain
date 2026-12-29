@@ -2832,6 +2832,13 @@ out=constant
 at=nonnull 14
 at=pure 2
 ty=Slice_u8 scalar
+### tests/statements/slice_name_lent_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 2
+ty=Slice_u8 scalar
 ### tests/statements/slice_written_where_lent_pass.ln
 rc=0
 out=

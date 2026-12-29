@@ -1,0 +1,9 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: the slice 's', which was made without `var` before its value at line 6, so it is read-only
+func f(var s u8[]) { if s.len > 0 { s[0] = s[0] +% 6 } }
+func main() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    s = a[0..4]
+    f(var s)
+    return 0
+}

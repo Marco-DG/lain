@@ -1,0 +1,9 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: the slice 's', which was made without `var` before its value at line 6
+func f(var s u8[]) { if s.len > 0 { s[0] = s[0] +% 6 } }
+K u8[4] = [1, 2, 3, 4]
+func main() i32 {
+    s = K[0..4]
+    f(var s)
+    return 0
+}

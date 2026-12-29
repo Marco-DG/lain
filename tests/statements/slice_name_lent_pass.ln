@@ -1,0 +1,24 @@
+// Exits 0. A slice made with `var` is lent by its name, which has no `var`: the function writes the elements and cannot
+// give the name another slice. Once, again, handed on under another name, from a call, through a function value.
+func f(var s u8[]) { if s.len > 0 { s[0] = s[0] +% 6 } }
+func part(var a u8[]) var u8[] { return var a }
+func main() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    s = var a[0..4]
+    f(var s)
+    if a[0] != 7 { return 1 }
+    f(var s)
+    s[1] = 9
+    r = var s
+    f(var r)
+    if a[0] != 19 or a[1] != 9 { return 2 }
+    c = part(var a[1..4])
+    f(var c)
+    if a[1] != 15 { return 3 }
+    g *func(var u8[]) = f
+    d = var a[2..4]
+    g(var d)
+    for i in 0..2 { f(var d) }
+    if a[2] != 21 { return 4 }
+    return 0
+}
