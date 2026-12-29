@@ -1,0 +1,87 @@
+// A bare `else return` leaves a function with no result: after its defers, from a union, a checked operator or a
+// checked cast, inside an argument, a condition, a loop and a generic. Returns 0.
+type Small = i32 >= 0 and <= 9
+func get(ok bool) Small | NotFound {
+    if ok { return 7 }
+    return NotFound
+}
+type Log { n i32 }
+func set(var n i32, ok bool) {
+    v = get(ok) else return
+    n = v
+}
+func ten(var l Log) { l.n = l.n +% 10 }
+func deferred(var l Log, ok bool) {
+    defer ten(var l)
+    v = get(ok) else return
+    l.n = l.n +% v
+}
+func checked(var n i32, a u8, b u8) {
+    s = a +? b else return
+    n = s as i32
+}
+func wide(var n i32, a u64, b u64) {
+    s = a *? b else return
+    if s == 12 { n = 12 }
+}
+func cast(var n i32, x i64) {
+    n = x as? i32 else return
+}
+func put(var n i32, v i32) { n = v }
+func argument(var n i32, ok bool) {
+    put(var n, get(ok) else return)
+}
+func condition(var n i32, ok bool) {
+    if (get(ok) else return) == 7 { n = 70 }
+}
+func loop(var n i32) {
+    for i in 0..5 {
+        x = get(i < 3) else return
+        n = n +% x
+    }
+    n = 1000
+}
+func generic(T type, var n T, x T, ok bool) {
+    got = get(ok) else return
+    if got == 7 { n = x }
+}
+func main() i32 {
+    var n i32 = 1
+    set(var n, false)
+    if n != 1 { return 1 }
+    set(var n, true)
+    if n != 7 { return 2 }
+    var l = Log(0)
+    deferred(var l, false)
+    if l.n != 10 { return 3 }
+    deferred(var l, true)
+    if l.n != 27 { return 4 }
+    checked(var n, 200, 100)
+    if n != 7 { return 5 }
+    checked(var n, 100, 100)
+    if n != 200 { return 6 }
+    wide(var n, 9223372036854775807, 4)
+    if n != 200 { return 7 }
+    wide(var n, 3, 4)
+    if n != 12 { return 8 }
+    cast(var n, 5000000000)
+    if n != 12 { return 9 }
+    cast(var n, 5)
+    if n != 5 { return 10 }
+    argument(var n, false)
+    if n != 5 { return 11 }
+    argument(var n, true)
+    if n != 7 { return 12 }
+    condition(var n, false)
+    if n != 7 { return 13 }
+    condition(var n, true)
+    if n != 70 { return 14 }
+    n = 0
+    loop(var n)
+    if n != 21 { return 15 }
+    generic(var n, 9, false)
+    if n != 21 { return 16 }
+    generic(var n, 9, true)
+    if n != 9 { return 17 }
+    return 0
+}

@@ -5700,6 +5700,14 @@ static void sema_infer_expr_kind(Expr *e) {
                     exit(1);
                 }
             }
+            if (!in_ret && !retU && !current_return_type) {      // er2: it read "returns '?', not a union"
+                fprintf(stderr, "[E065] Error Ln %li, Col %li: `try` may propagate marker `%.*s`, but the enclosing "
+                        "function has no result to return it in. Handle it: `else return` leaves the function, "
+                        "`else` gives a value, `case` tells the markers apart.\n", (long)e->line, (long)e->col,
+                        (int)v->name->length, v->name->name);
+                diagnostic_show_line(e->line, e->col);
+                exit(1);
+            }
             if (!in_ret && !retU) {
                 // A function that returns no union has nowhere to send a marker (Handwriting: it read
                 // "not in the enclosing function's return union" of a function returning i32).
@@ -5735,10 +5743,11 @@ static void sema_infer_expr_kind(Expr *e) {
     if (e->as.else_expr.arm) sema_infer_expr(e->as.else_expr.arm);
     // `else return X`: X is a return value — coerce it to the enclosing return type
     // (a bare marker → the return union's constructor) and check it, exactly as a `return` does.
-    if (e->as.else_expr.arm_is_return && sema_walk_phase && e->as.else_expr.arm) {
-        Expr *rv = e->as.else_expr.arm;
-        sema_check_returned(&e->as.else_expr.arm, (long)(rv->line ? rv->line : e->line), (long)(rv->line ? rv->col : e->col));
-        sema_infer_expr(e->as.else_expr.arm);
+    if (e->as.else_expr.arm_is_return && sema_walk_phase) {
+        Expr *rv = e->as.else_expr.arm;            // NULL: a bare `else return` (er2)
+        bool at = rv && rv->line;
+        sema_check_returned(&e->as.else_expr.arm, (long)(at ? rv->line : e->line), (long)(at ? rv->col : e->col));
+        if (rv) sema_infer_expr(e->as.else_expr.arm);
     }
     // Q1 inline-checked recovery: `a +? b else X` / `x as? T else X`. The operand
     // is a checked op (value type T, never a union); on overflow/out-of-range the

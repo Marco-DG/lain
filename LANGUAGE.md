@@ -4902,6 +4902,7 @@ func main() i32 {
 |:-----|:------------|
 | `u else f` | the result is `f`, which must have the value type |
 | `u else return v` | the function returns `v`: its `defer`s run, and `v` must satisfy the result type, as for any `return` |
+| `u else return` | the same in a function with no result; in one that has a result it is `[E012]`, as a bare `return` is |
 | `u else panic("why")` | the program aborts; the function's row must include `raises` |
 
 ```lain
@@ -4925,6 +4926,11 @@ func or_leave(ok bool) Small | Failed {
     return v
 }
 
+func set(var n i32, ok bool) {
+    v = get(ok) else return                // no result: n stays as it was
+    n = v
+}
+
 func main() i32 {
     if or_zero(true) != 7 { return 1 }
     if or_zero(false) != 0 { return 2 }
@@ -4935,12 +4941,17 @@ func main() i32 {
         else: got = 3
     }
     if got != 0 { return 3 }
+    var n i32 = 1
+    set(var n, false)
+    if n != 1 { return 4 }
+    set(var n, true)
+    if n != 7 { return 5 }
     return 0
 }
 ```
 
 `else` binds more loosely than any other operator: `a + b else c` is `(a + b) else c`. On a value
-that is not a union it is `[E066]`.
+that is neither a union nor the result of a checked operator (§14.5) it is `[E066]`.
 
 ### 14.4 Passing a Failure On: `try`
 
@@ -4979,7 +4990,8 @@ func main() i32 {
 }
 ```
 
-A marker the return type does not list is `[E065]`, and the message names it:
+A marker the return type does not list is `[E065]`, and the message names it. A function with no
+result has no type to list one, so `try` is `[E065]` there:
 
 ```lain
 func open_it(p *u8, ok bool) *u8 | NotFound | Denied {

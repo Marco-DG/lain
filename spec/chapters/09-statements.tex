@@ -482,7 +482,8 @@ caller.
 \begin{constraint}
   A \lain{return} has an expression exactly when the function declares a result: a
   \lain{return x} in a function with no result, and a bare \lain{return} in a function with
-  one (a \lain{mov} or \lain{var} result included), are \illformed{}~(\diagcode{E012}).
+  one (a \lain{mov} or \lain{var} result included), are \illformed{}~(\diagcode{E012}).  The
+  \lain{return} of \lain{u else return} (\S\,\ref{sec:expr.handle}) is no exception.
 \end{constraint}
 
 \begin{constraint}

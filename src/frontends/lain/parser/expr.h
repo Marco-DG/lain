@@ -48,7 +48,12 @@ Expr *parse_expr(Arena* arena, Parser* parser)
         // `else return X` — on failure, return X from the enclosing function.
         bool is_ret = false;
         if (parser_match(TOKEN_KEYWORD_RETURN)) { is_ret = true; parser_advance(); }
-        Expr *arm = parse_binary_expr(arena, parser, 0);
+        // A bare `else return` leaves a function with no result, as a bare `return` does (er2): nothing that can
+        // begin a value follows it. Sema owes the rest: E012 where the function has a result.
+        TokenKind nk = parser->token.kind;
+        bool bare = is_ret && (nk == TOKEN_EOL || nk == TOKEN_EOF || nk == TOKEN_R_BRACE || nk == TOKEN_L_BRACE ||
+                               nk == TOKEN_R_PAREN || nk == TOKEN_R_BRACKET || nk == TOKEN_COMMA);
+        Expr *arm = bare ? NULL : parse_binary_expr(arena, parser, 0);
         result = expr_else(arena, result, arm, !is_ret && expr_is_panic_call(arm));
         result->as.else_expr.arm_is_return = is_ret;
     }

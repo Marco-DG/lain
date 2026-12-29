@@ -1,0 +1,14 @@
+// EXPECT: [E144]
+// A bare `else return` owes the `ensures`, as every way out does.
+type Small = i32 >= 0 and <= 9
+func get(ok bool) Small | NotFound {
+    if ok { return 7 }
+    return NotFound
+}
+func set(var n i32, ok bool) 
+    ensures n == 7 {
+    v = get(ok) else return
+    n = 7
+    if v == 0 { n = 7 }
+}
+func main() i32 { return 0 }

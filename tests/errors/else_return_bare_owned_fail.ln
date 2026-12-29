@@ -1,0 +1,18 @@
+// EXPECT: [E003]
+// A bare `else return` is a way out: what the function owns is owed there, as at a `return`.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Small = i32 >= 0 and <= 9
+func get(ok bool) Small | NotFound {
+    if ok { return 7 }
+    return NotFound
+}
+func f(ok bool) effects io, alloc {
+    p = libc_malloc(8)
+    v = get(ok) else return
+    if v == 7 { libc_free(mov p) } else { libc_free(mov p) }
+}
+func main() i32 effects io, alloc {
+    f(true)
+    return 0
+}

@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: so this `return` needs a value
+// The caller took the result's bounds as established: a bare `else return` gave it nothing.
+type Idx = i32 >= 0 and <= 3
+type Small = i32 >= 0 and <= 9
+func get(ok bool) Small | NotFound {
+    if ok { return 7 }
+    return NotFound
+}
+func pick(ok bool) Idx {
+    v = get(ok) else return
+    return 2
+}
+func main() i32 { return pick(false) }

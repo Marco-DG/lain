@@ -251,7 +251,7 @@ bound-term       ::= [ "-" ] integer-literal | identifier [ "." identifier ]
 \section*{§8 Expression grammar}
 \label{gram:expression}\label{gram:forall-expression}
 \begin{grammar}
-expression            ::= or-expression { "else" [ "return" ] or-expression }
+expression            ::= or-expression { "else" ( "return" [ or-expression ] | or-expression ) }
                           % the error handler; it binds most loosely of all
 
 or-expression         ::= and-expression { "or" and-expression }

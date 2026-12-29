@@ -1,0 +1,12 @@
+// EXPECT: [E065]
+// EXPECT-TEXT: function has no result to return it in
+type Small = i32 >= 0 and <= 9
+func get(ok bool) Small | NotFound {
+    if ok { return 7 }
+    return NotFound
+}
+func set(var n i32, ok bool) {
+    v = try get(ok)
+    n = v
+}
+func main() i32 { return 0 }
