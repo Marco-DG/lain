@@ -880,7 +880,7 @@ static IrType *ir_lower_type_impl(LowerCtx *c, Type *t) {
         // union's value type is not yet resolved as sema compared it.
         Decl *same = union_find_lowered(t);
         if (same) {
-            Type tt; memset(&tt, 0, sizeof tt); tt.kind = TYPE_SIMPLE; tt.base_type = same->as.enum_decl.type_name;
+            Type tt; memset(&tt, 0, sizeof tt); tt.mode = MODE_SHARED; tt.kind = TYPE_SIMPLE; tt.base_type = same->as.enum_decl.type_name;
             return ir_lower_type(c, &tt);
         }
         char un[256]; union_mangled_name(t, un, sizeof un);
@@ -890,7 +890,7 @@ static IrType *ir_lower_type_impl(LowerCtx *c, Type *t) {
             if (!ed || ed->kind != DECL_ENUM || !ed->as.enum_decl.is_union) continue;
             Id *en = ed->as.enum_decl.type_name;
             if (!en || (size_t)en->length != ul || strncmp(en->name, un, ul) != 0) continue;
-            Type tt; memset(&tt, 0, sizeof tt); tt.kind = TYPE_SIMPLE; tt.base_type = en;
+            Type tt; memset(&tt, 0, sizeof tt); tt.mode = MODE_SHARED; tt.kind = TYPE_SIMPLE; tt.base_type = en;
             return ir_lower_type(c, &tt);              // the ENUM path: cached, named, shared
         }
         return ir_lower_type(c, t->element_type);      // no enum found: the payload alone
@@ -3998,7 +3998,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 if (k >= 0) {
                     Id *en = e->decl->as.enum_decl.type_name;
                     IrType *st = (ty && ty->kind==IRT_SUM) ? ty : NULL;
-                    if (!st && en) { Type tt; memset(&tt,0,sizeof tt);
+                    if (!st && en) { Type tt; memset(&tt,0,sizeof tt); tt.mode = MODE_SHARED;
                                      tt.kind = TYPE_SIMPLE; tt.base_type = en;
                                      st = ir_lower_type(c, &tt); }
                     if (st && st->kind==IRT_SUM) return ir_sum_new(c->f, c->cur, st, k, NULL, 0);
