@@ -1,0 +1,9 @@
+// EXPECT: [E083]
+// EXPECT-TEXT: field 'b' in struct 'A' has linear type
+// An owner reached around the circle is still seen: B owns a C, and A views B.
+type C { mov p *i32 }
+type A { b B[], k i32 }
+type B { a A[], mov c C }
+func main() i32 {
+    return 0
+}

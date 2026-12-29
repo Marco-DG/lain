@@ -79,7 +79,33 @@ static bool sema_check_struct_field_mov(Decl *d) {
     return had_error;
 }
 
+// The types an answer has already looked into. A type may hold a view of itself, `type Node { kids
+// Node[] }`, or two types of each other: the question is whether an owner is REACHED, and a type
+// seen before adds nothing to it.
+typedef struct TypesSeen { Decl **at; int n, cap; } TypesSeen;
+
+static bool types_seen_before(TypesSeen *seen, Decl *d) {
+    for (int i = 0; i < seen->n; i++) if (seen->at[i] == d) return true;
+    if (seen->n == seen->cap) {
+        int cap = seen->cap ? seen->cap * 2 : 16;
+        Decl **at = realloc(seen->at, (size_t)cap * sizeof *at);
+        if (!at) { fprintf(stderr, "internal error: out of memory\n"); exit(70); }
+        seen->at = at; seen->cap = cap;
+    }
+    seen->at[seen->n++] = d;
+    return false;
+}
+
+static bool type_reaches_owner(Type *t, TypesSeen *seen);
+
 static bool sema_type_is_linear(Type *t) {
+    TypesSeen seen = {0};
+    bool r = type_reaches_owner(t, &seen);
+    free(seen.at);
+    return r;
+}
+
+static bool type_reaches_owner(Type *t, TypesSeen *seen) {
     if (!t) return false;
     // 1. Explicit ownership override
     if (t->mode == MODE_OWNED) return true;
@@ -94,7 +120,7 @@ static bool sema_type_is_linear(Type *t) {
         //   Lain slices are views. They don't own T.
         //   Arrays [N]T OWN the elements. So matching Rust: [T; N] is linear if T is linear.
         if (t->kind == TYPE_ARRAY) {
-            return sema_type_is_linear(t->element_type);
+            return type_reaches_owner(t->element_type, seen);
         }
         return false;
     }
@@ -111,12 +137,13 @@ static bool sema_type_is_linear(Type *t) {
         
         Symbol *sym = sema_lookup(buf);
         if (!sym || !sym->decl) return false;
+        if (types_seen_before(seen, sym->decl)) return false;
 
         if (sym->decl->kind == DECL_STRUCT) {
             // Check all fields
             for (DeclList *f = sym->decl->as.struct_decl.fields; f; f = f->next) {
                 if (f->decl->kind == DECL_VARIABLE) {
-                    if (sema_type_is_linear(f->decl->as.variable_decl.type)) {
+                    if (type_reaches_owner(f->decl->as.variable_decl.type, seen)) {
                         return true; // Found a linear field -> Struct is linear
                     }
                 }
@@ -127,7 +154,7 @@ static bool sema_type_is_linear(Type *t) {
             for (Variant *v = sym->decl->as.enum_decl.variants; v; v = v->next) {
                 for (DeclList *f = v->fields; f; f = f->next) {
                     if (f->decl->kind == DECL_VARIABLE) {
-                        if (sema_type_is_linear(f->decl->as.variable_decl.type)) {
+                        if (type_reaches_owner(f->decl->as.variable_decl.type, seen)) {
                             return true; // Found a linear field in a variant -> Enum is linear
                         }
                     }

@@ -1,0 +1,10 @@
+// EXPECT: [E010]
+// A node may not outlive the children it views.
+type Node { kids Node[], k i32 }
+func bad(none Node[]) Node {
+    low Node[1] = [Node(none, 3)]
+    return Node(low[0..1], 1)
+}
+func main() i32 {
+    return 0
+}

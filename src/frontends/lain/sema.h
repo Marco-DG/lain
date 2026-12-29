@@ -3715,8 +3715,8 @@ static void sema_check_no_value_cycle(Decl *d) {
         Id *nm = (d->kind == DECL_STRUCT) ? d->as.struct_decl.name : d->as.enum_decl.type_name;
         int nl = nm ? (int)nm->length : 0;
         fprintf(stderr, "[E104] Error Ln %li, Col %li: type '%.*s' contains itself by value "
-            "(infinite size) — a recursive field must go through a pointer (e.g. '*%.*s').\n",
-            (long)d->line, (long)d->col, nl, nm ? nm->name : "", nl, nm ? nm->name : "");
+            "(infinite size) — a field that leads back to it must be a pointer or a slice ('*%.*s', '%.*s[]').\n",
+            (long)d->line, (long)d->col, nl, nm ? nm->name : "", nl, nm ? nm->name : "", nl, nm ? nm->name : "");
         diagnostic_show_line(d->line, d->col);
         exit(1);
     }

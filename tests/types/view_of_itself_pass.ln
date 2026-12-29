@@ -1,0 +1,60 @@
+// A type may hold a slice of itself: a tree node that views its children, a variant that does, two types that
+// view each other, an instance of a generic. The compiler crashed on the declaration alone. Returns 0.
+type Node { kids Node[], k i32 }
+type Tree {
+    Fork { kids Tree[] },
+    Leaf { v i32 }
+}
+type A { b Maybe, k i32 }
+type Maybe {
+    Has { a A[] },
+    No
+}
+type Rose(T type) {
+    Many { kids Rose(T)[] },
+    One { v T }
+}
+
+func below(n Node) i32 {
+    var s i32 = 0
+    for i in 0..n.kids.len { s = s +% n.kids[i].k }
+    return s
+}
+func sum(t Tree) i32 {
+    case t {
+        Fork(kids):
+            var s i32 = 100
+            for i in 0..kids.len {
+                case kids[i] {
+                    Fork(more): s = s +% (more.len as% i32)
+                    Leaf(v): s = s +% v
+                }
+            }
+            return s
+        Leaf(v): return v
+    }
+}
+func across(x A) i32 {
+    case x.b {
+        Has(a):
+            if a.len > 0 { return a[0].k *% 10 +% x.k }
+            return 0
+        No: return x.k
+    }
+}
+func rose(r Rose(i32)) i32 {
+    case r {
+        Many(kids): return kids.len as% i32
+        One(v): return v
+    }
+}
+func main() i32 {
+    l Tree[2] = [Tree.Leaf(3), Tree.Leaf(4)]
+    two Tree[2] = [Tree.Fork(l[0..2]), Tree.Leaf(5)]
+    if sum(Tree.Fork(l[0..2])) != 107 or sum(Tree.Fork(two[0..2])) != 107 or sum(l[1]) != 4 { return 1 }
+    a A[1] = [A(Maybe.No, 6)]
+    if across(A(Maybe.Has(a[0..1]), 7)) != 67 or across(a[0]) != 6 { return 2 }
+    r Rose(i32)[3] = [Rose(i32).One(8), Rose(i32).One(9), Rose(i32).One(1)]
+    if rose(Rose(i32).Many(r[0..3])) != 3 or rose(r[1]) != 9 { return 3 }
+    return 0
+}

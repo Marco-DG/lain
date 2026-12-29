@@ -58,9 +58,10 @@ typedef struct {
     // struct-type memo: cache the IrType per struct decl so a self-referential
     // field (a pointer back to the struct) returns the in-progress node instead of
     // recursing forever.
-    Decl     *scache_decl[64];
-    IrType   *scache_type[64];
-    int       scache_n;
+    // It grows: a type past the end of it would never be found again.
+    Decl    **scache_decl;
+    IrType  **scache_type;
+    int       scache_n, scache_cap;
     // `defer` stack. Lowering records the deferred statements here and REPLAYS them at each
     // exit of the block that registered them (ir_lower_stmts; a `return` replays them all).
     // Without this, defer was simply dropped and the whole function marked `incomplete`,
@@ -788,6 +789,16 @@ static __int128 ir_size_upper(const IrType *t, int depth) {
         default: return cap;                                  // unknown: assume the worst
     }
 }
+static void ir_scache_put(LowerCtx *c, Decl *d, IrType *r) {
+    if (c->scache_n == c->scache_cap) {
+        int cap = c->scache_cap ? c->scache_cap * 2 : 64;
+        Decl **nd = arena_push_many_aligned(c->a, Decl*, cap);
+        IrType **nt = arena_push_many_aligned(c->a, IrType*, cap);
+        for (int i = 0; i < c->scache_n; i++) { nd[i] = c->scache_decl[i]; nt[i] = c->scache_type[i]; }
+        c->scache_decl = nd; c->scache_type = nt; c->scache_cap = cap;
+    }
+    c->scache_decl[c->scache_n] = d; c->scache_type[c->scache_n++] = r;
+}
 static IrType *ir_lower_type(LowerCtx *c, Type *t) {
     IrType *r = ir_lower_type_impl(c, t);
     if (r && t && sema_type_is_linear(t)) {
@@ -971,8 +982,7 @@ static IrType *ir_lower_type_impl(LowerCtx *c, Type *t) {
                          v; v = v->next) if (v->fields) bare = false;
                     r->sum_niche_mandatory = bare;
                 }
-                if (c->scache_n < 64) { c->scache_decl[c->scache_n]=ed;
-                                        c->scache_type[c->scache_n]=r; c->scache_n++; }
+                ir_scache_put(c, ed, r);
                 int nv=0; for (Variant *v = ed->as.enum_decl.variants; v; v=v->next) nv++;
                 r->n_fields    = nv;
                 r->fields      = arena_push_many_aligned(c->a, IrType*, nv>0?nv:1);
@@ -1014,8 +1024,7 @@ static IrType *ir_lower_type_impl(LowerCtx *c, Type *t) {
                 if (snm) r->sname = ir_intern(c->a, snm->name, snm->length);
                 r->packed_decl = sd->as.struct_decl.is_packed;       // layout.h decides the rest
                 r->ordered_decl = sd->as.struct_decl.is_ordered;
-                if (c->scache_n < 64) { c->scache_decl[c->scache_n]=sd;
-                                        c->scache_type[c->scache_n]=r; c->scache_n++; }
+                ir_scache_put(c, sd, r);
                 int nf=0; for (DeclList *fl=sd->as.struct_decl.fields; fl; fl=fl->next)
                     if (fl->decl && fl->decl->kind==DECL_VARIABLE) nf++;
                 r->n_fields = nf;
