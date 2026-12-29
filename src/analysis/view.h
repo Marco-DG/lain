@@ -977,6 +977,7 @@ static IrWriteFootprint vw_writes_of(IrFunc *mod, IrFunc *g) {
     if (vw_writes_mod != mod) vw_solve_writes(mod);
     return ir_param_writes(g, mod) & (vw_writes_apart && !g->is_extern ? g->param_writes_reached : ~(IrWriteFootprint)0);
 }
+static IrWriteFootprint vw_param_writes(IrFunc *f, IrFunc *mod) { return vw_writes_of(mod, f); }     // as ir_param_writes is asked
 static IrWriteFootprint vw_writes(IrFunc *mod, const IrInstr *c, IrFunc *sig) {     // sig: bor_call_target's answer for c
     if (!sig) return ~(IrWriteFootprint)0;
     if (c->aux.callee) return vw_writes_of(mod, sig);

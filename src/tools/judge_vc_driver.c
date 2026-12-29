@@ -828,7 +828,7 @@ static void why_val(IrFunc *f, IrValue *v, int depth, char *b, size_t cap) {
     strcat(b, ")");
 }
 int main(int argc, char **argv) {
-    ii_param_writes_fn = ir_param_writes;   // the interpreter's exclusivity check, as main.c sets it
+    ii_param_writes_fn = vw_param_writes;   // the interpreter's exclusivity check, as main.c sets it
     if (argc < 2) { fprintf(stderr, "usage: %s <file.ln> [--smt | --stats | --why | --check-hyps [--ranks | --ranks-free]] [--no-claims]\n", argv[0]); return 2; }
     bool smt = false, stats = false, check = false, why = false, claims = true, show = false, finder = true, judge = false, corrupt = false, cover = false;
     // --check-hyps: the finder's rankings too (their VCs' hypotheses); --ranks-free, each of their

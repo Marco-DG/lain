@@ -12,6 +12,7 @@ link=no main
 at=nonnull 4
 ty=File struct
 ty=Slice_u8 scalar
+ty=__U_ptr_FILE_none scalar
 ### std/io.ln
 link=no main
 at=nonnull 4
@@ -205,6 +206,15 @@ at=nonnull 6
 at=pure 4
 ty=Slice_u8 scalar
 ty=Text struct
+### tests/borrow/function_value_reads_two_names_pass.ln
+rc=0
+out=5 2 3
+at=access 4
+at=nonnull 8
+at=pure 4
+ty=E struct
+ty=Slice_E scalar
+ty=Slice_u8 scalar
 ### tests/borrow/function_value_stores_view_pass.ln
 rc=0
 out=18 -1
@@ -492,11 +502,9 @@ ty=Slice_u8 scalar
 ### tests/codegen/call_kept_write_through_stored_slice_pass.ln
 rc=0
 out=
-at=access 2
-at=nonnull 14
+at=nonnull 12
 ty=In struct
 ty=L struct
-ty=Slice_u8 scalar
 ### tests/codegen/case_expression_payload_pass.ln
 rc=0
 out=
@@ -2484,6 +2492,7 @@ rc=0
 out=8
 ty=F struct
 ty=Slice_u8 scalar
+ty=__U_ptr_FILE_none scalar
 ### tests/ownership/defer_consume_pass.ln
 rc=0
 out=
@@ -2594,6 +2603,7 @@ out=
 at=nonnull 4
 ty=File struct
 ty=Slice_u8 scalar
+ty=__U_ptr_FILE_none scalar
 ### tests/ownership/match_borrow_pass.ln
 rc=43
 out=
@@ -2625,6 +2635,7 @@ at=const 2
 at=nonnull 2
 ty=F struct
 ty=Slice_u8 scalar
+ty=__U_ptr_FILE_none scalar
 ### tests/ownership/move_computed_index_transform_pass.ln
 rc=0
 out=
@@ -2632,6 +2643,7 @@ at=const 4
 at=nonnull 2
 ty=F struct
 ty=Slice_u8 scalar
+ty=__U_ptr_FILE_none scalar
 ### tests/ownership/moved_field_sibling_read_pass.ln
 link=no release
 ty=Inner struct
@@ -2713,7 +2725,11 @@ rc=0
 out=
 ty=__U_ptr_u8_none scalar
 ### tests/ownership/owned_optional_release_pass.ln
-refused=1
+rc=0
+out=1 1 0 1 0 0
+at=const 2
+ty=Slice_u8 scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/owned_ptr_explicit_cast_pass.ln
 rc=0
 out=
@@ -2734,6 +2750,7 @@ at=pure 2
 ty=Buf struct
 ty=File struct
 ty=Slice_u8 scalar
+ty=__U_ptr_FILE_none scalar
 ### tests/ownership/owner_reassign_after_release_pass.ln
 rc=99
 out=
@@ -2917,6 +2934,7 @@ out=5 1
 at=const 2
 ty=F struct
 ty=Slice_u8 scalar
+ty=__U_ptr_FILE_none scalar
 ### tests/statements/defer_basic_pass.ln
 rc=0
 out=12-3
@@ -3106,6 +3124,7 @@ out=Done.
 at=nonnull 4
 ty=File struct
 ty=Slice_u8 scalar
+ty=__U_ptr_FILE_none scalar
 ### tests/stdlib/import_pass.ln
 rc=0
 out=
@@ -3561,9 +3580,9 @@ at=const 2
 ### tests/trust/immutable_storage_pass.ln
 rc=0
 out=
-at=access 6
-at=nonnull 8
-at=pure 4
+at=access 8
+at=nonnull 10
+at=pure 6
 ty=Lx struct
 ty=Slice_i32 scalar
 ty=Slice_u8 scalar

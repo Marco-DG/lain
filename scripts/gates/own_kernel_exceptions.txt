@@ -23,6 +23,10 @@ tests/ownership/moved_struct_plain_field_write_fail.ln analysis-only main   mw1:
 # callee and finds none. Reading the two masks closes both; the entries go with it.
 tests/functions/fnvalue_same_element_fail.ln analysis-only main   fm1: E139 through a function value, by its modes; the kernel's R-COARG needs a callee
 tests/functions/fnvalue_slices_fail.ln analysis-only main   fm1: E139 through a function value, by its modes; the kernel's R-COARG needs a callee
+# fv1: what a function writes through a value it calls is what the functions it can reach write. The kernel reads the
+# write claim of footprint.h, where everything handed to a function value is written, so it refuses two names of one
+# place that nobody writes. The entry goes when the kernel checks the claims by the bodies (R-FOOT).
+tests/borrow/function_value_reads_two_names_pass.ln kernel-only main   fv1: is(a[i], x) in find writes neither; find's write claim says it may write both
 
 # ── a slice binding: which array it views ───────────────────────────────────────────────────────
 # borrow.h follows a slice to every place it was given (bor_origins), through a variable and a struct's

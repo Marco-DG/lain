@@ -1,0 +1,23 @@
+// spec: 11.3 (E139): an array and one of its elements may go to one call when it writes neither. find hands both to the
+// function it is given, and no function of that type whose address is taken here writes through a parameter it shares.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type E { a i32, b i32 }
+func less(p E, q E) bool { return p.a < q.a }
+func same(p E, q E) bool { return p.a == q.a and p.b == q.b }
+func find(a E[], x E, is *func(E, E) bool) usize {
+    for i in 0..a.len {
+        if is(a[i], x) { return i }
+    }
+    return a.len
+}
+func touch(var a E[], before *func(E, E) bool) {
+    if a.len > 1 {
+        if before(a[0], a[1]) { a[0] = a[1] }
+    }
+}
+func main() i32 effects io {
+    var all = [E(3, 4), E(5, 6), E(7, 8)]
+    touch(var all, less)
+    libc_printf("%d %d %d\n", all[0].a, find(all, all[2], same) as% i32, find(all, all[1], less) as% i32)
+    return 0
+}

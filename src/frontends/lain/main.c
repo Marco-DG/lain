@@ -84,7 +84,7 @@ static char *filepath_to_modname(Arena *arena, const char *path) {
 
 
 int main(int argc, char **argv) {
-    ii_param_writes_fn = ir_param_writes;   // the interpreter's exclusivity check: the analysis's footprint
+    ii_param_writes_fn = vw_param_writes;   // the interpreter's exclusivity check: what the borrow check says f writes
     Arena ast_arena  = arena_new(memory_alloc, MEMORY_PAGE_MINIMUM_SIZE*4096);
     Arena _sema_arena = arena_new(memory_alloc, MEMORY_PAGE_MINIMUM_SIZE*4096);
 
