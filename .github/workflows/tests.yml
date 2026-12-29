@@ -1,0 +1,282 @@
+# The tests and gates on a clean machine: on a push to main, and by hand.
+#
+# Each job starts from a fresh checkout, so a test that needs an untracked file fails here. Every
+# gate must also print the line that says it judged something (`must`), and the last job compares
+# the tests that ran with the tests in the tree: a part that ran nothing is red, not green.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push stops the run of an older one.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash          # with -e and pipefail, which the default shell lacks
+
+env:
+  LANG: C.UTF-8
+  LAIN_GATE_JOBS: 4      # the runner's cores
+  PARTS: 8               # of run_tests; the `part` list below has as many
+
+jobs:
+  build-gcc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The image still has gcc 13
+        run: |
+          gcc --version | head -1
+          gcc -dumpfullversion | grep -q '^13\.' || { echo "::error::gcc is not 13: the image changed"; exit 1; }
+      - name: Build
+        run: make CC=gcc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lain-gcc
+          path: lain
+          if-no-files-found: error
+          retention-days: 1
+
+  # The compiler built by another C compiler must give the same verdicts: one test in forty.
+  build-clang:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The image still has clang 18
+        run: |
+          clang --version | head -1
+          clang --version | grep -q 'version 18\.' || { echo "::error::clang is not 18: the image changed"; exit 1; }
+      - name: Build
+        run: make CC=clang
+      - name: One test in forty
+        run: |
+          find tests -name '*.ln' -type f | LC_ALL=C sort | awk 'NR % 40 == 1' > list.txt
+          mapfile -t files < list.txt
+          bash scripts/gates/run_tests.sh "${files[@]}" 2>&1 | tee out.txt
+          grep -qE "^Results: ${#files[@]}/${#files[@]} passed" out.txt
+
+  run-tests:
+    needs: build-gcc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lain-gcc
+      # An artifact loses its x bit. The gates refuse a compiler older than src/, and here every
+      # source is as new as the checkout; the binary was built from this same commit.
+      - run: chmod +x lain && touch lain
+      # Some shell tests pass without testing when a tool is missing, and run_tests hides what
+      # they print. Missing tools are an error; a processor without FMA is only said.
+      - name: What the shell tests need is here
+        run: |
+          for t in clang readelf prlimit python3; do command -v "$t" || { echo "::error::no $t"; exit 1; }; done
+          grep -qw fma /proc/cpuinfo || echo "::warning::no FMA here: tests/codegen/fp_contract_off.sh tests nothing"
+      - name: Part ${{ matrix.part }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          { find tests -name '*.ln' -type f | LC_ALL=C sort; find tests -name '*.sh' -type f | LC_ALL=C sort; } \
+            | awk -v n="$PARTS" -v p="$PART" 'NR % n == p' > list.txt
+          test -s list.txt
+          mapfile -t files < list.txt
+          bash scripts/gates/run_tests.sh "${files[@]}" 2>&1 | tee out.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: tests-part-${{ matrix.part }}
+          path: |
+            list.txt
+            out.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  gate:
+    needs: build-gcc
+    name: ${{ matrix.gate }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # must: extended regular expressions, one a line; the gate's output has to match each
+        include:
+          - gate: run_ir_tests
+            minutes: 30
+            must: '^IR analysis unit tests: ALL PASSED$'
+          - gate: run_trust
+            minutes: 30
+            must: '^TRUST: [1-9][0-9]{2,} trusted, 0 violations$'
+          - gate: interp_gate
+            minutes: 60
+            # this gate stays green when the compiler refuses or runs out of time on a program
+            must: |
+              agree \(same output, same status\) : [1-9][0-9]{2,}$
+              rejected by the compiler +: 0$
+          - gate: determinism_gate
+            minutes: 60
+            must: '^determinism gate: [1-9][0-9]{3,} programs'
+          - gate: own_kernel_gate
+            minutes: 40
+            must: '^own_kernel_gate: PASSED$'
+          - gate: census_gate
+            minutes: 30
+            must: '^census_gate: hold — [1-9][0-9]{2,} cells'
+          - gate: certificate_gate
+            minutes: 90
+            must: '^certificate gate: [1-9][0-9]{3,} programs'
+          - gate: hint_gate
+            minutes: 45
+            must: '^hint gate: [1-9][0-9]{2,} programs run .*; 0 failing;'
+          - gate: cmin_gate
+            minutes: 10
+            must: '^SOVEREIGNTY GATE HOLDS'
+          - gate: readme_gate
+            minutes: 20
+            must: 'blocks extracted, all accounted for : [1-9][0-9]+$'
+          - gate: prose_gate
+            minutes: 10
+            must: '^prose probes: [1-9][0-9]* hold, 0 broken'
+          - gate: quoted_diag_gate
+            minutes: 10
+            must: |
+              checked against a program +: [1-9][0-9]*$
+              ^Every quoted diagnostic is still what the compiler prints
+          - gate: judge_gate
+            minutes: 90
+            must: '^judge_gate: hold — '
+          - gate: check_build_warnings
+            minutes: 45
+            # it does not say how many units it compiled; these are the last lines of a run that ended
+            must: |
+              ^build warnings \(correctness class\): NONE$
+              ^removed keywords in diagnostic prose: NONE$
+              ^errors without a diagnostic code: NONE$
+              ^coded errors without a position: NONE$
+          - gate: dead_code_gate
+            minutes: 10
+            must: '^dead_code_gate: [1-9][0-9]{2,} static functions judged, [0-9]+ unreached and allowed, 0 unreached and not$'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lain-gcc
+      - run: chmod +x lain && touch lain          # as in run-tests
+      - name: ${{ matrix.gate }}
+        env:
+          GATE: ${{ matrix.gate }}
+          MUST: ${{ matrix.must }}
+        run: |
+          out="$RUNNER_TEMP/gate.txt"
+          bash "scripts/gates/$GATE.sh" 2>&1 | tee "$out"
+          while IFS= read -r re; do
+            [ -z "$re" ] && continue
+            grep -qE -- "$re" "$out" || { echo "::error::$GATE ended well, but no line matches: $re"; exit 1; }
+          done <<< "$MUST"
+
+  # The specification: Annex B against the compiler, the PDF rebuilt and compared, the examples.
+  spec:
+    needs: build-gcc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lain-gcc
+      - name: LaTeX, from the packages of ubuntu-24.04
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends latexmk poppler-utils lmodern texlive-latex-base \
+            texlive-latex-recommended texlive-latex-extra texlive-pictures texlive-plain-generic > "$RUNNER_TEMP/apt.txt" \
+            || { tail -20 "$RUNNER_TEMP/apt.txt"; exit 1; }
+          latexmk -v | tail -1; pdflatex --version | head -1; pdftotext -v 2>&1 | head -1
+      - run: chmod +x lain && touch lain          # as in run-tests
+      # Without LaTeX or pdftotext this gate says SKIPPED and is green; here that is an error.
+      - name: spec_gate
+        run: |
+          out="$RUNNER_TEMP/gate.txt"
+          bash scripts/gates/spec_gate.sh 2>&1 | tee "$out"
+          grep -qE '^The specification build: holds \([1-9][0-9]* text lines' "$out" || { echo "::error::the PDF was not compared"; exit 1; }
+          grep -qE "^The specification's examples: hold \([1-9]" "$out" || { echo "::error::the examples were not run"; exit 1; }
+
+  # Red unless every job above succeeded AND every test of the tree ran exactly once.
+  all-ran:
+    needs: [build-gcc, build-clang, run-tests, gate, spec]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tests-part-*
+          path: parts
+      - name: Count
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          bad=0
+          say() { echo "$1"; echo "- $1" >> "$GITHUB_STEP_SUMMARY"; }
+          red() { bad=1; echo "::error::$1"; echo "- **$1**" >> "$GITHUB_STEP_SUMMARY"; }
+          while read -r job result; do
+            [ "$result" = success ] || red "$job: $result"
+          done < <(jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<< "$NEEDS")
+
+          # what each part was given, and what run_tests says it judged
+          passed=0; judged=0; : > "$RUNNER_TEMP/ran"
+          for (( p = 0; p < PARTS; p++ )); do
+            d="parts/tests-part-$p"
+            if [ ! -s "$d/list.txt" ] || [ ! -s "$d/out.txt" ]; then red "part $p left no result"; continue; fi
+            given=$(wc -l < "$d/list.txt"); ok=0; all=0
+            read -r ok all < <(sed -nE 's#^Results: ([0-9]+)/([0-9]+) passed, [0-9]+ failed$#\1 \2#p' "$d/out.txt" | tail -1) || true
+            [ "${all:-0}" -eq "$given" ] || red "part $p was given $given tests and judged ${all:-0}"
+            passed=$((passed + ${ok:-0})); judged=$((judged + ${all:-0}))
+            cat "$d/list.txt" >> "$RUNNER_TEMP/ran"
+          done
+
+          # the tree's own list, from git and not from the `find` that made the parts
+          git -c core.quotePath=off ls-files -- 'tests/*.ln' 'tests/*.sh' | LC_ALL=C sort > "$RUNNER_TEMP/tree"
+          LC_ALL=C sort -o "$RUNNER_TEMP/ran" "$RUNNER_TEMP/ran"
+          tree=$(wc -l < "$RUNNER_TEMP/tree")
+          [ "$tree" -ge 2000 ] || red "only $tree tests in the tree"
+          [ "$judged" -eq "$tree" ] || red "$judged tests judged, $tree in the tree"
+          diff "$RUNNER_TEMP/tree" "$RUNNER_TEMP/ran" > "$RUNNER_TEMP/diff" || {
+            red "the parts are not the tree's tests (< never ran, > not tracked or ran twice)"; head -20 "$RUNNER_TEMP/diff"; }
+
+          # run_tests looks for a sidecar without its program only when it runs the whole suite
+          orphans=0
+          while IFS= read -r s; do
+            [ -f "${s%.*}.ln" ] || { orphans=$((orphans + 1)); echo "no program beside $s"; }
+          done < <(git -c core.quotePath=off ls-files -- 'tests/*.expected' 'tests/*.grep')
+          [ "$orphans" -eq 0 ] || red "$orphans sidecars without a program: nothing runs them"
+
+          say "tests: $passed passed, $judged judged, $tree in the tree"
+          exit "$bad"
