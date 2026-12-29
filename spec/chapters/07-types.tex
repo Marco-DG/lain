@@ -193,6 +193,11 @@ Variables declared with a refinement type alias inherit its constraint.
 Assignments whose source value range violates the alias constraint are
 \illformed{}~(\diagcode{E086}).
 
+\pnum
+A refinement of \lain{u64} or \lain{usize} that states no upper bound has the upper bound $2^{63}-1$
+on an alias, a field, a \lain{var} parameter and a \lain{var} result.  On any other parameter or
+result it has none.
+
 \begin{example}
 \begin{laincode}
 type Percent = int >= 0 and <= 100
