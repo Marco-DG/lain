@@ -298,8 +298,9 @@ run_sidecars() {
         if ! gcc -o "$bin" "$out_c" -Dlibc_printf=printf -Dlibc_puts=puts -w 2>/dev/null; then
             why="oracle: emitted C rejected by gcc"
         else
-            # a program that does not finish in 30 s fails its oracle instead of stalling the suite
-            local got; got="$(timeout 30 "$bin" 2>/dev/null)"
+            # a program that does not finish in 30 CPU seconds fails its oracle instead of stalling
+            # the suite
+            local got; got="$(timeout -s KILL 150 prlimit --cpu=30 "$bin" 2>/dev/null)"
             diff -q <(printf '%s\n' "$got") "$exp" >/dev/null 2>&1 \
                 || why="oracle: output differs from $(basename "$exp")"
         fi

@@ -35,11 +35,13 @@ T=$(mktemp -d); trap 'rm -rf "${T:?}"' EXIT
 gcc -std=c99 -O1 -o "$T/okd" src/tools/own_kernel_driver.c -I src 2> "$T/build.err" \
     || { echo "BUILD FAILED: own_kernel_driver"; head -5 "$T/build.err"; exit 2; }
 fail=0
+# CPU seconds, not wall seconds, with a wall backstop at five times them (see judge_gate.sh's lim).
+lim() { local n="$1"; shift; timeout -s KILL $((n * 5)) prlimit --cpu="$n" "$@"; }
 
 # ── 1. the corpus ────────────────────────────────────────────────────────────────────────────
 : > "$T/lines"; : > "$T/counts"; crashed=0
 while IFS= read -r f; do
-    timeout -s KILL 120 "$T/okd" "$f" > /dev/null 2> "$T/one"; rc=$?
+    lim 120 "$T/okd" "$f" > /dev/null 2> "$T/one"; rc=$?
     if [ $rc -ne 0 ] && [ $rc -ne 1 ]; then
         echo "  ★ the driver stopped with status $rc on $f"; crashed=$((crashed+1)); continue
     fi
@@ -128,7 +130,7 @@ echo "own_kernel_gate witnesses: $nf functions, $tried one-step weakenings, $ref
 nc=0; cbad=0
 for f in "$PROBES"/*.ln tests/ownership/*.ln tests/borrow/*.ln tests/generics/*.ln tests/match/*.ln tests/memory/*.ln; do
     [ -f "$f" ] || continue
-    timeout -s KILL 120 "$LAIN" --own-kernel=shadow "$f" -o "$T/out.c" > /dev/null 2> "$T/c"
+    lim 120 "$LAIN" --own-kernel=shadow "$f" -o "$T/out.c" > /dev/null 2> "$T/c"
     grep -qE '^own-kernel: [0-9]+ functions?:' "$T/c" || continue      # stopped before the analyses
     nc=$((nc+1))
     "$T/okd" "$f" > /dev/null 2> "$T/d"

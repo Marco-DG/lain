@@ -36,6 +36,7 @@ document, in another language, and shares nothing with the C: a solver bug that 
 would also miss still has to get past this one.
 """
 import random, subprocess, sys, itertools, math, tempfile, os, re
+import cpu_limit
 
 def fmt_sum(terms, names):
     ts = [(v, c) for v, c in sorted(terms.items()) if c]
@@ -254,16 +255,16 @@ LIMITS = ["40000", "512", "512"]     # pivots, nodes, leaves; the seeds below ne
 # A run that does not finish is a FAILURE, not a slow pass: a mutant that splits the same point
 # forever spends its whole node budget on every VC, over ever-deeper tableaux, and only a clock
 # sees that. A correct solver runs each set below in a few seconds.
-TIMEOUT = 120
+TIMEOUT = 120                        # CPU seconds
 
 def run(exe, vcs, bounded, B, expect=None, limits=None, cone=False):
     with tempfile.NamedTemporaryFile("w", suffix=".vc", delete=False) as f:
         for vc in vcs: f.write(vc_text(vc))
         path = f.name
     try:
-        out = subprocess.run([exe] + (["--cone"] if cone else []) + [path] + (limits or LIMITS), capture_output=True, text=True, timeout=TIMEOUT)
+        out = cpu_limit.run([exe] + (["--cone"] if cone else []) + [path] + (limits or LIMITS), TIMEOUT, capture_output=True, text=True)
     except subprocess.TimeoutExpired:
-        os.unlink(path); print(f"  WRONG: the solver did not finish {len(vcs)} VCs within {TIMEOUT} s"); return 1
+        os.unlink(path); print(f"  WRONG: the solver did not finish {len(vcs)} VCs within {TIMEOUT} CPU seconds"); return 1
     os.unlink(path)
     if out.returncode != 0: print("solver exit", out.returncode, out.stderr); return 1
     lines = out.stdout.split("\n")
@@ -376,7 +377,7 @@ def answers(exe, vcs, flag=None, limits=None):
     with tempfile.NamedTemporaryFile("w", suffix=".vc", delete=False) as f:
         for vc in vcs: f.write(vc_text(vc))
         path = f.name
-    out = subprocess.run([exe] + ([flag] if flag else []) + [path] + (limits or LIMITS), capture_output=True, text=True, timeout=TIMEOUT)
+    out = cpu_limit.run([exe] + ([flag] if flag else []) + [path] + (limits or LIMITS), TIMEOUT, capture_output=True, text=True)
     os.unlink(path)
     blocks, cur = [], []
     for l in out.stdout.split("\n"):
@@ -455,7 +456,7 @@ def run_lsw(exe):
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
         for op, a, b in cases: f.write(f"{op} {a} {b}\n")
         path = f.name
-    out = subprocess.run([exe, "--lsw", path], capture_output=True, text=True, timeout=TIMEOUT)
+    out = cpu_limit.run([exe, "--lsw", path], TIMEOUT, capture_output=True, text=True)
     os.unlink(path)
     got = out.stdout.split("\n")
     bad = 0
@@ -506,7 +507,7 @@ def run_capacity(exe):
     with tempfile.NamedTemporaryFile("w", suffix=".vc", delete=False) as f:
         for vc in vcs: f.write(vc_text(vc))
         path = f.name
-    outs = [subprocess.run([exe, path] + LIMITS, capture_output=True, text=True, timeout=TIMEOUT).stdout for _ in range(2)]
+    outs = [cpu_limit.run([exe, path] + LIMITS, TIMEOUT, capture_output=True, text=True).stdout for _ in range(2)]
     os.unlink(path)
     if outs[0] != outs[1]: print("  WRONG: two runs answered differently"); rc = 1
     return rc
@@ -590,9 +591,9 @@ def run_max(exe, vcs, B):
         for vc in vcs: f.write(vc_text(vc))
         path = f.name
     try:
-        out = subprocess.run([exe, "--max", path] + LIMITS, capture_output=True, text=True, timeout=TIMEOUT)
+        out = cpu_limit.run([exe, "--max", path] + LIMITS, TIMEOUT, capture_output=True, text=True)
     except subprocess.TimeoutExpired:
-        os.unlink(path); print(f"  WRONG: --max did not finish {len(vcs)} VCs within {TIMEOUT} s"); return 1
+        os.unlink(path); print(f"  WRONG: --max did not finish {len(vcs)} VCs within {TIMEOUT} CPU seconds"); return 1
     os.unlink(path)
     if out.returncode != 0: print("solver exit", out.returncode, out.stderr); return 1
     lines = out.stdout.split("\n"); i = 0; counts = {}; bad = 0

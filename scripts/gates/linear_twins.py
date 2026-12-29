@@ -45,6 +45,8 @@ import re
 import subprocess
 import sys
 
+import cpu_limit
+
 DIRS = ['ownership', 'linear', 'memory', 'borrow', 'match', 'generics']
 LAIN = os.environ.get('LAIN', './lain')
 FLOOR = int(os.environ.get('LINEAR_TWINS_FLOOR', '50'))
@@ -296,11 +298,11 @@ def compile_(src_dir, name, text):
     if os.path.exists(c):
         os.remove(c)
     # the verdict: the compiler as users run it (the kernel enforces beside linearity.h, ok2)
-    r = subprocess.run([LAIN, p, '-o', c], capture_output=True, text=True, timeout=300)
+    r = cpu_limit.run([LAIN, p, '-o', c], 300, capture_output=True, text=True)
     codes = sorted(set(re.findall(r'^\[(E\d+)\]', r.stdout + r.stderr, re.M)))
     out = r.stdout + r.stderr
     if KERNEL_FLAG:     # the kernel leg: a second compile in shadow, for its disagreement lines only
-        k = subprocess.run([LAIN] + KERNEL_FLAG + [p, '-o', c[:-2] + '.k.c'], capture_output=True, text=True, timeout=300)
+        k = cpu_limit.run([LAIN] + KERNEL_FLAG + [p, '-o', c[:-2] + '.k.c'], 300, capture_output=True, text=True)
         out = k.stdout + k.stderr
     return r.returncode, codes, (c if r.returncode == 0 and os.path.exists(c) else None), out
 
@@ -337,7 +339,7 @@ def run_c(c, flags):
     if g.returncode != 0:
         return 'BROKEN-C ' + g.stderr[:200]
     try:
-        x = subprocess.run([b], capture_output=True, text=True, timeout=20)
+        x = cpu_limit.run([b], 20, capture_output=True, text=True)
         return '%s|rc=%d' % (x.stdout, x.returncode)
     except subprocess.TimeoutExpired:
         return 'TIMEOUT'

@@ -62,9 +62,11 @@ trap 'rm -rf "$SC" "$CELLDIR"' EXIT
 
 LAIN="$LAIN" CELLS="$CELLS" SC="$SC" CELLDIR="$CELLDIR" python3 - > "$SC/now.txt" <<'PY'
 import json, os, re, shutil, subprocess, sys, tempfile
+sys.path.insert(0, "scripts/gates")
+import cpu_limit
 LAIN, CELLS = os.environ["LAIN"], os.environ["CELLS"]
 DEFS = ["-Dlibc_printf=printf", "-Dlibc_puts=puts"]
-RUN_T, INT_T, STEPS = 6, 30, "20000000"
+RUN_T, INT_T, STEPS = 6, 30, "20000000"     # CPU seconds, CPU seconds, steps
 cells = json.loads(subprocess.run([sys.executable, CELLS], capture_output=True, text=True).stdout)
 d = os.environ["CELLDIR"]          # tree-relative, so an importing cell resolves std/
 assert not any(part.startswith(".") for part in d.split(os.sep) if part), \
@@ -101,7 +103,7 @@ for x in cells:
         f_arg, cf_arg = f, cf
     open(f, "w").write(x["prog"])
     if os.path.exists(cf): os.remove(cf)
-    r = subprocess.run([LAIN, f_arg, "-o", cf_arg], capture_output=True, text=True, timeout=120, cwd=cwd)
+    r = cpu_limit.run([LAIN, f_arg, "-o", cf_arg], 120, capture_output=True, text=True, cwd=cwd)
     ill = x["want"] == "__ILLFORMED__"
     key = "%s\t%s" % (x["axis"], x["cell"])
     # A cell the compiler could not LOAD is not a verdict. The cell file lives in a temp
@@ -128,11 +130,11 @@ for x in cells:
         b = os.path.join(d, "b" + opt)
         if subprocess.run(["gcc", opt, "-o", b, cf] + DEFS + ["-w"], capture_output=True).returncode:
             outs[opt] = "<C FAILED>"; continue
-        try: outs[opt] = subprocess.run([b], capture_output=True, text=True, timeout=RUN_T).stdout
+        try: outs[opt] = cpu_limit.run([b], RUN_T, capture_output=True, text=True).stdout
         except subprocess.TimeoutExpired: outs[opt] = "<HUNG>"
     try:
-        outs["interp"] = subprocess.run([LAIN, f_arg, "--interpret"], capture_output=True, text=True,
-            env={**os.environ, "LAIN_INTERP_STEPS": STEPS}, timeout=INT_T, cwd=cwd).stdout
+        outs["interp"] = cpu_limit.run([LAIN, f_arg, "--interpret"], INT_T, capture_output=True, text=True,
+            env={**os.environ, "LAIN_INTERP_STEPS": STEPS}, cwd=cwd).stdout
     except subprocess.TimeoutExpired: outs["interp"] = "<HUNG>"
     print("%s\t%s%s" % (key, "OK" if all(v == x["want"] for v in outs.values()) else "MISMATCH",
                          _plan(x)))

@@ -42,6 +42,8 @@ fi
 
 python3 - "$LAIN" README.md LANGUAGE.md USAGE.md <<'PY'
 import re, subprocess, sys, tempfile, os
+sys.path.insert(0, "scripts/gates")
+import cpu_limit
 
 lain, pages = sys.argv[1], sys.argv[2:]
 checked = failed = 0
@@ -104,8 +106,8 @@ for page in pages:
         with tempfile.NamedTemporaryFile("w", suffix=".ln", delete=False, dir=".") as f:
             f.write(src); path = f.name
         try:
-            r = subprocess.run([lain, path, "-o", os.devnull],
-                               capture_output=True, text=True, timeout=60)
+            r = cpu_limit.run([lain, path, "-o", os.devnull], 60,
+                              capture_output=True, text=True)
             got = (r.stderr or "") + (r.stdout or "")
         finally:
             os.unlink(path)
