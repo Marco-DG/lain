@@ -30,8 +30,9 @@ TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 bash scripts/gates/make_baseline.sh "$TMP/now.txt" >/dev/null 2>&1
 if diff -q "$BASE" "$TMP/now.txt" >/dev/null 2>&1; then
   echo "=================================================="
-  echo "BASELINE GATE HOLDS — $(grep -c '^### ' "$BASE") programs: same output, same exit code,"
+  echo "BASELINE GATE HOLDS — $(grep -c '^rc=' "$BASE") programs: same output, same exit code,"
   echo "                      same representation for every type they declare"
+  echo "                      and $(grep -c '^link=no' "$BASE") files that do not link: same missing names, same types"
   echo "=================================================="
   exit 0
 fi

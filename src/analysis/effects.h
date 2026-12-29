@@ -205,11 +205,6 @@ static void ir_dump_effects_row(IrFunc *f, IrFunc *mod) {
     fprintf(stderr, "}%s\n", e == 0 ? "  (pure & total)" : "");
 }
 
-// Compute effects for every function in the module (drives the fixpoint from each root).
-static maybe_unused void ir_effects_module(IrFunc *mod) {
-    for (IrFunc *f=mod; f; f=f->next) if (!f->is_extern) ir_effects(f, mod);
-}
-
 // Contracts plan 4.3 (R5): a LEMMA call never reaches the C. A call is one when its callee is a Lain
 // function with no result, an empty effect row (no IO, no allocation, no panic, and it ends) and no
 // write its caller can see, PROVED (ir_func_writes_nothing_visible: whatever that proof does not

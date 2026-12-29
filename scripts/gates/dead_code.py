@@ -23,7 +23,9 @@ for d, _, fs in os.walk(os.path.join(root, 'src')):
     for f in fs:
         if f.endswith(('.h', '.c')): files.append(os.path.join(d, f))
 ident = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
-defn = re.compile(r'^(static\s+)?(?:inline\s+)?(?:const\s+)?(?:unsigned\s+|signed\s+|struct\s+|enum\s+)?[A-Za-z_][A-Za-z0-9_]*[\s\*]+([A-Za-z_][A-Za-z0-9_]*)\s*\(')
+# Every way src/ writes a head has to match: a definition the pattern does not know is no node, so what its body calls looks
+# unreached and is reported, and if it is dead itself nobody says so. `maybe_unused` and `long long` were such heads until 2026-12-28.
+defn = re.compile(r'^(static\s+)?(?:maybe_unused\s+)?(?:inline\s+)?(?:const\s+)?(?:(?:unsigned|signed|long|struct|enum)\s+)*[A-Za-z_][A-Za-z0-9_]*[\s\*]+([A-Za-z_][A-Za-z0-9_]*)\s*\(')
 funcs = {}          # name -> (file, line, static)
 bodies = {}         # name -> set of identifiers in its body
 filescope = set()   # identifiers named outside any function body

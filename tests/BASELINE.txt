@@ -1,3 +1,36 @@
+### std/bump.ln
+link=no main
+at=access 2
+at=nonnull 10
+at=pure 6
+ty=BumpAlloc struct
+ty=Slice_u8 scalar
+### std/c.ln
+link=no main
+### std/fs.ln
+link=no main
+at=nonnull 4
+ty=File struct
+ty=Slice_u8 scalar
+### std/io.ln
+link=no main
+at=nonnull 4
+ty=Slice_u8 scalar
+### std/math.ln
+link=no main
+at=const 8
+### std/mem.ln
+link=no main
+### std/option.ln
+link=no main
+### std/result.ln
+link=no main
+### std/string.ln
+link=no main
+at=access 18
+at=nonnull 10
+at=pure 10
+ty=Slice_u8 scalar
 ### tests/borrow/array_payload_view_inside_pass.ln
 rc=0
 out=36 3 36 1 24 17
@@ -246,6 +279,11 @@ out=6
 at=nonnull 4
 ty=Cursor struct
 ty=Slice_u8 scalar
+### tests/contracts/cursor_lib.ln
+link=no main
+at=nonnull 2
+ty=Cursor struct
+ty=Slice_u8 scalar
 ### tests/contracts/exact_arithmetic_pass.ln
 rc=0
 out=
@@ -268,6 +306,11 @@ at=access 2
 at=nonnull 4
 at=pure 2
 ty=Cursor struct
+ty=Slice_u8 scalar
+### tests/contracts/footprint_lib.ln
+link=no main
+at=nonnull 4
+ty=Cursor2 struct
 ty=Slice_u8 scalar
 ### tests/contracts/index_bounds_assert_narrow_pass.ln
 rc=7
@@ -458,6 +501,26 @@ ty=Slice_u8 scalar
 rc=0
 out=Passed.
 ty=Slice_u8 scalar
+### tests/declarations/warn_array_filled_by_call_pass.ln
+link=no main
+at=const 2
+at=nonnull 2
+### tests/declarations/warn_name_in_type_pass.ln
+link=no main
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+ty=Slice_u64 scalar
+### tests/declarations/warn_near_name_pass.ln
+link=no main
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/declarations/warn_never_read_pass.ln
+link=no main
+at=const 2
 ### tests/declarations/warn_ref_binding_unused_pass.ln
 rc=42
 out=
@@ -473,6 +536,21 @@ at=pure 2
 at=returns_nonnull 2
 ty=P struct
 ty=Slice_u8 scalar
+### tests/declarations/warn_source_order_pass.ln
+link=no main
+at=const 2
+### tests/declarations/warn_store_pass.ln
+link=no main
+at=const 2
+at=vector_size 1
+### tests/declarations/warn_underscore_pass.ln
+link=no main
+### tests/declarations/warn_var_never_changes_pass.ln
+link=no main
+at=const 2
+### tests/declarations/warn_var_without_value_pass.ln
+link=no main
+at=const 2
 ### tests/effects/decl_attributes_reach_c_pass.ln
 rc=2
 out=
@@ -496,6 +574,11 @@ ty=Slice_u8 scalar
 ### tests/effects/diverge_through_call_acknowledged_pass.ln
 rc=0
 out=10
+ty=Slice_u8 scalar
+### tests/effects/effect_inference_pass.ln
+link=no print
+at=const 2
+at=nonnull 2
 ty=Slice_u8 scalar
 ### tests/effects/effects_bound_honest_pass.ln
 rc=0
@@ -863,6 +946,12 @@ ty=Slice_i32 scalar
 rc=0
 out=
 at=const 2
+### tests/functions/fnptr_modes_equal_pass.ln
+rc=7
+out=
+at=const 2
+at=nonnull 2
+at=pure 2
 ### tests/functions/fnptr_proc_target_pass.ln
 rc=0
 out=
@@ -1344,6 +1433,14 @@ rc=0
 out=
 at=const 4
 at=nonnull 4
+### tests/generics/var_param_type_argument_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 4
+at=pure 2
+ty=H struct
+ty=V struct
 ### tests/ir/adt_sum1.ln
 rc=0
 out=
@@ -1460,6 +1557,9 @@ at=const 2
 rc=9
 out=
 at=const 2
+### tests/match/case_arms_owned_both_pass.ln
+rc=0
+out=
 ### tests/match/case_arms_slice_then_array_pass.ln
 rc=9
 out=
@@ -1467,6 +1567,10 @@ at=access 2
 at=nonnull 2
 at=pure 2
 ty=Slice_u8 scalar
+### tests/match/case_expr_payload_moved_pass.ln
+rc=0
+out=
+ty=Opt scalar
 ### tests/match/case_expr_payload_width_pass.ln
 rc=7
 out=
@@ -1492,6 +1596,10 @@ rc=0
 out=
 ty=Option_ptr_u8 scalar
 ty=Slice_u8 scalar
+### tests/match/niche/linear_adt_payload_mov_pass.ln
+rc=0
+out=
+ty=Box scalar
 ### tests/match/niche/multi_empty_pointer_pass.ln
 rc=0
 out=
@@ -1728,6 +1836,12 @@ out=
 at=nonnull 4
 at=pure 2
 ty=P struct
+### tests/modules/boundary_lib.ln
+link=no main
+at=const 6
+### tests/modules/const_table_mod.ln
+link=no main
+at=const 4
 ### tests/modules/declared_range_crosses_module_pass.ln
 rc=0
 out=
@@ -1737,6 +1851,10 @@ rc=0
 out=ok
 at=nonnull 4
 ty=Slice_u8 scalar
+### tests/modules/inline_refined_lib.ln
+link=no main
+at=const 2
+ty=D struct
 ### tests/modules/local_named_like_qualifier_pass.ln
 rc=0
 out=9
@@ -1764,6 +1882,20 @@ out=alias
 at=const 8
 at=nonnull 4
 ty=Slice_u8 scalar
+### tests/ownership/array_element_consume_pass.ln
+rc=0
+out=
+ty=R struct
+### tests/ownership/array_element_nested_field_pass.ln
+rc=0
+out=
+ty=H struct
+ty=R struct
+### tests/ownership/array_whole_move_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=R struct
 ### tests/ownership/block_nll_pass.ln
 rc=0
 out=
@@ -1922,6 +2054,11 @@ at=access 2
 at=nonnull 2
 at=pure 2
 ty=Slice_i32 scalar
+### tests/ownership/elif_borrow_pass.ln
+link=no close_handle
+ty=Resource struct
+### tests/ownership/extern_spelling_written_pass.ln
+link=no bump sink
 ### tests/ownership/field_consume_pass.ln
 rc=42
 out=
@@ -1937,6 +2074,11 @@ out=
 at=access 4
 at=nonnull 2
 ty=Slice_i32 scalar
+### tests/ownership/linear_field_copy_out_rest_pass.ln
+rc=0
+out=
+ty=Res struct
+ty=Two struct
 ### tests/ownership/loop_reassign_consume_pass.ln
 rc=134
 out=
@@ -1946,6 +2088,8 @@ ty=Slice_u8 scalar
 ### tests/ownership/match_borrow_pass.ln
 rc=43
 out=
+### tests/ownership/mode_before_uninitialised_pass.ln
+link=no acquire release
 ### tests/ownership/mode_positions_pass.ln
 rc=9
 out=
@@ -1979,11 +2123,26 @@ at=const 4
 at=nonnull 2
 ty=F struct
 ty=Slice_u8 scalar
+### tests/ownership/moved_field_sibling_read_pass.ln
+link=no release
+ty=Inner struct
+ty=Outer struct
+### tests/ownership/move_whole_array_of_linear_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=R struct
+### tests/ownership/mov_local_pointer_pass.ln
+link=no acquire release
 ### tests/ownership/mov_param_type_not_shared_pass.ln
 rc=1
 out=
 at=const 2
 ty=Counter struct
+### tests/ownership/mov_return_typed_pass.ln
+rc=0
+out=
+at=pure 2
 ### tests/ownership/mov_syntax_pass.ln
 rc=0
 out=
@@ -2020,6 +2179,26 @@ ty=Lexer struct
 rc=0
 out=
 ty=Res struct
+### tests/ownership/owned_ptr_explicit_cast_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
+### tests/ownership/owned_ptr_generic_field_released_pass.ln
+rc=0
+out=
+ty=BoxT_ptr_u8 struct
+### tests/ownership/owned_ptr_optional_narrowed_released_pass.ln
+rc=0
+out=
+ty=__U_ptr_u8_none scalar
+### tests/ownership/owned_ptr_sources_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+ty=Buf struct
+ty=File struct
+ty=Slice_u8 scalar
 ### tests/ownership/owner_reassign_after_release_pass.ln
 rc=99
 out=
@@ -2310,6 +2489,12 @@ at=nonnull 10
 at=pure 6
 ty=BumpAlloc struct
 ty=Slice_u8 scalar
+### tests/stdlib/dummy.ln
+link=no main
+at=const 2
+### tests/stdlib/dummy_private.ln
+link=no main
+at=const 4
 ### tests/stdlib/extern_smoke_pass.ln
 rc=0
 out=Testing extern keyword...
@@ -2353,6 +2538,10 @@ at=const 8
 rc=0
 out=
 at=const 8
+### tests/stdlib/mem_smoke_pass.ln
+rc=0
+out=mem: ok
+ty=Slice_u8 scalar
 ### tests/stdlib/private_pub_pass.ln
 rc=0
 out=
@@ -3031,6 +3220,17 @@ ty=__U_u8_r0_199_none scalar
 ### tests/trust/leading_zero_allowed_pass.ln
 rc=0
 out=
+### tests/trust/linear_free_pass.ln
+rc=0
+out=alloc-freed-once
+ty=Slice_u8 scalar
+### tests/trust/linear_struct_field_free_pass.ln
+rc=0
+out=struct-field-freed-once 0
+at=nonnull 2
+at=pure 2
+ty=Res struct
+ty=Slice_u8 scalar
 ### tests/trust/list_membership_pass.ln
 rc=0
 out=1011
@@ -4083,6 +4283,10 @@ ty=Token struct
 ty=TokenKind scalar
 ty=TokenNarrowFirst struct
 ty=TokenOrdered struct
+### tests/types/extern_callback_pointer_pass.ln
+link=no each
+at=pure 2
+ty=P struct
 ### tests/types/f32_literal_rounds_everywhere_pass.ln
 rc=4
 out=
@@ -5432,6 +5636,8 @@ out=
 at=access 2
 at=nonnull 2
 ty=Slice_i32 scalar
+### tests/vra/type_range_extern_call_pass.ln
+link=no get
 ### tests/vra/udiv_nonconstant_divisor_pass.ln
 rc=0
 out=

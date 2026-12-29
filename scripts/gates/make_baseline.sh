@@ -14,7 +14,12 @@
 #   out=   every line it prints
 #   ty=    every type it declares, and whether that type is a STRUCT or a flat SCALAR
 #
-# The last line is the one that matters most and the one no other gate asks: a `T | markers`
+# A file whose C does not link has `link=no` and the names it misses in place of rc= and out=: `main`
+# for a library, a function it only declares, or a libc name this script does not define. One the
+# compiler refuses has `refused=` and the exit code. Until 2026-12-28 both were left out without a
+# word: 51 files had no entry, 18 of them programs that needed no more than malloc or free here.
+#
+# The ty= line is the one that matters most and the one no other gate asks: a `T | markers`
 # that stops being niche-packed still prints exactly the same thing.
 #
 # ★ AND IT IS A STRONGER INSTRUMENT THAN THE DIFFERENTIAL IT REPLACES, not a weaker one. A
@@ -35,19 +40,31 @@ OUT="${1:-tests/BASELINE.txt}"
 BE="${2:-}"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 [ -x ./lain ] || { echo "build first"; exit 2; }
+DEFS="-Dlibc_printf=printf -Dlibc_puts=puts -Dlibc_putchar=putchar -Dlibc_malloc=malloc -Dlibc_free=free -Dlibc_realloc=realloc -Dlibc_calloc=calloc"   # as hint_gate.sh
 
 : > "$OUT"
-n=0
+n=0; nolink=0; refused=0
 for f in $(find tests std -name '*.ln' -type f | sort); do
   case "$f" in *_fail.ln|*/_tmp/*) continue;; esac
   flags=$(grep -o 'LAINFLAGS:.*' "$f" | sed 's/LAINFLAGS: *//' | head -1)
-  ./lain $flags $BE "$f" -o "$TMP/o.c" >/dev/null 2>&1 || continue
-  gcc -o "$TMP/o" "$TMP/o.c" -Dlibc_printf=printf -Dlibc_puts=puts -w 2>/dev/null || continue
-  out=$("$TMP/o" 2>/dev/null); rc=$?
+  ./lain $flags $BE "$f" -o "$TMP/o.c" >/dev/null 2>&1; rc=$?
+  if [ $rc -ne 0 ]; then
+    printf '### %s\nrefused=%s\n' "$f" "$rc" >> "$OUT"; refused=$((refused+1)); echo "  refused, exit $rc: $f"; continue
+  fi
+  miss=""
+  if ! LC_ALL=C gcc -o "$TMP/o" "$TMP/o.c" $DEFS -w 2> "$TMP/cc"; then
+    miss=$(grep -oE "undefined reference to .[A-Za-z_0-9.]+" "$TMP/cc" | sed 's/.*[^A-Za-z_0-9.]//' | LC_ALL=C sort -u | tr '\n' ' ')
+    miss="${miss:-gcc rejects the C }"
+    nolink=$((nolink+1)); echo "  does not link: $f: ${miss% }"
+  fi
   {
     echo "### $f"
-    echo "rc=$rc"
-    printf '%s\n' "$out" | sed 's/^/out=/'
+    if [ -n "$miss" ]; then echo "link=no ${miss% }"
+    else
+      out=$("$TMP/o" 2>/dev/null); rc=$?
+      echo "rc=$rc"
+      printf '%s\n' "$out" | sed 's/^/out=/'
+    fi
     # ★ EVERY C ATTRIBUTE THE PROGRAM CARRIES, counted per kind. This column exists because
     # deleting src/emit/ silently dropped `cold`, `hot`, `noreturn` and `malloc`: the AST emitter
     # wrote them, the IR backend did not, `annot_gate` — the only instrument that compared
@@ -64,6 +81,7 @@ for f in $(find tests std -name '*.ln' -type f | sort); do
       else echo "ty=$nm scalar"; fi
     done
   } >> "$OUT"
-  n=$((n+1))
+  [ -n "$miss" ] || n=$((n+1))
 done
 echo "baseline: $n programs -> $OUT ($(wc -l < "$OUT") lines)${BE:+, recorded from $BE}"
+echo "          and $nolink files that do not link, $refused that the compiler refuses: recorded as such, and named above"
