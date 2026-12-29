@@ -256,6 +256,44 @@ int main(void) {
             else printf("  ok   %s%s\n", C[c].what, C[c].one ? "" : ": TV-CONTRACT");
         }
     }
+    // ...and conversions (ck2d): what the contract converts is written so; only an argument's landing in its parameter's type is not
+    {
+        IrType *u32 = ir_type_int(&A, 32, false), *u16 = ir_type_int(&A, 16, false), *u8 = ir_type_int(&A, 8, false), *i8 = ir_type_int(&A, 8, true), *u64 = ir_type_int(&A, 64, false);
+        const struct { const char *what; IrType *arg, *own, *call; IrWrapMode ow, cw; bool one; } C[] = {   // arg: the caller's own type; own, call: into what
+            {"as% u8 in both", u32, u8, u8, IR_WRAP_MODULAR, IR_WRAP_MODULAR, true},       {"as| u8 in both", u32, u8, u8, IR_WRAP_SATURATE, IR_WRAP_SATURATE, true},
+            {"as u8 in both", u32, u8, u8, IR_WRAP_CHECK, IR_WRAP_CHECK, true},            {"as% u32 of a u32 in both", u32, u32, u32, IR_WRAP_MODULAR, IR_WRAP_MODULAR, true},
+            {"none, the argument a u16 that lands in a u32", u16, NULL, u32, IR_WRAP_CHECK, IR_WRAP_CHECK, true},
+            {"none, called with as% u8", u32, NULL, u8, IR_WRAP_CHECK, IR_WRAP_MODULAR, false},
+            {"none, called with as| u8", u32, NULL, u8, IR_WRAP_CHECK, IR_WRAP_SATURATE, false},
+            {"as% u8, called with none", u32, u8, NULL, IR_WRAP_MODULAR, IR_WRAP_CHECK, false},
+            {"as% u8, called with as% i8", u32, u8, i8, IR_WRAP_MODULAR, IR_WRAP_MODULAR, false},
+            {"as% u8, called with as% u16", u32, u8, u16, IR_WRAP_MODULAR, IR_WRAP_MODULAR, false},
+            {"as% u8, called with as| u8", u32, u8, u8, IR_WRAP_MODULAR, IR_WRAP_SATURATE, false},
+        };
+        for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
+            IrFunc *fn[2]; IrInstr *call = NULL;
+            for (int s = 0; s < 2; s++) {
+                IrFunc *f = fn[s] = ir_func_new(&A, nm(s ? "caller6" : "g6"), i32, IR_FUNC_PURE); IrBlock *e = f->entry;
+                IrValue *n = ir_add_param(f, s ? C[c].arg : u32, nm("n")), *v = n;
+                IrType *to = s ? C[c].call : C[c].own;
+                if (s) { call = ir_instr(f, IR_CALL, i32, 1); call->aux.callee = nm("g6"); call->operands[0] = n; }
+                if (to) {
+                    IrInstr *k = ir_instr(f, IR_CAST, to, 1); k->operands[0] = v; k->wrap = s ? C[c].cw : C[c].ow;
+                    k->aux.cast_kind = to->bits < v->type->bits ? IR_CAST_TRUNC : to->bits > v->type->bits ? IR_CAST_ZEXT : IR_CAST_BITCAST; ir_emit(e, k); v = k->result;
+                }
+                IrInstr *w = ir_instr(f, IR_CAST, u64, 1); w->operands[0] = v; w->aux.cast_kind = v->type->is_signed ? IR_CAST_SEXT : IR_CAST_ZEXT; ir_emit(e, w);
+                IrValue *z = ir_icmp(f, e, IR_CMP_ULE, w->result, ir_const_int(f, e, 120, u64));
+                if (s) ir_assert_coded(f, e, z, 87); else ir_assume(f, e, z);
+                e->instrs_tail->ct = 1 << 24; e->instrs_tail->ct_call = call;
+                if (s) ir_emit(e, call);
+                ir_set_ret(e, ir_const_int(f, e, 0, i32)); ir_finalize_cfg(f);
+            }
+            fn[1]->next = fn[0];
+            int bad = tv_contracts(fn[1], true); cases++;
+            if (bad != !C[c].one) { fails++; printf("  FAIL a conversion: %s: %d refused\n", C[c].what, bad); }
+            else printf("  ok   a conversion: %s%s\n", C[c].what, C[c].one ? "" : ": TV-CONTRACT");
+        }
+    }
     printf("%d of %d cases\n", cases - fails, cases);
     return fails ? 1 : 0;
 }

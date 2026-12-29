@@ -1,0 +1,22 @@
+// A conversion written in a contract is one at the call too. Exits 0.
+func low(a u32, b u32) u32
+    requires (a as% u8) <= 120 or b == 0
+{ return b }
+func cap(a u32, b u32) u32
+    requires (a as| u8) <= 120 or b == 0
+{ return b }
+func at(k i64 >= 0, n usize)
+    requires k as usize <= n
+{ }
+func h(k i64 >= 0 and <= 5) { at(k, 9) }
+// one value for two parameters of two types: which one is converted, the function says
+func two(a u8 >= 1 and <= 9, b u16 >= 1 and <= 9) i32
+    requires (b as% u8) <= 100 or a == 1
+{ return 1 }
+func one(n u8 >= 1 and <= 9) i32 { return two(n, n) }
+func main() i32 {
+    h(3)
+    if one(3) != 1 { return 2 }
+    if low(100, 7) != 7 or low(300, 1) != 1 or cap(100, 7) != 7 or cap(300, 0) != 0 { return 1 }
+    return 0
+}

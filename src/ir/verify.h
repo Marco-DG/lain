@@ -645,6 +645,22 @@ static void tvc_val(TvCt *C, const IrValue *v, int d) {
             break;
         }
         case IR_CAST: {
+            // AN INTEGER INTO AN INTEGER TYPE, BY WHAT IT MEANS (ck2d). An argument counts at its parameter's type: it lands there,
+            // checked, whatever type it has here. A conversion into a type that holds every value of its source is the value. Any
+            // other says into what and how, `as% u8` of a u32, and not by which machine cast: `7 as% u32` is one from an i32 and from
+            // an i64. Until ck2d any integer cast of an argument was written as the parameter: `a as% u8` at the call was `a`.
+            const IrType *si = x->n_operands == 1 ? tv_t(x->operands[0]) : NULL, *ri = tv_t(x->result);
+            if (si && ri && si->kind == IRT_INT && ri->kind == IRT_INT && x->aux.cast_kind != IR_CAST_EXACT) {
+                char w = x->wrap == IR_WRAP_EXACT ? 'x' : x->wrap == IR_WRAP_MODULAR ? 'm' : x->wrap == IR_WRAP_SATURATE ? 's' : 'c';
+                // at a call: `<m8u:k>`, argument k converted so. Which parameter is meant, where one value is given for two of two types,
+                // only the function's form says: tvc_match reads the conversion from that parameter's type.
+                for (int k = 0; C->call && k < C->call->n_operands; k++)
+                    if (C->call->operands[k] == x->operands[0]) { snprintf(t, sizeof t, "<%c%d%c:%d>", w, ri->bits, ri->is_signed ? 'i' : 'u', k); tvc_put(C, t); return; }
+                if (tv_widens(si, ri)) { tvc_val(C, x->operands[0], d + 1); return; }
+                snprintf(t, sizeof t, "into~%c%d%c(", w, ri->bits, ri->is_signed ? 'i' : 'u');
+                tvc_put(C, t); tvc_val(C, x->operands[0], d + 1); tvc_put(C, ")");
+                return;
+            }
             // a value-preserving cast is the value: into the exact integers, or widened by its own sign
             const IrType *st = x->n_operands == 1 && x->operands[0] ? x->operands[0]->type : NULL;
             bool keep = x->aux.cast_kind == IR_CAST_EXACT ||
@@ -752,8 +768,36 @@ static bool tvc_plain(const char *s) {
 static bool tvc_one_arg(const IrInstr *call, long j, long k) {
     return j == k || (call && j >= 0 && k >= 0 && j < call->n_operands && k < call->n_operands && call->operands[j] && call->operands[j] == call->operands[k]);
 }
-static bool tvc_match(const char *f, const char *c, int kind, const IrInstr *call) {
+static bool tvc_modes(char fw, long fb, char fs, char cw, long cb, char cs, int kind) {     // a mode, width and sign against a caller's
+    bool fm = fw == 'c' || fw == 'x', cm = cw == 'c' || cw == 'x';
+    if (fm && cm) return true;
+    return fs == cs && fb == cb && (fw == cw || (fw == 'c' && cw == 'm' && (kind == 1 || kind == 2)));
+}
+static const IrType *tvc_param_type(const IrFunc *g, long j) {
+    const IrParam *p = g ? g->params : NULL;
+    for (; p && j > 0; j--) p = p->next;
+    return p && p->value && j == 0 ? p->value->type : NULL;
+}
+// The caller's `<m8u:k>`, argument k converted, against the function's form at *f: parameter j where j's type loses nothing in that
+// type, or that very conversion of j where it may.
+static bool tvc_conv_arg(const char **f, const char **c, int kind, const IrInstr *call, const IrFunc *g) {
+    char *e; const char *q = *c + 1, *r = *f; char cw = *q; long cb = strtol(q + 1, &e, 10); char cs = *e; long k = strtol(e + 2, &e, 10);
+    if (*e != '>') return false;
+    *c = e + 1;
+    bool conv = strncmp(r, "into~", 5) == 0; char fw = 0, fs = 0; long fb = 0;
+    if (conv) { fw = r[5]; fb = strtol(r + 6, &e, 10); fs = *e; if (e[1] != '(') return false; r = e + 2; }
+    if (*r != 'P' && *r != '@') return false;
+    long j = strtol(r + 1, &e, 10);
+    if (e == r + 1 || (conv && *e != ')')) return false;
+    *f = conv ? e + 1 : e;
+    const IrType *pt = tvc_param_type(g, j); IrType to; memset(&to, 0, sizeof to); to.kind = IRT_INT; to.bits = (int)cb; to.is_signed = cs == 'i';
+    if (!tvc_one_arg(call, j, k) || !pt || pt->kind != IRT_INT) return false;
+    bool keeps = tv_widens(pt, &to);
+    return conv ? !keeps && tvc_modes(fw, fb, fs, cw, cb, cs, kind) : keeps;
+}
+static bool tvc_match(const char *f, const char *c, int kind, const IrInstr *call, const IrFunc *g) {
     while (*f && *c) {
+        if (*c == '<') { if (!tvc_conv_arg(&f, &c, kind, call, g)) return false; continue; }
         // An order: signed and unsigned readings of exact values are one relation. `b <= 65535 - a`
         // on u16 is `^?` in the function (its bound is an i33) and `^u` at the call (a checked u16):
         // the caller's values are not negative, so both orders are the exact one. Only for what the
@@ -770,6 +814,8 @@ static bool tvc_match(const char *f, const char *c, int kind, const IrInstr *cal
             char fw = f[1], cw = c[1];
             char *fe, *ce; long fb = strtol(f + 2, &fe, 10), cb = strtol(c + 2, &ce, 10);
             bool fm = fw == 'c' || fw == 'x', cm = cw == 'c' || cw == 'x';
+            char fs = *fe == 'u' || *fe == 'i' ? *fe++ : 0, cs = *ce == 'u' || *ce == 'i' ? *ce++ : 0;    // a conversion's sign (ck2d)
+            if (fs != cs && !(fm && cm)) return false;
             bool ok = (fm && cm) || (fw == cw && fb == cb) ||
                       (fw == 'c' && cw == 'm' && fb == cb && (kind == 1 || kind == 2));
             if (!ok) return false;
@@ -844,7 +890,7 @@ static int tv_contracts(const IrFunc *mod, bool report_only) {
                         if (y->ct != x->ct || y->ct_call || (y->op != IR_ASSERT && y->op != IR_ASSUME)) continue;
                         own++;
                         if (tvc_form(g, gdef, gnv, g, NULL, gb, y, &fb) &&
-                            tvc_match(fb.s + 2, cb.s + 2, x->ct >> 24, x->ct_call)) same++;
+                            tvc_match(fb.s + 2, cb.s + 2, x->ct >> 24, x->ct_call, g)) same++;
                         else if (!want) { want = tvc_grow(NULL, strlen(fb.s) + 1); strcpy(want, fb.s); }
                     }
                 free(gdef);
