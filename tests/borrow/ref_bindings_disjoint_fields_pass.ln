@@ -1,0 +1,17 @@
+// spec: §11 — two reference bindings to DISJOINT fields of one struct, passed together (one
+// written), are legal: each lends its own field. The twin of two_ref_bindings_var_and_value_fail.
+type S {
+    a i32
+    b i32
+}
+func w(var p i32, q i32) i32 {
+    x = q
+    p = 5
+    return q -% x
+}
+func main() i32 {
+    var s0 = S(1, 2)
+    var r0 = var s0.a
+    var r1 = var s0.b
+    return w(var r0, r1)
+}

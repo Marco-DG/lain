@@ -1,0 +1,20 @@
+// spec: §11 — a reference a call returned lends the argument its `return var` names: two returned
+// from `pick(var s1)` and `pick(var s0)` hold different structs, and writing through both is legal.
+// It was E004: a write through either was a pointer of unknown provenance, a rival to every live
+// loan. (A rustc differential; rustc accepts it.)
+type S {
+    a i32
+    b i32
+}
+func pick(var s S) var i32 {
+    return var s.a
+}
+func main() i32 {
+    var s0 = S(1, 2)
+    var s1 = S(3, 4)
+    var r0 = pick(var s1)
+    var r1 = pick(var s0)
+    r1 = r1 +% 7
+    r0 = r0 +% 1
+    return s0.a -% 8
+}

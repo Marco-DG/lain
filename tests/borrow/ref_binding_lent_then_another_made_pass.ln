@@ -1,0 +1,13 @@
+// spec: §11 — a binding lent to a call and never used again leaves its place free: a second
+// binding made AFTER the call may be used. The twin of ref_binding_lent_while_another_lives_fail.
+func inc(var p i32) {
+    p = p +% 1
+}
+func main() i32 {
+    var x i32 = 0
+    var r0 = var x
+    inc(var r0)
+    var r1 = var x
+    t = r1
+    return t -% 1
+}

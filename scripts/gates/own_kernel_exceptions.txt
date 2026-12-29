@@ -10,13 +10,6 @@
 # certificate of i != j that would let it accept (W5) is not built yet.
 tests/ownership/coarg_alias_element_disjoint_pass.ln kernel-only main   W5 not built: borrow.h proves i != j with the octagon, the kernel needs a judge certificate of it
 
-# ── the kernel's reason is a second one, and real ────────────────────────────────────────────
-# `run` passes `slide(a, b)` with a and b both `xs[0..n]`, and slide writes `out` while it reads
-# `src`: both are `restrict`, so that is undefined behaviour (rs1 hole 1: the co-argument check
-# does not follow a slice binding). The compiler refuses the program for its E087 only. With
-# sizes that agree (b = xs[0..n - 1]) it compiles it.
-tests/ownership/dependent_size_negative_fail.ln kernel-only run   R-COARG is right: two slices of xs, one written (rs1 hole 1); the compiler refuses only for E087
-
 # In each of these, main lends `i` and a slice of `i` that a function returned, and one of the two is
 # written: they are one storage. With the byte itself returned in place of `a[byte]` the compiler
 # accepts each one, and it returns 200 at -O0 and 1 at -O2 (rs1 hole 1).
@@ -39,3 +32,11 @@ tests/ownership/moved_struct_plain_field_write_fail.ln analysis-only main   mw1:
 # callee and finds none. Reading the two masks closes both; the entries go with it.
 tests/functions/fnvalue_same_element_fail.ln analysis-only main   fm1: E139 through a function value, by its modes; the kernel's R-COARG needs a callee
 tests/functions/fnvalue_slices_fail.ln analysis-only main   fm1: E139 through a function value, by its modes; the kernel's R-COARG needs a callee
+
+# ── a slice binding: which array it views ───────────────────────────────────────────────────────
+# borrow.h follows a slice to every place it was given (bor_origins), through a variable and a struct's
+# field. The kernel's R-COARG does not, and takes two slices of one element type for one storage.
+tests/borrow/slice_in_struct_disjoint_arrays_pass.ln kernel-only main   R-COARG does not follow a slice kept in a struct to the array it views
+tests/borrow/slice_of_two_arrays_beside_a_third_pass.ln kernel-only main   R-COARG does not follow a slice variable to the arrays it was given
+# borrow.h compares every pair of a call's arguments; the kernel compares a fixed number and says so.
+tests/borrow/coargs_past_sixteen_disjoint_pass.ln kernel-only main   the kernel's limit: more reference arguments than it compares

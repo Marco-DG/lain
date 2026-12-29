@@ -1709,19 +1709,56 @@ static void ii_exec_1(IrInstr *ins) {
 // construction. The emitted C passes them as two restrict pointers (undefined behaviour), so the
 // run stops here, as at a failed assert. A miss (a whole array decayed to its element 0 against
 // another element) runs on, as before; no two arguments that do not overlap ever stop it.
+// ★ THE RULE, NOT AN APPROXIMATION OF IT. Spec 11 makes two arguments that reach
+// overlapping storage ill-formed when the callee WRITES through at least one of them. This
+// compared `var` pointers with each other only, and by their path alone: `m(var foo, var foo)` to
+// a callee that writes neither (legal, and accepted) stopped with PROOF FAILED, while a written
+// `var v` beside a by-value `v` the callee reads, or a slice beside the array it views, ran on.
+// Now every argument that carries storage (a pointer, a struct or array passed by reference, a
+// slice) is compared with every other, when the callee writes at least one of the two: the write
+// footprint the analysis uses (ii_param_writes_fn, set by the driver), else the parameter's type.
+// Raw pointers may alias (spec 11) and are left out.
+static uint64_t (*ii_param_writes_fn)(IrFunc *f, IrFunc *mod) = NULL;
+// The storage an argument reaches: its object, its path, and the index range its last step covers.
+static bool ii_arg_extent(const IVal *a, const IrType *t, int64_t *lo, int64_t *hi) {
+    if (!t || (t->kind == IRT_PTR && t->is_raw)) return false;
+    if ((a->k != IV_PTR && a->k != IV_SLICE) || !a->p.o || a->p.d < 1) return false;
+    int64_t last = a->p.p[a->p.d - 1];
+    *lo = last;
+    *hi = a->k == IV_SLICE ? last + (a->len > 0 ? a->len : 0)
+        : t->kind == IRT_ARRAY ? last + (t->array_len > 0 ? t->array_len : 1) : last + 1;
+    return true;
+}
+static bool ii_args_overlap(const IVal *a, int64_t alo, int64_t ahi, const IVal *b, int64_t blo, int64_t bhi) {
+    if (a->p.o != b->p.o) return false;
+    int m = a->p.d < b->p.d ? a->p.d : b->p.d;
+    for (int q = 0; q < m - 1; q++) if (a->p.p[q] != b->p.p[q]) return false;
+    // At the shorter path's last step, a deeper path is one index inside the step it continues.
+    if (a->p.d > m) { alo = a->p.p[m - 1]; ahi = alo + 1; }
+    if (b->p.d > m) { blo = b->p.p[m - 1]; bhi = blo + 1; }
+    return alo < bhi && blo < ahi && alo < ahi && blo < bhi;    // an empty slice reaches nothing
+}
 static void ii_var_alias(IrFunc *g, IVal *args, int na, IrInstr *ins) {
+    uint64_t w = ii_param_writes_fn && ist && ist->mod ? ii_param_writes_fn(g, ist->mod) : ~0ull;
     const IrParam *pi = g->params;
     for (int i = 0; i < na && pi; i++, pi = pi->next) {
         const IrType *ti = pi->value ? pi->value->type : NULL;
-        if (!ti || ti->kind != IRT_PTR || ti->is_raw || !ti->ptr_mut || args[i].k != IV_PTR || !args[i].p.o) continue;
+        int64_t ilo, ihi;
+        if (!ii_arg_extent(&args[i], ti, &ilo, &ihi)) continue;
+        bool wi = i >= 64 ? true : ((w >> i) & 1u) != 0;
+        if (!ii_param_writes_fn) wi = ti->kind == IRT_PTR && ti->ptr_mut;   // no footprint: the type
         const IrParam *pj = pi->next;
         for (int j = i + 1; j < na && pj; j++, pj = pj->next) {
             const IrType *tj = pj->value ? pj->value->type : NULL;
-            if (!tj || tj->kind != IRT_PTR || tj->is_raw || !tj->ptr_mut || args[j].k != IV_PTR || args[j].p.o != args[i].p.o) continue;
-            int m = args[i].p.d < args[j].p.d ? args[i].p.d : args[j].p.d;
-            bool same = true;
-            for (int q = 0; q < m && same; q++) same = args[i].p.p[q] == args[j].p.p[q];
-            if (same) II_PROOF(ins, "two var arguments of one call name the same storage (%d and %d): the exclusive borrow the analysis discharged does not hold", i + 1, j + 1);
+            int64_t jlo, jhi;
+            if (!ii_arg_extent(&args[j], tj, &jlo, &jhi)) continue;
+            bool wj = j >= 64 ? true : ((w >> j) & 1u) != 0;
+            if (!ii_param_writes_fn) wj = tj->kind == IRT_PTR && tj->ptr_mut;
+            if (!wi && !wj) continue;
+            if (ii_args_overlap(&args[i], ilo, ihi, &args[j], jlo, jhi))
+                II_PROOF(ins, "arguments %d and %d of one call reach the same storage and the callee writes "
+                         "through %s: the exclusive borrow the analysis discharged does not hold",
+                         i + 1, j + 1, wi && wj ? "both" : wi ? "the first" : "the second");
         }
     }
 }

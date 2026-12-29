@@ -1,0 +1,16 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 13, Col 5: conflicting borrows of the same value
+// spec: §11 — call arguments that reach overlapping places, one written, are ill-formed, and
+// an argument that is a BINDING reaches the place the binding lends. `var m5 = id_mut(var x2); var r6 = var m5; x2 = 7; read r6` was accepted, while
+// `x2 = 100; read m5` was E004: the loan was lost one reborrow down.
+func id_mut(var a i64) var i64 {
+    return var a
+}
+func main() i32 {
+    var x2 i64 = 3
+    var m5 = id_mut(var x2)
+    var r6 = var m5
+    x2 = 7
+    if r6 != 3 { return 1 }
+    return 0
+}

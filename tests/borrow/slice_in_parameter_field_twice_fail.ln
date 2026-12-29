@@ -1,0 +1,22 @@
+// EXPECT: [E139]
+// EXPECT-TEXT: Error Ln 16, Col 12: this array reaches two parameters of the same call
+// A slice the caller put in a parameter's struct is one view, however it is reached: through a copy, and
+// through the field.
+type V { s u8[] }
+func g(var t u8[], s u8[]) u8 {
+    if t.len > 0 and s.len > 0 {
+        a = s[0]
+        t[0] = 77
+        return a +% s[0]
+    }
+    return 0
+}
+func f(var v V) u8 {
+    var t = v.s
+    return g(var t, v.s)
+}
+func main() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var v = V(a[0..4])
+    return f(var v) as i32
+}

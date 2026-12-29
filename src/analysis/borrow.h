@@ -112,17 +112,21 @@ static IrValue *bor_unique_store_value(IrFunc *f, IrValue *slot);   // fwd
 // REBORROW of it (`var r2 = var r` stores the pointer loaded from r's slot into r2's)? Such an
 // access is the loan being used, not a rival to it: `var r2 = var r; r2 = 6; r = r +% 1` wrote
 // through r2 inside r's live region and was refused as a conflict with r itself.
+static bool bor_slot_reborrows(IrFunc *f, IrInstr **def, int nvar, IrValue *x, IrValue *slot);
 static bool bor_through_carrier(IrFunc *f, IrInstr **def, int nvar, const IrPlace *t, IrValue *slot) {
     if (!slot) return false;
-    IrValue *x = bor_deref_slot(def, nvar, t);
+    return bor_slot_reborrows(f, def, nvar, bor_deref_slot(def, nvar, t), slot);
+}
+// Is the reference binding in slot `x` the carrier `slot`, or a reborrow of it (through a chain), whole
+// or of a part (`var t0 = var t.a`)?
+static bool bor_slot_reborrows(IrFunc *f, IrInstr **def, int nvar, IrValue *x, IrValue *slot) {
+    if (!slot) return false;
     for (int guard = 0; x && guard < 32; guard++) {
         if (x == slot) return true;
         IrValue *held = bor_unique_store_value(f, x);           // what x's binding was given
-        IrInstr *hd = (held && held->id >= 0 && held->id < nvar) ? def[held->id] : NULL;
-        if (!hd || hd->op != IR_LOAD || hd->n_operands < 1) return false;
-        IrValue *y = hd->operands[0];                           // ...the pointer another slot held
-        if (!y || y->id < 0 || y->id >= nvar || !def[y->id] || def[y->id]->op != IR_ALLOCA) return false;
-        x = y;
+        if (!held) return false;
+        IrPlace h = ir_place_of(def, nvar, held);
+        x = bor_deref_slot(def, nvar, &h);                      // ...read from the pointer another slot held
     }
     return false;
 }
@@ -139,17 +143,24 @@ static bool bor_through_carrier(IrFunc *f, IrInstr **def, int nvar, const IrPlac
 // slot written twice might point at either referent, and then the conservative DEREF reading
 // stands. Sound in the direction that matters — it can only narrow a DEREF to the one place the
 // slot provably holds, and only when that place has a named root (a local or a parameter).
+static IrPlace bor_provenance(IrFunc *f, IrInstr **def, int nvar, IrValue *v);   // below
 static IrPlace bor_place_through_binding(IrFunc *f, IrInstr **def, int nvar, IrValue *ptr) {
-    IrPlace t = ir_place_of(def, nvar, ptr);
-    IrValue *slot = bor_deref_slot(def, nvar, &t);
-    if (!slot) return t;
-    IrValue *held = bor_unique_store_value(f, slot);
-    if (!held || held->id < 0 || held->id >= nvar) return t;
-    IrPlace r = ir_place_of(def, nvar, held);
-    if (!r.valid || r.base_kind == IRPB_DEREF) return t;      // a local's or a parameter's place
-    if (r.nproj + t.nproj > IR_PLACE_MAX_PROJ) return t;          // too deep to name: stay DEREF
-    for (int i = 0; i < t.nproj; i++) r.proj[r.nproj++] = t.proj[i];
-    return r;
+    return bor_provenance(f, def, nvar, ptr);
+}
+
+// A growable list of places.
+typedef struct { IrPlace *p; int n, cap; } BorPlaces;
+static void bor_places_add(BorPlaces *l, const IrPlace *p) {
+    if (l->n == l->cap) {
+        l->cap = l->cap ? 2 * l->cap : 8;
+        l->p = realloc(l->p, sizeof *l->p * (size_t)l->cap);
+        if (!l->p) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    }
+    l->p[l->n++] = *p;
+}
+static bool bor_places_overlap(const BorPlaces *l, const IrPlace *p) {
+    for (int i = 0; i < l->n; i++) if (ir_place_overlaps(&l->p[i], p)) return true;
+    return false;
 }
 
 // ── loans at a call site (borrow phase A) ────────────────────────────────────
@@ -164,8 +175,33 @@ static IrPlace bor_place_through_binding(IrFunc *f, IrInstr **def, int nvar, IrV
 // is what keeps `f(data, var data)` visible even though the first argument is a copy.
 static IrFunc *bor_loan_mod = NULL;   // module for the write-footprint query (C5)
 
-static bool bor_arg_loan_ex(Borrow *B, IrFunc *callee, int k, IrValue *arg, IrPlace *out,
-                            bool *is_mut, bool *is_arr, bool *is_mv) {
+static bool bor_origins_of(IrFunc *f, IrInstr **def, int nvar, IrValue *v, bool raw, BorPlaces *out);   // below
+// The places argument `arg` lends, whatever is called. A by-value read lends the place read; an
+// address, the place it names. A POINTER or a SLICE read from a slot is neither: what the callee
+// reaches is what it points at, the places the binding was given (bor_origins), and only when those
+// are unknown the slot itself (so `g(var t, t)` still meets itself). False: no place is known.
+static bool bor_arg_places(Borrow *B, IrValue *arg, BorPlaces *out) {
+    out->n = 0;
+    if (!arg) return false;
+    IrInstr *d = (arg->id>=0 && arg->id<B->nvar) ? B->def[arg->id] : NULL;
+    bool read = d && d->op==IR_LOAD && d->n_operands>=1;
+    bool ref  = arg->type && ((arg->type->kind==IRT_PTR && !arg->type->is_raw) || arg->type->kind==IRT_SLICE);
+    if (bor_origins_of(B->f, B->def, B->nvar, (read && !ref) ? d->operands[0] : arg, false, out)) return true;
+    out->n = 0;
+    IrPlace pl = ir_place_of(B->def, B->nvar, read ? d->operands[0] : arg);
+    if (!pl.valid || pl.base_kind==IRPB_DEREF) return false;
+    bor_places_add(out, &pl);
+    return true;
+}
+static bool bor_places_index(const BorPlaces *l) {              // does one of them name an element?
+    for (int o=0; o<l->n; o++)
+        for (int q=0; q<l->p[o].nproj; q++) if (l->p[o].proj[q].kind==IRPJ_INDEX) return true;
+    return false;
+}
+
+static bool bor_arg_loans(Borrow *B, IrFunc *callee, int k, IrValue *arg, BorPlaces *out,
+                          bool *is_mut, bool *is_arr, bool *is_mv) {
+    out->n = 0;
     if (!arg) return false;
     *is_mut = false;
     IrParam *p = callee ? callee->params : NULL;
@@ -228,11 +264,7 @@ static bool bor_arg_loan_ex(Borrow *B, IrFunc *callee, int k, IrValue *arg, IrPl
     } else {
         *is_mut = (pt->kind==IRT_PTR && pt->ptr_mut);
     }
-    IrInstr *d = (arg->id>=0 && arg->id<B->nvar) ? B->def[arg->id] : NULL;
-    IrPlace pl = (d && d->op==IR_LOAD && d->n_operands>=1)
-               ? ir_place_of(B->def, B->nvar, d->operands[0])   // by-value read of a place
-               : ir_place_of(B->def, B->nvar, arg);             // an address argument
-    if (!pl.valid || pl.base_kind==IRPB_DEREF) return false;    // unresolved ⇒ no loan tracked
+    if (!bor_arg_places(B, arg, out)) return false;             // unresolved: no loan tracked
     // An ARRAY or SLICE reaching two parameters is the `restrict` violation the language
     // names E087, not a generic borrow conflict: it is what makes the emitted `restrict`
     // a lie. Reporting it as E004 loses the reason.
@@ -245,18 +277,23 @@ static bool bor_arg_loan_ex(Borrow *B, IrFunc *callee, int k, IrValue *arg, IrPl
     // the two arguments is the problem.
     if (is_mv) *is_mv = is_move;
     if (is_arr) {
-        bool elem = false;
-        for (int q=0; q<pl.nproj; q++) if (pl.proj[q].kind==IRPJ_INDEX) { elem = true; break; }
+        bool elem = bor_places_index(out);
         *is_arr = (pt->kind==IRT_SLICE || pt->kind==IRT_ARRAY || elem);
     }
-    *out = pl; return true;
+    return true;
 }
 
-static bool bor_arg_loan(Borrow *B, IrFunc *callee, int k, IrValue *arg,
-                         IrPlace *out, bool *is_mut) {
-    bool ignored = false;
-    bool ignored2 = false;
-    return bor_arg_loan_ex(B, callee, k, arg, out, is_mut, &ignored, &ignored2);
+// The loans of one call, each with the argument that made it: two places of ONE argument are
+// alternatives, not rivals.
+typedef struct { IrPlace p; bool mut, arr, mv; int arg; } BorLoan;
+typedef struct { BorLoan *l; int n, cap, args; } BorLoans;
+static void bor_loans_add(BorLoans *L, const BorLoan *x) {
+    if (L->n == L->cap) {
+        L->cap = L->cap ? 2 * L->cap : 16;
+        L->l = realloc(L->l, sizeof *L->l * (size_t)L->cap);
+        if (!L->l) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    }
+    L->l[L->n++] = *x;
 }
 
 // Collect the loans a call's arguments create, INCLUDING those made by a nested call that
@@ -273,40 +310,49 @@ static bool bor_arg_loan(Borrow *B, IrFunc *callee, int k, IrValue *arg,
 // by-value-copy rule in bor_arg_loan still protects the two-phase pattern, because a scalar
 // copy creates no loan at any depth.
 #define BOR_ARG_DEPTH 3
-static void bor_collect_loans(Borrow *B, IrFunc *mod, IrInstr *call, IrFunc *callee,
-                              IrPlace *pl, bool *mut, bool *arr, bool *mv,
-                              int *n, int cap, int depth) {
-    for (int k=0; k<call->n_operands && *n<cap; k++) {
+static void bor_collect_loans(Borrow *B, IrFunc *mod, IrInstr *call, IrFunc *callee, BorLoans *L, int depth) {
+    for (int k=0; k<call->n_operands; k++) {
         IrValue *arg = call->operands[k];
-        IrPlace p; bool m; bool a = false; bool v = false;
-        if (bor_arg_loan_ex(B, callee, k, arg, &p, &m, &a, &v)) {
-            pl[*n]=p; mut[*n]=m; arr[*n]=a; mv[*n]=v; (*n)++; continue; }
+        BorPlaces p = {0}; BorLoan x = {0};
+        x.arg = L->args++;
+        bool lent = bor_arg_loans(B, callee, k, arg, &p, &x.mut, &x.arr, &x.mv);
+        for (int o=0; lent && o<p.n; o++) { x.p = p.p[o]; bor_loans_add(L, &x); }
+        free(p.p);
+        if (lent) continue;
         if (depth >= BOR_ARG_DEPTH || !arg || arg->id<0 || arg->id>=B->nvar) continue;
         IrInstr *d = B->def[arg->id];
         if (!d || d->op != IR_CALL) continue;
         IrFunc *inner = bor_call_target(mod, d);
-        if (inner) bor_collect_loans(B, mod, d, inner, pl, mut, arr, mv, n, cap, depth+1);
+        if (inner) bor_collect_loans(B, mod, d, inner, L, depth+1);
     }
 }
 
-static void bor_check_call(Borrow *B, IrFunc *mod, IrInstr *call) {
-    IrFunc *callee = bor_call_target(mod, call);
-    if (!callee || call->n_operands < 2) return;
-    IrPlace pl[16]; bool mut[16]; bool arr[16]; bool mv[16]; int n = 0;
-    bor_collect_loans(B, mod, call, callee, pl, mut, arr, mv, &n, 16, 0);
-    for (int i=0;i<n;i++)
-        for (int j=i+1;j<n;j++)
-            if ((mut[i] || mut[j]) && ir_place_overlaps(&pl[i], &pl[j])) {
+// Report the first two loans of one call that overlap when one of them writes, and drop the list.
+static void bor_check_rivals(Borrow *B, IrInstr *call, BorLoans *L) {
+    for (int i=0;i<L->n;i++)
+        for (int j=i+1;j<L->n;j++) {
+            const BorLoan *x = &L->l[i], *y = &L->l[j];
+            if (x->arg != y->arg && (x->mut || y->mut) && ir_place_overlaps(&x->p, &y->p)) {
                 // 87 when an array/slice reaches two parameters (the restrict violation),
                 // 4 otherwise. Two names for two constraints, as Annex B has them.
                 // Three constraints, three names: 8 = one side MOVES what the other
                 // borrows (E008); 87 = an array reaches two parameters (E087); 4 = a
                 // conflict with neither shape. Move is checked first because it names the
                 // ACTION, and an array can be moved too.
-                int code = (mv[i] != mv[j]) ? 8 : (arr[i] || arr[j]) ? 87 : 4;
+                int code = (x->mv != y->mv) ? 8 : (x->arr || y->arr) ? 87 : 4;
                 bor_add(B, call->line, call->col, code);
+                free(L->l);
                 return;                                  // one finding per call is enough
             }
+        }
+    free(L->l);
+}
+static void bor_check_call(Borrow *B, IrFunc *mod, IrInstr *call) {
+    IrFunc *callee = bor_call_target(mod, call);
+    if (!callee || call->n_operands < 2) return;
+    BorLoans L = {0};
+    bor_collect_loans(B, mod, call, callee, &L, 0);
+    bor_check_rivals(B, call, &L);
 }
 
 // ── phase A2: loans that outlive their statement (liveness regions) ──────────
@@ -414,6 +460,223 @@ static uint64_t bor_all_ref_params(IrFunc *f) {
     }
     return m;
 }
+static uint64_t bor_ret_borrow_mask(IrFunc *f);   // below
+// The module the origins of a binding look callees up in: set for the whole of borrow_analyze_mod
+// (every phase meets bindings), unlike bor_loan_mod, which also switches the co-argument phase to
+// footprints.
+static IrFunc *bor_prov_mod = NULL;
+
+// Is the storage at `addr` (a slot, or a field or element of one) used other than as a load's address,
+// a store's destination or an argument its callee does not write? Then something else (a callee, a
+// pointer to it) may write it, and the stores in this function are not all it holds.
+static bool bor_slot_escapes(IrFunc *f, IrValue *addr) {
+    for (IrBlock *b = f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next)
+            for (int o = 0; o < i->n_operands; o++) {
+                if (i->operands[o] != addr) continue;
+                if (o == 0 && (i->op == IR_LOAD || i->op == IR_STORE)) continue;
+                if (o == 0 && i->op == IR_INIT) continue;               // a fact, not an access
+                if (o == 0 && (i->op == IR_FIELD_PTR || i->op == IR_ELEM_PTR) && i->result &&
+                    !bor_slot_escapes(f, i->result)) continue;
+                if (i->op == IR_CALL && i->aux.callee && o < 64 && bor_prov_mod) {
+                    IrFunc *g = bor_find_func(bor_prov_mod, i->aux.callee);
+                    if (g && !g->is_extern && !((ir_param_writes(g, bor_prov_mod) >> o) & 1u)) continue;
+                }
+                return true;
+            }
+    return false;
+}
+
+// ★ A BINDING LENDS WHAT IT WAS GIVEN. `ir_place_of` stops at a LOAD: a pointer or a slice read from
+// a local slot "may alias anything" (IRPB_DEREF), and a call argument with such a root created NO
+// loan, while a slice read from a slot was charged to the slot, not to what it views. So two
+// arguments reaching one place through bindings were never compared, and the C made both `restrict`:
+//     var t u8[] = arr[0..4]; s u8[] = arr[0..2]; g(var t, s)          -O0 8, -O2 0
+//     var b1 = var foo.bar1.int1; var f1 = var foo.bar1; g(var b1, var f1)
+//     var m5 = id_mut(var x2); var r6 = var m5; f(var r6, x2)
+// while each written directly (`g(var arr[0..4], arr[0..2])`) was refused.
+//
+// The origins of a pointer or slice are ALL the places it may lie in: those of every value stored
+// into its slot, followed again through a reborrow, a copied slice, a view kept in a local struct or
+// array, and a call whose result borrows from its arguments (`ret_borrow_mask`). Two origins
+// are two answers, not none: after `var t = a[0..4]  if c { t = b[0..4] }` both a and b are lent.
+// A view the CALLER put in a parameter's struct is named by the field that holds it: `var t = v.s`
+// beside `v.s` is one view twice, whatever it views.
+//
+// Three things a place found this way must not claim:
+//   · WHERE inside an origin the value starts, once it was advanced (`t = t[1..t.len]`) or came back
+//     from a call: it lies somewhere inside, so a field or index taken from it is not appended;
+//   · an index of ANOTHER ITERATION: with two stores, `t = a[i + 1..i + 2]` may be the last round's,
+//     and the numeric domain knows this round's i. Only constant indices survive a second store;
+//   · more than was looked at: past the step budget the answer is a place that overlaps everything.
+// Unknown (false) stays unknown: a slot whose address escapes and a callee nothing is known of. A RAW
+// pointer lends nothing, for it may name a `var` parameter's storage (spec 11: `kept(var y, py)` with
+// py = &y), so an argument does not follow one; a WRITE through one (`raw`) has the target it was given.
+typedef struct BorSlotPath { IrValue *slot; const struct BorSlotPath *up; } BorSlotPath;
+typedef struct { IrFunc *f; IrInstr **def; int nvar; int steps; bool raw; } BorWalk;   // raw: follow raw pointers too
+#define BOR_ORIGIN_STEPS 4096
+#define BOR_ORIGIN_FIELDS 8
+#define BOR_ANY_ELEM (-1)                                       // a path step into an array: some element
+
+static bool bor_origins(BorWalk *w, IrValue *v, const BorSlotPath *path, BorPlaces *out, bool *inside);
+
+// The origins of field `rest[0].rest[1]...` of the aggregate `v` (of `v` itself when there is none).
+static bool bor_origins_at(BorWalk *w, IrValue *v, const int *rest, int nrest, const BorSlotPath *path,
+                           BorPlaces *out, bool *inside);
+static int bor_path_step(const IrInstr *d) { return d->op == IR_FIELD_PTR ? d->aux.field_idx : BOR_ANY_ELEM; }
+// Does this function leave the storage of parameter `v` as it found it?
+static bool bor_param_steady(BorWalk *w, IrValue *v) {
+    if (bor_slot_escapes(w->f, v)) return false;
+    for (IrBlock *b = w->f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next)
+            if (i->op == IR_STORE && i->n_operands >= 1) {
+                IrPlace p = ir_place_of(w->def, w->nvar, i->operands[0]);
+                if (p.valid && p.base_kind == IRPB_PARAM && p.base_id == v->id) return false;
+            }
+    return true;
+}
+// The origins of what the storage at `addr`, field `rest`, holds: every store that reaches it.
+static bool bor_origins_held(BorWalk *w, IrValue *addr, const int *rest, int nrest, const BorSlotPath *path,
+                             BorPlaces *out, bool *inside) {
+    int fld[BOR_ORIGIN_FIELDS], n = 0;
+    for (int i = nrest - 1; i >= 0; i--) { if (n == BOR_ORIGIN_FIELDS) return false; fld[n++] = rest[i]; }
+    IrValue *slot = addr;                                      // fld: innermost first
+    for (;;) {
+        if (!slot || slot->id < 0 || slot->id >= w->nvar) return false;
+        IrInstr *d = w->def[slot->id];
+        if (!d) {                                               // a parameter: named by the field it is in
+            IrPlace p = ir_place_of(w->def, w->nvar, addr);
+            if (!p.valid || p.base_kind != IRPB_PARAM || nrest) return false;
+            bor_places_add(out, &p);
+            if (!bor_param_steady(w, slot)) *inside = true;     // written here: two reads may differ
+            return true;
+        }
+        if (d->op == IR_ALLOCA) break;
+        if (n == BOR_ORIGIN_FIELDS || !(d->op == IR_FIELD_PTR || d->op == IR_ELEM_PTR)) return false;
+        fld[n++] = bor_path_step(d); slot = d->operands[0];
+    }
+    for (const BorSlotPath *p = path; p; p = p->up)
+        if (p->slot == slot) { *inside = true; return true; }   // an advance of itself: inside the others
+    if (bor_slot_escapes(w->f, slot)) return false;
+    BorSlotPath here = { slot, path };
+    int stores = 0, first = out->n;
+    for (IrBlock *b = w->f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next) {
+            if (i->op != IR_STORE || i->n_operands < 2) continue;
+            int sf[BOR_ORIGIN_FIELDS], m = 0; IrValue *a = i->operands[0];
+            while (a && a->id >= 0 && a->id < w->nvar && w->def[a->id] &&
+                   (w->def[a->id]->op == IR_FIELD_PTR || w->def[a->id]->op == IR_ELEM_PTR)) {
+                if (m == BOR_ORIGIN_FIELDS) return false;
+                sf[m++] = bor_path_step(w->def[a->id]); a = w->def[a->id]->operands[0];
+            }
+            if (a != slot) continue;
+            int k = 0; while (k < m && k < n && sf[m - 1 - k] == fld[n - 1 - k]) k++;
+            if (k < m && k < n) continue;                       // another field
+            if (k < m) return false;                            // a part of what is asked: not a reference
+            int left[BOR_ORIGIN_FIELDS]; for (int q = k; q < n; q++) left[q - k] = fld[n - 1 - q];
+            int before = out->n;
+            if (!bor_origins_at(w, i->operands[1], left, n - k, &here, out, inside)) return false;
+            if (out->n > before) stores++;
+        }
+    if (out->n == first) return *inside;                        // nothing but advances, or nothing at all
+    if (stores > 1)
+        for (int q = first; q < out->n; q++)
+            for (int j = 0; j < out->p[q].nproj; j++) {
+                const IrProj *x = &out->p[q].proj[j];
+                if (x->kind == IRPJ_INDEX && !(x->off_known && (!x->ranged || x->span_known))) {
+                    out->p[q].nproj = j; break;
+                }
+            }
+    return true;
+}
+static bool bor_origins_at(BorWalk *w, IrValue *v, const int *rest, int nrest, const BorSlotPath *path,
+                           BorPlaces *out, bool *inside) {
+    if (!nrest) return bor_origins(w, v, path, out, inside);
+    IrInstr *d = (v && v->id >= 0 && v->id < w->nvar) ? w->def[v->id] : NULL;
+    if (!d) return false;
+    if (d->op == IR_ARRAY_NEW && rest[0] == BOR_ANY_ELEM) {
+        for (int k = 0; k < d->n_operands; k++)
+            if (!bor_origins_at(w, d->operands[k], rest + 1, nrest - 1, path, out, inside)) return false;
+        return d->n_operands > 0;
+    }
+    if (d->op == IR_STRUCT_NEW && rest[0] >= 0 && rest[0] < d->n_operands)
+        return bor_origins_at(w, d->operands[rest[0]], rest + 1, nrest - 1, path, out, inside);
+    if (d->op == IR_LOAD && d->n_operands >= 1)
+        return bor_origins_held(w, d->operands[0], rest, nrest, path, out, inside);
+    return false;
+}
+static bool bor_origins(BorWalk *w, IrValue *v, const BorSlotPath *path, BorPlaces *out, bool *inside) {
+    if (++w->steps > BOR_ORIGIN_STEPS) {
+        IrPlace any; memset(&any, 0, sizeof any); any.base_id = -1;   // not valid: overlaps everything
+        bor_places_add(out, &any);
+        return true;
+    }
+    IrPlace t = ir_place_of(w->def, w->nvar, v);
+    if (!t.valid) return false;
+    if (t.base_kind != IRPB_DEREF) { bor_places_add(out, &t); return true; }
+    if (t.base_id < 0 || t.base_id >= w->nvar) return false;
+    if (!w->raw && v && v->type && v->type->kind == IRT_PTR && v->type->is_raw) return false;
+    IrInstr *d = w->def[t.base_id];
+    int first = out->n; bool in = false;
+    if (d && d->op == IR_LOAD && d->n_operands >= 1) {
+        if (!bor_origins_held(w, d->operands[0], NULL, 0, path, out, &in)) return false;
+    } else if (d && d->op == IR_CALL && bor_prov_mod) {
+        IrFunc *g = bor_find_func(bor_prov_mod, d->aux.callee);
+        uint64_t m = (g && ir_ret_is_borrow(g)) ? bor_ret_borrow_mask(g) : 0;
+        if (!m) return false;                                   // no source named
+        for (int k = 0; k < d->n_operands; k++)
+            if (k >= 64 || ((m >> k) & 1u))
+                if (!bor_origins(w, d->operands[k], path, out, &in)) return false;
+        in = true;                                              // somewhere inside its argument
+    } else return false;
+    if (in) *inside = true;
+    else for (int q = first; q < out->n; q++) {
+        IrPlace *r = &out->p[q];
+        if (!r->valid || r->truncated || r->nproj + t.nproj > IR_PLACE_MAX_PROJ) continue;   // a prefix covers it
+        for (int i = 0; i < t.nproj; i++) r->proj[r->nproj++] = t.proj[i];
+    }
+    return true;
+}
+static bool bor_origins_of(IrFunc *f, IrInstr **def, int nvar, IrValue *v, bool raw, BorPlaces *out) {
+    BorWalk w = { f, def, nvar, 0, raw }; bool inside = false;
+    out->n = 0;
+    return f && bor_origins(&w, v, NULL, out, &inside) && out->n > 0;
+}
+
+// The longest projection path two places of ONE root share, or an invalid place when the roots
+// differ. Every place either names lies inside it.
+static IrPlace bor_place_common(const IrPlace *a, const IrPlace *b) {
+    IrPlace r = *a;
+    if (!a->valid || !b->valid || a->base_kind != b->base_kind || a->base_id != b->base_id) {
+        memset(&r, 0, sizeof r); return r;
+    }
+    int n = 0;
+    while (n < a->nproj && n < b->nproj) {
+        const IrProj *x = &a->proj[n], *y = &b->proj[n];
+        if (x->kind != y->kind) break;
+        if (x->kind == IRPJ_FIELD && x->field != y->field) break;
+        if (x->kind == IRPJ_INDEX && !(x->index == y->index && x->ranged == y->ranged &&
+                                       x->span_known == y->span_known && (!x->span_known || x->span == y->span)))
+            break;
+        n++;
+    }
+    r.nproj = n; r.truncated = a->truncated || b->truncated;
+    return r;
+}
+// The ONE place that covers every origin of `v`, or `v`'s own unresolved place when there is none.
+static IrPlace bor_provenance(IrFunc *f, IrInstr **def, int nvar, IrValue *v) {
+    IrPlace t = ir_place_of(def, nvar, v);
+    if (!t.valid || t.base_kind != IRPB_DEREF) return t;
+    BorPlaces o = {0}; IrPlace r = t;
+    if (bor_origins_of(f, def, nvar, v, true, &o)) {
+        r = o.p[0];
+        for (int i = 1; i < o.n && r.valid; i++) r = bor_place_common(&r, &o.p[i]);
+        if (!r.valid) r = t;
+    }
+    free(o.p);
+    return r;
+}
+
 static uint64_t bor_ret_borrow_mask(IrFunc *f) {
     if (!ir_ret_is_borrow(f)) return 0;
     if (f->ret_borrow_mask_done) return f->ret_borrow_mask;
@@ -495,9 +758,11 @@ static void bor_check_scoped(Borrow *B, IrFunc *mod, IrFunc *f) {
                 } else if (o->op==IR_CALL && mod) {
                     IrFunc *oc = bor_call_target(mod, o);
                     if (oc) for (int a=0;a<o->n_operands;a++) {
-                        IrPlace p; bool m;
-                        if (!bor_arg_loan(B, oc, a, o->operands[a], &p, &m)) continue;
-                        if (m && ir_place_overlaps(&src, &p)) { bor_add(B, o->line, o->col, 4); reported=true; break; }
+                        BorPlaces p = {0}; bool m, arr, mv;
+                        bool hit = bor_arg_loans(B, oc, a, o->operands[a], &p, &m, &arr, &mv) && m
+                                && bor_places_overlap(&p, &src);
+                        free(p.p);
+                        if (hit) { bor_add(B, o->line, o->col, 4); reported=true; break; }
                     }
                 }
             }
@@ -682,11 +947,17 @@ static bool bor_is_ref_slot(Borrow *B, IrValue *v) {
     return t && t->kind == IRT_PTR && t->ptr_mut && t->borrowed;
 }
 
+static void bor_check_regions_in(Borrow *B, IrFunc *mod, IrFunc *f, BorPlaces *src);
 static void bor_check_regions(Borrow *B, IrFunc *mod, IrFunc *f) {
+    BorPlaces src = {0};
+    bor_check_regions_in(B, mod, f, &src);
+    free(src.p);
+}
+static void bor_check_regions_in(Borrow *B, IrFunc *mod, IrFunc *f, BorPlaces *src) {
     BorSeq s; bor_linearize(f, &s);
     for (int k=0;k<s.n;k++) {
         IrInstr *ins = s.ins[k];
-        IrPlace src[8]; int nsrc = 0;
+        src->n = 0;
         // What keeps the loan alive: uses of `carrier` (the borrowing value) or of `slot`.
         IrValue *carrier = ins->result, *slot = NULL;
         if (ins->op == IR_STORE && ins->n_operands >= 2 && bor_is_ref_slot(B, ins->operands[0])) {
@@ -702,7 +973,7 @@ static void bor_check_regions(Borrow *B, IrFunc *mod, IrFunc *f) {
             if (hd && (hd->op == IR_FIELD_PTR || hd->op == IR_ELEM_PTR || hd->op == IR_CALL)) continue;
             IrPlace p = bor_place_through_binding(f, B->def, B->nvar, held);
             if (!p.valid || p.base_kind == IRPB_DEREF) continue;   // an address we cannot name
-            src[nsrc++] = p;
+            bor_places_add(src, &p);
             slot = ins->operands[0]; carrier = NULL;
         } else if (!ins->result) {
             continue;
@@ -713,10 +984,12 @@ static void bor_check_regions(Borrow *B, IrFunc *mod, IrFunc *f) {
             // is inferred from the callee's body, so `pick(var a, var b) var i32` charges the
             // loan to the parameter actually returned — and to both only if it returns either.
             uint64_t want = bor_ret_borrow_mask(callee);
-            for (int a=0;a<ins->n_operands && nsrc<8;a++) {
+            for (int a=0;a<ins->n_operands;a++) {
                 if (a < 64 && !((want>>a)&1u)) continue;
-                IrPlace p; bool m;
-                if (bor_arg_loan(B, callee, a, ins->operands[a], &p, &m)) src[nsrc++] = p;
+                BorPlaces p = {0}; bool m, arr, mv;
+                if (bor_arg_loans(B, callee, a, ins->operands[a], &p, &m, &arr, &mv))
+                    for (int o=0;o<p.n;o++) bor_places_add(src, &p.p[o]);
+                free(p.p);
             }
         } else if (ins->op == IR_FIELD_PTR || ins->op == IR_ELEM_PTR) {
             // A DIRECT borrow: `var ref = var d.value` takes an address and PARKS IT IN A
@@ -726,14 +999,15 @@ static void bor_check_regions(Borrow *B, IrFunc *mod, IrFunc *f) {
             // straight to a store/load and create no lasting loan (treating every elem_ptr as
             // a loan would make `a[i] = v` conflict with itself).
             if (!bor_result_slot(&s, k, ins->result)) continue;
-            IrPlace p = ir_place_of(B->def, B->nvar, ins->result);
+            // `var t0 = var t.a` through a reference t holds the place t names, for as long as t0 lives.
+            IrPlace p = bor_place_through_binding(f, B->def, B->nvar, ins->result);
             // A PARAMETER's field is as nameable a place as a local's: `var a = var p.x` inside
             // `f(p var P)` holds p.x exactly as it would a local's. Keyed on LOCAL only, two live
             // bindings to the same parameter field created no loan at all and were accepted.
             if (!p.valid || p.base_kind == IRPB_DEREF) continue;
-            src[nsrc++] = p;
+            bor_places_add(src, &p);
         } else continue;
-        if (!nsrc) continue;
+        if (!src->n) continue;
         if (!slot) slot = bor_result_slot(&s, k, ins->result);
         if (bor_last_use(&s, k, carrier, slot) < 0 &&
             !bor_carrier_used_anywhere(f, ins, carrier, slot))
@@ -772,9 +1046,9 @@ static void bor_check_regions(Borrow *B, IrFunc *mod, IrFunc *f) {
                 IrPlace t0 = ir_place_of(B->def, B->nvar, other->operands[0]);
                 if (slot && bor_through_carrier(f, B->def, B->nvar, &t0, slot)) continue;
                 IrPlace t = bor_place_through_binding(f, B->def, B->nvar, other->operands[0]);
-                if (!(slot && t.base_kind==IRPB_LOCAL && t.base_id==slot->id))
-                    for (int q=0;q<nsrc;q++)
-                        if (ir_place_overlaps(&src[q], &t)) { bor_add(B, other->line, other->col, 4); return; }
+                if (!(slot && t.base_kind==IRPB_LOCAL && t.base_id==slot->id) && bor_places_overlap(src, &t)) {
+                    bor_add(B, other->line, other->col, 4); return;
+                }
                 continue;
             }
             // ★ A READ of the borrowed place conflicts too — exclusivity is over ACCESSES, and a
@@ -793,20 +1067,33 @@ static void bor_check_regions(Borrow *B, IrFunc *mod, IrFunc *f) {
                 // itself a conflicting access when it was created, and was refused there; charging
                 // the read again would refuse every load through any pointer while a loan lives.
                 if (t.base_kind == IRPB_DEREF) continue;
-                for (int q=0;q<nsrc;q++)
-                    if (ir_place_overlaps(&src[q], &t)) { bor_add(B, other->line, other->col, 4); return; }
+                if (bor_places_overlap(src, &t)) { bor_add(B, other->line, other->col, 4); return; }
                 continue;
             }
             if (other->op != IR_CALL) continue;
             IrFunc *oc = bor_call_target(mod, other);
             if (!oc) continue;
             for (int a=0;a<other->n_operands;a++) {
-                IrPlace p; bool m;
-                if (!bor_arg_loan(B, oc, a, other->operands[a], &p, &m)) continue;
-                if (slot && other->op==IR_CALL && p.base_kind==IRPB_LOCAL && p.base_id==slot->id) continue; // using the ref itself
-                if (bor_through_carrier(f, B->def, B->nvar, &p, slot)) continue;  // ...or passing it on
-                for (int q=0;q<nsrc;q++)
-                    if (ir_place_overlaps(&src[q], &p)) { bor_add(B, other->line, other->col, 4); return; }
+                // Is the argument the loan being USED: the carrier's slot, a reborrow of it, or a place
+                // reached through it? That is asked of the place AS WRITTEN, as the read and write
+                // branches do: the loans below name what a reference LENDS, so `consume_ref(var ref)`
+                // names data.value, the loan's own place, and would refuse itself.
+                if (slot) {
+                    IrValue *av = other->operands[a];
+                    IrInstr *ad = (av && av->id>=0 && av->id<B->nvar) ? B->def[av->id] : NULL;
+                    IrPlace r0 = (ad && ad->op==IR_LOAD && ad->n_operands>=1)
+                               ? ir_place_of(B->def, B->nvar, ad->operands[0]) : ir_place_of(B->def, B->nvar, av);
+                    if (r0.valid && r0.base_kind==IRPB_LOCAL && r0.nproj==0 && r0.base_id>=0 && r0.base_id<B->nvar &&
+                        B->def[r0.base_id] && bor_slot_reborrows(f, B->def, B->nvar, B->def[r0.base_id]->result, slot)) continue;
+                    if (bor_through_carrier(f, B->def, B->nvar, &r0, slot)) continue;
+                }
+                BorPlaces p = {0}; bool m, arr, mv, hit = false;
+                if (bor_arg_loans(B, oc, a, other->operands[a], &p, &m, &arr, &mv))
+                    for (int o=0;o<p.n && !hit;o++)
+                        hit = !(slot && p.p[o].base_kind==IRPB_LOCAL && p.p[o].base_id==slot->id)
+                           && bor_places_overlap(src, &p.p[o]);
+                free(p.p);
+                if (hit) { bor_add(B, other->line, other->col, 4); return; }
             }
             }
         }
@@ -1432,6 +1719,7 @@ static void bor_check_escapes(Borrow *B, IrFunc *f, IrFunc *mod) {
 
 static Borrow *borrow_analyze_mod(IrFunc *f, IrFunc *mod) {
     Borrow *B = calloc(1,sizeof *B); B->f=f;
+    bor_prov_mod = mod;                                       // origins are followed through calls
     B->nvar = f->next_value_id>0?f->next_value_id:1;
     B->def = calloc(B->nvar,sizeof(IrInstr*));
     for (IrBlock *b=f->blocks;b;b=b->next)
@@ -1465,6 +1753,7 @@ static Borrow *borrow_analyze_mod(IrFunc *f, IrFunc *mod) {
         vra_disjoint_close(D);
         bor_loan_mod = NULL;
     }
+    bor_prov_mod = NULL;
     return B;
 }
 static void borrow_free(Borrow *B){ if(!B)return; free(B->def); free(B->finds); free(B); }

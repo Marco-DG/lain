@@ -1,0 +1,11 @@
+// spec: §11 — two arguments reaching one place are ill-formed only when the callee writes
+// through one of them. `m(var foo, var foo)` to a callee that writes neither is legal, and was
+// accepted; --interpret stopped it with PROOF FAILED. interp_gate runs it.
+type Foo { n i32 }
+func method(var self Foo, var foo Foo) {
+}
+func main() i32 {
+    var foo = Foo(1)
+    method(var foo, var foo)
+    return 0
+}

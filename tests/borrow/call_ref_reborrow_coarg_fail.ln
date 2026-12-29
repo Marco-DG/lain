@@ -1,0 +1,19 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 18, Col 12: conflicting borrows of the same value
+// spec: §11 — call arguments that reach overlapping places, one written, are ill-formed, and
+// an argument that is a BINDING reaches the place the binding lends. the same through a reborrow, `var r6 = var m5; f(var r6, x2)`: accepted, -O0 6, -O2 0.
+type V { n usize }
+func id_mut(var a V) var V {
+    return var a
+}
+func f(var v V, w V) usize {
+    x = w.n
+    v.n = 9
+    return w.n - x
+}
+func main() i32 {
+    var x2 = V(3)
+    var m5 = id_mut(var x2)
+    var r6 = var m5
+    return f(var r6, x2) as i32
+}

@@ -15,7 +15,8 @@
 func run(n usize >= 0 and <= 4) i32 {
     var xs i32[4] = [1, 2, 3, 4]
     var a = xs[0..n]
-    var b = xs[0..n]
+    var ys i32[4] = [0, 0, 0, 0]
+    var b = ys[0..n]
     slide(a, b)
     return 0
 }

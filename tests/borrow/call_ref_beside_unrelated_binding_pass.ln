@@ -1,0 +1,18 @@
+// spec: §11 — the same beside a reference binding of an unrelated variable: E004 before, though
+// the two cannot overlap. (A rustc differential; rustc accepts it.)
+type S {
+    a i32
+    b i32
+}
+func pick(var s S) var i32 {
+    return var s.a
+}
+func main() i32 {
+    var s1 = S(3, 4)
+    var a0 i32[2] = [1, 2]
+    var r0 = pick(var s1)
+    var r1 = var a0[0]
+    r0 = r0 +% 3
+    r1 = r1 +% 4
+    return s1.a -% 6
+}

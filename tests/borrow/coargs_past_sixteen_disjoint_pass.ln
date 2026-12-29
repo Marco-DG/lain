@@ -1,0 +1,10 @@
+// Eighteen arguments, the last two disjoint. Exits 0.
+func h(a0 i32[2], a1 i32[2], a2 i32[2], a3 i32[2], a4 i32[2], a5 i32[2], a6 i32[2], a7 i32[2], a8 i32[2], a9 i32[2], a10 i32[2], a11 i32[2], a12 i32[2], a13 i32[2], a14 i32[2], a15 i32[2], var p i32[2], q i32[2]) i32 {
+    p[0] = 7
+    return q[0]
+}
+func main() i32 {
+    z i32[2] = [0, 0]
+    var y i32[2] = [1, 2]
+    return h(z, z, z, z, z, z, z, z, z, z, z, z, z, z, z, z, var y, z)
+}

@@ -25,6 +25,6 @@ out=$(cd "$D" && "$ROOT/lain" --interpret two.ln 2>&1); rc=$?
 gcc -std=c99 -O2 -w -o "$D/jvc" "$ROOT/src/tools/judge_vc_driver.c" -I "$ROOT/src" || { echo "the driver does not build"; exit 1; }
 out=$(cd "$ROOT" && "$D/jvc" tests/ownership/coarg_alias_element_fail.ln --check-hyps 2>&1)
 echo "$out" | grep -q "status=99" || { echo "one element twice: expected the run to stop, status 99: $out"; exit 1; }
-echo "$out" | grep -q "two var arguments of one call name the same storage" || { echo "wrong message: $out"; exit 1; }
+echo "$out" | grep -q "arguments 1 and 2 of one call reach the same storage" || { echo "wrong message: $out"; exit 1; }
 echo "$out" | grep -q "false=0" || { echo "a false hypothesis: $out"; exit 1; }
 exit 0

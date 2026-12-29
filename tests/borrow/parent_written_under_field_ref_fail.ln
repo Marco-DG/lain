@@ -1,0 +1,13 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 11, Col 5: conflicting borrows of the same value
+// Writing the field through `t` while a reference to it is still used.
+type S { a i32, b i32 }
+func main() i32 {
+    arr i32[4] = [1, 2, 3, 4]
+    var s = S(0, 0)
+    var t = var s
+    var t0 = var t.a
+    t0 = 1
+    t.a = 100
+    return arr[t0]
+}

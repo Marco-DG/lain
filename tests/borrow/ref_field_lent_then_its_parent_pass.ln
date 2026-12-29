@@ -1,0 +1,13 @@
+// A reference to a field of `t` is a use of `t`, not a rival; when it is used no more, `t` may be lent. Exits 0.
+type S { a i32, b i32 }
+func modify(var x i32) { x = x +% 1 }
+func modify_s(var s S) { s.a = s.a +% 1 }
+func main() i32 {
+    var s = S(0, 0)
+    var t = var s
+    var t0 = var t.a
+    modify(var t0)
+    modify_s(var t)
+    if s.a != 2 { return 1 }
+    return 0
+}

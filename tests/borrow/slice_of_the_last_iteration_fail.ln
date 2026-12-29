@@ -1,0 +1,25 @@
+// EXPECT: [E139]
+// EXPECT-TEXT: Error Ln 20, Col 13: this array reaches two parameters of the same call
+// `t = a[i + 1..i + 2]` was stored in the LAST iteration, so in this one it is a[i..i + 1]: an index kept
+// from another iteration proves nothing about this one's.
+func g(var t u8[], s u8[]) u8 {
+    if t.len > 0 and s.len > 0 {
+        a = s[0]
+        t[0] = 77
+        return a +% s[0]
+    }
+    return 0
+}
+func main() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    var t u8[] = b[0..1]
+    var i usize = 0
+    var r i32 = 0
+    while i < 2 decreasing 2 - i {
+        r = g(var t, a[i..i + 1]) as i32
+        t = a[i + 1..i + 2]
+        i = i + 1
+    }
+    return r
+}

@@ -191,6 +191,12 @@ static bool ir_place_overlaps(const IrPlace *a, const IrPlace *b) {
                     if (xs > 0 && ys > 0 &&
                         (x->off + xs <= y->off || y->off + ys <= x->off)) return false;
                 }
+                // What follows is counted from the start of each range. `a[0..4][1..2]` and
+                // `a[1..4][0..1]` are one element: positions compare only when the ranges start together.
+                bool same_start = x->ranged && y->ranged &&
+                                  ((x->index && x->index == y->index) ||
+                                   (x->off_known && y->off_known && x->off == y->off));
+                if (!same_start) return true;
                 continue;   // unknown offset or length ⇒ may overlap (fail-closed)
             }
             // Two CONSTANT points are decided by their constants: different ⇒ disjoint, equal ⇒

@@ -1,0 +1,15 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 13, Col 5: conflicting borrows of the same value
+// `t0` is a field of what `t` names: lent together, both written, they overlap.
+type S { a i32, b i32 }
+func two(var x i32, var s S) {
+    x = 1
+    s.a = 2
+}
+func main() i32 {
+    var s = S(0, 0)
+    var t = var s
+    var t0 = var t.a
+    two(var t0, var t)
+    return s.a
+}

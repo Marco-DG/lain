@@ -1,0 +1,15 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 12, Col 5: conflicting borrows of the same value
+// spec: §11 — call arguments, and a reference lent to a call, reach the place their binding
+// lends (single-argument lend: the region check's call branch). the same over one array element, `var r0 = var a[0]; var r1 = var a[0]; inc(var r0)`.
+func inc(var p i32) {
+    p = p +% 1
+}
+func main() i32 {
+    var a i32[2] = [0, 0]
+    var r0 = var a[0]
+    var r1 = var a[0]
+    inc(var r0)
+    t = r1
+    return t
+}

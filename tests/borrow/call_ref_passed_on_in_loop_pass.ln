@@ -1,0 +1,25 @@
+// spec: §11 — a reference a call returned, passed on to a callee, is the loan being USED, not a
+// rival to it: the argument lends data.value, the loan's own place, and that is no conflict.
+// Exits 0.
+type Data {
+    value i32
+}
+func get_ref(var d Data) var i32 {
+    return var d.value
+}
+func consume_ref(var r i32) {
+    r = r +% 1
+}
+func main() i32 effects diverge {
+    var data Data
+    data.value = 42
+    var ref = get_ref(var data)
+    var i = 0
+    while i < 3 {
+        consume_ref(var ref)
+        i = i + 1
+    }
+    consume_ref(var ref)
+    if data.value != 46 { return 1 }
+    return 0
+}

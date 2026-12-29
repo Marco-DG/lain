@@ -132,7 +132,12 @@ Uninit      & read or \lain{mov}            & \illformed{} \\
   \diagcode{E139} when the place is an array or a slice or an element of one, and
   \diagcode{E004} otherwise.  Elements at indices not proven distinct are taken to overlap
   (\S\,\ref{sec:own.refbind}), so \lain{f(var a[i], var a[j])} needs a proof that $i \neq j$,
-  and \lain{f(var a[i], var a[i + 1])} has one.
+  and \lain{f(var a[i], var a[i + 1])} has one.  An argument that is a binding reaches the places
+  the binding may lend: a reference binding and its reborrows the place borrowed; a slice, held in
+  a variable or in a local struct or array, the elements it views, in each array it may have been
+  given; and a reference or slice a call returned the argument it borrows from.  So
+  \lain{var t u8[] = a[0..4]; g(var t, a[0..2])} is \diagcode{E139} as
+  \lain{g(var a[0..4], a[0..2])} is.
 \end{constraint}
 
 \begin{constraint}

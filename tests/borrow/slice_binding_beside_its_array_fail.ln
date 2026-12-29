@@ -1,0 +1,17 @@
+// EXPECT: [E139]
+// EXPECT-TEXT: Error Ln 16, Col 12: this array reaches two parameters of the same call
+// spec: §11 — call arguments that reach overlapping places, one written, are ill-formed, and
+// an argument that is a BINDING reaches the place the binding lends. `g(var arr, s)` with `s u8[] = arr[0..2]` was accepted: -O0 8, -O2 0.
+func g(var a u8[4], s u8[]) u8 {
+    if s.len < 1 { return 0 }
+    x u8 = s[0]
+    a[0] = 9
+    y u8 = s[0]
+    return y -% x
+}
+
+func main() i32 {
+    var arr u8[4] = [1, 1, 1, 1]
+    s u8[] = arr[0..2]
+    return g(var arr, s) as i32
+}

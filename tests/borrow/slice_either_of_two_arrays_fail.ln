@@ -1,0 +1,18 @@
+// EXPECT: [E139]
+// EXPECT-TEXT: Error Ln 16, Col 12: this array reaches two parameters of the same call
+// A slice given one array or another lends BOTH: the call is judged for each it may view.
+func g(var t u8[], s u8[]) u8 {
+    if t.len > 0 and s.len > 0 {
+        t[0] = 7
+        return s[0]
+    }
+    return 0
+}
+func pick(k i32) i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    var t u8[] = a[0..4]
+    if k == 1 { t = b[0..4] }
+    return g(var t, a[0..4]) as i32
+}
+func main() i32 { return pick(0) }

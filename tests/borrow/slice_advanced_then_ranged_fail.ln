@@ -1,0 +1,20 @@
+// EXPECT: [E139]
+// EXPECT-TEXT: Error Ln 18, Col 41: this array reaches two parameters of the same call
+// Once a slice was advanced, `t[0..1]` is no longer the array's first element: positions in it are not
+// compared with positions in another view.
+func g(var t u8[], s u8[]) u8 {
+    if t.len > 0 and s.len > 0 {
+        a = s[0]
+        t[0] = 77
+        return a +% s[0]
+    }
+    return 0
+}
+func main() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    u u8[] = a[0..4]
+    var t u8[] = a[0..4]
+    if t.len > 2 { t = t[2..t.len] }
+    if t.len > 0 and u.len > 2 { return g(var t[0..1], u[2..3]) as i32 }
+    return 0
+}

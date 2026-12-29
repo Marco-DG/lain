@@ -1,0 +1,19 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 18, Col 12: conflicting borrows of the same value
+// spec: §11 — call arguments that reach overlapping places, one written, are ill-formed, and
+// an argument that is a BINDING reaches the place the binding lends. `var b1 = var foo.bar1.int1; var f1 = var foo.bar1; g(var b1, var f1)` was accepted:
+// -O0 8, -O2 0. `g(var foo.bar1.int1, var foo.bar1)` was E004.
+type Bar { int1 i64, int2 i64 }
+type Foo { bar1 Bar, bar2 Bar }
+func g(var a i64, var b Bar) i64 {
+    x = a
+    b.int1 = 9
+    y = a
+    return y - x
+}
+func main() i32 {
+    var foo = Foo(Bar(1, 2), Bar(3, 4))
+    var bar1 = var foo.bar1.int1
+    var foo1 = var foo.bar1
+    return g(var bar1, var foo1) as i32
+}

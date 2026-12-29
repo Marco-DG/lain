@@ -1,0 +1,16 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 15, Col 12: conflicting borrows of the same value
+// spec: §11 — call arguments that reach overlapping places, one written, are ill-formed, and
+// an argument that is a BINDING reaches the place the binding lends. `var shared = var v; f(var v, shared)`, f writing v and reading its second parameter, was
+// accepted: -O0 6, -O2 0. `f(var v, v)` was E004.
+type V { n usize, d usize[4] }
+func f(var v V, w V) usize {
+    x = w.n
+    v.n = 9
+    return w.n - x
+}
+func main() i32 {
+    var v = V(3, [0, 1, 2, 0])
+    var shared = var v
+    return f(var v, shared) as i32
+}

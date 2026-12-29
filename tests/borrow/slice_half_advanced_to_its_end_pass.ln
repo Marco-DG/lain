@@ -1,0 +1,12 @@
+// The first half advanced to its end is empty and starts where the second half does. Exits 0.
+func g(var t u8[], s u8[]) u8 {
+    if t.len > 0 { t[0] = 7 }
+    if s.len > 0 { return s[0] }
+    return 0
+}
+func main() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var t u8[] = a[0..2]
+    while t.len > 0 decreasing t.len { t = t[1..t.len] }
+    return g(var t, a[2..4]) as i32 - 3
+}

@@ -1,0 +1,19 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 16, Col 10: conflicting borrows of the same value
+// spec: §11 — `pick(var s1)` returns a reference somewhere in s1 (its summary names the parameter,
+// not the field), so a binding of s1.b while it lives conflicts with it.
+type S {
+    a i32
+    b i32
+}
+func pick(var s S) var i32 {
+    return var s.a
+}
+func main() i32 {
+    var s1 = S(3, 4)
+    var r0 = pick(var s1)
+    var r1 = var s1.b
+    r1 = r1 +% 1
+    r0 = r0 +% 1
+    return s1.a -% 4
+}

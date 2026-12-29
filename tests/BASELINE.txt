@@ -43,6 +43,39 @@ ty=Slice_u8 scalar
 ty=U struct
 ty=V struct
 ty=W struct
+### tests/borrow/call_ref_beside_unrelated_binding_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=S struct
+### tests/borrow/call_ref_passed_on_in_loop_pass.ln
+rc=0
+out=
+at=nonnull 4
+at=pure 2
+at=returns_nonnull 2
+ty=Data struct
+### tests/borrow/call_refs_of_two_structs_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+at=returns_nonnull 2
+ty=S struct
+### tests/borrow/coargs_past_sixteen_disjoint_pass.ln
+rc=0
+out=
+at=nonnull 2
+### tests/borrow/double_var_unwritten_callee_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=Foo struct
+### tests/borrow/raw_write_beside_a_ref_of_another_pass.ln
+rc=0
+out=
 ### tests/borrow/recursion_footprint_pass.ln
 rc=0
 out=f writes
@@ -56,12 +89,30 @@ rc=12
 out=
 ty=S struct
 ty=Slice_u8 scalar
+### tests/borrow/ref_binding_lent_then_another_made_pass.ln
+rc=0
+out=
+at=nonnull 2
 ### tests/borrow/ref_binding_linear_read_pass.ln
 rc=0
 out=
 at=nonnull 2
 at=pure 2
 ty=Res struct
+### tests/borrow/ref_bindings_disjoint_elems_lent_pass.ln
+rc=0
+out=
+at=nonnull 2
+### tests/borrow/ref_bindings_disjoint_fields_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=S struct
+### tests/borrow/ref_field_lent_then_its_parent_pass.ln
+rc=0
+out=
+at=nonnull 4
+ty=S struct
 ### tests/borrow/ret_borrow_in_truthful_pass.ln
 rc=0
 out=
@@ -69,6 +120,37 @@ at=nonnull 2
 at=pure 2
 at=returns_nonnull 2
 ty=Data struct
+### tests/borrow/slice_bindings_disjoint_halves_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 2
+ty=Slice_u8 scalar
+### tests/borrow/slice_half_advanced_to_its_end_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 2
+ty=Slice_u8 scalar
+### tests/borrow/slice_halves_advanced_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 2
+ty=Slice_u8 scalar
+### tests/borrow/slice_in_struct_disjoint_arrays_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 2
+ty=Slice_u8 scalar
+ty=V struct
+### tests/borrow/slice_of_two_arrays_beside_a_third_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 2
+ty=Slice_u8 scalar
 ### tests/borrow/var_of_places_pass.ln
 rc=44
 out=

@@ -1,0 +1,18 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 17, Col 12: conflicting borrows of the same value
+// spec: §11 — call arguments, and a reference lent to a call, reach the place their binding
+// lends (co-argument site). `w2(var r0, var r1)` with both bindings of s0 was accepted; --interpret stopped it (PROOF FAILED).
+type S {
+    a i32
+    b i32
+}
+func w2(var s S, var t S) i32 {
+    s.a = 5
+    return t.a
+}
+func main() i32 {
+    var s0 = S(1, 2)
+    var r0 = var s0
+    var r1 = var s0
+    return w2(var r0, var r1)
+}

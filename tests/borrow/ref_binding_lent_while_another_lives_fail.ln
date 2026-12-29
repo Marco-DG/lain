@@ -1,0 +1,16 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 13, Col 5: conflicting borrows of the same value
+// spec: §11 — call arguments, and a reference lent to a call, reach the place their binding
+// lends (single-argument lend: the region check's call branch). `var r0 = var x; var r1 = var x; inc(var r0); t = r1` was accepted, while a direct write
+// `r0 = 5` in the same place was E004: lending r0 to a call is a write to x while r1 still holds x.
+func inc(var p i32) {
+    p = p +% 1
+}
+func main() i32 {
+    var x i32 = 0
+    var r0 = var x
+    var r1 = var x
+    inc(var r0)
+    t = r1
+    return t
+}

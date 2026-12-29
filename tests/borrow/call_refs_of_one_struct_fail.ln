@@ -1,0 +1,20 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 16, Col 14: conflicting borrows of the same value
+// spec: §11 — two references returned by `pick(var s0)`, both used, borrow s0 twice: the second
+// call's `var s0` conflicts with the first reference, still live. The twin of
+// call_refs_of_two_structs_pass.
+type S {
+    a i32
+    b i32
+}
+func pick(var s S) var i32 {
+    return var s.a
+}
+func main() i32 {
+    var s0 = S(1, 2)
+    var r0 = pick(var s0)
+    var r1 = pick(var s0)
+    r1 = r1 +% 7
+    r0 = r0 +% 1
+    return s0.a -% 9
+}

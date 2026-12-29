@@ -1,0 +1,21 @@
+// EXPECT: [E139]
+// EXPECT-TEXT: Error Ln 20, Col 12: this array reaches two parameters of the same call
+// The same after a loop, where the slice is given itself again and again.
+func g(var t u8[], s u8[]) u8 {
+    if t.len > 0 and s.len > 0 {
+        a = s[0]
+        t[0] = 7
+        return a +% s[0]
+    }
+    return 0
+}
+func main() i32 {
+    var arr u8[4] = [1, 2, 3, 4]
+    var t u8[] = arr[0..4]
+    var i = 0
+    while i < 2 and t.len > 1 decreasing t.len {
+        t = t[1..t.len]
+        i = i + 1
+    }
+    return g(var t, arr[0..4]) as i32
+}

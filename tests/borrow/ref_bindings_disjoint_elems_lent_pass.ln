@@ -1,0 +1,13 @@
+// spec: §11 — lending one element's binding to a call while a binding to ANOTHER element is
+// still used is legal. The twin of elem_ref_lent_while_another_lives_fail.
+func inc(var p i32) {
+    p = p +% 1
+}
+func main() i32 {
+    var a i32[2] = [0, 0]
+    var r0 = var a[0]
+    var r1 = var a[1]
+    inc(var r0)
+    t = r1
+    return t
+}

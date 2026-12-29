@@ -1,0 +1,16 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 15, Col 12: conflicting borrows of the same value
+// `inner_of` returns a reference INSIDE its argument, so `r.x` is o.inner.x, not o.x.
+type In { x i32, y i32 }
+type Out { x i32, inner In }
+func inner_of(var o Out) var In { return var o.inner }
+func g(var p i32, q In) i32 {
+    a = q.x
+    p = 77
+    return a +% q.x
+}
+func main() i32 {
+    var o = Out(1, In(2, 3))
+    var r = inner_of(var o)
+    return g(var r.x, o.inner)
+}
