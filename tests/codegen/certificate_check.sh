@@ -74,20 +74,20 @@ mut() {   # what, sed program, the message (or code) the checked compile must pr
     out=$("$LAIN" --judge=vra "$D/t.ln" -o "$D/m.c" --check-certificate "$D/m.cert" 2>&1); rc=$?
     [ $rc -eq $4 ] && echo "$out" | grep -qF "$3" || { echo "not refused as expected ($1): rc=$rc"; echo "$out" | head -3; fail=1; }
 }
-mut "a header state, tightened"   '/^certificate t_total$/,/^end$/ s/^\(    %[0-9]*:k in \)\[0, 1000\]/\1[0, 999]/' "does not entail the header" 70
+mut "a header state, tightened"   '/^certificate t.total$/,/^end$/ s/^\(    %[0-9]*:k in \)\[0, 1000\]/\1[0, 999]/' "does not entail the header" 70
 mut "an element range, narrowed"  's/^\(  elem %[0-9]*:a in \)\[10, 40\]/\1[10, 30]/'                        "a store puts [10, 40]" 70
-mut "a return range, narrowed"    '/^certificate t_nib$/,/^end$/ s/^  ret in \[0, 15\]$/  ret in [0, 14]/'        "a return is in [0, 15]" 70
+mut "a return range, narrowed"    '/^certificate t.nib$/,/^end$/ s/^  ret in \[0, 15\]$/  ret in [0, 14]/'        "a return is in [0, 15]" 70
 # The refusal names the function as written and, in parentheses, as the certificate file lists it.
-mut "the name, as written and as listed" '/^certificate t_nib$/,/^end$/ s/^  ret in \[0, 15\]$/  ret in [0, 14]/' "the certificate for 'nib' (\`t_nib\` in the certificate) does not check:" 70
-mut "a call-site range"           's/\(callee t_count bind 0=\[5, 5\] ret in \)\[5, 5\]/\1[6, 6]/'                 "does not establish it" 70
-mut "a call-site binding"         's/callee t_nib bind 0=\[200, 200\]/callee t_nib bind 0=[201, 201]/'             "which the call site does not state" 70
-mut "a loop measure"              '/^certificate t_total$/,/^end$/ s/^\(  measure loop bb[0-9]* \)rises /\1falls /' "for the loop at" 70
-mut "a recursion measure"         '/^certificate t_fact$/,/^end$/ s/^  measure recursion param %0:n$/  measure recursion param %1/' "for the recursion does not decrease" 70
-mut "a mutual cycle's position"   '/^certificate t_ping$/,/^end$/ s/^  measure mutual t_ping 0 t_pong 0$/  measure mutual t_ping 0 t_pong 1/' "the mutual measure it states does not rank the cycle" 70
-mut "a mutual cycle's functions"  '/^certificate t_ping$/,/^end$/ s/^  measure mutual t_ping 0 t_pong 0$/  measure mutual t_ping 0 t_spin 0/' "the mutual measure it states does not rank the cycle" 70
-mut "a missing certificate"       '/^certificate t_nib$/,/^end$/d'                                                  "there is no certificate for it" 70
-mut "a header at no loop"         '/^certificate t_nib$/a\  header bb0'                                              "which is not a loop header" 70
-mut "an accumulator delta"        '/^certificate t_total$/,/^end$/ s/delta \[7, 7\]/delta [6, 7]/'                 "it states returns in [1000, 7000]" 70
+mut "the name, as written and as listed" '/^certificate t.nib$/,/^end$/ s/^  ret in \[0, 15\]$/  ret in [0, 14]/' "the certificate for 'nib' (\`t.nib\` in the certificate) does not check:" 70
+mut "a call-site range"           's/\(callee t.count bind 0=\[5, 5\] ret in \)\[5, 5\]/\1[6, 6]/'                 "does not establish it" 70
+mut "a call-site binding"         's/callee t.nib bind 0=\[200, 200\]/callee t.nib bind 0=[201, 201]/'             "which the call site does not state" 70
+mut "a loop measure"              '/^certificate t.total$/,/^end$/ s/^\(  measure loop bb[0-9]* \)rises /\1falls /' "for the loop at" 70
+mut "a recursion measure"         '/^certificate t.fact$/,/^end$/ s/^  measure recursion param %0:n$/  measure recursion param %1/' "for the recursion does not decrease" 70
+mut "a mutual cycle's position"   '/^certificate t.ping$/,/^end$/ s/^  measure mutual t.ping 0 t.pong 0$/  measure mutual t.ping 0 t.pong 1/' "the mutual measure it states does not rank the cycle" 70
+mut "a mutual cycle's functions"  '/^certificate t.ping$/,/^end$/ s/^  measure mutual t.ping 0 t.pong 0$/  measure mutual t.ping 0 t.spin 0/' "the mutual measure it states does not rank the cycle" 70
+mut "a missing certificate"       '/^certificate t.nib$/,/^end$/d'                                                  "there is no certificate for it" 70
+mut "a header at no loop"         '/^certificate t.nib$/a\  header bb0'                                              "which is not a loop header" 70
+mut "an accumulator delta"        '/^certificate t.total$/,/^end$/ s/delta \[7, 7\]/delta [6, 7]/'                 "it states returns in [1000, 7000]" 70
 # A WRITTEN measure is judged after the certificate's: the certificate states the measure the rule
 # found (a fact about the loop), and the comparison with the `decreasing` the programmer wrote (I.74)
 # runs on it under both modes. Stating the final verdict instead would turn E082 into E011.
@@ -133,11 +133,11 @@ func main() i32 {
 LN
 out=$("$LAIN" --judge=vra "$D/o.ln" -o "$D/o.c" --emit-certificate "$D/o.cert" 2>&1)
 echo "$out" | grep -q '^\[E011\]' || { echo "the \`or\` loop is not refused (E011)"; fail=1; }
-grep -A20 '^certificate o_spin$' "$D/o.cert" | grep -qE '^  measure loop bb[0-9]+ none$' || { echo "the \`or\` loop states a measure"; fail=1; }
-bnd=$(sed -n '/^certificate o_spin$/,/^end$/p' "$D/o.cert" | grep -m1 -oE '^  const %[0-9]+ = 10$' | grep -oE '%[0-9]+')
+grep -A20 '^certificate o.spin$' "$D/o.cert" | grep -qE '^  measure loop bb[0-9]+ none$' || { echo "the \`or\` loop states a measure"; fail=1; }
+bnd=$(sed -n '/^certificate o.spin$/,/^end$/p' "$D/o.cert" | grep -m1 -oE '^  const %[0-9]+ = 10$' | grep -oE '%[0-9]+')
 [ -n "$bnd" ] || { echo "no constant 10 in spin's certificate"; fail=1; }
 for a in $(seq 0 20); do
-    sed "/^certificate o_spin$/,/^end$/ s/^  measure loop \(bb[0-9]*\) none$/  measure loop \1 rises %$a $bnd/" "$D/o.cert" > "$D/om.cert"
+    sed "/^certificate o.spin$/,/^end$/ s/^  measure loop \(bb[0-9]*\) none$/  measure loop \1 rises %$a $bnd/" "$D/o.cert" > "$D/om.cert"
     cmp -s "$D/o.cert" "$D/om.cert" && { echo "the claim did not apply"; fail=1; break; }
     "$LAIN" --judge=vra "$D/o.ln" -o "$D/om.c" --check-certificate "$D/om.cert" > /dev/null 2>&1; rc=$?
     [ $rc -eq 70 ] || { echo "a \`rises %$a $bnd\` claim on the \`or\` header was not refused (rc=$rc)"; fail=1; }

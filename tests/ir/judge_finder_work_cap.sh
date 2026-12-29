@@ -61,7 +61,7 @@ echo "$out" | grep -q 'not-implied=0 outside=0 budget=0 capacity=0 solver-bug=0 
     || { echo "light: not proved whole:"; echo "$out" | grep '^#'; exit 1; }
 out=$(cd "$T" && timeout 120 ./jvc both.ln --judge --finder-work=1000000 2>&1)
 echo "$out" | grep -q '^# finder work=[0-9]* out=1$' || { echo "both: the heavy function's account did not run out:"; echo "$out" | grep '^#'; exit 1; }
-bad=$(echo "$out" | grep -E '^v1 both_light ' | grep -v ' proved ')
-[ -z "$bad" ] && echo "$out" | grep -qE '^v1 both_light .* rank\.fall 0 proved' \
+bad=$(echo "$out" | grep -E '^v1 both.light ' | grep -v ' proved ')
+[ -z "$bad" ] && echo "$out" | grep -qE '^v1 both.light .* rank\.fall 0 proved' \
     || { echo "both: the light function lost to the heavy one's search:"; echo "${bad:-no rank.fall proved for light}" | head -5; exit 1; }
 exit 0

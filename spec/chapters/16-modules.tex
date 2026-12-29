@@ -190,7 +190,7 @@ func internal_helper() int { return 0 }   // only foo.bar may reference this
 \begin{note}
   The reference implementation emits a whole program as one C translation unit, so
   \tok{[private]} has no C counterpart: the compiler enforces it~(\diagcode{E084}), and
-  private and public declarations alike are emitted with external linkage.
+  every function but \lain{main}, private or public, is emitted \tok{static}.
 \end{note}
 
 \section{Standard library module paths}
@@ -224,8 +224,12 @@ standard library:
 
 \pnum
 The name of a Lain declaration in the translation output is
-\idbehav{determined by the implementation}.  The reference implementation
-uses the function name prefixed with the module path, with dots replaced
-by underscores.  Name collisions between modules are
-\idbehav{detected by the implementation; the reference implementation
-appends a numeric suffix to resolve conflicts}.
+\idbehav{determined by the implementation}.  Two declarations shall not
+have one name in the output, and the name of a function that is not
+\lain{extern} shall not be visible to C code linked with the program, except
+\lain{main}.  The reference implementation names a function \lain{f}
+\tok{lain\_f\_f}: a function's name is one for the whole program, so its module
+is not part of it.  A type and an \lain{extern} function keep their names, which shall
+not begin as the names it gives do: \tok{lain\_b\_}, \tok{lain\_c\_}, \tok{lain\_f\_}, \tok{lain\_m},
+\tok{lain\_ro\_}, \tok{lain\_rt\_}, \tok{lain\_vt}, \tok{Slice\_}, \tok{Vec\_} or
+\tok{Fn\_}~(\diagcode{E013}).

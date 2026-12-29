@@ -33,7 +33,7 @@ LN
 out=$(cd "$T" && timeout 300 ./jvc divide.ln --judge --rank-stages 2>&1)
 n=$(echo "$out" | grep -c ' rank\.fall .* proved')
 bad=$(echo "$out" | grep '^v1 ' | grep -v ' proved')
-if [ "$n" -lt 1 ] || [ -n "$bad" ] || ! echo "$out" | grep -q '^# rank-stage divide_divide bb[0-9]* karr-late$'; then
+if [ "$n" -lt 1 ] || [ -n "$bad" ] || ! echo "$out" | grep -q '^# rank-stage divide.divide bb[0-9]* karr-late$'; then
     echo "divide: want its loop ranked by the late Karr pass and every VC proved"
     echo "$bad"; echo "$out" | grep '^# rank-stage\|^# judge'
     exit 1

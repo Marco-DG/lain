@@ -23,8 +23,8 @@ int main(void) {
     sema_resolve_module(program, "p", &sema_arena);
     IrFunc *f = NULL;
     for (IrFunc *g = ir_lower_module(program, &ir_arena); g; g = g->next)
-        if (g->name && g->name->length == 7 && !memcmp(g->name->name, "p_total", 7)) f = g;   // module-qualified
-    if (!f) { printf("no function p_total\n"); return 2; }
+        if (g->name && g->name->length == 7 && !memcmp(g->name->name, "p.total", 7)) f = g;   // module-qualified
+    if (!f) { printf("no function p.total\n"); return 2; }
     vra_cert_out = tmpfile(); vra_cert_next = f;
     Vra *V = vra_analyze(f);
     long written = ftell(vra_cert_out);

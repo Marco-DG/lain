@@ -48,7 +48,7 @@ LN
 out=$(cd "$T" && timeout 900 ./jvc dijkstra5.ln --judge --rank-stages 2>&1)
 n=$(echo "$out" | grep -c ' rank\.fall .* proved')
 bad=$(echo "$out" | grep '^v1 ' | grep -v ' proved')
-if [ "$n" -lt 2 ] || [ -n "$bad" ] || ! echo "$out" | grep -q '^# rank-stage dijkstra5_task bb[0-9]* pass2 linear$'; then
+if [ "$n" -lt 2 ] || [ -n "$bad" ] || ! echo "$out" | grep -q '^# rank-stage dijkstra5.task bb[0-9]* pass2 linear$'; then
     echo "dijkstra5: want both loops ranked, the second by pass 2, and every VC proved"
     echo "$bad"; echo "$out" | grep '^# rank-stage\|^# judge'
     exit 1

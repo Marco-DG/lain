@@ -37,7 +37,7 @@ run() {
         "$D/$1.x"; rc=$?
         [ $rc -eq "$2" ] || { echo "$1 at $o: expected exit $2, got $rc"; bad; }
     done
-    proto=$(grep -E "[ *]$1_$3\(.*\);\$" "$D/$1.c" | head -1)
+    proto=$(grep -E "[ *]lain_f_$3\(.*\);\$" "$D/$1.c" | head -1)
     [ -n "$proto" ] || { echo "$1: no prototype of $3 found"; bad; return; }
     if grep -qw "$4" <<< "$proto"; then
         [ "$5" = yes ] || { echo "$1: $3 claims $4: $proto"; bad; }

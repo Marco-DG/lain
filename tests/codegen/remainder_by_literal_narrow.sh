@@ -25,9 +25,9 @@ func main() i32 effects io {
 }
 LN
 ( cd "$W" && "$LAIN" rm.ln -o rm.c >"$W/err" 2>&1 ) || { echo "lain refused the program"; cat "$W/err"; exit 1; }
-leap="$(sed -n '/rm_leap(int32_t v0) {/,/^}/p' "$W/rm.c")"
+leap="$(sed -n '/lain_f_leap(int32_t v0) {/,/^}/p' "$W/rm.c")"
 echo "$leap" | grep -q 'int64_t' && { echo "leap's remainders are still computed in 64 bits:"; echo "$leap" | grep -n 'int64_t\|%'; exit 1; }
-anyd="$(sed -n '/rm_any_divisor(int32_t v0, int32_t v1) {/,/^}/p' "$W/rm.c")"
+anyd="$(sed -n '/lain_f_any_divisor(int32_t v0, int32_t v1) {/,/^}/p' "$W/rm.c")"
 echo "$anyd" | grep -q 'int64_t' || { echo "a divisor that may be -1 is no longer widened:"; echo "$anyd"; exit 1; }
 gcc -std=c99 -fsanitize=undefined -fno-sanitize-recover=all -o "$W/rm" "$W/rm.c" -Dlibc_printf=printf -w 2>"$W/gcc" || { echo "gcc refused the C:"; head -5 "$W/gcc"; exit 1; }
 out="$("$W/rm")" || { echo "the program failed"; exit 1; }

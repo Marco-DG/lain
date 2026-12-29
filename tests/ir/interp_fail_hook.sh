@@ -47,6 +47,6 @@ out=$(LAIN_INTERP_STEPS=500 ./drv p.ln --interpret 2>/dev/null); rc=$?
 echo "$out"
 [ $rc -eq 97 ] || { echo "exit $rc, the step budget is 97"; exit 1; }
 echo "$out" | grep -q '^calls=1 status=97 at_line=[1-9]' || { echo "the hook was not called once, with 97 and a positioned instruction"; exit 1; }
-echo "$out" | grep -q 'depth=2 top=p_spin below=main ' || { echo "the frames were not live in the hook (want spin above main)"; exit 1; }
+echo "$out" | grep -q 'depth=2 top=p\.spin below=main ' || { echo "the frames were not live in the hook (want spin above main)"; exit 1; }
 echo "$out" | grep -q 'why=STEP BUDGET EXHAUSTED' || { echo "ii_why was not written before the hook"; exit 1; }
 echo "ii_on_fail: called once, before the frames are gone"

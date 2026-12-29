@@ -38,7 +38,7 @@ LN
 out=$(cd "$T" && timeout 300 ./jvc pr_ex1.ln --judge --rank-stages 2>&1)
 n=$(echo "$out" | grep -c ' rank\.fall .* proved')
 bad=$(echo "$out" | grep '^v1 ' | grep -v ' proved')
-if [ "$n" -lt 1 ] || [ -n "$bad" ] || ! echo "$out" | grep -q '^# rank-stage pr_ex1_task bb[0-9]* pass4 linear$'; then
+if [ "$n" -lt 1 ] || [ -n "$bad" ] || ! echo "$out" | grep -q '^# rank-stage pr_ex1.task bb[0-9]* pass4 linear$'; then
     echo "pr_ex1: want its loop ranked by pass 4 and every VC proved"
     echo "$bad"; echo "$out" | grep '^# rank-stage\|^# judge'
     exit 1

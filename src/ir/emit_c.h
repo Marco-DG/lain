@@ -126,8 +126,23 @@ static int ir_name_is_c_keyword(const IrName *n) {
     }
     return 0;
 }
+// The C name of a function. A foreign one (and `main`) keeps its own; a Lain function `m.f` is `lain_f_f`,
+// a prefix no other name the emitter writes begins with. It was `m_f`, so `memalign` of a module `posix`
+// DEFINED C's posix_memalign, and a C library linked with the program called it (hole 54).
+static const char *ir_lain_fname(const IrName *n, int *len) {
+    for (isize i = n ? n->length : 0; i > 0; i--)
+        if (n->name[i - 1] == '.') { *len = (int)(n->length - i); return n->name + i; }
+    return NULL;
+}
+// A Lain function is `static`: the program is one C file, and nothing outside it may bind to the name.
+static void ir_emit_linkage(const IrFunc *f, FILE *o) {
+    int len;
+    if (!f->is_extern && ir_lain_fname(f->name, &len)) fputs("static ", o);
+}
 static void ir_emit_fname(const IrName *n, FILE *o) {
     if (!n) { fputs("__anon", o); return; }
+    int len; const char *own = ir_lain_fname(n, &len);
+    if (own) { fprintf(o, "lain_f_%.*s", len, own); return; }
     fprintf(o, "%.*s%s", (int)n->length, n->name, ir_name_is_c_keyword(n) ? "_" : "");
 }
 
@@ -1514,6 +1529,7 @@ static void ir_emit_func_body_c(IrFunc *f, IrFunc *mod, FILE *o, Arena *a) {
     if (is_main && f->params && f->params->next) fputs("int main(int __lain_argc, char **__lain_argv)", o);
     else if (is_main) fputs("int main(void)", o);
     else {
+        ir_emit_linkage(f, o);
         IrCAnnot an = ir_c_annot(f, mod);
         if (an.const_attr)     fputs("__attribute__((const)) ", o);
         else if (an.pure_attr) fputs("__attribute__((pure)) ", o);
@@ -1732,8 +1748,9 @@ static void ir_emit_proto_c(IrFunc *f, IrFunc *mod, FILE *o) {
                                       : "*(volatile lain_vt *)p = v; }\n", o);
         return;
     }
-    ir_emit_decl_attrs(f, o);
     if (f->name->length==4 && strncmp(f->name->name,"main",4)==0) return;
+    ir_emit_linkage(f, o);
+    ir_emit_decl_attrs(f, o);
     IrCAnnot an = ir_c_annot(f, mod);
     if (an.const_attr)     fputs("__attribute__((const)) ", o);
     else if (an.pure_attr) fputs("__attribute__((pure)) ", o);

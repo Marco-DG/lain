@@ -660,6 +660,18 @@ void sema_build_scope(DeclList *decls, const char *module_path) {
       Decl *d = dl->decl;
       if (!d)
         continue;
+      {
+        Id *n = d->kind == DECL_STRUCT ? d->as.struct_decl.name : d->kind == DECL_ENUM ? d->as.enum_decl.type_name
+              : d->kind == DECL_EXTERN_TYPE ? d->as.extern_type_decl.name
+              : d->kind == DECL_EXTERN_FUNCTION ? d->as.function_decl.name : NULL;
+        const char *own = n ? c_own_prefix(n->name, n->length) : NULL;
+        if (own) {
+            fprintf(stderr, "[E013] Error Ln %li, Col %li: '%.*s': names beginning `%s` are kept for the names the compiler "
+                    "gives in the C\n", (long)d->line, (long)d->col, (int)n->length, n->name, own);
+            diagnostic_show_line(d->line, d->col);
+            exit(1);
+        }
+      }
       
       switch (d->kind) {
       case DECL_VARIABLE: {

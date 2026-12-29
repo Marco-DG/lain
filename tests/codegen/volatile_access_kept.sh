@@ -32,14 +32,15 @@ func main() i32 {
 }
 LN
 "$LAIN" --target=cortex-m4-bare "$D/mmio.ln" -o "$D/mmio.c" > "$D/out" 2>&1 || { echo "lain refused it:"; head -3 "$D/out"; exit 1; }
-body() { sed -n "/^[a-z].*_$1(.*{\$/,/^}/p" "$D/mmio.c"; }
+body() { sed -n "/^[a-z].*lain_f_$1(.*{\$/,/^}/p" "$D/mmio.c"; }
 [ "$(body kick | grep -c 'lain_rt_vstore_u32(')" = 2 ] || { echo "kick does not make two volatile stores"; bad=1; }
 [ "$(body wait_ready | grep -c 'lain_rt_vload_u32(')" = 1 ] || { echo "wait_ready does not make a volatile load"; bad=1; }
 grep -q 'lain_rt_vload_u32(.*return \*(const volatile lain_vt \*)p; }' "$D/mmio.c" || { echo "the load intrinsic is not one volatile read"; bad=1; }
 grep -q 'lain_rt_vstore_u32(.*\*(volatile lain_vt \*)p = v; }' "$D/mmio.c" || { echo "the store intrinsic is not one volatile write"; bad=1; }
 if [ "$(uname -m)" = x86_64 ]; then
-    gcc -O2 -S -w -o "$D/mmio.s" "$D/mmio.c" || { echo "gcc refused the C"; exit 1; }
-    asm() { sed -n "/^[A-Za-z0-9_]*_$1:/,/^\s*\.cfi_endproc/p" "$D/mmio.s"; }
+    sed 's/^static \(.*lain_f_\)/\1/' "$D/mmio.c" > "$D/ext.c"     # gcc would inline it away
+    gcc -O2 -S -w -o "$D/mmio.s" "$D/ext.c" || { echo "gcc refused the C"; exit 1; }
+    asm() { sed -n "/^lain_f_$1:/,/^\s*\.cfi_endproc/p" "$D/mmio.s"; }
     [ "$(asm kick | grep -cE 'mov[a-z]*\s+\$[01], 4\(%rdi\)')" = 2 ] || { echo "gcc kept $(asm kick | grep -cE 'mov[a-z]*\s+\$[01], 4\(%rdi\)') of kick's two stores"; bad=1; }
     # the loop: a label, a read of (%rdi) and a jump back to the label, with nothing that jumps to itself
     asm wait_ready | awk '/^\.L[0-9]+:/ { l = substr($1, 1, length($1) - 1); seen = 0; next }

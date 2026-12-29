@@ -19,8 +19,8 @@ cd "$D" || exit 1
 bad=0; ck() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; bad=1; fi; }
 "$ROOT/lain" w.ln -o w.c > w.e 2>&1; ck "the writer compiles" $?
 "$ROOT/lain" r.ln -o r.c > r.e 2>&1; ck "the reader compiles" $?
-grep -E '\bw_f\(' w.c | grep -qE 'pure|const\)|__const__'; [ $? -ne 0 ]; ck "no pure or const on the writer" $?
-grep -E '\br_f\(' r.c | grep -qE 'pure|const\)|__const__'; ck "the reader keeps its attribute" $?
+grep -E '\blain_f_f\(' w.c | grep -qE 'pure|const\)|__const__'; [ $? -ne 0 ]; ck "no pure or const on the writer" $?
+grep -E '\blain_f_f\(' r.c | grep -qE 'pure|const\)|__const__'; ck "the reader keeps its attribute" $?
 for o in "-O0" "-O2" "-O2 -fno-inline"; do
     gcc -w $o -o w.x w.c && ./w.x; ck "the write is seen at $o" $?
 done

@@ -69,20 +69,20 @@ LN
 fail=0
 has() { grep -qE "$1" "$D/t.cert" || { echo "missing: $2 ($1)"; fail=1; }; }
 R='%[0-9]+(:[A-Za-z0-9_.]+)?'
-has "^certificate t_count$"                                   "a certificate per function"
+has "^certificate t\.count$"                                   "a certificate per function"
 has "^  const $R = 1$"                                        "the constant table"
 has "^  header bb[0-9]+$"                                     "a loop header's state"
 has "^    $R - %[0-9]+:n <= "                                 "a relational entry of the header state"
 has "^  measure loop bb[0-9]+ rises $R %[0-9]+:n$"            "the counter measure"
 has "^  measure recursion param %[0-9]+:n$"                   "the self-recursion measure"
-has "^  measure mutual t_ping 0 t_pong 0$"      "the mutual cycle, from ping"
-[ "$(grep -c "^  measure mutual t_ping 0 t_pong 0$" "$D/t.cert")" -ge 2 ] || { echo "missing: the mutual cycle, from pong"; fail=1; }
+has "^  measure mutual t\.ping 0 t\.pong 0$"      "the mutual cycle, from ping"
+[ "$(grep -c "^  measure mutual t\.ping 0 t\.pong 0$" "$D/t.cert")" -ge 2 ] || { echo "missing: the mutual cycle, from pong"; fail=1; }
 has "^  elem %[0-9]+:a in \[10, 40\]$"                       "an element range"
 has "^  ret in \[0, 15\]$"                                    "a return range"
 has "^  accum $R header bb[0-9]+ trips 1000 delta \[7, 7\] init \[0, 0\]$" "an accumulator bound"
-has "^  callsite $R callee t_count bind 0=\[5, 5\] ret in \[5, 5\]$"       "a call-site return range"
+has "^  callsite $R callee t\.count bind 0=\[5, 5\] ret in \[5, 5\]$"       "a call-site return range"
 # `effects diverge` waives the loop's obligation, and the effect row still asks whether it ends
-grep -A12 '^certificate t_spin$' "$D/t.cert" | grep -qE "^  measure loop bb[0-9]+ rises $R %[0-9]+:n$" \
+grep -A12 '^certificate t\.spin$' "$D/t.cert" | grep -qE "^  measure loop bb[0-9]+ rises $R %[0-9]+:n$" \
     || { echo "missing: the measure of a loop whose obligation the row waived"; fail=1; }
 has "^        %[0-9]+:n in \[5, 5\]$"                           "the callee's state under the argument, nested"
 "$LAIN" --certificate-roundtrip "$D/t.cert" > "$D/t2.cert" || { echo "the certificate does not parse"; fail=1; }

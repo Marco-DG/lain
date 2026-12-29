@@ -1469,7 +1469,10 @@ static bool sema_monomorphize_call(Expr *call) {
     mono_at_line = sl; mono_at_col = sc;
 
     // Rewrite the call to target the concrete instance.
-    callee->as.identifier_expr.id = inst_id;
+    // The call has a copy of the name: resolving the call rewrites its name in place (to `mod_id_i32_2`),
+    // and the instance, sharing it, took a name nobody had checked. A declared `mod_id_i32_2` was then
+    // called in its stead (hole 54).
+    callee->as.identifier_expr.id = id(sema_arena, inst_id->length, mono_dup(inst_id->name, (size_t)inst_id->length));
     callee->as.identifier_expr.via_qualifier = true;  // synthesized instance: exempt from glob-retirement
     callee->decl = inst;
     callee->type = NULL;

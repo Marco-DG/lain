@@ -140,8 +140,12 @@ static IrName *ir_qualified_name(Arena *a, Decl *d, Id *nm) {
     // arriving from the other side: what crosses the boundary keeps the boundary's spelling.
     if (d && (d->kind==DECL_EXTERN_FUNCTION))
         return ir_intern(a, nm->name, nm->length);
-    const char *mod = d ? d->defining_module : NULL;
-    if (!mod || !*mod) return ir_intern(a, nm->name, nm->length);   // the root module
+    // ★ `module.name`, AND NOTHING ELSE IS SPELLED SO (hole 54). The separator was `_`, so `b_c` of a
+    // module `a` and `c` of a module `a_b` were both `a_b_c`, and every pass that finds a callee by its
+    // name (the judge its contract, the effects its row) had two functions to choose from. No name holds
+    // a `.`, and a function's name is one for the whole program (E013), so the part after it decides.
+    if (!d) return ir_intern(a, nm->name, nm->length);              // a builtin, `panic`: the emitter's own
+    const char *mod = d->defining_module ? d->defining_module : "";
     size_t ml = strlen(mod), nl = (size_t)nm->length;
     char *buf = arena_push_many(a, char, ml + 1 + nl + 1);
     size_t k = 0;
@@ -155,7 +159,7 @@ static IrName *ir_qualified_name(Arena *a, Decl *d, Id *nm) {
         bool ok = (ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch=='_';
         buf[k++] = ok ? ch : '_';
     }
-    buf[k++] = '_';
+    buf[k++] = '.';
     memcpy(buf + k, nm->name, nl); k += nl;
     buf[k] = '\0';
     return ir_intern(a, buf, (isize)k);
@@ -348,11 +352,9 @@ static IrData *ir_data_for_global(LowerCtx *c, Decl *g, IrType *ty) {
     IrData *d = arena_push_aligned(c->a, IrData);
     memset(d, 0, sizeof *d);
     Id *nm = g->as.variable_decl.name;
-    IrName *q = ir_qualified_name(c->a, g, nm);
-    char buf[300]; int bl = snprintf(buf, sizeof buf, "lain_ro_%.*s", q ? (int)q->length : 0, q ? q->name : "");
-    for (int j = 0; j < bl; j++) if (!((buf[j] >= 'a' && buf[j] <= 'z') || (buf[j] >= 'A' && buf[j] <= 'Z') ||
-                                       (buf[j] >= '0' && buf[j] <= '9') || buf[j] == '_')) buf[j] = '_';
-    d->name = ir_intern(c->a, buf, bl);
+    char *buf = arena_push_many(c->a, char, nm->length + 9);     // a name is one for the whole program, as a function's is
+    memcpy(buf, "lain_ro_", 8); memcpy(buf + 8, nm->name, (size_t)nm->length);
+    d->name = ir_intern(c->a, buf, nm->length + 8);
     d->type = ty; d->vals = vals; d->n = n;
     d->lo = d->hi = vals[0];
     for (int j = 1; j < n; j++) { if (vals[j] < d->lo) d->lo = vals[j]; if (vals[j] > d->hi) d->hi = vals[j]; }

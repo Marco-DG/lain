@@ -47,7 +47,7 @@ LN
 "$LAIN" "$D/m.ln" -o "$D/m.c" >/dev/null 2>&1 || { echo "lain refused the program"; exit 1; }
 # The SLICE's data pointer is what carries the qualifier (`size_t, uint8_t* restrict, ...`); a
 # struct parameter's own `H* restrict` speaks for the H object, not for what `h.p` points to.
-proto() { grep -m1 -E "^[^ ].*m_$1\(" "$D/m.c"; }
+proto() { grep -m1 -E "^[^ ].*lain_f_$1\(" "$D/m.c"; }
 for fn in raw_param raw_field; do
     proto $fn | grep -q 'uint8_t\* restrict' && { echo "$fn kept restrict beside a raw pointer"; exit 1; }
 done

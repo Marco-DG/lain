@@ -89,7 +89,7 @@ def wrap_signature(line):
 
 def c_function(csrc, fn):
     lines = csrc.split("\n")
-    # `<module>_<fn>(`, or `main(` itself, which keeps its C name.
+    # `lain_f_<fn>(`, or `main(` itself, which keeps its C name.
     pat = re.compile(r"\b(?:\w+_)?%s\(.*\)\s*\{$" % re.escape(fn))
     for i, line in enumerate(lines):
         if pat.search(line):

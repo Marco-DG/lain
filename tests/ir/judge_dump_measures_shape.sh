@@ -26,9 +26,9 @@ func fib(n i32) i32 decreasing n {
 func main() i32 { return fib(10) }
 LN
 out=$(cd "$D" && "$ROOT/lain" maxg.ln --dump-measures -o maxg.c 2>&1)
-echo "$out" | grep -qF '[measure] maxg_h: loop at line 4: `max(x, y)` decreases (the judge'"'"'s)' \
+echo "$out" | grep -qF '[measure] maxg.h: loop at line 4: `max(x, y)` decreases (the judge'"'"'s)' \
     || { echo "maxg: the MAX group is not printed as max(x, y):"; echo "$out" | grep measure; exit 1; }
 out=$(cd "$D" && "$ROOT/lain" fib.ln --dump-measures -o fib.c 2>&1)
-echo "$out" | grep -qF '[measure] fib_fib: recursion at line 3: `n` decreases at every call that may close the cycle (the judge'"'"'s)' \
+echo "$out" | grep -qF '[measure] fib.fib: recursion at line 3: `n` decreases at every call that may close the cycle (the judge'"'"'s)' \
     || { echo "fib: the written measure is not the one printed:"; echo "$out" | grep measure; exit 1; }
 exit 0

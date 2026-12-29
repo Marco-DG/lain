@@ -18,8 +18,8 @@ func main() i32 effects raises {
 }
 LN
 out=$(cd "$T" && "$T/jvc" asq.ln --judge 2>&1)
-lo=$(echo "$out" | grep -c '^v1 asq_f .* narrow\.lo [0-9]* proved')
-hi=$(echo "$out" | grep -c '^v1 asq_f .* narrow\.hi [0-9]* proved')
+lo=$(echo "$out" | grep -c '^v1 asq.f .* narrow\.lo [0-9]* proved')
+hi=$(echo "$out" | grep -c '^v1 asq.f .* narrow\.hi [0-9]* proved')
 bad=$(echo "$out" | grep '^v1 ' | grep -v ' proved')
 if [ "$lo" -ne 1 ] || [ "$hi" -ne 1 ] || [ -n "$bad" ]; then
     echo "as? u8 from an i32: want its cast's narrow.lo and narrow.hi owed and proved, got $lo and $hi"

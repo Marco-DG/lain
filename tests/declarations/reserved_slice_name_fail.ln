@@ -1,0 +1,9 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: 'Slice_i32': names beginning `Slice_` are kept for the names the compiler gives in the C
+// A slice of i32 has this name in the C, which then declared it twice and did not build.
+type Slice_i32 { a i32 }
+func first(s i32[]) i32 {
+    if s.len > 0 { return s[0] }
+    return 0
+}
+func main() i32 { return first([1, 2]) }

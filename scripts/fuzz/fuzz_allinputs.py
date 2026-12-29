@@ -121,7 +121,7 @@ def main():
             print("  ★ UNSOUND: accepted, and faults (%s) (seed %d, k %d)" % (fault, seed, k))
             print("".join("      " + l + "\n" for l in text.splitlines()), end=""); continue
         c = open(os.path.join(d, "t.c")).read().replace("int main(void)", "int lain_main(void)")
-        c += "\n#include <stdio.h>\nint main(void){for(int x=0;x<256;x++)for(int y=0;y<256;y++)printf(\"%d\\n\",(int)t_run((uint8_t)x,(uint8_t)y));return 0;}\n"
+        c += "\n#include <stdio.h>\nint main(void){for(int x=0;x<256;x++)for(int y=0;y<256;y++)printf(\"%d\\n\",(int)lain_f_run((uint8_t)x,(uint8_t)y));return 0;}\n"
         open(os.path.join(d, "d.c"), "w").write(c)
         b = subprocess.run(["gcc", "-O0", "-w", "-o", os.path.join(d, "d"), os.path.join(d, "d.c")], capture_output=True, text=True)
         bad = None

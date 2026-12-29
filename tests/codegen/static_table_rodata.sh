@@ -20,12 +20,13 @@ func main() i32 {
 }
 LN
 "$LAIN" "$D/t.ln" -o "$D/t.c" >/dev/null 2>&1 || { echo "lain refused the program"; exit 1; }
-grep -q 'static const uint8_t lain_ro_t_CTYPE\[256\]' "$D/t.c" || { echo "no static const table"; exit 1; }
-awk '/t_is_space\(uint8_t v0\) \{/{f=1} f&&/^}/{exit} f' "$D/t.c" | grep -q '\[256\]' && { echo "is_space still declares a 256-byte slot"; exit 1; }
+grep -q 'static const uint8_t lain_ro_CTYPE\[256\]' "$D/t.c" || { echo "no static const table"; exit 1; }
+awk '/lain_f_is_space\(uint8_t v0\) \{/{f=1} f&&/^}/{exit} f' "$D/t.c" | grep -q '\[256\]' && { echo "is_space still declares a 256-byte slot"; exit 1; }
 gcc -O2 -w -o "$D/t" "$D/t.c" && "$D/t" || { echo "the program does not run correctly"; exit 1; }
 if [ "$(uname -m)" = "x86_64" ]; then
-    gcc -O2 -S -w -o "$D/t.s" "$D/t.c"
-    body=$(awk '/^t_is_space:/{f=1} f{print} f&&/\.cfi_endproc/{exit}' "$D/t.s")
+    sed 's/^static \(.*lain_f_\)/\1/' "$D/t.c" > "$D/ext.c"     # gcc would inline it away
+    gcc -O2 -S -w -o "$D/t.s" "$D/ext.c"
+    body=$(awk '/^lain_f_is_space:/{f=1} f{print} f&&/\.cfi_endproc/{exit}' "$D/t.s")
     echo "$body" | grep -q '%rsp' && { echo "is_space touches the stack at -O2"; exit 1; }
     n=$(echo "$body" | grep -cE '^\s+[a-z]')
     [ "$n" -le 10 ] || { echo "is_space is $n instructions at -O2"; exit 1; }

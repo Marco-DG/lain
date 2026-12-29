@@ -3900,12 +3900,12 @@ named `c` is allowed, and inside its scope `c.pos` reads the local's field.
 
 ### 9.2 Flat Namespace & C Name Mangling
 
-After module inlining, all declarations share a flat global namespace. In the generated C code, a function receives a prefix based on its module path, and a type keeps its own name:
+After module inlining, all declarations share a flat global namespace. In the generated C code a function is `static` and its name has the prefix `lain_f_`, so it can never meet a name of a C library linked with the program; `main`, an `extern` and a type keep their own names. No type or `extern` may begin with a prefix the compiler uses there (`[E013]`): `lain_f_` for a function, `lain_ro_` for a constant table, `Slice_`, `Vec_` and `Fn_` for the types it names, and `lain_b_`, `lain_c_`, `lain_m`, `lain_rt_` and `lain_vt`.
 
 | Lain Declaration | Generated C Name |
 |:-----------------|:-----------------|
-| `func add(...)` in `main.ln` | `main_add(...)` |
-| `func print(...)` in `std/io.ln` | `std_io_print(...)` |
+| `func add(...)` in `main.ln` | `lain_f_add(...)` |
+| `func print(...)` in `std/io.ln` | `lain_f_print(...)` |
 | `type File` in `std/fs.ln` | `File` (`typedef struct File File;`) |
 
 The namespace being flat is what makes the unprefixed type names safe: a second `File`, in any module of the program, is `[E013]`.

@@ -1,0 +1,5 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: 'lain_f_id': names beginning `lain_f_` are kept for the names the compiler gives in the C
+type lain_f_id { v i32 }
+func id(x i32) i32 { return x }
+func main() i32 { return id(3) }

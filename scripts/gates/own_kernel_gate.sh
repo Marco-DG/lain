@@ -63,7 +63,7 @@ for l in open(sys.argv[3]):
     exc.append({'file': p[0], 'cls': p[1], 'fn': p[2], 'why': p[3], 'used': 0})
 def matches(e, f, cls, fn):
     mod = f[:-3].replace('/', '_') if f.endswith('.ln') else f
-    return e['file'] == f and e['cls'] == cls and fn in (e['fn'], mod + '_' + e['fn'])
+    return e['file'] == f and e['cls'] == cls and fn in (e['fn'], mod + '.' + e['fn'])
 def is_fail(f): return '_fail' in f.rsplit('/', 1)[-1]
 def refuses(cls, l):                  # ok2: does the compiler refuse on this line's account?
     m = re.search(r' Ln -?\d+: (R-[A-Z-]+)', l)
@@ -100,7 +100,7 @@ for f in "$PROBES"/*.ln; do
     n=0
     while read -r _ _ fn verb rule; do
         n=$((n+1))
-        line=$(grep -E "^own-kernel: [a-z-]+ (${mod}_)?${fn}( |$)" "$T/one" | head -1)
+        line=$(grep -E "^own-kernel: [a-z-]+ (${mod}[.])?${fn}( |$)" "$T/one" | head -1)
         cls=$(echo "$line" | awk '{print $2}')
         case "$verb" in
             accepts) case "$cls" in both-accept|analysis-only) ;; *)

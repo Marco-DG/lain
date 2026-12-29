@@ -31,7 +31,7 @@ func main() i32 {
 LN
 mkdir p && sed 's/ decreasing n {/ {/; s/ decreasing hi - lo {/ {/' m.ln > p/m.ln     # one name: one module prefix
 d=$(./lower_driver m.ln 2>&1)
-echo "$d" | grep -A2 'func m_down' > /dev/null || { echo "1: no dump: $d"; exit 1; }
+echo "$d" | grep -A2 'func m\.down' > /dev/null || { echo "1: no dump: $d"; exit 1; }
 n=$(echo "$d" | grep -c '^decreasing (ghost, not in the CFG):')
 [ "$n" = 2 ] || { echo "1: $n ghost measures, not 2: $d"; exit 1; }
 echo "$d" | grep -qE '^  %[0-9]+ = sub %1, %0 : u64$' || { echo "1: hi - lo not stated over the parameters: $d"; exit 1; }

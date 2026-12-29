@@ -804,6 +804,17 @@ typedef struct Expr {
 │ ID CONSTRUCTOR                                                    │
 ╚──────────────────────────────────────────────────────────────────*/
 
+// A type and a foreign function keep their names in the C, beside those the compiler gives: a function `f` is
+// `lain_f_f`, a constant table `t` is `lain_ro_t`, a slice of `i32` is `Slice_i32`. Which of those prefixes does
+// this name begin with, or NULL? No name in the C is two things, so none of the program's begins so (E013).
+static const char *c_own_prefix(const char *name, isize length) {
+    static const char *const own[] = { "lain_b_", "lain_c_", "lain_f_", "lain_m", "lain_ro_", "lain_rt_", "lain_vt", "Slice_", "Vec_", "Fn_" };
+    for (size_t k = 0; k < sizeof own / sizeof *own; k++) {
+        size_t n = strlen(own[k]);
+        if ((size_t)length >= n && memcmp(name, own[k], n) == 0) return own[k];
+    }
+    return NULL;
+}
 Id *id(Arena *arena, isize length, const char* name) {
     Id *id = arena_push_aligned(arena, Id);
     id->length = length;

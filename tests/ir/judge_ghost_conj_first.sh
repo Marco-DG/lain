@@ -18,7 +18,7 @@ cp "$ROOT/tests/functions/ghost_product_rank_pass.ln" "$T/ps2.ln"
 out=$(cd "$T" && timeout 120 ./jvc ps2.ln --judge --rank-stages --finder-work=90000000 2>&1)
 n=$(echo "$out" | grep -c ' rank\.fall .* proved')
 bad=$(echo "$out" | grep ' rank\.' | grep -v ' proved')
-if [ "$n" -lt 1 ] || [ -n "$bad" ] || ! echo "$out" | grep -qE '^# rank-stage ps2_steps bb[0-9]* (ghost|pass[23] [a-z-]+)$'; then
+if [ "$n" -lt 1 ] || [ -n "$bad" ] || ! echo "$out" | grep -qE '^# rank-stage ps2.steps bb[0-9]* (ghost|pass[23] [a-z-]+)$'; then
     echo "ps2's loop under a 90e6 cap: want it ranked by pass 2, pass 3 or its ghost, got $n rank.fall proved"
     echo "$bad"; echo "$out" | grep '^# rank-stage'
     exit 1

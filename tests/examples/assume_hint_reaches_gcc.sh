@@ -25,7 +25,7 @@ func main() i32 {
 }
 LN
 "$LAIN" "$D/dot.ln" -o "$D/dot.c" >/dev/null 2>&1 || { echo "lain refused dot.ln"; exit 1; }
-body=$(awk '/int32_t dot_dot\(size_t __len/,/^}/' "$D/dot.c")
+body=$(awk '/int32_t lain_f_dot\(size_t __len/,/^}/' "$D/dot.c")
 n=$(printf '%s\n' "$body" | grep -c '__builtin_unreachable')
 [ "$n" = 1 ] || { echo "dot: expected ONE conjoined hint, found $n"; exit 1; }
 printf '%s\n' "$body" | grep -q 'if (!(v[0-9]* & ' || { echo "dot: the hint is not conjoined"; exit 1; }

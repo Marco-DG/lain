@@ -122,7 +122,7 @@ func main() i32 {
 LN
 done
 out=$(cd "$D" && ./jvc counted.ln --witness 2>&1)
-echo "$out" | grep -qE '^witness counted_run bb[0-9]* \(stem 0, cycle 1\) .*: HANG$' \
+echo "$out" | grep -qE '^witness counted.run bb[0-9]* \(stem 0, cycle 1\) .*: HANG$' \
     || { echo "counted: the loop around a lap counter was not confirmed:"; echo "$out"; exit 1; }
 for c in checked tested passed; do
     out=$(cd "$D" && ./jvc $c.ln --witness 2>&1)
@@ -191,24 +191,24 @@ func main() i32 {
     return g(0)
 }
 LN
-for c in fixed:fixed_rec walk0:walk0_walk nested:nested_g fed:fed_r; do
+for c in fixed:fixed.rec walk0:walk0.walk nested:nested.g fed:fed.r; do
     out=$(cd "$D" && ./jvc ${c%%:*}.ln --witness 2>&1)
     echo "$out" | grep -qE "^witness ${c#*:} recursion.*: HANG, ${c#*:} called again$" \
         || { echo "${c%%:*}: the recursion was not confirmed:"; echo "$out"; exit 1; }
 done
-for c in collatz_rec:collatz_rec_c walk1:walk1_walk; do
+for c in collatz_rec:collatz_rec.c walk1:walk1.walk; do
     out=$(cd "$D" && ./jvc ${c%%:*}.ln --witness 2>&1)
     echo "$out" | grep -q 'HANG' && { echo "${c%%:*}: a recursion that ends was shown to hang:"; echo "$out"; exit 1; }
     echo "$out" | grep -qx "no witness ${c#*:} recursion" || { echo "${c%%:*}: the recursion was not searched:"; echo "$out"; exit 1; }
 done
 out=$(cd "$D" && ./jvc zune.ln --witness 2>&1)
-echo "$out" | grep -q '^witness zune_convert_days bb[0-9]* (stem 0, cycle 1) days0 = 366: HANG$' \
+echo "$out" | grep -q '^witness zune.convert_days bb[0-9]* (stem 0, cycle 1) days0 = 366: HANG$' \
     || { echo "zune: convert_days(366) not found and confirmed:"; echo "$out"; exit 1; }
 out=$(cd "$D" && ./jvc collatz.ln --witness 2>&1)
 echo "$out" | grep -q 'HANG' && { echo "collatz: a loop that ends for every input was shown to hang:"; echo "$out"; exit 1; }
-echo "$out" | grep -qE '^(no witness|witness) collatz_steps ' || { echo "collatz: the unranked loop was not searched:"; echo "$out"; exit 1; }
+echo "$out" | grep -qE '^(no witness|witness) collatz.steps ' || { echo "collatz: the unranked loop was not searched:"; echo "$out"; exit 1; }
 out=$(cd "$D" && ./jvc extern.ln --witness 2>&1)
-echo "$out" | grep -qE '^witness extern_spin bb[0-9]* .* \[nondet = 1\]: HANG$' \
+echo "$out" | grep -qE '^witness extern.spin bb[0-9]* .* \[nondet = 1\]: HANG$' \
     || { echo "extern: the loop fed by nondet() was not confirmed on a tape:"; echo "$out"; exit 1; }
 cat > "$D/puts.ln" <<'LN'
 extern func libc_puts(s *u8) i32 effects io
