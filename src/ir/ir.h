@@ -399,6 +399,25 @@ typedef enum {
     // SSA merge
     IR_PHI,                 // phi_args : (value, block) pairs
 } IrOp;
+// Does this op leave memory as it was? The ops KNOWN to, by name; any other may write, and so may
+// one added later until it is named here. An ALLOCA makes fresh storage and changes no existing
+// place; INIT, CONSUME, QVAR and FORALL have no run-time effect. (An OPAQUE says for itself.)
+static inline bool ir_op_writes_nothing(IrOp op) {
+    switch (op) {
+        case IR_CONST: case IR_CAST: case IR_ADD: case IR_SUB: case IR_MUL: case IR_SDIV: case IR_UDIV:
+        case IR_SREM: case IR_UREM: case IR_NEG: case IR_AND: case IR_OR: case IR_XOR: case IR_SHL:
+        case IR_LSHR: case IR_ASHR: case IR_BNOT: case IR_CTZ: case IR_CLZ: case IR_POPCOUNT:
+        case IR_SIZEOF: case IR_ALIGNOF: case IR_ICMP: case IR_ALLOCA: case IR_SHAPE: case IR_LOAD:
+        case IR_VEC_MOVEMASK: case IR_VEC_SHUFFLE: case IR_FIELD_PTR: case IR_ELEM_PTR:
+        case IR_SLICE_LEN: case IR_SLICE_DATA: case IR_MAKE_SLICE: case IR_SEQ_EQ: case IR_SUBSLICE:
+        case IR_ARRAY_NEW: case IR_STR_CONST: case IR_STRUCT_NEW: case IR_SUM_NEW: case IR_SUM_TAG:
+        case IR_SUM_PAYLOAD: case IR_FUNC_REF: case IR_ASSUME: case IR_ASSERT: case IR_BORROW:
+        case IR_BORROW_END:
+        case IR_INIT: case IR_CONSUME: case IR_QVAR: case IR_FORALL: case IR_PHI:
+            return true;
+        default: return false;
+    }
+}
 
 typedef enum {
     IR_CMP_EQ, IR_CMP_NE,

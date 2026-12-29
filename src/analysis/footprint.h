@@ -284,9 +284,11 @@ static bool ir_func_writes_only_owned_v(IrFunc *f, IrFunc *mod, IrFunc **seen, i
                         d->op==IR_MAKE_SLICE) { v = d->n_operands>=1 ? d->operands[0] : NULL; continue; }
                     ok = false; break;                              // loaded / computed address
                 }
-            } else if (i->op == IR_OPAQUE && i->aux.opaque.writes) {
-                ok = false;
-            } else if (i->op == IR_CALL) {
+            } else if (i->op == IR_OPAQUE) {
+                ok = !i->aux.opaque.writes;
+            } else if (i->op != IR_CALL) {
+                ok = ir_op_writes_nothing(i->op);
+            } else {
                 IrFunc *callee = ireff_find(mod, i->aux.callee);
                 if (!callee || !ir_func_writes_only_owned_v(callee, mod, seen, nseen)) { ok = false; break; }
                 // What the callee writes through an argument is this function's own only where that address is: a slice or

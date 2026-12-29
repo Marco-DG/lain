@@ -232,7 +232,8 @@ static void ir_mark_loaded_writes(IrFunc *mod) {
             for (IrInstr *i = b->instrs; i && !w; i = i->next) {
                 if (i->op == IR_STORE) w = ir_addr_loaded(f, def, nvar, i->n_operands ? i->operands[0] : NULL, false, 0);
                 else if (i->op == IR_OPAQUE) w = i->aux.opaque.writes;
-                else if (i->op == IR_CALL) {
+                else if (i->op != IR_CALL) w = !ir_op_writes_nothing(i->op);
+                else {
                     IrFunc *g = ireff_find(mod, i->aux.callee);
                     IrWriteFootprint cw = g ? ir_param_writes(g, mod) : ~(IrWriteFootprint)0;
                     if ((!g || g->is_extern) && ir_call_hands_refs(i)) { w = true; break; }

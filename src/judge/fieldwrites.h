@@ -109,6 +109,7 @@ static bool jfw_field_writes_v(IrFunc *f, IrFunc *mod, int k, JFieldWrites *w, I
     for (IrBlock *b = f->blocks; b; b = b->next)
         for (IrInstr *i = b->instrs; i; i = i->next) {
             if (i->op == IR_OPAQUE && i->aux.opaque.writes) { jfw_whole(w); goto done; }
+            if (i->op != IR_STORE && i->op != IR_CALL && i->op != IR_OPAQUE && !ir_op_writes_nothing(i->op)) { jfw_whole(w); goto done; }
             int first = i->op == IR_CALL && !i->aux.callee ? 1 : 0;
             IrFunc *cf = i->op == IR_CALL && i->aux.callee ? jfw_find(mod, i->aux.callee) : NULL;
             for (int o = 0; o < i->n_operands; o++) {

@@ -6094,10 +6094,18 @@ int main(void) {
             IrInstr *k = ir_instr(pk, IR_CAST, q, 1); k->operands[0] = n; k->unchecked = true; ir_emit(pk->entry, k);
             ir_store(pk, pk->entry, k->result, ir_const_int(pk, pk->entry, 200, u32t));
             ir_set_ret(pk->entry, ir_const_int(pk, pk->entry, 0, i32t)); ir_finalize_cfg(pk);
-            (void)ir_add_param(ad, u64t, nm("n")); ir_set_ret(ad->entry, ir_const_int(ad, ad->entry, 0, i32t)); ir_finalize_cfg(ad); pk->next = ad; }
+            (void)ir_add_param(ad, u64t, nm("n")); ir_set_ret(ad->entry, ir_const_int(ad, ad->entry, 0, i32t)); ir_finalize_cfg(ad); pk->next = ad;
+            for (int q = 0; q < 2; q++) {                      // lent *i: one holds an op no list names, one writes nothing
+                IrFunc *h = ir_func_new(&A, nm(q ? "calm108" : "odd108"), i32t, IR_FUNC_PURE);
+                (void)ir_add_param(h, pi, nm("i"));
+                if (!q) ir_emit(h->entry, ir_instr(h, (IrOp)(IR_PHI + 1), i32t, 0));
+                ir_set_ret(h->entry, ir_const_int(h, h->entry, 0, i32t)); ir_finalize_cfg(h); h->next = pk->next; pk->next = h;
+            } }
         static const struct { const char *what; int k; bool fresh; } C[] = {
             {"nothing", 0, false}, {"an opaque that writes nothing", 1, false}, {"an opaque that writes", 2, true},
             {"a call of one that writes there", 3, true}, {"a call of one that does not", 4, false}, {"a call by value", 5, true},
+            {"an instruction no list names", 6, true}, {"a fact about it", 7, false},
+            {"a call that is lent it, of one that holds such an instruction", 8, true}, {"a call that is lent it, of one that writes nothing", 9, false},
         };
         for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
             IrFunc *f = ir_func_new(&A, nm("after108"), u32t, IR_FUNC_PURE);
@@ -6105,7 +6113,10 @@ int main(void) {
             IrBlock *b0 = f->entry, *b1 = ir_new_block(f), *b2 = ir_new_block(f);
             ir_set_br_cond(b0, ir_icmp(f, b0, IR_CMP_ULT, ir_load(f, b0, i, u32t), ir_const_int(f, b0, 4, u32t)), b1, b2);
             if (C[c].k == 1 || C[c].k == 2) { IrInstr *o = ir_instr(f, IR_OPAQUE, i32t, 0); o->aux.opaque.writes = C[c].k == 2; ir_emit(b1, o); }
-            if (C[c].k >= 3) {
+            if (C[c].k == 6) ir_emit(b1, ir_instr(f, (IrOp)(IR_PHI + 1), i32t, 0));
+            if (C[c].k == 7) { IrInstr *o = ir_instr(f, IR_INIT, NULL, 1); o->operands[0] = i; ir_emit(b1, o); }
+            if (C[c].k >= 8) { IrInstr *o = ir_instr(f, IR_CALL, i32t, 1); o->aux.callee = nm(C[c].k == 8 ? "odd108" : "calm108"); o->operands[0] = i; ir_emit(b1, o); }
+            if (C[c].k >= 3 && C[c].k <= 5) {
                 IrInstr *o = ir_instr(f, IR_CALL, i32t, C[c].k == 5 ? 2 : 1);
                 if (C[c].k == 5) o->operands[0] = g; else o->aux.callee = nm(C[c].k == 3 ? "poke108" : "add108");
                 o->operands[C[c].k == 5] = at; ir_emit(b1, o);

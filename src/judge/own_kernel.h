@@ -825,7 +825,7 @@ static void ok_initial(const OkK *K, OkS *st, OkP *pv) {
 // this block after which nothing in the block writes memory.
 static bool ok_writes_none(const IrInstr *x) {
     for (; x; x = x->next)
-        if (x->op == IR_STORE || x->op == IR_CALL || x->op == IR_CONSUME || x->op == IR_OPAQUE) return false;
+        if (!ir_op_writes_nothing(x->op) || x->op == IR_CONSUME) return false;   // a move ends the sum it reads
     return true;
 }
 static bool ok_stable(const OkK *K, const IrBlock *b, IrValue *s) {

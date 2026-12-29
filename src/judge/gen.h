@@ -823,7 +823,10 @@ static void jg_changes(JG *g, IrInstr *i) {
         return;
     }
     if (i->op == IR_OPAQUE) { if (i->aux.opaque.writes) { jg_havoc_class(g, JR_BORROWED); jg_havoc_rawable(g); } return; }
-    if (i->op != IR_CALL) return;
+    if (i->op != IR_CALL) {                                    // known to write nothing, or it may write any cell
+        if (!ir_op_writes_nothing(i->op)) jg_havoc_class(g, JR_LOCAL);
+        return;
+    }
     IrFunc *cf = jg_callee(g, i);
     int first = i->aux.callee ? 0 : 1;                         // an indirect call's op[0] is its callee
     IrParam *pp = cf ? cf->params : NULL;
@@ -1981,19 +1984,7 @@ static bool jg_same_value(JG *g, IrValue *a, IrValue *b) {
 // an INIT, an OPAQUE, a CONSUME, and any op added later (the safe side). An ALLOCA makes fresh
 // storage and changes no existing cell.
 static bool jg_may_write(const IrInstr *i) {
-    switch (i->op) {
-        case IR_CONST: case IR_CAST: case IR_ADD: case IR_SUB: case IR_MUL: case IR_SDIV: case IR_UDIV:
-        case IR_SREM: case IR_UREM: case IR_NEG: case IR_AND: case IR_OR: case IR_XOR: case IR_SHL:
-        case IR_LSHR: case IR_ASHR: case IR_BNOT: case IR_CTZ: case IR_CLZ: case IR_POPCOUNT:
-        case IR_SIZEOF: case IR_ALIGNOF: case IR_ICMP: case IR_ALLOCA: case IR_SHAPE: case IR_LOAD:
-        case IR_VEC_MOVEMASK: case IR_VEC_SHUFFLE: case IR_FIELD_PTR: case IR_ELEM_PTR:
-        case IR_SLICE_LEN: case IR_SLICE_DATA: case IR_MAKE_SLICE: case IR_SEQ_EQ: case IR_SUBSLICE:
-        case IR_ARRAY_NEW: case IR_STR_CONST: case IR_STRUCT_NEW: case IR_SUM_NEW: case IR_SUM_TAG:
-        case IR_SUM_PAYLOAD: case IR_FUNC_REF: case IR_ASSUME: case IR_ASSERT: case IR_BORROW:
-        case IR_BORROW_END:
-            return false;
-        default: return true;
-    }
+    return !ir_op_writes_nothing(i->op) || i->op == IR_INIT || i->op == IR_CONSUME;
 }
 // An element address of a SENTINEL slice (`T[:0]`, PE.16): an ELEM_PTR, by an integer index, whose
 // base is SLICE_DATA of a slice of that type. The ELEM_PTR, or NULL.
