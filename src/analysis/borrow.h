@@ -1158,8 +1158,8 @@ typedef struct {
 // holds and nothing of c itself, whose place is the caller's to lose. Both were "c's reference", so `return next(c)`
 // on a local c was E010. Of ret and keep, `_at` are the parameters whose own reference may be what is meant, the
 // address of the place it names; for the others it is only what that place holds. `self_at` are those whose own
-// reference may be STORED, and so in the very place it names: `link(var h H) { h.s = h.a[0..2] }`. The caller did
-// not see that, and `link(var h) return h.s` gave back a slice of a dead frame.
+// reference may be stored in the very place it names: `link(var h H) { h.s = h.a[0..2] }`. The caller did not see
+// that, and `link(var h) return h.s` gave back a slice of a dead frame.
 typedef struct { IrFunc *f; uint64_t ret, keep, wsh, wdp, ret_at, keep_at, self_at; int state; } BorSum;
 #define BOR_SUM_MAX 4096
 static BorSum  bor_sums[BOR_SUM_MAX];
@@ -1585,6 +1585,21 @@ static bool bor_stores_own(const IrInstr *call, int k, int ak, uint64_t sa) {
     uint64_t flat;
     return call->aux.callee || !(bor_arrow_lends(call, k) || (ak < 64 && ((bor_indirect_shared(call, &flat) >> ak) & 1u)));
 }
+// The parameters in whose place the call may store operand j: those named by the other operands it writes, and by j when
+// the callee stores j's own reference in j's own place. `h(var x.v, x.buf[0..4])` may leave a slice of x in x. Of a
+// callee not known (`!~sa`) the types say what a place can hold: `h(var x)`, x a `T { s u8[], k i32 }`, no slice of x.
+static uint64_t bor_kept_in(BorEsc *E, IrInstr *call, int j, uint64_t w, uint64_t sa) {
+    int a0 = bor_call_arg0(call); uint64_t m = 0;
+    const IrType *jt = call->operands[j]->type, *of = bor_is_ref(jt) ? jt->elem : NULL;
+    for (int k = a0; k < call->n_operands; k++) {
+        IrValue *dst = call->operands[k]; int ak = k - a0;
+        if (!dst || !bor_is_ref(dst->type) || (ak < 64 && !((w >> ak) & 1u)) || !bor_targets(E, dst)->outliving) continue;
+        if (k == j && !bor_stores_own(call, j, ak, sa)) continue;
+        if (!~sa && !bor_can_hold_itself(of, dst->type->elem, 0)) continue;
+        m |= bor_addr_params(E, dst, 0);
+    }
+    return m;
+}
 static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, BorSum *S) {
     uint64_t *ret = &S->ret, *keep = &S->keep, *wsh = &S->wsh, *wdp = &S->wdp;
     *ret = *keep = *wsh = *wdp = 0; S->ret_at = S->keep_at = S->self_at = 0;
@@ -1694,7 +1709,7 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, BorSum *S) {
                 if (!bor_targets(&E, i->operands[0])->outliving) continue;
                 uint64_t pm = 0, pa = 0;
                 if (bor_walk(&E, val, false, &pm, &pa) && B) bor_add(B, i->line, i->col, 10);
-                *keep |= pm; S->keep_at |= pa; S->self_at |= pa;
+                *keep |= pm; S->keep_at |= pa; S->self_at |= pa & bor_addr_params(&E, i->operands[0], 0);
             } else if (i->op == IR_CALL) {                        // kept by a callee beside it
                 IrFunc *callee = bor_callee(&E, i);
                 uint64_t rm, km = ~(uint64_t)0, ra, ka = ~(uint64_t)0, sa = ~(uint64_t)0;
@@ -1723,7 +1738,7 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, BorSum *S) {
                     uint64_t pm = 0, pa = 0;
                     if (bor_walk(&E, a, aj < 64 && !((ka >> aj) & 1u), &pm, &pa) && B && !reported) { bor_add(B, i->line, i->col, 10); reported = true; }
                     *keep |= pm; S->keep_at |= pa;
-                    if (bor_stores_own(i, j, aj, sa)) S->self_at |= pa;
+                    if (pa) S->self_at |= pa & bor_kept_in(&E, i, j, ws | wd, sa);
                 }
             }
         }

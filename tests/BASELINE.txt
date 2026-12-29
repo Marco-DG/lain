@@ -386,6 +386,13 @@ ty=B struct
 ty=Slice_u8 scalar
 ty=T struct
 ty=V struct
+### tests/borrow/struct_lent_to_helper_of_value_pass.ln
+rc=0
+out=9 1 3
+at=nonnull 14
+ty=Mark struct
+ty=Slice_u8 scalar
+ty=Text struct
 ### tests/borrow/var_of_places_pass.ln
 rc=44
 out=

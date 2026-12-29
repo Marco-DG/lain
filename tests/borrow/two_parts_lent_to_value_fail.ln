@@ -1,0 +1,18 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 12, Col 5: this reference would outlive the value it borrows
+// spec: 11.4 (E010): neither part can hold a slice of itself, but the first can hold one of the second, and both are
+// places of x: the helper may leave a slice of x in x, which make then returns.
+type V { s u8[], n i32 }
+type X { v V, buf u8[4] }
+func put(var v V, b u8[]) { v.s = b }
+func help(var x X, h *func(var V, u8[])) { h(var x.v, x.buf[0..4]) }
+func make() X {
+    var x = X(V("", 1), [5, 6, 7, 8])
+    help(var x, put)
+    return x
+}
+func main() i32 {
+    x = make()
+    if x.v.s.len > 0 { return x.v.s[0] as i32 }
+    return 0
+}

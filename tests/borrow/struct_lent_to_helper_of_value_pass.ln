@@ -1,0 +1,33 @@
+// spec: 11.4 (E010): Text has a slice and a number and can hold no slice of itself, so a helper that lends it to a
+// function value it was given leaves none there, and the struct may be returned. num is lent only the number.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Text { s u8[], n i32 }
+type Mark { t Text, k i32 }
+func set(var t Text) i32 {
+    t.n = 9
+    return 1
+}
+func one(var n i32) { n = 1 }
+func thru(var t Text, h *func(var Text) i32) i32 { return h(var t) }
+func twice(var t Text, h *func(var Text) i32) i32 {
+    a = thru(var t, h)
+    return thru(var t, h)
+}
+func num(var n i32, h *func(var i32)) { h(var n) }
+func make(m u8[4]) Text {
+    var t = Text(m[0..4], 1)
+    r = twice(var t, set)
+    return t
+}
+func mark(m u8[4]) Mark {
+    var x = Mark(Text(m[0..2], 3), 4)
+    num(var x.k, one)
+    return x
+}
+func main() i32 effects io {
+    var m = [5 as u8, 6, 7, 8]
+    t = make(m)
+    x = mark(m)
+    libc_printf("%d %d %d\n", t.n, x.k, x.t.n)
+    return 0
+}
