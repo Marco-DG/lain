@@ -1,0 +1,6 @@
+// EXPECT: [E086]
+// The value 2^63 does not fit an i64; its bits do, written `0x8000000000000000 as% i64`.
+func main() i32 {
+    x i64 = 0x8000000000000000
+    return (x & 1) as% i32
+}

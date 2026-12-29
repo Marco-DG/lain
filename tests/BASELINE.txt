@@ -4864,6 +4864,10 @@ out=f64: 2.718280
 out=sum: 10.500000
 out=diff: 5.250000
 ty=Slice_u8 scalar
+### tests/types/hex_literal_top_bit_u64_pass.ln
+rc=7
+out=
+at=const 2
 ### tests/types/index_tested_union_pass.ln
 rc=7
 out=

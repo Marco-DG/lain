@@ -246,20 +246,15 @@ floating-point literal as a visual separator.  It has no effect on the value:
 \lain{1\_000.5} is \lain{1000.5}.
 
 \pnum
-A hexadecimal, octal or binary literal denotes a \emph{bit pattern} of at most 64 bits, read as a
-two's-complement \lain{i64}: \lain{0x7FFF\_FFFF\_FFFF\_FFFF} is the largest \lain{i64} and
-\lain{0x8000\_0000\_0000\_0000} the smallest.  A pattern with the top bit set is therefore
-negative, and a \lain{u64} context does not accept it implicitly; \lain{as\%} takes the same bits
-as the unsigned value, e.g.\ \lain{0xcbf29ce484222325 as\% u64}.  A decimal literal denotes its
-value.  In an expression, a decimal literal above the range of \lain{i64} that a \lain{u64} holds,
-\(2^{63}\) to \(2^{64} - 1\), is a \lain{u64}: it is its bit pattern taken \lain{as\% u64}, as for
-hexadecimal.  Everywhere else a literal's value is read as an \lain{i64}: in a refinement bound,
-an array length and a pattern, a decimal literal shall fit in \lain{i64}.
+A literal denotes its value, whatever its base: \lain{0xFF} and \lain{255} are one integer.  In an
+expression, a literal above the range of \lain{i64} that a \lain{u64} holds, \(2^{63}\) to
+\(2^{64} - 1\), is a \lain{u64}, as \lain{0xcbf29ce484222325} is; \lain{as\% i64} takes its bits as
+the signed value, so \lain{0x8000\_0000\_0000\_0000 as\% i64} is the smallest \lain{i64}.  In a
+refinement bound and an array length its value is read as an \lain{i64}, and shall fit in one.
 
 \begin{constraint}
-  A hexadecimal, octal or binary literal of more than 64 bits, a decimal literal above
-  \(2^{64} - 1\), or, outside an expression, a decimal literal outside the range of \lain{i64},
-  is \illformed{}~(\diagcode{E086}).
+  A literal above \(2^{64} - 1\), or, in a refinement bound or an array length, a literal
+  above the range of \lain{i64}, is \illformed{}~(\diagcode{E086}).
 \end{constraint}
 
 \pnum
@@ -290,7 +285,7 @@ func f() i64 {
 \pnum
 The type of an integer literal is inferred from context (see
 \S\,\ref{sec:07-types}).  In the absence of type context, its type is \lain{i32} (whose alias
-is \lain{int}) when the value fits, \lain{i64} when it does not, and \lain{u64} for a decimal
+is \lain{int}) when the value fits, \lain{i64} when it does not, and \lain{u64} for a
 literal above the range of \lain{i64}.
 
 \begin{constraint}

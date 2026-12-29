@@ -314,9 +314,8 @@ static int from_hex(char c) {
 // Overflow is a hard error rather than a silent saturation: strtoll clamps an
 // out-of-range value to LLONG_MAX (which then fits i64, so the downstream E086
 // boundary check never fires) — so `99999999999999999999` used to wrap in
-// silently. Decimal literals must fit the i64 value representation. Non-decimal
-// bases are bit-pattern notations, so they may span the full unsigned 64-bit
-// range (e.g. 0xFFFFFFFFFFFFFFFF == -1 as the stored int64_t), matching C.
+// silently. Every literal is its VALUE, whatever its base (hx1), and here it must
+// fit an i64; one above that a u64 holds is the expression parser's (below).
 static long long parse_numeric_literal_at(isize line, isize col, const char *start, long length) {
     char buf[80];
     long i = 0, j = 0;
@@ -328,13 +327,9 @@ static long long parse_numeric_literal_at(isize line, isize col, const char *sta
     }
     buf[j] = '\0';
 
-    // Non-decimal bases are BIT-PATTERN notations: the 64 bits written, as a two's-complement i64
-    // (a full u64 literal representation is a separate follow-up). They were read with strtoll,
-    // which does not keep the bits — it CLAMPS: `0xcbf29ce484222325` (FNV-1a's offset basis)
-    // compiled as 0x7FFFFFFFFFFFFFFF, a silently wrong constant, and so did every mask and
-    // pattern with the top bit set. Read unsigned, the bits are exact: the top bit set makes the
-    // i64 negative, so `var h u64 = 0xcbf2...` is refused (E086) rather than wrong, and
-    // `0xcbf29ce484222325 as% u64` is the u64 constant. More than 64 bits is refused outright.
+    // ★ A LITERAL IS ITS VALUE, WHATEVER ITS BASE (hx1). Hex, octal and binary were read as a bit pattern, a
+    // two's-complement i64, so with the top bit set they were negative: `s < 0x8000000000000000` on a u64 was
+    // false for 5, where the same number in decimal said true. More than 64 bits is refused outright.
     // Decimal literals must fit the i64 value model; strtoll otherwise clamps to
     // LLONG_MAX (which fits i64, so the E086 boundary check never fires) — this
     // is what let `99999999999999999999` wrap in silently.
@@ -352,8 +347,13 @@ static long long parse_numeric_literal_at(isize line, isize col, const char *sta
                 parser_show_line((long)((long)line), (long)((long)col));
                 exit(1);
             }
-            long long bits; memcpy(&bits, &u, sizeof bits);      // the pattern, two's complement
-            return bits;
+            if (u > (unsigned long long)INT64_MAX) {
+                fprintf(stderr, "[E086] Error Ln %li, Col %li: integer literal '%.*s' is too large to "
+                        "fit in a signed 64-bit integer.\n", (long)line, (long)col, (int)length, start);
+                parser_show_line((long)line, (long)col);
+                exit(1);
+            }
+            return (long long)u;
         }
     }
     // A decimal literal has no leading zero (Annex A: `nonzero-digit {digit} | "0"`). `010` was
@@ -377,21 +377,26 @@ static long long parse_numeric_literal_at(isize line, isize col, const char *sta
     }
     return value;
 }
-// A DECIMAL literal above i64's range that a u64 holds (I.119): *out is its value. Only the
+// A literal above i64's range that a u64 holds (I.119; every base, hx1): *out is its value. Only the
 // expression parser asks; every other position (a refinement bound, an array length, a pattern)
 // still refuses it in parse_numeric_literal, since each reads the value as an i64.
-static bool parse_decimal_above_i64(const char *start, long length, unsigned long long *out) {
-    char buf[80]; long j = 0;
-    for (long i = 0; i < length; i++) {
+static bool parse_literal_above_i64(const char *start, long length, unsigned long long *out) {
+    char buf[80]; long j = 0; int base = 10;
+    if (length > 2 && start[0] == '0') {
+        char p = start[1];
+        base = p == 'x' || p == 'X' ? 16 : p == 'o' || p == 'O' ? 8 : p == 'b' || p == 'B' ? 2 : 10;
+    }
+    for (long i = base == 10 ? 0 : 2; i < length; i++) {
         if (start[i] == '_') continue;
-        if (start[i] < '0' || start[i] > '9' || j >= (long)sizeof(buf) - 1) return false;   // a base prefix, or too long
+        int d = from_hex(start[i]);
+        if (d < 0 || d >= base || j >= (long)sizeof(buf) - 1) return false;   // not a digit, or too long
         buf[j++] = start[i];
     }
     buf[j] = '\0';
     if (j == 0) return false;
-    if (buf[0] == '0') return false;          // a leading zero is parse_numeric_literal's to refuse
+    if (base == 10 && buf[0] == '0') return false;          // a leading zero is parse_numeric_literal's to refuse
     errno = 0;
-    unsigned long long u = strtoull(buf, NULL, 10);
+    unsigned long long u = strtoull(buf, NULL, base);
     if (errno == ERANGE || u <= (unsigned long long)INT64_MAX) return false;
     *out = u;
     return true;

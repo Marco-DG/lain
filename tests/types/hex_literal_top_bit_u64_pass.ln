@@ -1,0 +1,15 @@
+// A hex, octal or binary literal is its value, as a decimal one is: with the top bit set it is a u64.
+// Each comparison has its decimal twin beside it. Exits 7.
+func below(s u64) bool { return s < 0x8000000000000000 and s < 9223372036854775808 }
+func main() i32 {
+    var h u64 = 0xcbf29ce484222325
+    if h != 14695981039346656037 { return 1 }
+    if !below(5) { return 2 }
+    s u64 = 1
+    if s == 0xFFFF_FFFF_FFFF_FFFF { return 3 }
+    b = 0b1000000000000000000000000000000000000000000000000000000000000000
+    if b != 0o1000000000000000000000 or b >> 63 != 1 { return 4 }
+    if 0xFFFFFFFFFFFFFFFF as% i64 != -1 { return 5 }
+    if (h & 255) as% i32 != 37 { return 6 }
+    return 7
+}

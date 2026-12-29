@@ -1,4 +1,4 @@
-// A hex, binary or octal literal is a BIT PATTERN: its 64 bits, as a two's-complement i64. They
+// A hex, binary or octal literal is its value, and `as%` takes its bits as another type. They
 // were read with strtoll, which CLAMPS instead of keeping the bits, so `0xcbf29ce484222325`
 // (FNV-1a's 64-bit offset basis) compiled as 0x7FFFFFFFFFFFFFFF — a silently wrong constant, and
 // every mask or pattern with the top bit set with it. `as% u64` takes the bits as the u64.
@@ -7,7 +7,7 @@ func fnv_low_byte() i32 {
     return (h & 255) as% i32
 }
 func min_i64() bool {
-    var x i64 = 0x8000000000000000
+    var x i64 = 0x8000000000000000 as% i64
     return x == -9223372036854775807 - 1
 }
 func all_ones() bool {
@@ -16,7 +16,7 @@ func all_ones() bool {
 }
 func top_bit_binary() bool {
     var b = 0b1000000000000000000000000000000000000000000000000000000000000000
-    return b < 0
+    return b == 9223372036854775808
 }
 func main() i32 {
     if fnv_low_byte() != 37 { return 1 }
