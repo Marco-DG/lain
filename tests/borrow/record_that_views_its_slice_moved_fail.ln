@@ -1,6 +1,7 @@
 // EXPECT: [E004]
-// EXPECT-TEXT: Error Ln 9, Col 5: this changes `x` while `t`, which holds a slice of it, is still used: end the use of `t` first, or copy the value
-// spec: 11.2 (E004): a `Q` has bytes that its own slice can view. t.s shows the bytes of x[0], which change.
+// EXPECT-TEXT: Error Ln 10, Col 5: this changes `x` while it holds a slice of itself: give that slice another value first, or copy the value
+// spec: 11.2 (E004): a `Q` has bytes that its own slice can view. x[0].s and t.s show the bytes of x[0], which change;
+// the record itself is named first.
 type Q { a u8[4], s u8[] }
 func f(var x Q[]) i32 {
     if x.len != 3 { return 0 }

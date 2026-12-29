@@ -1,0 +1,22 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 16, Col 12: this lends `q` as `var` while it holds a slice of itself: give that slice another value first, or copy the value
+// spec: 11 (borrowing): link leaves in q a slice of q itself. first is then lent q `var`, copies the slice, and would read
+// the number it has just stored through it. q is a parameter of go, and nothing in go itself makes a slice or an address.
+type Q { d u8[4], s u8[] }
+func link(var q Q) { q.s = q.d[0..2] }
+func first(var q Q) i32 {
+    t = q
+    if t.s.len == 0 { return 0 }
+    u = t.s[0] as i32
+    q.d[0] = 77
+    return (t.s[0] as i32) -% u
+}
+func go(var q Q) i32 {
+    link(var q)
+    return first(var q)
+}
+func main() i32 {
+    var z u8[1] = [0]
+    var q = Q([1, 2, 3, 4], z[0..0])
+    return go(var q)
+}

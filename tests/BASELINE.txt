@@ -233,6 +233,17 @@ at=pure 2
 ty=Lex struct
 ty=Slice_u8 scalar
 ty=Tok struct
+### tests/borrow/lines_of_a_text_in_a_slice_parameter_pass.ln
+rc=0
+out=14
+out=11
+out=6
+at=access 16
+at=nonnull 10
+at=pure 2
+ty=Line struct
+ty=Slice_Line scalar
+ty=Slice_u8 scalar
 ### tests/borrow/loop_refills_buffer_pass.ln
 rc=0
 out=15
@@ -312,6 +323,14 @@ at=nonnull 2
 at=pure 2
 at=returns_nonnull 2
 ty=Data struct
+### tests/borrow/self_view_in_a_parameter_pass.ln
+rc=0
+out=6
+out=199
+at=nonnull 10
+at=pure 2
+ty=Q struct
+ty=Slice_u8 scalar
 ### tests/borrow/self_view_used_here_pass.ln
 rc=0
 out=2

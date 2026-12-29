@@ -702,7 +702,9 @@ typedef struct { IrValue *ssa; VwMem slot; bool exit_use, addr; } VwCarrier;   /
 static bool vw_reads(const VwCarrier *c, const VwMems *rd) {
     for (int i = 0; i < rd->n; i++) {
         const VwMem *y = &rd->m[i];
-        if (y->kind == VW_VIEW || !vw_at_meets(&c->slot, y)) continue;
+        if (!vw_at_meets(&c->slot, y) || (y->kind == VW_VIEW && c->slot.kind != VW_VIEW)) continue;
+        // `q[0].s`, q a slice parameter: read by what reads that part of what q views, or all of it, `rd(q)`
+        if (y->kind == VW_VIEW) { if (y->loose || c->slot.loose || ir_place_overlaps(&y->in, &c->slot.in)) return true; continue; }
         if (c->slot.kind == y->kind || y->at.nproj <= c->slot.at.nproj) return true;
     }
     return rd->top;
@@ -990,13 +992,11 @@ static IrWriteFootprint vw_writes(IrFunc *mod, const IrInstr *c, IrFunc *sig) { 
 static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
     vw_module(mod);
     Vw w; vw_open(&w, f, mod);
-    VwEvent *ev = NULL; int nev = 0, cev = 0; bool any = false;
+    VwEvent *ev = NULL; int nev = 0, cev = 0;
 #define VW_EV(Q, A) (nev == cev ? (void)(cev = cev ? 2 * cev : 16, ev = vw_grow(ev, sizeof *ev * (size_t)cev)) : (void)0, \
                      memset(&ev[nev], 0, sizeof *ev), ev[nev].q = (Q), ev[nev].act = (A), &ev[nev++])
     for (int q = 0; q < w.n; q++) {
         IrInstr *i = w.ins[q].i;
-        if (i->result && vw_holds(i->result->type)) any = true;
-        if (vw_makes_address(i)) any = true;
         if (i->op == IR_LOAD && i->result && (vw_holds(i->result->type) || (vw_address(i->result->type) && i->result->type->borrowed))) vw_ask_mem(&w, i->operands[0], &w.ins[q].rd);
         if (i->op == IR_STORE && i->n_operands >= 1) {
             VwEvent *e = VW_EV(q, VW_WRITE); e->via = i->operands[0]; vw_ask_mem(&w, i->operands[0], &e->m);
@@ -1022,7 +1022,7 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
             vw_check_rivals(B, &w, q, ev, ev0, nev);
         }
     }
-    for (int q = 0; q < w.n && any; q++) {                     // every creation
+    for (int q = 0; q < w.n; q++) {                            // every creation: `link(var h)` too, h a parameter
         IrInstr *i = w.ins[q].i;
         if (i->result && vw_holds(i->result->type) && i->op != IR_ALLOCA) {
             VwCarrier c; memset(&c, 0, sizeof c); c.ssa = i->result;
@@ -1049,7 +1049,7 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
             const VwMems *to = vw_target(&w, q);
             for (int j = 0; (s.n || s.top) && j < to->n; j++) {
                 VwCarrier c; memset(&c, 0, sizeof c); c.slot = to->m[j]; c.exit_use = to->m[j].at.base_kind == IRPB_PARAM;
-                if (c.slot.kind != VW_VIEW) vw_check_creation(B, &w, q, &c, &s, ev, nev);
+                vw_check_creation(B, &w, q, &c, &s, ev, nev);
             }
             vw_free(&s);
         }
@@ -1059,7 +1059,7 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
                 vw_apply(&w, i->operands[z.k], z.bits, NULL, &s);
                 for (int j = 0; j < dst.n; j++) {
                     VwCarrier c; memset(&c, 0, sizeof c); c.slot = dst.m[j]; c.exit_use = dst.m[j].at.base_kind == IRPB_PARAM;
-                    if (c.slot.kind != VW_VIEW) vw_check_creation(B, &w, q, &c, &s, ev, nev);
+                    vw_check_creation(B, &w, q, &c, &s, ev, nev);
                 }
                 vw_free(&dst); vw_free(&s);
             }

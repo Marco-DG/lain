@@ -1,0 +1,18 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 10, Col 5: this changes `page` while `lines`, which holds a slice of it, is still used: end the use of `lines` first, or copy the value
+// spec: 11 (borrowing): lines[0].text is a slice of page, and the caller may read it when fill has returned. page is changed
+// after that. The holder is no parameter itself, it lies behind one, a slice; that is the same loan.
+type Line { text u8[], n i32 }
+type Page { d u8[4], n i32 }
+func fill(var lines Line[], var page Page) {
+    if lines.len == 0 { return }
+    lines[0].text = page.d[0..2]
+    page.d[0] = 77
+}
+func main() i32 {
+    var z u8[1] = [0]
+    var lines Line[2] = [Line(z[0..0], 0), Line(z[0..0], 0)]
+    var page = Page([1, 2, 3, 4], 0)
+    fill(var lines[0..2], var page)
+    return 0
+}

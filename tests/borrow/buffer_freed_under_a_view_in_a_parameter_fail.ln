@@ -1,0 +1,60 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 50, Col 5: this lends `v` as `var` while `q`, which holds a slice of it, is still used: end the use of `q` first, or copy the value
+// spec: 11 (borrowing): tie leaves in q a slice of the buffer that v owns, and grow frees that buffer. q.s would be read
+// after it. go itself makes no slice and no address: both calls are given its parameters as they are.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr *void) effects io
+[ordered]
+type Rec { n i32, m i32 }
+[ordered]
+type Blk { d u8[64], r Rec[8] }
+type V { mov items u8[], mov recs Rec[], p *var Blk, n i32 }
+func mk(k u8) V effects io, alloc {
+    unsafe {
+        q = malloc(128) as *var Blk
+        q.d[0] = k
+        q.d[1] = k
+        q.r[0] = Rec(k as i32, 1)
+        return V(q.d[0..2], q.r[0..1], q, 1)
+    }
+}
+func close(mov v V) i32 effects io {
+    unsafe {
+        free(v.p as *void)
+        _ = mov v.items as u8[]
+        _ = mov v.recs as Rec[]
+    }
+    return 1
+}
+func grow(var v V) i32 effects io, alloc {
+    unsafe {
+        q = malloc(128) as *var Blk
+        q.d[0] = 9
+        q.d[1] = 9
+        q.r[0] = Rec(9, 9)
+        free(v.p as *void)
+        v.items = q.d[0..2]
+        v.recs = q.r[0..1]
+        v.p = q
+    }
+    return 1
+}
+type Q { s u8[], k i32 }
+func tie(var q Q, v V) { q.s = v.items[0..v.items.len] }
+func rd(q Q) i32 {
+    if q.s.len > 0 { return q.s[0] as i32 }
+    return 0
+}
+func go(var q Q, var v V) i32 effects io, alloc {
+    tie(var q, v)
+    grow(var v)
+    return rd(q)
+}
+func main() i32 effects io, alloc {
+    var z u8[1] = [0]
+    var q = Q(z[0..1], 0)
+    var v = mk(5)
+    r = go(var q, var v)
+    c = close(mov v)
+    return (r -% 5) +% (c -% 1)
+}

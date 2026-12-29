@@ -1,0 +1,28 @@
+// spec: 11 (borrowing): a parameter that a callee left a slice of itself in may be read, and lent to be read. A callee
+// that only moves the slice on, as skip does, leaves nothing of q in q: it may be called again and again.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Q { d u8[4], s u8[] }
+func link(var q Q) { q.s = q.d[0..3] }
+func skip(var q Q) { if q.s.len > 0 { q.s = q.s[1..q.s.len] } }
+func sum(q Q) i32 {
+    var n = 0 as i32
+    for b in q.s { n = n +% (b as i32) }
+    return n
+}
+func read_after(var q Q) i32 {
+    link(var q)
+    return sum(q)
+}
+func skip_twice(var q Q) i32 {
+    skip(var q)
+    skip(var q)
+    return sum(q)
+}
+func main() i32 effects io {
+    text = "abcd"
+    var q = Q([1, 2, 3, 4], "")
+    libc_printf("%d\n", read_after(var q))
+    var t = Q([0, 0, 0, 0], text)
+    libc_printf("%d\n", skip_twice(var t))
+    return 0
+}

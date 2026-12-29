@@ -1,0 +1,52 @@
+// spec: 11 (borrowing): a function may leave slices of one parameter in the elements of another, if the first is not changed
+// after that. The elements may be moved about, sorted and replaced: their slices show the text, and not lines itself.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Line { text u8[], n i32 }
+func split(var lines Line[], text u8[]) usize {
+    var n = 0 as usize
+    var from = 0 as usize
+    for i in 0..text.len {
+        if text[i] == 10 {
+            if n < lines.len and from <= i {
+                lines[n] = Line(text[from..i], n as% i32)
+                n = n + 1
+            }
+            from = i + 1
+        }
+    }
+    return n
+}
+func longest_first(var lines Line[]) {
+    for i in 0..lines.len {
+        for j in 0..lines.len {
+            if lines[j].text.len < lines[i].text.len {
+                t = lines[i]
+                lines[i] = lines[j]
+                lines[j] = t
+            }
+        }
+    }
+}
+func cut(var lines Line[], page u8[]) {
+    for i in 0..lines.len {
+        if lines[i].text.len > 3 { lines[i].text = page }
+    }
+}
+func total(lines Line[]) usize {
+    var n = 0 as usize
+    for l in lines { n = n +% l.text.len }
+    return n
+}
+func both(var lines Line[], text u8[]) usize {
+    n = split(var lines, text)
+    longest_first(var lines)
+    return n +% total(lines)
+}
+func main() i32 effects io {
+    var lines Line[3] = [Line("", 0), Line("", 0), Line("", 0)]
+    libc_printf("%d\n", both(var lines[0..3], "ab\nabcdef\nabc\n") as% i32)
+    libc_printf("%d\n", total(lines[0..3]) as% i32)
+    cut(var lines[0..3], "-")
+    libc_printf("%d\n", total(lines[0..3]) as% i32)
+    return 0
+}
