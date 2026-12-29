@@ -1,0 +1,24 @@
+// spec: an owned optional local released twice inside its `if` is refused at the second release.
+// EXPECT: [E002]
+// EXPECT-TEXT: Error Ln 21, Col 9: this value is moved twice
+import std.mem.{mem_alloc, mem_free}
+
+// A plain optional, declared first: the first `*u8 | none` decided for every other one.
+func present(q *u8 | none) bool {
+    if q { return true }
+    return false
+}
+
+func maybe(n usize) mov *u8 | none effects io, alloc {
+    if n == 0 { return none }
+    return mem_alloc(n)
+}
+
+func main() i32 effects io, alloc {
+    mov a *u8 | none = maybe(8)
+    if a {
+        mem_free(mov a)
+        mem_free(mov a)
+    }
+    return 0
+}

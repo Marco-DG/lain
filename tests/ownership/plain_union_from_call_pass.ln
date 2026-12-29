@@ -1,0 +1,43 @@
+// spec: a union that owns nothing is taken apart straight from the call that gives it, by `else`, `try` and `else return`:
+// nothing is owed. Each form runs with a value and with the marker.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Small = u8 < 200
+func get(ok bool) Small | NotFound {
+    if ok {
+        v Small = 7
+        return v
+    }
+    return NotFound
+}
+func id(x Small) i32 { return x as i32 }
+func ret_else(ok bool) Small { return get(ok) else 1 }
+func ret_try(ok bool) Small | NotFound { return try get(ok) }
+func ret_param(v Small | NotFound) Small { return v else 3 }
+func ret_if(ok bool) Small {
+    v = get(ok) else return 4
+    return v
+}
+func bind_else(ok bool) Small {
+    v = get(ok) else 5
+    return v
+}
+func getp(p *u8, ok bool) *u8 | none {
+    if ok { return p }
+    return none
+}
+func pointer_else(p *u8, q *u8, ok bool) *u8 { return getp(p, ok) else q }
+func forms(ok bool) i32 effects io {
+    a = id(ret_else(ok))
+    b = id(ret_try(ok) else 2)
+    c = id(ret_param(get(ok)))
+    d = id(ret_if(ok))
+    e = id(bind_else(ok))
+    f = id(get(ok) else 6)
+    libc_printf("%d %d %d %d %d %d %s\n", a, b, c, d, e, f, pointer_else("value", "marker", ok))
+    return 0
+}
+func main() i32 effects io {
+    _ = forms(true)
+    _ = forms(false)
+    return 0
+}

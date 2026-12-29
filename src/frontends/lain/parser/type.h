@@ -171,7 +171,11 @@ static Type *parse_union_tail(Arena *arena, Parser *parser, Type *t) {
       *mt = node; mt = &node->next;
     }
     parser_refuse_len(parser, t, "a union's value");
+    // `mov T | m` owns the union as `mov q T | m` does (ou1): the mode goes on the union too, so a
+    // use carries its ownership past sema's shared enum (see union_lower).
+    bool owned_value = t->mode == MODE_OWNED;
     t = type_union(arena, t, markers);
+    if (owned_value) t->mode = MODE_OWNED;
   }
   return t;
 }

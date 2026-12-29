@@ -997,7 +997,18 @@ static Type *union_lower(Type *u) {
     // `case` (which narrows the scrutinee to the value type), never `some(v)`.
     Variant *pv = arena_push_aligned(sema_arena, Variant);
     pv->name   = id(sema_arena, 9, "__payload");
-    pv->fields = decl_list(sema_arena, decl_variable(sema_arena, id(sema_arena, 3, "__v"), value));
+    // ★ THE ENUM'S PAYLOAD IS THE VALUE TYPE WITHOUT ITS `mov` (ou1). The enum is shared by every
+    // union of the same value type and markers (union_is_lowered_as ignores the mode), so the
+    // FIRST one met decided for all: after `func mk() mov *u8 | none` every `*u8 | none` was
+    // linear, and after `func mk() *u8 | none` an owned `mov q *u8 | none` parameter was never
+    // tracked (a leak and a double free accepted, by declaration order). Ownership is the use's:
+    // the union-level `mov` rides on the resolved type (vu1, below) and lowering gives that use
+    // a linear copy of the sum, payload included.
+    Type *pvt = value;
+    if (value && value->mode == MODE_OWNED) {
+        Type *m = arena_push_aligned(sema_arena, Type); *m = *value; m->mode = MODE_SHARED; pvt = m;
+    }
+    pv->fields = decl_list(sema_arena, decl_variable(sema_arena, id(sema_arena, 3, "__v"), pvt));
     pv->next   = NULL;
     Variant *tail = pv;
     for (IdList *m = u->union_markers; m; m = m->next) {

@@ -2599,6 +2599,8 @@ ty=Lexer struct
 rc=0
 out=
 ty=Res struct
+### tests/ownership/owned_optional_release_pass.ln
+refused=1
 ### tests/ownership/owned_ptr_explicit_cast_pass.ln
 rc=0
 out=
@@ -2634,6 +2636,15 @@ out=Moved Point(11, 21)
 at=nonnull 4
 ty=Point struct
 ty=Slice_u8 scalar
+### tests/ownership/plain_union_from_call_pass.ln
+rc=0
+out=7 7 7 7 7 7 value
+out=1 2 3 4 5 6 marker
+at=const 14
+at=pure 4
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_u8_r0_199_NotFound scalar
 ### tests/ownership/reborrow_chain_pass.ln
 rc=100
 out=

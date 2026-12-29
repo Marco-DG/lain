@@ -975,6 +975,14 @@ Type *type_move(Arena *arena, Type *inner) {
     Type *t = arena_push_aligned(arena, Type);
     *t = *inner;           // Copy all fields from inner type
     t->mode = MODE_OWNED;  // Override mode to owned
+    // ★ AN OWNED UNION OWNS ITS VALUE (ou1). `|` binds looser than `mov`, so the type spelling
+    // `q mov *u8 | none` is `(mov *u8) | none`, while the mode spelling `mov q *u8 | none` (a
+    // parameter, a field) put the mode on the union node and left its value a plain `*u8`. The
+    // lowered sum then held nothing linear, and the parameter was never tracked: an empty body,
+    // a release twice and a release in two tests were all accepted (a leak, a double free).
+    // Owning `T | m` means owning the T it may hold, so the mode goes to the value as well.
+    if (inner->kind == TYPE_UNION && inner->element_type)
+        t->element_type = type_move(arena, inner->element_type);
     return t;
 }
 

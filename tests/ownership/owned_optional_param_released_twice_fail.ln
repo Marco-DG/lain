@@ -1,0 +1,27 @@
+// spec: an owned optional parameter released twice in one `if` is a use after move. Was accepted (a double free).
+// EXPECT: [E001]
+// EXPECT-TEXT: Error Ln 20, Col 9: use of a value that was already moved
+import std.mem.{mem_alloc, mem_free}
+
+// A plain optional, declared first: the first `*u8 | none` decided for every other one.
+func present(q *u8 | none) bool {
+    if q { return true }
+    return false
+}
+
+func maybe(n usize) mov *u8 | none effects io, alloc {
+    if n == 0 { return none }
+    return mem_alloc(n)
+}
+
+func rel(mov q *u8 | none) effects io {
+    if q {
+        mem_free(mov q)
+        mem_free(mov q)
+    }
+}
+
+func main() i32 effects io, alloc {
+    rel(maybe(8))
+    return 0
+}

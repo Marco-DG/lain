@@ -1,0 +1,44 @@
+// spec: an owned optional pointer is released inside `if x`, whether it is a parameter
+// (`mov q *void | none`) or a local (`mov a *void | none`). The local was a false E001 at its
+// `if`; the parameter was never tracked (see the _fail twins).
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+// A plain optional, declared first: the first `*void | none` decided for every other one.
+func present(q *void | none) bool {
+    if q { return true }
+    return false
+}
+
+func maybe(n usize) mov *void | none effects io, alloc {
+    if n == 0 { return none }
+    return malloc(n)
+}
+
+func release(mov q *void | none) i32 effects io {
+    if q {
+        free(mov q)
+        return 1
+    }
+    return 0
+}
+
+func main() i32 effects io, alloc {
+    mov a *void | none = maybe(16)
+    lent = present(a)                // lending an owned optional to a plain parameter
+    b *void | none = none
+    c = b                            // a plain optional copies
+    d = b
+    var freed i32 = 0
+    if a {
+        free(mov a)
+        freed = 1
+    } else {
+        freed = 0
+    }
+    r = release(maybe(8))
+    s = release(maybe(0))
+    libc_printf("%d %d %d %d %d %d\n", freed, r, s, lent as i32, present(c) as i32, present(d) as i32)
+    return 0
+}

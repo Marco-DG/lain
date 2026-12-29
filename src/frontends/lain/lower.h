@@ -100,6 +100,10 @@ typedef struct {
     // target the hint says is NOT expected (the false target of `@likely`, the true target of
     // `@unlikely`); NULL otherwise. See ir_hint_br.
     IrBlock  *hint_avoid;
+    // The sum a presence test (`if x`) read, and the condition it read it for (ou1): the
+    // narrowing binds the payload of THIS value instead of reading x again.
+    Expr     *truth_src;
+    IrValue  *truth_val;
 } LowerCtx;
 
 // ── A FUNCTION'S IDENTITY IS MODULE-QUALIFIED, AND THE IR HAS TO CARRY IT (D-54) ─────────
@@ -796,6 +800,22 @@ static IrType *ir_lower_type(LowerCtx *c, Type *t) {
             Type plain = *t; plain.mode = MODE_SHARED;
             if (!sema_type_is_linear(&plain)) {
                 IrType *cp = ir_type_new(c->a, r->kind); *cp = *r; cp->linear = true;
+                // An owned UNION owns the value it may hold (ou1): its payload is linear on this
+                // use, so the value `if x` or a `case` takes out is tracked and must be released.
+                if (cp->kind == IRT_SUM && cp->n_fields >= 1 && cp->fields && cp->fields[0] &&
+                    cp->field_names && cp->field_names[0] && cp->field_names[0]->length == 9 &&
+                    memcmp(cp->field_names[0]->name, "__payload", 9) == 0) {
+                    IrType **nf = arena_push_many_aligned(c->a, IrType*, cp->n_fields);
+                    for (int k = 0; k < cp->n_fields; k++) nf[k] = cp->fields[k];
+                    IrType *pay = ir_type_new(c->a, nf[0]->kind); *pay = *nf[0];
+                    if (pay->kind == IRT_STRUCT && pay->n_fields == 1 && pay->fields && pay->fields[0]) {
+                        IrType **pf = arena_push_many_aligned(c->a, IrType*, 1);
+                        IrType *v = ir_type_new(c->a, pay->fields[0]->kind); *v = *pay->fields[0]; v->linear = true;
+                        pf[0] = v; pay->fields = pf;
+                    }
+                    pay->linear = true;
+                    nf[0] = pay; cp->fields = nf;
+                }
                 return cp;
             }
         }
@@ -5187,6 +5207,7 @@ static IrValue *ir_clamp_refined(LowerCtx *c, IrValue *v, IrType *t) {
 // whole struct, which is not even well-typed in C.
 static IrValue *ir_lower_truth(LowerCtx *c, Expr *cond) {
     IrValue *v = ir_lower_expr(c, cond);
+    if (v && v->type && v->type->kind == IRT_SUM) { c->truth_src = cond; c->truth_val = v; }
     int sk, nk;
     if (v && v->type && ir_sum_optional_shape(v->type, &sk, &nk)) {
         IrValue *tag = ir_sum_tag(c->f, c->cur, v);
@@ -5920,7 +5941,10 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
         case STMT_IF: {
             IrBlock *tb = ir_new_block(c->f), *jb = ir_new_block(c->f);
             IrBlock *eb = s->as.if_stmt.else_branch ? ir_new_block(c->f) : jb;
+            c->truth_src = NULL; c->truth_val = NULL;
             ir_lower_cond_br(c, s->as.if_stmt.cond, tb, eb);   // expands `and`/`or` (refinement-preserving)
+            Expr *tsrc = c->truth_src; IrValue *tval = c->truth_val;
+            c->truth_src = NULL; c->truth_val = NULL;
             c->cur = tb;
             // NARROWING. `if x { use_it(x) }` over an optional sum makes `x` the PAYLOAD
             // inside the branch — the language's whole point in replacing `!= nil` guards.
@@ -5943,8 +5967,14 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                   // be a dead load in the emitted C.
                   // And only a UNION is its value there (nb1; spec 7, `T | markers`): a declared sum is tested by
                   // `if o` and stays a sum, as sema types it. Rebound too, `if o { return g(o) }` passed g the payload.
+                  // ★ THE VALUE THE TEST READ (ou1). Reading x again here was a second load of a
+                  // local, and the test's own read had already taken an owned sum apart (a `case`
+                  // escapes its scrutinee at the tag): `q mov *u8 | none = acquire()` then
+                  // `if q { release(mov q) }` was a false E001 at the `if`, so an owned optional in a
+                  // local could not be released. A `case` binds its payload from the value it
+                  // tested; so does this, and the C reads the union once.
                   IrType *ct = cx->type && type_is_union(cx->type) ? ir_lower_type(c, cx->type) : NULL;
-                  IrValue *cv = (ct && ct->kind == IRT_SUM) ? ir_lower_expr(c, cx) : NULL;
+                  IrValue *cv = (ct && ct->kind == IRT_SUM) ? (tsrc == cx && tval ? tval : ir_lower_expr(c, cx)) : NULL;
                   int sk, nk;
                   if (cv && cv->type && ir_sum_optional_shape(cv->type, &sk, &nk))
                       ir_env_add(c, cx->as.identifier_expr.id, NULL,
