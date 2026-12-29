@@ -158,9 +158,20 @@ in the safe fragment, that execution produces no:
   \item access to an uninitialized variable;
   \item violation of the read-write lock invariant
         (\S\,\ref{sec:terms.ownership});
-  \item buffer overrun that has been statically proven safe by value range
-        analysis.
+  \item an index or a slice endpoint outside its array or slice;
+  \item a division or a remainder by zero, a shift by an amount outside the operand's width, or an
+        arithmetic result or a conversion that does not fit its type, where the program does not
+        ask to wrap, saturate or test;
+  \item a value outside the refinement of its type, or a contract that does not hold where it is
+        stated;
+  \item a function that does not return and whose row does not name \lain{diverge}, provided that
+        each \lain{extern} it calls returns.
 \end{itemize}
+
+\pnum
+All of this assumes that a single thread of execution runs the program.  An \lain{extern} that lets
+another thread, a signal handler or an interrupt handler use memory the program uses breaks the
+assumption, and no property of this clause then holds.
 
 \pnum
 The \textbf{unsafe fragment} comprises all code inside \lain{unsafe}
@@ -172,8 +183,8 @@ verify them.
 \begin{constraint}
   The constraints of the ownership and linearity system
   (\S\,\ref{sec:11-ownership}) are \emph{not} suspended inside
-  \lain{unsafe} blocks.  Only raw pointer operations, direct ADT field
-  access, and the bounds-check requirement are relaxed.  An implementation
+  \lain{unsafe} blocks.  Only the operations listed in
+  \S\,\ref{sec:unsafe.enables} are permitted there in addition.  An implementation
   shall continue to enforce the ownership and linearity diagnostics
   (\diagcode{E001}--\diagcode{E008} and \diagcode{E016}) inside
   \lain{unsafe} blocks.

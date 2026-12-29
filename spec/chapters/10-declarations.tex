@@ -171,23 +171,23 @@ mode determines how the argument is passed:
 
 \begin{longtable}{@{}lll@{}}
 \toprule
-\textbf{Syntax} & \textbf{Mode} & \textbf{ABI (struct T)} \\
+\textbf{Syntax} & \textbf{Mode} & \textbf{In C, for a struct T} \\
 \midrule
 \endfirsthead
 \toprule
-\textbf{Syntax} & \textbf{Mode} & \textbf{ABI (struct T)} \\
+\textbf{Syntax} & \textbf{Mode} & \textbf{In C, for a struct T} \\
 \midrule
 \endhead
 \bottomrule
 \endlastfoot
-\lain{name T}        & shared (read-only) & \texttt{const T*} \\
+\lain{name T}        & shared (read-only) & \texttt{T*}       \\
 \lain{var name T}    & mutable            & \texttt{T*}       \\
 \lain{mov name T}    & owned (transfer)   & \texttt{T} (by value) \\
 \end{longtable}
 
 \begin{note}
-  For primitive types (integer, float, bool), the ABI passes the value
-  directly regardless of ownership mode, as for primitive C arguments.
+  A primitive (integer, float, \lain{bool}) is passed by value when it is shared or owned, and by
+  pointer when it is \lain{var}.  \S\,\ref{sec:fn.abi} has the whole table.
 \end{note}
 
 \pnum

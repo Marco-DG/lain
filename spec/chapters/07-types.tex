@@ -99,7 +99,7 @@ when explicit width matters.
 \pnum
 Generalized integer types \lain{iN}/\lain{uN} are admitted for any
 $N \in [1, 64]$. Hardware-aligned widths
-($N \in \{1, 8, 16, 32, 64\}$) map to standard C99 stdint types.
+($N \in \{8, 16, 32, 64\}$) map to standard C99 stdint types.
 Logical widths (other $N$) occupy the smallest hardware-aligned
 container that fits $N$ bits when standalone; in a \tok{[packed]}
 struct they occupy exactly $N$ bits.
@@ -117,8 +117,7 @@ integer types whose width equals the pointer width.  Their exact width is
 \pnum
 The \lain{iN}/\lain{uN} types fall into two semantic categories:
 
-\textbf{Hardware-aligned} (\(N \in \{1, 2, 4, 8, 16, 32, 64\}\), with
-the common subset being \(\{8, 16, 32, 64\}\)): these correspond to
+\textbf{Hardware-aligned} (\(N \in \{8, 16, 32, 64\}\)): these correspond to
 fundamental C99 stdint widths (\texttt{uint8\_t}, \texttt{int32\_t},
 etc.). They are the canonical choice for C interop and for any context
 where exact storage size matters at the byte boundary.
@@ -292,7 +291,8 @@ type GpioModer {
   \item Read: \lain{r.pin1} extracts bits 2-3 via shift-and-mask; an \lain{iN} field is
         sign-extended.
   \item Write: \lain{r.pin1 = v} updates bits 2-3, leaving other
-        fields unchanged.
+        fields unchanged.  A field that was not written before still is not, and reading it is
+        \diagcode{E019}.
   \item The whole struct is the container integer: it is copied, passed and returned as one.
 \end{itemize}
 
@@ -352,6 +352,8 @@ The integer types are partially ordered by \textit{rank}:
 \pnum
 \textbf{Implicit widening}: a value of a lower-rank integer type may be
 used where a higher-rank integer type is expected, without an explicit cast.
+It owes nothing where the higher type holds every value of the lower.  Where it does not, as from
+\lain{i8} to \lain{u16}, the value shall be proven to fit (the constraint below).
 
 \pnum
 \textbf{Result type of arithmetic (auto-widening)}.  The result type of a plain
@@ -615,9 +617,8 @@ array type, \lain{type Buf4 = u8[K]}, and is that array type.
 \begin{note}
   \textbf{Runtime-length local arrays (VLAs).}  A \emph{local} declaration
   \lain{var a T[n]} whose length \lain{n} is a runtime value and which has no
-  initializer is an owned, runtime-sized stack array (emitted as a C
-  variable-length array \texttt{T a[n]}), with \lain{a.len == n} and native
-  bounds-checked indexing.  It is distinct from a sized-slice \emph{view} of the
+  initializer is an owned, runtime-sized stack array, with \lain{a.len == n}.
+  \lain{n} may be 0; the constraint below says what it owes.  It is distinct from a sized-slice \emph{view} of the
   same spelling: a parameter \lain{f(a T[n])}, or an \emph{initialized} local
   \lain{var s = arr[i..j]}, is a borrowed \lain{\{len, data\}} slice, not owned
   storage.  Indexing a VLA under a proven guard (\lain{i < n}) needs no
@@ -640,6 +641,12 @@ padding}.
 
 \begin{constraint}
   An array size $N \leq 0$ is \illformed{}~(\diagcode{E100}).
+\end{constraint}
+
+\begin{constraint}
+  The element type of an array shall not itself be an array~(\diagcode{E100}): a table of
+  \lain{m} rows is \lain{T[m * n]}, indexed \lain{a[i * n + j]}.  An array of slices is well-formed, and
+  so is an array of structs that hold an array.
 \end{constraint}
 
 \begin{constraint}
@@ -735,9 +742,9 @@ A slice has two properties accessible via dot notation:
 \end{itemize}
 
 \pnum
-A string literal of $N$ characters has static type \lain{Fixed\_u8\_{N+1}}
-(a null-terminated fixed-size array of $N{+}1$ bytes) and is implicitly
-coercible to \lain{u8[]}.
+A string literal of $N$ characters has type \lain{u8[:0]}: a slice of $N$ bytes followed by a zero
+byte, which \lain{.len} does not count and which \lain{s[s.len]} reads.  It is implicitly coercible to
+\lain{u8[]}.
 
 \subsection{Sized slice types}
 \label{sec:types.sized-slice}
@@ -760,6 +767,8 @@ of the nominal type itself.  The syntax is:
 \lain{T[== n]}      & the same; with a literal, \lain{T[4]} is an array and \lain{T[== 4]} a slice \\
 \lain{T[>= n]}      & length $\geq$ \lain{n}; \textit{n} is a size expression \\
 \lain{T[> n]}       & length $>$ \lain{n}; \textit{n} is a size expression \\
+\lain{T[<= n]}      & length $\leq$ \lain{n}; \textit{n} is a size expression \\
+\lain{T[< n]}       & length $<$ \lain{n}; \textit{n} is a size expression \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -779,7 +788,6 @@ A \textit{size expression} (\textit{size\_expr}) may be any of:
 \begin{example}
 \begin{laincode}
 // Exact-length constraint: out must have length == a.len + b.len
-// (the bounds keep a.len + b.len from overflowing a usize)
 func concat(a i32[<= 1000000], b i32[<= 1000000], var out i32[a.len + b.len]) {
     for j in 0..a.len { out[j] = a[j] }
     for j in 0..b.len { out[j + a.len] = b[j] }
@@ -802,6 +810,13 @@ func slide(src i32[>= 1], var out i32[src.len - 1]) {
   \lain{T[4]} is an array in each of these places, and so are, in a local, a module constant and a
   payload, \lain{T[K]} with an integer module constant \lain{K}, and a local \lain{var a T[n]} without an
   initializer.  On a parameter and on a result, \lain{T[K]} is a slice.
+\end{constraint}
+
+\begin{constraint}
+  The declaration owes that its size expression fits a \lain{usize}~(\diagcode{E086}), and no call is
+  asked about it.  \lain{a.len + b.len} always fits, since a length is at most the largest
+  \lain{isize}.  \lain{a.len + b.len + c.len} and \lain{n * 4} need a bound on what they add or
+  multiply, and so does \lain{src.len - 1} on a slice that may be empty.
 \end{constraint}
 
 \pnum
@@ -827,7 +842,7 @@ compiler decomposes it into a pair of C parameters:
 
 \begin{itemize}
   \item a length parameter \texttt{size\_t};
-  \item a data pointer \texttt{T* restrict}.
+  \item a data pointer \texttt{T*}, \texttt{restrict} where \S\,\ref{sec:fn.abi} says so.
 \end{itemize}
 
 Whether the callee may write through the pointer is stated by the GCC attribute
@@ -889,7 +904,7 @@ obligation. Two obligations remain, as on scalars:
         literal or by \lain{@splat}, is judged lane by lane: each lane shall be provably
         non-zero and within the lane type, and a test that guards the division proves a lane, as
         in \lain{if k != 0 \{ return a / [k, k, k, k] \}}.  A lane of $-1$ needs nothing more,
-        since lanes wrap;
+        since lanes wrap: the type's minimum divided by $-1$ is the minimum, and its remainder is 0;
   \item a shift's amount shall be provably in $[0, w-1]$ (\diagcode{E086}): a scalar, or a
         vector built where it is used, lane by lane.
 \end{itemize}
@@ -1162,6 +1177,12 @@ An index invariant cannot hold for an empty container. A position invariant can:
   write to either field it relates. A construction or a field write at which it is not proven is
   \illformed{}~(\diagcode{E121}).
 \end{constraint}
+
+\pnum
+So such a struct is built whole, \lain{l = Lexer(s, 0)}, and not field by field: the first write to
+one of two related fields would be judged against the other, which is not written
+yet~(\diagcode{E005}).  To change both fields, assign the whole struct again, or take an order in
+which every step keeps the relation: \lain{l.pos = 0}, then \lain{l.src = s}, then \lain{l.pos = s.len}.
 
 \begin{constraint}
   A \lain{var} reference to a field that a field invariant relates --- a \lain{var} argument
@@ -1489,7 +1510,8 @@ The ownership modes for pointer types are:
   access whose base is a raw pointer --- \lain{p.v}, \lain{p.inner.v} --- is a
   dereference too, though it is not spelled with \lain{*}: outside \lain{unsafe}
   a read through it is \diagcode{E060}, and an assignment to such a field is
-  \diagcode{E009}.  A field of a struct held by borrow is not a dereference and
+  \diagcode{E009}.  The address of such a field, \lain{\&p.v}, is written inside
+  \lain{unsafe} too~(\diagcode{E060}).  A field of a struct held by borrow is not a dereference and
   needs no \lain{unsafe}.  Taking the address of a variable is permitted in safe
   code: making a pointer is harmless, and only reading or writing through it is
   the danger.
@@ -1635,7 +1657,11 @@ if:
 \begin{itemize}
   \item $T_1 = T_2$ (same nominal type), or
   \item $T_1$ is an integer type of lower rank than $T_2$ (implicit
-        widening; \S\,\ref{sec:types.rank}).
+        widening; \S\,\ref{sec:types.rank}), or
+  \item both are integer types: a conversion that may lose the value owes a proof
+        (\S\,\ref{sec:types.rank}), and a comparison compares the exact values whatever the two
+        types are (\S\,\ref{sec:expr.compare}), so \lain{a < b} on a \lain{u64} and an \lain{i64}
+        is false where \lain{b} is $-1$.
 \end{itemize}
 
 \begin{constraint}

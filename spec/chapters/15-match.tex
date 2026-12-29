@@ -97,6 +97,11 @@ The following pattern forms are supported:
   \illformed{}~(\diagcode{E012}).
 \end{constraint}
 
+\pnum
+An integer pattern is compared with the scrutinee by value.  One that no value of the type equals,
+\lain{300} on a \lain{u8} or the empty range \lain{5..5}, is accepted and never matches.  Where two
+arms match, the first is chosen.  The same single value in two arms is \diagcode{E014}.
+
 \begin{constraint}
   A variant pattern shall name a variant of the scrutinee's own enum or ADT,
   bare (\lain{Red}) or qualified by that type (\lain{Color.Red}); any other

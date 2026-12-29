@@ -104,6 +104,12 @@ with an explicit policy (\lain{+\%}, \lain{/|}, \ldots, \S\,\ref{sec:types.overf
 operand type.
 
 \pnum
+A quotient and a remainder are those of the operands' values, whatever their two types: with an
+\lain{a i32} of $-7$ and a \lain{b u32} of 2, \lain{a / b} is $-3$ and \lain{a \% b} is $-1$.  Where
+the quotient may not fit the result type, as in \lain{a / b} on a \lain{u32} and an \lain{i32} that
+may be negative, it is \diagcode{E086}; \lain{(a as i64) / b} holds it.
+
+\pnum
 Integer division truncates toward zero.  \lain{f32}/\lain{f64} division
 follows IEEE~754.
 
@@ -118,7 +124,9 @@ follows IEEE~754.
 \end{constraint}
 
 \pnum
-The unary \lain{-} operator negates its operand, in the operand's type.  On an unsigned
+The unary \lain{-} operator negates its operand, in the operand's type, in a comparison too:
+\lain{-x < y} on \lain{i64} owes that \lain{x} is not the type's minimum, and \lain{0 - x < y} owes
+nothing.  On an unsigned
 type only 0 has a negation, so \lain{-x} is \illformed{}~(\diagcode{E086}) unless \lain{x}
 is proven to be 0; the wrapping negation, modulo \(2^N\), is written \lain{0 -\% x}.
 
@@ -307,7 +315,8 @@ When \lain{idx in 0..arr.len} appears as the condition of a \lain{while} or
 \lain{if} statement (or as the leftmost operand of an \lain{and}-chain
 condition), it establishes an \textbf{in guard}: inside the body of that
 statement, the implementation shall accept \lain{arr[idx]} without
-requiring further bounds verification.
+requiring further bounds verification, until \lain{idx} or \lain{arr} is
+assigned or lent \lain{var}: the guard speaks of the values they had when it was tested.
 
 \pnum
 In-guards propagate through \lain{and}-chains: if the left operand of
@@ -446,7 +455,8 @@ pointer & integer & Reinterpretation (\lain{unsafe} required) \\
 \end{constraint}
 
 \pnum
-From a float, \lain{x as| T} clamps: a NaN gives 0, a value below \(T_{\min}\) gives \(T_{\min}\),
+From a float, \lain{x as| T} clamps: a NaN gives 0, or the value of \lain{T} nearest to 0 where a
+refinement excludes 0 (1 for \lain{type Digit = i32 >= 1 and <= 9}), a value below \(T_{\min}\) gives \(T_{\min}\),
 and one above \(T_{\max}\) gives \(T_{\max}\).  \lain{x as? T else e} takes its \lain{else} arm for
 a NaN or a value out of range.  Into a refined \lain{T} the integral part shall satisfy the
 refinement, an excluded value included: \lain{as} owes it~(\diagcode{E086}), and \lain{as?} takes
@@ -502,6 +512,10 @@ func horizontal_bias(bh f64) i16 {
   A cast between non-numeric, non-pointer types (e.g., struct to integer)
   is \illformed{}.
 \end{constraint}
+
+\pnum
+\lain{b as T} on a \lain{bool} is 1 or 0.  \lain{n as bool} on an integer is \lain{n != 0}, and so
+is \lain{n as\% bool}: a \lain{bool} is not an integer of one bit, and 2 is true.
 
 \section{Handling a union: \texttt{else} and \texttt{try}}
 \label{sec:expr.handle}
@@ -711,14 +725,19 @@ The expression \lain{arr[idx]} accesses the element of array or slice
   The value range analysis shall prove $0 \leq \mathit{idx} < \mathit{arr.len}$
   at every index expression.  An index expression for which this cannot be
   proved is \illformed{}~(\diagcode{E085}).  An \lain{in} guard
-  (\S\,\ref{sec:expr.in}) or an \lain{unsafe} block suppresses this
-  requirement.
+  (\S\,\ref{sec:expr.in}) gives the proof; an \lain{unsafe} block does not replace it.
 \end{constraint}
 
 \section{Range index expression (sub-slicing)}
 \label{sec:expr.subslice}
 \index{sub-slice}
 \index{range index}
+
+\pnum
+Either end may be left out, not both: \lain{arr[a..]} ends at \lain{arr.len}, and \lain{arr[..b]}
+starts at 0.  \lain{arr[a..=b]} is not a form of sub-slice~(\diagcode{E100}).  A part of a sentinel
+slice is a plain \lain{T[]}, \lain{s[0..s.len]} included~(\diagcode{E089} where a \lain{T[:0]} is
+needed), and does not reach the sentinel: \lain{s[0..s.len + 1]} is \diagcode{E085}.
 
 \pnum
 The expression \lain{arr[a..b]} produces a \textit{sub-slice}: a slice

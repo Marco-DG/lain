@@ -66,6 +66,10 @@ proof: an in-guard, the operators \lain{+\%} \lain{+|} \lain{+?}, the casts \lai
 \end{constraint}
 
 \pnum
+\lain{p + n} and \lain{p - n} move a pointer by \lain{n} elements of the type it points to.
+\lain{n} may be negative.  They are permitted in safe code, as \lain{\&x} is.
+
+\pnum
 A narrowing that may not fit is \illformed{} inside the block as it is outside it, and the
 wrapping cast says what is meant:
 
@@ -228,6 +232,8 @@ incorrect}:
 \begin{itemize}
   \item Dereferencing a null pointer.
   \item Dereferencing a pointer to freed or uninitialized memory.
+  \item Reaching a place by another path while \lain{var *p} lends it to a call (below), or using a
+        slice of a place while that place is lent \lain{var}.
   \item Writing through a pointer obtained, directly or through casts, from a place reached
         through a shared borrow (\S\,\ref{sec:own.modes}): a shared parameter, a field or element
         of one, or an element of a shared slice parameter.  Such a pointer may only be read
@@ -305,9 +311,12 @@ func main() i32 {
 
 \pnum
 A raw pointer may name storage that is lent to a call in progress as a \lain{var} argument, and
-a store through it is well defined: the callee's later reads of the parameter see the stored
-value.  The parameter is then not the only path to its storage, so an implementation shall not
-compile the callee as if it were.
+an access through it is well defined, whether it reads or writes: the callee's later reads of the
+parameter see the stored value.  This holds within the one thread that runs the program
+(\S\,\ref{sec:conformance.safe-unsafe}), and not for a pointer that a C function kept from an earlier
+call and handed back (\S\,\ref{sec:interop.promises}).  The parameter is then not the only path to its storage, so an
+implementation shall not compile a function that receives a raw pointer, itself or in a field, as if
+its other parameters were the only paths to theirs.
 
 \begin{laincode}
 // VERIFY: exit 0
@@ -322,6 +331,39 @@ func main() i32 {
     var y u32 = 0
     py = &y
     if kept(var y, py) != 6 { return 1 }
+    return 0
+}
+\end{laincode}
+
+\pnum
+Lending what a pointer points to, \lain{f(var *p)}, is a different statement: it promises that until
+the call returns, nothing but that parameter reaches the place.  The implementation relies on the
+promise, and breaking it is undefined.  In \lain{sum\_into} below nothing is promised, and the
+function is right even when \lain{p} points into \lain{a}.  \lain{sum\_fast} promises that it does
+not.
+
+\begin{laincode}
+// VERIFY: exit 0
+func add_all(var s i32, a i32[]) {
+    for x in a { s = s +% x }
+}
+
+func sum_into(p *var i32, a i32[]) {
+    for x in a {
+        unsafe { *p = *p +% x }   // *p is read and written
+    }
+}
+
+func sum_fast(p *var i32, a i32[]) {
+    unsafe { add_all(var *p, a) }   // promised: *p is not in a
+}
+
+func main() i32 {
+    a i32[4] = [1, 2, 3, 4]
+    var t i32 = 0
+    sum_into(&t, a)
+    sum_fast(&t, a)
+    if t != 20 { return 1 }
     return 0
 }
 \end{laincode}

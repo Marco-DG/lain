@@ -94,7 +94,7 @@ Uninit      & read or \lain{mov}            & \illformed{} \\
 \begin{constraint}
   Using a variable, or a reference whose owner has been moved, after that
   value has been transferred (use-after-move; the Consumed state) is
-  \illformed{}~(\diagcode{E001}).  Using a variable \emph{before} it is
+  \illformed{}~(\diagcode{E001}), and moving it a second time is \diagcode{E002}.  Using a variable \emph{before} it is
   initialized --- the Uninit state --- is a different diagnostic,
   \diagcode{E005} (below).
 \end{constraint}
@@ -132,7 +132,10 @@ Uninit      & read or \lain{mov}            & \illformed{} \\
   \diagcode{E139} when the place is an array or a slice or an element of one, and
   \diagcode{E004} otherwise.  Elements at indices not proven distinct are taken to overlap
   (\S\,\ref{sec:own.refbind}), so \lain{f(var a[i], var a[j])} needs a proof that $i \neq j$,
-  and \lain{f(var a[i], var a[i + 1])} has one.  An argument that is a binding reaches the places
+  and \lain{f(var a[i], var a[i + 1])} has one.  Two parts of one array are distinct when
+  their bounds are constants and one ends where the other starts or before: \lain{f(var a[0..4], var a[4..8])}
+  is accepted, and \lain{f(var s[0..m], var s[m..s.len])} is \diagcode{E139}.  Parts that may overlap are
+  accepted only where the callee writes through neither.  An argument that is a binding reaches the places
   the binding may lend: a reference binding and its reborrows the place borrowed; a slice, held in
   a variable or in a local struct or array, the elements it views, in each array it may have been
   given; and a reference or slice a call returned the argument it borrows from.  So
@@ -174,7 +177,9 @@ Uninit      & read or \lain{mov}            & \illformed{} \\
   Consuming a linear variable or field declared outside a loop, from inside a body that may
   execute more than once, is \illformed{}~(\diagcode{E002}): it \emph{is} consuming the value
   twice, and \diagcode{E002} names the violation where the retired \texttt{E006} named only the
-  syntactic setting it occurred in.
+  syntactic setting it occurred in.  A body that gives the variable a new value on every path before
+  the next iteration may consume it (\S\,\ref{sec:own.loop}).  A \lain{break} right after the
+  consumption does not make it legal, since the loop may also end without it~(\diagcode{E016}).
 \end{constraint}
 
 \begin{constraint}

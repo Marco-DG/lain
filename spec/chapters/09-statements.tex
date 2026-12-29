@@ -319,7 +319,10 @@ to the while semantics above, the implementation shall statically verify:
 
 \begin{enumerate}
   \item \textbf{Bounded below} (\diagcode{E082}): the implementation shall
-        prove that $M$ cannot decrease without limit.
+        prove that $M \geq 0$ whenever \lain{cond} holds.  $M$ is an integer computed without
+        overflow, whatever the types of its operands: in \lain{while i <= n decreasing n - i} on
+        \lain{usize} it is $-1$ after the last iteration, which is no error, since \lain{cond} is
+        then false.
   \item \textbf{Analyzable measure} (\diagcode{E082}): $M$ shall be in a form
         the implementation can analyse.  A measure it cannot analyse at all ---
         including a constant, or one over variables the body never assigns ---
@@ -432,7 +435,9 @@ is entered~(\diagcode{E146}) and at the end of every path back to the test: the
 end of the body, each \lain{continue}, and the step of a \lain{for}%
 ~(\diagcode{E147}).  It is a fact at the test, so the body may use it together
 with the condition, and code after the loop may use it together with the
-condition's negation.  An invariant on a \lain{for} over an array or a slice is
+condition's negation, unless the body has a \lain{break} of this loop.  A loop left by a
+\lain{break} may be left with the condition still true, and with P broken since the last test, so
+the code after it may use only what holds on every way out.  An invariant on a \lain{for} over an array or a slice is
 ill-formed in this version~(\diagcode{E141}).  Like every contract, an invariant
 is erased: it computes nothing at run time.
 
@@ -633,6 +638,14 @@ from \textit{start} (inclusive) to \textit{end} (exclusive), and
 immutable; its value range is statically known throughout the body ---
 $[\textit{start}, \textit{end}-1]$, or $[\textit{start}, \textit{end}]$ --- so an index it
 proves in bounds needs no further check.
+
+\pnum
+\lain{i} has the type of \textit{end} (\lain{i32} for a literal, or \lain{i64} for one that does not fit
+an \lain{i32}), and \textit{start} shall be proven to fit it~(\diagcode{E086}).  Both are evaluated once, before the
+first iteration, so changing a variable they name does not change the range.  If \textit{start} is
+not below \textit{end}, the body does not run.  With \lain{..=}, \textit{end}${}+1$ shall fit the type
+of \lain{i}~(\diagcode{E086}): \lain{for i in 0..=b} on a \lain{b u8} needs \lain{b <= 254}.  In an
+invariant, \lain{i} at the last test is \textit{end}, or \textit{end}${}+1$ with \lain{..=}.
 
 \pnum
 \lain{for x in a \{ body \}} iterates over the elements of an array or slice \lain{a},

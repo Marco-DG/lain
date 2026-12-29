@@ -358,13 +358,18 @@ the translation output.  The parameter passing rules are:
 \endhead
 \bottomrule
 \endlastfoot
-shared struct \lain{T} & \texttt{T * restrict} & pointer to the caller's value, read only \\
-\lain{var} struct \lain{T} & \texttt{T * restrict} & pointer to the caller's value \\
+shared struct \lain{T} & \texttt{T*}    & pointer to the caller's value, read only \\
+\lain{var} struct \lain{T} & \texttt{T*}    & pointer to the caller's value \\
 \lain{mov} struct \lain{T} & \texttt{T}        & by value (bitwise copy) \\
 shared or \lain{mov} primitive & \texttt{T}   & by value \\
 \lain{var} primitive    & \texttt{T*}       & pointer to the caller's value \\
 slice \lain{T[]}        & \texttt{size\_t}, \texttt{T*} & two parameters, the length first \\
 \end{longtable}
+
+\pnum
+Each of these pointers is also \texttt{restrict}, which tells the C compiler that no other path
+reaches the storage, unless another parameter is a raw pointer or holds one in a field or an
+element, since a raw pointer may reach the same storage (\S\,\ref{sec:unsafe.ub}).
 
 \section{Return values}
 \label{sec:fn.return}
@@ -469,8 +474,8 @@ amount within the operand's width and a \lain{<<} that loses no bits~(\diagcode{
 divided by $-1$ is an ordinary value, and its remainder is 0; at 64 bits that case is owed not to
 arise~(\diagcode{E086}).  They are owed where an index is (below): by the function itself at its
 entry for a \lain{requires}, not by its callers; at each return for an \lain{ensures}; on each
-edge into a loop's test for an invariant; where an \lain{assert} stands.  An \lain{assume} owes
-nothing for them, since it is believed.  Unlike an index, they are not discharged by a guard to
+edge into a loop's test for an invariant; where an \lain{assert} or an \lain{assume} stands:
+the claim an \lain{assume} makes is believed, and the claim shall have a meaning.  Unlike an index, they are not discharged by a guard to
 their left: \lain{y == 0 or x / y == 2} is \illformed{}~(\diagcode{E015}).
 
 \begin{note}
@@ -530,14 +535,17 @@ ill-formed~(\diagcode{E143}): it is a refinement, and is written on the paramete
 return, including an \lain{else return}, a \lain{try} that returns a marker and the end of the
 body~(\diagcode{E144}), and each call assumes it after the call.  Inside P, \lain{old e} is the value \lain{e} had when the function was entered, read at
 entry by the function and just before the call by its caller; \lain{e} is an integer or a
-\lain{bool}, and \lain{old} appears nowhere else~(\diagcode{E142}).  A fact about the
+\lain{bool}, and \lain{old} appears nowhere else~(\diagcode{E142}).  P is judged after the deferred
+statements that run at that return (\S\,\ref{sec:stmt.defer}).  A fact about the
 returned value is the return type's refinement (\S\,\ref{sec:fn.return}), not an
 \lain{ensures}.
 
 \pnum
 An \lain{extern} may not declare an \lain{ensures}~(\diagcode{E145}), nor, in this version, a
 \lain{requires}~(\diagcode{E141}).  A function with a \lain{requires} cannot become a
-function-pointer value~(\diagcode{E122}).
+function-pointer value~(\diagcode{E122}).  Nor can an integer, not even inside \lain{unsafe}~(\diagcode{E012}), so
+there is no null function pointer in Lain code.  One that an \lain{extern} returned is believed to
+name a function.
 
 \pnum
 Contracts are \emph{erased}: they compute nothing at run time, and a program's emitted C is

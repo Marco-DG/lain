@@ -127,6 +127,31 @@ func main() i32 {
 }
 \end{laincode}
 
+\section{What an extern promises}
+\label{sec:interop.promises}
+\index{extern function!promises}
+
+\pnum
+An implementation cannot check a C function.  It believes the following of every \lain{extern} a
+program calls, and if one of them is false the behaviour is undefined:
+\begin{itemize}
+  \item the function has the parameter types and the result type declared, does nothing that its
+        effect row leaves out, and does not return if it is \tok{[noreturn]};
+  \item its result, and every value it writes through a parameter, is valid for its declared type;
+  \item it keeps no address it received for a \lain{var}, struct or array parameter after it returns;
+  \item while a place is lent, \lain{var} or for reading, it does not write that place, nor let it be
+        written, through a raw pointer it kept from an earlier call: handing the pointer back, or to a
+        callback that writes through it, breaks this too.  It may write it at any other time;
+  \item when it calls a Lain function, no argument overlaps one that is passed to a \lain{var}
+        parameter;
+  \item it lets no other thread use memory the program uses (\S\,\ref{sec:conformance.safe-unsafe}).
+\end{itemize}
+
+\begin{note}
+  \texttt{--trust-report} lists the \lain{extern} functions that a program calls, with what the row of
+  each one claims.
+\end{note}
+
 \section{Type mapping}
 \label{sec:interop.types}
 \index{type mapping}

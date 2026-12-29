@@ -56,6 +56,10 @@ C defines whatever type the memory holds, so a program reads the same at `-O0` a
 the flag. The flag covers C edited by hand, and a pun through a `*volatile` pointer, which stays one
 typed access.
 
+**A flag to avoid.** Do not build with `-Ofast`. It turns on `-ffast-math`, which changes the results
+of floating-point operations, and `-fallow-store-data-races`, which lets gcc write to memory at a
+moment the program does not. `-O3` has neither.
+
 **Where the output goes.** `-o` is relative to the **working directory**, not to the source file.
 Without `-o` the C is written to `out.c`.
 

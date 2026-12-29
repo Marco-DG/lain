@@ -75,7 +75,8 @@ Three storage durations are defined:
 
 \begin{constraint}
   A reference whose referent has automatic storage duration shall not outlive that
-  storage~(\diagcode{E010}). It shall not be returned, whether directly or held by a struct
+  storage~(\diagcode{E010}).  A raw pointer made from a local, \lain{\&x}, counts as a reference to
+  it here. It shall not be returned, whether directly or held by a struct
   or a sum, through any binding, assignment or call that can hand it back; it shall not be
   stored into a place the caller owns (what a \lain{var} parameter refers to, or a place
   reached through it); and it shall not be passed to a function that keeps it where such a
@@ -230,12 +231,13 @@ following the C99 ABI of the target platform}.
 \lain{@sizeof(T)} and \lain{@alignof(T)} are expressions of type \lain{usize} whose values
 are the size and alignment of \lain{T} as laid out for the target: the C99 \texttt{sizeof}
 and \texttt{\_Alignof} of the type the implementation emits for \lain{T}. A layout claim
-written as a comment is not checked; one written as a module-scope
+written as a comment is not checked; \lain{@sizeof(void)} is \illformed{}~(\diagcode{E100}); one written as a module-scope
 \lain{assert @sizeof(Token) == 8} (\S\,\ref{sec:decl.static-assert}) is, every time the program
 is built.
 
 \pnum
-The size of a struct with no fields is 0, and so is the size of a struct whose fields all have
+A struct with no fields is not standard C; gcc and clang both accept it and give it size 0, and the
+emitted C relies on that.  The size of a struct with no fields is 0, and so is the size of a struct whose fields all have
 size 0 and of an array of them. An alignment is at least 1, and so is every other size. A proof
 that needs \lain{@sizeof(T)} to be greater than zero, a divisor or an index one below it, holds for
 such a type only after a test: \lain{100 / @sizeof(Empty)} is \illformed{}~(\diagcode{E015}).

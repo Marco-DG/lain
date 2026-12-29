@@ -151,8 +151,8 @@ normative.
 
 \pnum
 The following table defines the result range for binary arithmetic
-operations on intervals $[a,b]$ and $[c,d]$.  All arithmetic is
-saturating: overflow wraps to $\pm\infty$.
+operations on intervals $[a,b]$ and $[c,d]$.  An end that would leave
+what the implementation can represent is $\pm\infty$: nothing is known on that side.
 
 \begin{longtable}{@{}lll@{}}
 \toprule
@@ -165,11 +165,11 @@ saturating: overflow wraps to $\pm\infty$.
 \endhead
 \bottomrule
 \endlastfoot
-$[a,b] + [c,d]$ & $[a+c,\; b+d]$ & saturating \\
-$[a,b] - [c,d]$ & $[a-d,\; b-c]$ & saturating \\
-$[a,b] \times [c,d]$ & $[\min(ac,ad,bc,bd),\;\max(ac,ad,bc,bd)]$ & saturating \\
-$[a,b] \div [c,d]$, $c > 0$ & $[a \div d,\; b \div c]$ & integer truncation \\
-$[a,b] \div [c,d]$, $0 \in [c,d]$ & \diagcode{E015} & division by zero \\
+$[a,b] + [c,d]$ & $[a+c,\; b+d]$ & \\
+$[a,b] - [c,d]$ & $[a-d,\; b-c]$ & \\
+$[a,b] \times [c,d]$ & $[\min(ac,ad,bc,bd),\;\max(ac,ad,bc,bd)]$ & \\
+$[a,b] \div [c,d]$, $0 \notin [c,d]$ & $[\min(q),\;\max(q)]$ & $q$: the quotients of the ends \\
+$[a,b] \div [c,d]$, $0 \in [c,d]$ & unknown & \diagcode{E015} unless $\neq 0$ is proven \\
 $[a,b] \mathbin{\%} [c,d]$, $a \geq 0$, $c > 0$ & $[0,\; d-1]$ & \\
 $[a,b] \mathbin{\%} [c,d]$, otherwise & unknown & conservative \\
 \end{longtable}
@@ -244,7 +244,7 @@ the constant $N$; for a sized slice \lain{a T[n]} it is the size parameter
 An in-guard \lain{idx in 0..arr.len} (\S\,\ref{sec:expr.in}) introduces the
 constraint $0 \leq \mathit{idx} < \mathit{arr.len}$ into the VRA's
 range environment.  Inside the guarded body, \lain{arr[idx]} is accepted
-without further proof.
+without further proof as long as neither \lain{idx} nor \lain{arr} has changed since the test.
 
 \pnum
 When \lain{idx in 0..arr.len} is the condition of a \lain{while decreasing M}
@@ -270,6 +270,11 @@ return type declares an invariant that the VRA shall enforce:
   A function call where the argument range cannot be proven to satisfy
   a parameter constraint is \illformed{}~(\diagcode{E012}).
 \end{constraint}
+
+\pnum
+The code names where the constraint is written.  One written on the parameter,
+\lain{d i32 >= 1 and <= 9}, is \diagcode{E012}.  One that belongs to the parameter's type,
+\lain{d Digit}, is \diagcode{E086}, as for any value that lands in that type.
 
 \pnum
 A call through a function pointer lands each argument in the pointer type's parameter type, which
@@ -430,14 +435,10 @@ overflow policy via a cast tier or operator --- checked (\lain{as?},
 (\S\,\ref{sec:types.overflow}).
 
 \pnum
-The check is skipped:
-\begin{itemize}
-  \item Inside an \lain{unsafe} block;
-  \item When the source range is unbounded (the analysis cannot rule out
-        overflow without further information; the user must annotate);
-  \item For integer-literal sources (literals are polymorphic across
-        \lain{iN}/\lain{uN} and trusted to fit when written explicitly).
-\end{itemize}
+The check has no exceptions.  A source of which nothing is known has the range of its type, so it is
+refused where the target is narrower.  An integer literal shall fit as any value shall:
+\lain{x u8 = 300} is \illformed{}~(\diagcode{E086}).  An \lain{unsafe} block changes nothing
+(\S\,\ref{sec:unsafe.enables}).
 
 \pnum
 The wrapping/saturating operators (\tok{+\%}, \tok{*\%}, \tok{+|}, \tok{*|})
@@ -556,6 +557,8 @@ expression:
   \item \lain{T[k]} (literal): \texttt{\_\_len\_name} $\in [k, k]$.
   \item \lain{T[>= k]} (literal): \texttt{\_\_len\_name} $\in [k, +\infty)$.
   \item \lain{T[> k]} (literal): \texttt{\_\_len\_name} $\in [k{+}1, +\infty)$.
+  \item \lain{T[<= k]} and \lain{T[< k]} (literal): \texttt{\_\_len\_name} $\in [0, k]$ and
+        $[0, k{-}1]$.
   \item \lain{T[a.len]} (member reference): difference constraint
         \texttt{\_\_len\_name} $=$ \texttt{\_\_len\_a}.
   \item \lain{T[a.len + b.len]} (arithmetic): constraints
@@ -640,9 +643,8 @@ refinement or guard; a remainder's and a logical shift's bound
 by their operand; the range of \lain{@movemask}.
 
 \pnum
-\textbf{Examples} the reference implementation proves. \lain{reverse} proves as written.
-\lain{concat} needs its inputs' lengths bounded: without a bound, the parameter type's own
-\lain{a.len + b.len} may overflow a \lain{usize}, and that is refused (\diagcode{E086}).
+\textbf{Examples} the reference implementation proves. \lain{reverse} and \lain{concat} prove as
+written.
 
 \begin{example}
 \begin{laincode}

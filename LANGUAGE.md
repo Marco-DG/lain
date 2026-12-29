@@ -8,6 +8,8 @@
 
 Lain is a statically typed, compiled programming language designed for embedded systems, safety-critical software, and systems programming. Memory safety and resource safety are checked at compile time, with no garbage collector, no reference counting and no run-time bounds checks.
 
+In Lain, nothing important is invisible.
+
 ---
 
 ## Safety Guarantees
@@ -17,7 +19,7 @@ Lain is a statically typed, compiled programming language designed for embedded 
 | **Buffer Overflows** | Impossible | Static verification (§8.6) proves every array access at compile time |
 | **Use-After-Free** | Impossible | Linear types (`mov`) ensure resources are consumed exactly once |
 | **Double Free** | Impossible | Ownership is linear; a resource is consumed exactly once |
-| **Data Races** | Not applicable | Lain has no threads before 1.0. Memory shared with an interrupt handler or with C code is reached through `unsafe` pointers and is not checked. An interrupt-aware model (M2) is roadmapped. |
+| **Data Races** | Not checked | Lain has no threads before 1.0, and assumes that one thread runs the program (below). An interrupt-aware model (M2) is roadmapped. |
 | **Null Dereference** | Prevented | Pointer dereference requires `unsafe` |
 | **Memory Leaks** | Prevented | Linear variables must be consumed; forgetting is a compile error |
 | **Division by Zero** | Impossible | A refinement (`b int != 0`) or a live guard (`if d != 0`) must establish it |
@@ -70,6 +72,10 @@ certificate the checker refuses, which costs a proof and never makes a false one
 
 **What is not claimed.**
 
+- **Anything about a second thread.** Every guarantee assumes that one thread runs the program. An
+  `extern` can start another, with no `unsafe` in the program, and so can an interrupt or a signal
+  handler run in the middle of a function. If one of them uses memory the program uses, the
+  guarantees above no longer hold.
 - **Running out of stack or heap.** A recursion with a measure is accepted however deep it goes.
   `depth` below is accepted; its C crashes when built with `gcc -O0`, and exits normally with
   `-O2`, where gcc turns the recursion into a loop. `std.mem`'s `mem_alloc` does not test the C
@@ -301,7 +307,7 @@ extern func libc_printf(fmt *u8, ...) i32 effects io
 
 func main() i32 effects io {
     var s = "Hello"
-    libc_printf("Length: %d\n", s.len)   // 5
+    libc_printf("Length: %zu\n", s.len)  // 5
     libc_printf("Content: %s\n", s.data) // Hello
     return 0
 }
@@ -410,12 +416,19 @@ Lain allows **implicit widening**: a value of lower rank can be used where a hig
 | 4 | `u64`, `i64` |
 | 5 | `usize`, `isize` |
 
-In a binary expression, the result type is the type of the higher-rank operand, and of an unsigned and a signed operand of one width the unsigned one, whichever is on the left (`/` and `%` keep the left operand's). **Narrowing** (high rank to low rank), `float`/`int` conversions, and pointer casts always require an explicit `as` cast.
+A value of a lower rank may be used where a higher rank is expected when the higher type holds every
+value of the lower. Any other conversion between integers, `i8` to `u16` for one, is accepted without
+a cast where the compiler proves that the value fits, and is `[E086]` where it does not (§17).
+Conversions between `float` and `int` and pointer casts are always written with `as`.
+
+`+`, `-` and `*` give a type wide enough for every result: `u8 + u8` is a `u9`, `i32 * i32` an `i64`.
+`&`, `|` and `^` give the higher-rank operand's type, and of an unsigned and a signed operand of one
+width the unsigned one, whichever is on the left. §17.1 has the whole rule.
 
 ```lain
 var x u8 = 42
 var y int = x           // OK: implicit widening u8 -> int
-var z = x + 1000        // result type: int (1000 is int, wider than u8)
+var z = x + 1000        // exact: 1042, in a type one bit wider than int
 
 var n i32 = 200
 var b = n as u8         // proven: 200 fits u8
@@ -976,17 +989,11 @@ var arr u8[5]             // Array with explicit type
 name = "Lain"             // Inferred as u8[:0]
 ```
 
-### 3.4 Global Variables
+### 3.4 No Global Variables
 
-Variables can be declared at module (file) scope:
-
-```lain
-var global_counter int    // Mutable global variable
-```
-
-> [!WARNING]
-> There is no global mutable state to read or write: a top-level `var` is `[E100]`. This is why the
-> effect row has no `write` member — the bound would hold vacuously, so the row rejects the word.
+What is declared at module (file) scope is a constant. A top-level `var` is `[E100]`: state that
+several functions share is a struct they receive as a `var` parameter. This is why the effect row has
+no `write` member: no function can write anything its signature does not show.
 
 ### 3.5 Binding vs. Assignment Disambiguation
 
@@ -1369,7 +1376,7 @@ Lain enforces a "Read-Write Lock" model at compile time:
 | Shared borrow(s) | Shared borrow | OK |
 | Shared borrow(s) | Mutable borrow | **Error** `[E004]` |
 | Mutable borrow | Any other borrow | **Error** `[E004]` |
-| Any active borrow | Move | **Error** `[E005]` |
+| Any active borrow | Move | **Error** `[E004]`; `[E008]` when both are arguments of one call |
 
 **Conflict example (compile error):**
 ```lain
@@ -2305,7 +2312,7 @@ func main() i32 {
 func f() i32 {
     var last = 0
     for i, val in 0..10 {
-        last = val as i32   // i = index, val = value (same as i for integer ranges)
+        last = val as i32   // over a range both names hold the value; over an array, i is the index
     }
     return last             // the last value is 9
 }
@@ -2944,8 +2951,9 @@ func main() i32 effects io {
 [E141] Error Ln 9, Col 12: an `assert` is never run, so its predicate cannot call a function: it is built from literals, names, fields, `.len`, elements `a[i]`, arithmetic, conversions, comparisons, `and`, `or`, `!` and `forall`
 ```
 
-The predicate may use every operator a contract may (§5.7). An `assert` owes what they owe, a
-nonzero divisor for one; an `assume` owes nothing for them, since it is believed.
+The predicate may use every operator a contract may (§5.7), and an `assert` and an `assume` both owe
+what those operators owe: a divisor that is not zero (`[E015]`), a shift amount below the width
+(`[E086]`), an index within its array (`[E148]`).
 
 `assume P` is the opposite: a fact the compiler **takes without proof**. Every proof after it
 depends on it being true, so it is allowed only inside `unsafe` (`[E129]` outside). Its predicate
@@ -4154,6 +4162,47 @@ func main() i32 effects io {
 }
 ```
 
+**What an `extern` promises.** Lain cannot look into a C function, so it believes the following of each
+one. A C function that breaks one of them makes the program's behaviour undefined:
+
+- it does what its declaration says: it takes and returns those types, it has no effect its row does
+  not name, every value it returns or writes is a valid one of its type, and a `[noreturn]` function does
+  not return;
+- it keeps no pointer it received for a `var`, struct or array parameter after it returns;
+- it may keep a raw pointer, but while the place that pointer names is lent, `var` or for reading, it
+  does not write the place, nor let it be written, through that pointer: it does not hand the pointer
+  back, or to a callback, for Lain code to write through;
+- when it calls a Lain function, through a function pointer, no argument overlaps one that is `var`;
+- it starts no thread that uses the program's memory.
+
+The third is the one that is easy to break. A C function that keeps a buffer and fills it while nobody has
+it lent is fine: `ext_poke` above writes `n` between two uses in the function that owns it, and `n` is
+tested after the call. Here the same C function writes a value that is lent:
+
+```lain
+extern func ext_keep(x *var u32) effects io
+extern func ext_poke() effects io         // writes 5 through the pointer it kept
+
+type Slot { n u32, used bool }
+
+func pick(s Slot, t u8[4]) u8 effects io {
+    if s.n < 4 {
+        ext_poke()                        // s is lent: a broken extern
+        return t[s.n]                     // proven in bounds; reads t[5]
+    }
+    return 0
+}
+
+func main() i32 effects io {
+    var s = Slot(1, true)
+    ext_keep(&s.n)
+    return pick(s, [10, 11, 12, 13]) as i32
+}
+```
+
+`lain --trust-report` lists the externs a program calls, with what each row claims, so it lists the C
+functions this has to be true of.
+
 **The command line.** `main` takes no parameters, or exactly C's two: `func main(argc i32, argv
 **u8) i32` (`argc` may be spelled `int`). Any other parameter list is `[E100]`. `argv` is a raw
 pointer, so reading it is done inside `unsafe`:
@@ -4340,7 +4389,8 @@ func main() i32 {
 **A raw pointer may alias a `var` parameter.** A raw pointer can name storage that is also lent to a
 call as a `var` argument, and a store through it inside the call is defined. The callee sees the
 stored value when it next reads the parameter, so `kept` returns 6, not the 3 it stored itself, and
-the C it is compiled to does not mark the parameter `restrict`:
+the C it is compiled to does not mark the parameter `restrict`. This does not hold for a pointer that a C
+function kept from an earlier call and handed back (§10.2):
 
 ```lain
 // VERIFY: exit 0
@@ -4358,6 +4408,51 @@ func main() i32 {
     return 0
 }
 ```
+
+**Two ways to use what a pointer points to.** Reading and writing `*p` always means what it says,
+whatever else points at the same place. Lending it, `f(var *p)`, is a promise: until the call
+returns, nothing else uses that place. The compiler cannot check the promise, so it is written inside
+`unsafe`, and it passes the promise on to the C compiler.
+
+```lain
+// VERIFY: exit 0
+func add_all(var s i32, a i32[]) {
+    for x in a { s = s +% x }
+}
+
+func sum_into(p *var i32, a i32[]) {
+    for x in a {
+        unsafe { *p = *p +% x }   // *p is read and written
+    }
+}
+
+func sum_fast(p *var i32, a i32[]) {
+    unsafe { add_all(var *p, a) }   // promised: *p is not in a
+}
+
+func main() i32 {
+    a i32[4] = [1, 2, 3, 4]
+    var t i32 = 0
+    sum_into(&t, a)
+    sum_fast(&t, a)
+    if t != 20 { return 1 }
+    return 0
+}
+```
+
+What the promise buys is that the C compiler may keep the sum in a register and write it once at the
+end. In most code the two take the same time. In this loop `sum_fast` took 0.6 of the time of
+`sum_into` (gcc -O3, 20,000 elements).
+
+What it costs is that a false promise is undefined behaviour. Give both functions a pointer into the
+array itself, `p = &a[8]` with sixteen ones in `a`, and `a[8]` should end as 25. `sum_into` gives 25
+with every compiler. `sum_fast` gives 25 with gcc -O2 and 17 with clang -O2.
+
+A slice used while its place is lent `var` breaks the same promise, and is undefined too.
+
+**Moving a pointer.** `p + n` and `p - n` move it by `n` elements, and need no `unsafe`. `q - p`, the
+number of elements between two pointers, is written inside `unsafe` (`[E060]` outside): it states that
+both are in one object, a whole number of elements apart. `&p.f` on a raw `p` is written inside `unsafe` as well (`[E060]`).
 
 **An access through a raw pointer copies bytes.** `*p` through a `*T` reads the `@sizeof(T)` bytes
 at the address, and `*p = v` writes them, whatever the memory held. The address need not be a
@@ -4754,6 +4849,9 @@ When compiling the generated `out.c`:
 | `-Dlibc_puts=puts` | Maps Lain's `libc_puts` to C's `puts` |
 | `-fno-strict-aliasing` | Belt and braces for C edited by hand (§13.3) |
 | `-w` | Suppress C compiler warnings from generated code |
+
+Do not use `-Ofast`: it changes the results of floating-point operations, and it lets gcc write to
+memory at a moment the program does not.
 
 > [!IMPORTANT]
 > The `libc_` prefix convention exists to avoid name collisions between Lain's extern declarations and C's standard library during compilation. Without these flags, the linker will report undefined symbol errors.

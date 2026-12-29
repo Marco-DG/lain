@@ -393,10 +393,8 @@ double quotes.  Escape sequences (\S\,\ref{sec:lex.escape}) are permitted
 \end{constraint}
 
 \pnum
-The type of a string literal of $N$ visible characters is
-\lain{Fixed_u8_}\textit{N}\texttt{+1} (an array of $N{+}1$ bytes,
-null-terminated).  This type is implicitly coercible to \lain{u8[]} (a
-byte slice).
+The type of a string literal is \lain{u8[:0]} (\S\,\ref{sec:types.slice}), a byte slice followed by
+a zero byte.  It is implicitly coercible to \lain{u8[]}.
 
 \pnum
 The \texttt{.len} property of a string literal value equals $N$ (excluding
@@ -693,13 +691,13 @@ operator, and each is well-formed by construction:
 \end{itemize}
 
 \pnum
-Within an \lain{unsafe} block the obligation is waived for every operation
-lexically inside it, including the narrowing.  Responsibility passes to the
-program.
+The obligation is the same inside an \lain{unsafe} block
+(\S\,\ref{sec:unsafe.enables}).
 
 \pnum
 A conforming implementation that emits C99 shall emit translation output in
-which no operation it has accepted is undefined behaviour.  This is a requirement on
+which no operation it has accepted is undefined behaviour, and in which a loop that never ends stays
+one: C lets a compiler assume that some \texttt{while} loops end.  This is a requirement on
 the \emph{translation output}, not a licence for the source language.  The reference
 implementation meets it without any compiler flag: a wrapping operation is computed in
 the unsigned type of its width and converted back,
