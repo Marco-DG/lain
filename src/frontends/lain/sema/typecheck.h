@@ -2944,6 +2944,20 @@ static void fnptr_refuse_unstatable(Decl *d, Expr *at) {
                 (long)at->line, (long)at->col, (int)fn->length, fn->name, tb, (int)fn->length, fn->name);
         diagnostic_show_line(at->line, at->col); exit(1);
     }
+    // ★ C TAKES A TEXT AS ITS ADDRESS, A LAIN FUNCTION AS ITS LENGTH AND ADDRESS (hole 90). A call by name knows which it
+    // calls; through a value it cannot (one `*func(u8[:0]) usize` holds strlen and a Lain function), so it passed the
+    // length where `puts` read an address: a crash in safe code. A Lain function between the two has one way.
+    for (DeclList *p = d->kind == DECL_EXTERN_FUNCTION ? d->as.function_decl.params : NULL; p; p = p->next) {
+        Type *pt = p->decl && p->decl->kind == DECL_VARIABLE ? p->decl->as.variable_decl.type : NULL;
+        if (!sema_holds_slice(pt)) continue;
+        Id *pn = p->decl->as.variable_decl.name, *fn = d->as.function_decl.name;
+        char tb[96]; type_describe(pt, tb, sizeof tb);
+        fprintf(stderr, "[E122] Error Ln %li, Col %li: the C function '%.*s' cannot become a `*func` value: C takes its parameter "
+                "`%.*s %s` as an address alone, and a call through a value passes the length too. A Lain function that calls "
+                "'%.*s' can become one.\n", (long)at->line, (long)at->col, (int)fn->length, fn->name,
+                pn ? (int)pn->length : 1, pn ? pn->name : "?", tb, (int)fn->length, fn->name);
+        diagnostic_show_line(at->line, at->col); exit(1);
+    }
     for (DeclList *p = d->as.function_decl.params; p; p = p->next) {
         if (!p->decl || p->decl->kind != DECL_VARIABLE) continue;
         Type *pt = p->decl->as.variable_decl.type;

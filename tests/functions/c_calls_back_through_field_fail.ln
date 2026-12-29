@@ -1,0 +1,5 @@
+// EXPECT: [E131]
+// EXPECT-TEXT: extern 'install' takes through 't' a function of type
+type Table { on_line *func(u8[]) i32, n i32 }
+extern func install(t *Table) i32 effects io
+func main() i32 { return 0 }

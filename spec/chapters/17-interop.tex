@@ -115,7 +115,9 @@ function fills one as a result: its length would be whatever the callee happened
 behind.  Take or return a pointer instead, \lain{*u8} for a C string, and carry the length
 separately, as \lain{std} does.  A struct with a slice field may still be passed or returned,
 since a C function that returns one is written against the layout of
-\S\,\ref{sec:interop.types}.
+\S\,\ref{sec:interop.types}.  Nor shall an \lain{extern} take or return a function type with a
+slice or a text among its parameters or for its result, directly, behind a pointer or in a
+struct's field~(\diagcode{E131}): C would call it, or be called, without the length.
 
 \begin{laincode}
 extern func last_name() u8[]    // ERROR [E131]

@@ -584,6 +584,9 @@ the pointer type admits; otherwise the program is \illformed{}~(\diagcode{E122})
         (\S\,\ref{sec:vra.constraints}) or a length constraint such as \lain{a u8[>= 4]}
         (\S\,\ref{sec:types.sized-slice}), cannot be stated by a function-pointer type, so a
         function with one never converts.
+  \item An \lain{extern} that takes a text never converts: C is passed the address alone and a
+        Lain function the length too, and a call through a value does not say which it
+        calls.  A function that calls the \lain{extern} converts.
   \item A parameter of a refined type alias (\S\,\ref{sec:types.alias-refinement}) is admitted when
         the pointer type's parameter admits no value the alias excludes.  With
         \lain{type Small = i32 >= 1}, a function taking \lain{Small} converts to

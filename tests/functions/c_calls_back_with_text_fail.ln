@@ -1,0 +1,6 @@
+// EXPECT: [E131]
+// EXPECT-TEXT: extern 'call_with_text' takes through 'f' a function of type
+// C calls the Lain function with an address where it reads a length.
+extern func call_with_text(f *func(u8[:0]) usize) usize effects io
+func size(s u8[:0]) usize { return s.len }
+func main() i32 effects io { return call_with_text(size) as% i32 }

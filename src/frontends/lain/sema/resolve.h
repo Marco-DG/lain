@@ -599,6 +599,50 @@ static void sema_check_type_known(Type *t, DeclList *tp1, DeclList *tp2, isize l
     diagnostic_show_line(line, col);
     exit(1);
 }
+static bool sema_holds_slice(Type *t) {
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    Type *u = t ? resolve_type_alias(t) : NULL;
+    return u && (u->kind == TYPE_SLICE || (u->kind == TYPE_ARRAY && u->array_len < 0));
+}
+// A function type in t, at any depth, with a slice among its parameters or for its result: C and Lain do not pass one the
+// same way (hole 90). Behind a pointer and in a struct's fields too: C calls what it finds there, and Lain what C puts there.
+static Type *sema_func_with_slice(Type *t, int depth) {
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    if (!t || depth > 8) return NULL;
+    if (t->kind == TYPE_FUNC) {
+        if (sema_holds_slice(t->element_type)) return t;
+        for (TypeList *p = t->func_params; p; p = p->next)
+            if (sema_holds_slice(p->type) || sema_func_with_slice(p->type, depth + 1)) return t;
+        return NULL;
+    }
+    if (t->kind == TYPE_SIMPLE && t->base_type && t->base_type->length < 224) {
+        char nb[224]; snprintf(nb, sizeof nb, "%.*s", (int)t->base_type->length, t->base_type->name);
+        Symbol *s = sema_lookup(nb);
+        Decl *d = s ? s->decl : NULL;
+        if (d && d->kind == DECL_STRUCT)
+            for (DeclList *f = d->as.struct_decl.fields; f; f = f->next) {
+                Type *r = f->decl && f->decl->kind == DECL_VARIABLE ? sema_func_with_slice(f->decl->as.variable_decl.type, depth + 1) : NULL;
+                if (r) return r;
+            }
+        return NULL;
+    }
+    return sema_func_with_slice(t->element_type, depth + 1);
+}
+static void sema_check_extern_funcs(Decl *d) {
+    Id *fn = d->as.function_decl.name;
+    Type *bad = sema_func_with_slice(d->as.function_decl.return_type, 0); Id *pn = NULL;
+    for (DeclList *p = d->as.function_decl.params; p && !bad; p = p->next)
+        if (p->decl && p->decl->kind == DECL_VARIABLE && (bad = sema_func_with_slice(p->decl->as.variable_decl.type, 0)))
+            pn = p->decl->as.variable_decl.name;
+    if (!bad) return;
+    char tb[128]; type_describe(bad, tb, sizeof tb);
+    fprintf(stderr, "[E131] Error Ln %li, Col %li: extern '%.*s' %s%.*s%s a function of type `%s`, and C does not pass a slice or a "
+            "text as Lain does (its length, then its address). Give the function a pointer (`*u8`) and a length instead.\n",
+            (long)d->line, (long)d->col, (int)fn->length, fn->name, pn ? "takes through '" : "gives", pn ? (int)pn->length : 0,
+            pn ? pn->name : "", pn ? "'" : "", tb);
+    diagnostic_show_line(d->line, d->col);
+    exit(1);
+}
 // Every type a module's declarations write: a constant's, a parameter's and a return's (an
 // extern's too), a struct's fields and an enum's variant fields, with the declaration's own
 // type parameters in scope. Run once every global is registered.
@@ -614,6 +658,7 @@ static void sema_check_declared_types(DeclList *decls) {
                 if (p->decl && p->decl->kind == DECL_VARIABLE)
                     sema_check_type_known(p->decl->as.variable_decl.type, ps, NULL, p->decl->line, p->decl->col);
             sema_check_type_known(d->as.function_decl.return_type, ps, NULL, d->line, d->col);
+            if (d->kind == DECL_EXTERN_FUNCTION) sema_check_extern_funcs(d);
         } else if (d->kind == DECL_STRUCT) {
             for (DeclList *f = d->as.struct_decl.fields; f; f = f->next)
                 if (f->decl && f->decl->kind == DECL_VARIABLE)

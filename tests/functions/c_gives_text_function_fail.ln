@@ -1,0 +1,4 @@
+// EXPECT: [E131]
+// EXPECT-TEXT: extern 'handler' gives a function of type
+extern func handler(k i32) *func(u8[:0]) i32 effects io
+func main() i32 { return 0 }

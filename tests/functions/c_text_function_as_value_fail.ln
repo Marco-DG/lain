@@ -1,0 +1,8 @@
+// EXPECT: [E122]
+// EXPECT-TEXT: the C function 'strlen' cannot become a `*func` value
+// The call passed the length where C reads the address: a crash, in safe code.
+extern func strlen(s u8[:0]) usize effects io
+func main() i32 effects io {
+    f *func(u8[:0]) usize effects io = strlen
+    return f("abc") as% i32
+}

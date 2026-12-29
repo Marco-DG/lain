@@ -1,0 +1,13 @@
+// Exits 0. A Lain function that calls the C one is the value: it takes a text as Lain passes it. C functions with no text
+// are values as before, and one that takes a text is called by name.
+extern func strlen(s u8[:0]) usize effects io
+extern func abs(n i32) i32 effects io
+func size(s u8[:0]) usize effects io { return strlen(s) }
+type F { f *func(u8[:0]) usize effects io, g *func(i32) i32 effects io }
+func main() i32 effects io {
+    h = F(size, abs)
+    if h.f("hello") != 5 { return 1 }
+    if h.g(-3) != 3 { return 2 }
+    if strlen("abc") != 3 { return 3 }
+    return 0
+}

@@ -1,0 +1,5 @@
+// EXPECT: [E122]
+// EXPECT-TEXT: the C function 'strlen' cannot become a `*func` value
+extern func strlen(s u8[:0]) usize effects io
+func each(f *func(u8[:0]) usize effects io, s u8[:0]) usize effects io { return f(s) }
+func main() i32 effects io { return each(strlen, "abc") as% i32 }

@@ -1261,6 +1261,12 @@ ty=Slice_u8 scalar
 rc=0
 out=
 ty=Slice_u8 scalar
+### tests/functions/c_text_function_between_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=F struct
+ty=Slice_u8 scalar
 ### tests/functions/cursor_advanced_by_callee_pass.ln
 rc=0
 out=
