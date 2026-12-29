@@ -238,6 +238,9 @@ incorrect}:
         tested \lain{s.v < 4} before \lain{f(s)} may then read \lain{t[s.v]} outside
         \lain{t u8[4]} although the index was proven in bounds.  A pointer from a place the
         function owns, or holds as a \lain{var} parameter, is not covered by this item.
+  \item Making a slice of a place, or a pointer into it, and using it while that place is lent
+        \lain{var}, or lending the place \lain{var} while the slice is still used afterwards.  In safe
+        code both are \illformed{} (\S\,\ref{sec:own.diag}); \lain{unsafe} does not make them defined.
   \item Reading or writing through a pointer outside the object it points into.
   \item The difference of two pointers that are not in one object, or not a whole number of elements
         apart.

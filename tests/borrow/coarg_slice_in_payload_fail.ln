@@ -1,0 +1,21 @@
+// EXPECT: [E139]
+// EXPECT-TEXT: this array reaches two parameters of the same call
+// The slice is inside a payload made at the call.
+type U { W { s u8[] }
+    N }
+func wu(var p u8[4], u U) u8 {
+    case u {
+        W(s):
+            if s.len < 1 { return 0 }
+            a = s[0]
+            p[0] = 77
+            return a +% s[0]
+        N:
+            return 0
+    }
+}
+func main() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    return wu(var a, U.W(a[0..2])) as i32
+}

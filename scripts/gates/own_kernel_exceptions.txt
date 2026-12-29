@@ -38,3 +38,11 @@ tests/borrow/coargs_past_sixteen_disjoint_pass.ln kernel-only main   the kernel'
 # `var` are different arrays; the programs run, and ASan and UBSan are clean.
 tests/borrow/slice_view_legal_pass.ln kernel-only t_lexer_kept   sb1: `put(var w, next(var l))`: the slice views the text, not w
 tests/borrow/slice_view_legal_pass.ln kernel-only t_coarg_apart   sb1: `two(var a[0..2], w.s)`: w.s views b, not a
+
+# ── a place and a slice of it in one call: what the kernel does not follow yet ───────────────────
+tests/borrow/coarg_slice_in_payload_fail.ln analysis-only main   E139 for a slice inside a payload; the kernel's R-COARG does not look into one
+tests/borrow/coarg_slice_in_payload_bound_fail.ln analysis-only main   E139 for a slice inside a payload; the kernel's R-COARG does not look into one
+tests/borrow/coarg_slice_through_function_value_fail.ln analysis-only main   E139 through a function value; the kernel's R-COARG needs a callee
+tests/borrow/coarg_slice_bound_through_function_value_fail.ln analysis-only main   E139 through a function value; the kernel's R-COARG needs a callee
+tests/borrow/coarg_slice_from_call_pass.ln kernel-only main   R-COARG does not follow a slice a call returned to the array it views
+tests/borrow/coarg_slice_from_call_bound_pass.ln kernel-only main   R-COARG does not follow a slice a call returned to the array it views

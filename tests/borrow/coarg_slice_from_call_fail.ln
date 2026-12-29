@@ -1,0 +1,15 @@
+// EXPECT: [E139]
+// EXPECT-TEXT: this array reaches two parameters of the same call
+// The slice comes back from a call.
+func wa(var p u8[4], s u8[]) u8 {
+    if s.len < 1 { return 0 }
+    a = s[0]
+    p[0] = 77
+    return a +% s[0]
+}
+func sub(s u8[]) u8[] { return s }
+func main() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    return wa(var a, sub(a[0..2])) as i32
+}

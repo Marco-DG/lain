@@ -1,0 +1,14 @@
+// EXPECT: [E139]
+// EXPECT-TEXT: this array reaches two parameters of the same call
+// The place is a struct, the slice is of its array field.
+type P { buf u8[4], n i32 }
+func wp(var p P, s u8[]) u8 {
+    if s.len < 1 { return 0 }
+    a = s[0]
+    p.buf[0] = 77
+    return a +% s[0]
+}
+func main() i32 {
+    var p = P([1, 2, 3, 4], 0)
+    return wp(var p, p.buf[0..2]) as i32
+}
