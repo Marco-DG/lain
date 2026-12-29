@@ -281,6 +281,14 @@ out=
 at=const 8
 at=nonnull 2
 ty=Counter struct
+### tests/contracts/bound_sum_of_refined_pass.ln
+rc=0
+out=
+at=access 4
+at=const 6
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
 ### tests/contracts/contract_u64_literal_pass.ln
 rc=0
 out=
@@ -5542,6 +5550,13 @@ at=access 2
 at=nonnull 2
 at=pure 2
 ty=Slice_i32 scalar
+### tests/vra/refinement/loop_to_refined_end_pass.ln
+rc=0
+out=
+at=const 6
+at=nonnull 8
+at=pure 8
+ty=P struct
 ### tests/vra/refinement/ne_alias_divisor_pass.ln
 rc=0
 out=

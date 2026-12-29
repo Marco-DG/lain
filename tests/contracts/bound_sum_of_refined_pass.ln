@@ -1,0 +1,19 @@
+// A bound that adds to a parameter of a refined type is no value of that type. Exits 0.
+type U = usize <= 8
+func up(a U) usize <= a + 1 { return a + 1 }
+func both(a U, b U) usize <= a + b { return a + b }
+func at(s u8[>= n + 1], n U) u8 { return s[n] }
+func cut(s u8[], n U) u8[<= n + 1] {
+    if s.len <= n + 1 { return s }
+    return s[0..0]
+}
+func use_at(n U) u8 {
+    t u8[9] = [k as u8 for k in 0..9]
+    return at(t[0..n + 1], n)
+}
+func main() i32 {
+    t u8[9] = [k as u8 for k in 0..9]
+    if up(8) != 9 or both(8, 8) != 16 or both(3, 3) != 6 { return 1 }
+    if use_at(8) != 8 or cut(t[0..9], 8).len != 9 { return 2 }
+    return 0
+}

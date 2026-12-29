@@ -2352,6 +2352,7 @@ static void ir_lower_return_ensures(LowerCtx *c, Decl *callee, IrValue *v, IrIns
 // for term: a shape the call site resolves and this one does not would license an assume nobody
 // asserted. (The first cut lowered `a.len - 1` as an untyped expression here, its values came out
 // `void`, the assert was silently dropped, and the caller still assumed it.)
+static IrType *ir_unrefined(LowerCtx *c, IrType *t);
 static IrValue *ir_contract_rhs_in_callee(LowerCtx *c, Expr *rhs, IrType *ty) {
     if (!rhs) return NULL;
     { int64_t kv; if (ir_contract_const(rhs, &kv)) return ir_const_int(c->f, c->cur, kv, ty); }   // as the call site
@@ -2361,7 +2362,7 @@ static IrValue *ir_contract_rhs_in_callee(LowerCtx *c, Expr *rhs, IrType *ty) {
         IrValue *l = ir_contract_rhs_in_callee(c, rhs->as.binary_expr.left,  ty);
         IrValue *r = ir_contract_rhs_in_callee(c, rhs->as.binary_expr.right, ty);
         if (!l || !r || !l->type || l->type->kind!=IRT_INT) return NULL;
-        return ir_binop(c->f, c->cur, rhs->as.binary_expr.op==TOKEN_PLUS ? IR_ADD : IR_SUB, l, r, l->type);
+        return ir_binop(c->f, c->cur, rhs->as.binary_expr.op==TOKEN_PLUS ? IR_ADD : IR_SUB, l, r, ir_unrefined(c, l->type));   // `n + 1` is no `n`
     }
     Id *nm = NULL; bool is_len = false;
     if (rhs->kind==EXPR_IDENTIFIER) nm = rhs->as.identifier_expr.id;
@@ -2447,7 +2448,7 @@ static IrValue *ir_resolve_contract_rhs(LowerCtx *c, Decl *callee, IrInstr *call
         IrValue *r = ir_resolve_contract_rhs(c, callee, call, rhs->as.binary_expr.right, ty);
         if (!l || !r || !l->type || l->type->kind!=IRT_INT) return NULL;
         IrOp op = (rhs->as.binary_expr.op==TOKEN_PLUS) ? IR_ADD : IR_SUB;
-        return ir_binop(c->f, c->cur, op, l, r, l->type);
+        return ir_binop(c->f, c->cur, op, l, r, ir_unrefined(c, l->type));   // as the callee's side
     }
     Id *nm=NULL; bool is_len=false;
     if (rhs->kind==EXPR_IDENTIFIER) nm=rhs->as.identifier_expr.id;
@@ -6008,6 +6009,9 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 if (!ity || ity->kind!=IRT_INT)
                     ity = lo_e ? ir_lower_type(c, lo_e->type) : usz;
                 if (!ity || ity->kind!=IRT_INT) ity = usz;
+                // ...without the bound's REFINEMENT: over `0..p.n`, p.n `u32 <= 8`, the counter ends at p.n, and at 9 over
+                // `0..=p.n`. `i + 1` was a value of the refined type that nothing established (rf2c). `i < p.n` says the rest.
+                ity = ir_unrefined(c, ity);
                 IrValue *icell = ir_alloca(c->f, c->cur, ity);
                 ir_store(c->f, c->cur, icell, lo_e ? ir_lower_expr(c, lo_e) : ir_const_int(c->f,c->cur,0,ity));
                 ir_env_add(c, vn, icell, NULL);                 // i reads/writes its cell

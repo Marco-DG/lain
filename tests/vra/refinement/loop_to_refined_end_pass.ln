@@ -1,0 +1,62 @@
+// A loop whose end has a refined type: the counter goes to the end, and past it with `..=`. Exits 0.
+type N = u32 <= 8
+type I = i32 >= 0 and <= 8
+type Z = i32 != 0
+type P { n u32 <= 8, i i32 >= 0 and <= 8, a i32[8] }
+func field(p P) i32 {
+    var s = 0
+    for i in 0..p.n { s = s +% p.a[i] }
+    return s
+}
+func field_inclusive(p P) i32 {
+    t i32[9] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    var s = 0
+    for i in 0..=p.n { s = s +% t[i] }
+    return s
+}
+func named(n N) u32 {
+    var s u32 = 0
+    for i in 0..n { s = s +% i }
+    for i in 0..=n { s = s +% i }
+    return s
+}
+func signed(n I, z Z) i32 {
+    t i32[9] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    var s = 0
+    for i in 0..=n { s = s +% t[i] }
+    for i in 0..z { s = s +% i }
+    return s
+}
+func two(n N) u32 {
+    var s u32 = 0
+    for i in 0..n {
+        for j, k in i..n { s = s +% k }
+    }
+    return s
+}
+func down(n N, p P) u32 {
+    var s u32 = 0
+    var i N = n
+    while i > 0 {
+        i -= 1
+        s = s +% i
+    }
+    var j = p.n
+    while j > 0 {
+        j = j - 1
+        s = s +% j
+    }
+    return s
+}
+func fill(n N, p P) u32 {
+    t N[4] = [n for i in 0..4]
+    q u32[4] = [p.n + i for i in 0..4]
+    return t[1] + q[2]
+}
+func main() i32 {
+    p = P(8, 8, [1, 1, 1, 1, 1, 1, 1, 1])
+    if field(p) != 8 or field_inclusive(p) != 45 { return 1 }
+    if named(8) != 28 + 36 or signed(8, 4) != 45 + 6 { return 2 }
+    if two(3) != 8 or down(4, p) != 6 + 28 or fill(2, p) != 12 { return 3 }
+    return 0
+}
