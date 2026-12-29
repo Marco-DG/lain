@@ -95,8 +95,8 @@ certificate the checker refuses, which costs a proof and never makes a false one
 - **That two resource values are two resources.** Each value of a linear type is released exactly
   once, but a value built from a raw integer, such as `Fd(1)`, is trusted to own what it wraps:
   building two from one descriptor closes it twice (§4.3).
-- **That an extern call returns**, does only what its row says (§5.5), keeps no pointer to a `var`,
-  struct or array argument after it returns, and does not use a raw pointer it kept to write a place
+- **That an extern call returns**, does only what its row says (§5.5), keeps no pointer to a `var`
+  or array argument after it returns, and does not use a raw pointer it kept to write a place
   that is lent (§10.2).
 - **What `unsafe` waives (§11.2), and what `assume` states.** Inside `unsafe` a pointer that is
   read or written through, or made from an integer, is believed valid, and a variant's field read
@@ -4165,9 +4165,27 @@ Ownership annotations (`mov`) can be applied to extern parameters and return typ
 `malloc` returns `mov *void` (the caller owns the allocation).
 `free` takes `mov *void` (it consumes the pointer).
 
-**A `var` argument is lent for the call only.** An extern's `var` parameter, and a struct or array
-parameter, reach C as a pointer to the caller's storage, and the C function may use that pointer
-only until it returns. The compiler relies on this, and after the call it assumes that nothing but
+**What C receives.** A struct reaches C as a copy, as between two C functions. A `var` parameter and an
+array reach it as a pointer to the caller's storage. These three
+
+```lain
+type Point { x i32, y i32 }
+
+extern func show(p Point) effects io
+extern func turn(p var Point) effects io
+extern func fill(a var i32[4]) effects io
+```
+
+are declared in the C as
+
+```c
+void show(Point);
+void turn(Point* restrict);
+void fill(int32_t* restrict);
+```
+
+**A `var` argument is lent for the call only.** The C function may use such a pointer, of a `var` parameter
+or an array, only until it returns. The compiler relies on this, and after the call it assumes that nothing but
 the program changes the argument. A C function that keeps the pointer is a broken extern, in the
 same way as one that does more than its effect row says. Rust's FFI has the same rule: a `&mut T`
 passed to C is valid for the call only. With this C,
@@ -4222,7 +4240,8 @@ one. A C function that breaks one of them makes the program's behaviour undefine
 - it does what its declaration says: it takes and returns those types, it has no effect its row does
   not name, every value it returns or writes is a valid one of its type, and a `[noreturn]` function does
   not return;
-- it keeps no pointer it received for a `var`, struct or array parameter after it returns;
+- it keeps no pointer it received for a `var` or array parameter after it returns, nor one from a slice that
+  a struct brought along;
 - it may keep a raw pointer, but while the place that pointer names is lent, `var` or for reading, it
   does not write the place, nor let it be written, through that pointer: it does not hand the pointer
   back, or to a callback, for Lain code to write through;

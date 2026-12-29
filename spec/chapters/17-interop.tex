@@ -87,8 +87,8 @@ contains (\S\,\ref{sec:types.slice}).  The compiler believes this, as it believe
 function that breaks it makes the program's behaviour undefined.
 
 \pnum
-An \lain{extern}'s reference parameters --- a \lain{var} parameter, and a struct or array
-parameter, which C receives by address (\S\,\ref{sec:interop.abi}) --- lend the argument's storage
+An \lain{extern} receives a struct by value.  Its reference parameters --- a \lain{var} parameter and an
+array parameter, which C receives by address (\S\,\ref{sec:interop.abi}) --- lend the argument's storage
 for the duration of the call only: the C function shall not keep the address after it returns.
 The compiler believes this too, and an access through an address kept past the call has undefined
 behaviour.  A C function may keep an address it receives as a raw pointer (\lain{\&x}, or a
@@ -139,7 +139,8 @@ program calls, and if one of them is false the behaviour is undefined:
   \item the function has the parameter types and the result type declared, does nothing that its
         effect row leaves out, and does not return if it is \tok{[noreturn]};
   \item its result, and every value it writes through a parameter, is valid for its declared type;
-  \item it keeps no address it received for a \lain{var}, struct or array parameter after it returns;
+  \item it keeps no address it received for a \lain{var} or array parameter after it returns, nor one from
+        a slice held by a struct it received;
   \item while a place is lent, \lain{var} or for reading, it does not write that place, nor let it be
         written, through a raw pointer it kept from an earlier call: handing the pointer back, or to a
         callback that writes through it, breaks this too.  It may write it at any other time;
@@ -216,6 +217,7 @@ those to \lain{extern} functions.
 \bottomrule
 \endlastfoot
 \lain{name T}     & struct & \texttt{T * restrict} & in \\
+\lain{name T} of an \lain{extern} & struct & \texttt{T} & in (by value) \\
 \lain{var name T} & struct & \texttt{T * restrict} & in/out \\
 \lain{mov name T} & struct & \texttt{T}         & in (by value) \\
 \lain{name T}, \lain{mov name T} & primitive & \texttt{T} & in \\
