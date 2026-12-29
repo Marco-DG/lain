@@ -615,6 +615,15 @@ static const IrValue *tvc_home(const TvCt *C, const IrValue *slot) {
         }
     return n == 1 ? v : NULL;
 }
+// Can v be negative? Not by its type, as a constant, or as a wider copy of one that cannot.
+static bool tvc_nonneg(const TvCt *C, const IrValue *v, int d) {
+    if (!v || !v->type || v->type->kind != IRT_INT || d > 8) return false;
+    if (!v->type->is_signed) return true;
+    const IrInstr *x = v->id >= 0 && v->id < C->nv ? C->def[v->id] : NULL;
+    if (x && x->op == IR_CONST) return x->aux.imm >= 0;
+    const IrType *st = x && x->op == IR_CAST && x->n_operands == 1 ? tv_t(x->operands[0]) : NULL;
+    return st && st->kind == IRT_INT && tv_widens(st, v->type) && tvc_nonneg(C, x->operands[0], d + 1);
+}
 static void tvc_val(TvCt *C, const IrValue *v, int d) {
     char t[64];
     if (d > 10000) { fprintf(stderr, "internal error: ir type check: a contract nested more than 10000 deep is not compared\n"); exit(70); }
@@ -730,7 +739,19 @@ static void tvc_val(TvCt *C, const IrValue *v, int d) {
     }
     int64_t aux = x->op == IR_ICMP ? (int64_t)x->aux.cmp : x->op == IR_CAST ? (int64_t)x->aux.cast_kind
                 : x->op == IR_FIELD_PTR ? (int64_t)x->aux.field_idx
-                : (x->op == IR_SUM_PAYLOAD) ? (int64_t)x->aux.sum.variant * 256 + x->aux.sum.field : 0;
+                : (x->op == IR_SUM_PAYLOAD) ? (int64_t)x->aux.sum.variant * 256 + x->aux.sum.field
+                : x->op == IR_FORALL ? (int64_t)x->aux.imm : 0;                   // `..=`
+    // Which operation it is (ck2c). The name alone is a class, "arith" from `+` to a bit count: `a * b` was `a + b`.
+    char on[200];
+    // Division, remainder and right shift, signed or not, are one operation on values that are not negative, and only there. A caller
+    // whose operands show that (`!n`) states the function's, whichever it is: `7 / 2` is unsigned at the call and signed in it.
+    bool dv = x->op == IR_SDIV || x->op == IR_UDIV, rm = x->op == IR_SREM || x->op == IR_UREM, sr = x->op == IR_ASHR || x->op == IR_LSHR;
+    if (dv || rm || sr) {
+        bool sg = x->op == IR_SDIV || x->op == IR_SREM || x->op == IR_ASHR;
+        bool nn = C->call && x->n_operands == 2 && tvc_nonneg(C, x->operands[0], 0) && (sr || tvc_nonneg(C, x->operands[1], 0));
+        snprintf(on, sizeof on, "%s!%c", dv ? "div" : rm ? "rem" : "shr", nn ? 'n' : sg ? 's' : 'u');
+    } else snprintf(on, sizeof on, "%s%d", tv_opname(x->op), (int)x->op);
+    if (x->op == IR_SIZEOF || x->op == IR_ALIGNOF) { size_t l = strlen(on); on[l++] = ':'; tv_str(x->aux.alloca_ty, on + l, sizeof on - l); }
     // Arithmetic (and a narrowing cast) by its overflow mode: a CHECKED operation is read as its
     // mathematical value (overflow is an obligation; the judge reads it so), and so is an EXACT one,
     // so their width is not part of the statement: `~c` / `~x`. A MODULAR or SATURATING one wraps
@@ -739,10 +760,15 @@ static void tvc_val(TvCt *C, const IrValue *v, int d) {
     int bits = x->result && x->result->type ? x->result->type->bits : 0;
     if (ar) {
         char w = x->wrap == IR_WRAP_EXACT ? 'x' : x->wrap == IR_WRAP_MODULAR ? 'm' : x->wrap == IR_WRAP_SATURATE ? 's' : 'c';
-        snprintf(t, sizeof t, "%s.%lld~%c%d(", tv_opname(x->op), (long long)aux, w, bits);
+        {
+            // its sign too: `a -% b` wrapped at u32 and at i32 are two numbers (compared where one side wraps, as a conversion's is)
+            const IrType *rt = tv_t(x->result);
+            if (x->op == IR_BNOT) w = 'm';                    // `~a` turns every bit over the width has: another number at each
+            tvc_put(C, on); snprintf(t, sizeof t, ".%lld~%c%d%s(", (long long)aux, w, bits, !rt || rt->kind != IRT_INT ? "" : rt->is_signed ? "i" : "u");
+        }
     } else
-        snprintf(t, sizeof t, "%s.%lld.%d(", tv_opname(x->op), (long long)aux,
-                 x->result && x->result->type ? (int)x->result->type->kind * 1000 + bits : 0);
+        { tvc_put(C, on); snprintf(t, sizeof t, ".%lld.%d(", (long long)aux,
+                 x->result && x->result->type ? (int)x->result->type->kind * 1000 + bits : 0); }
     tvc_put(C, t);
     for (int k = 0; k < x->n_operands; k++) { if (k) tvc_put(C, ","); tvc_val(C, x->operands[k], d + 1); }
     tvc_put(C, ")");
@@ -808,6 +834,10 @@ static bool tvc_match(const char *f, const char *c, int kind, const IrInstr *cal
             bool ok = f[1] == c[1] || (f[1] != '?' && c[1] != '?') ||
                       (f[1] == '?' && c[1] == 'u' && (kind == 1 || kind == 4 || kind == 5 || (tvc_plain(f) && tvc_plain(c))));
             if (!ok) return false;
+            f += 2; c += 2; continue;
+        }
+        if (*f == '!' && *c == '!') {                          // a division's sign (ck2c)
+            if (f[1] != c[1] && c[1] != 'n') return false;
             f += 2; c += 2; continue;
         }
         if (*f == '~' && *c == '~') {

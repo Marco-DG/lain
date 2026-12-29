@@ -294,6 +294,87 @@ int main(void) {
             else printf("  ok   a conversion: %s%s\n", C[c].what, C[c].one ? "" : ": TV-CONTRACT");
         }
     }
+    // ...and the operations (ck2c): what the function says with one, the caller says with the same
+    {
+        IrType *u64 = ir_type_int(&A, 64, true);                // signed: no operand shows that it is not negative
+        static const struct { const char *n; IrOp op; } O[] = { {"+", IR_ADD}, {"-", IR_SUB}, {"*", IR_MUL}, {"/", IR_UDIV}, {"/ signed", IR_SDIV}, {"%", IR_UREM},
+            {"% signed", IR_SREM}, {"&", IR_AND}, {"|", IR_OR}, {"^", IR_XOR}, {"<<", IR_SHL}, {">>", IR_LSHR}, {">> signed", IR_ASHR} };
+        enum { NO = sizeof O / sizeof *O };
+        int right = 0, wrong = 0;
+        for (int c = 0; c < NO * NO; c++) {
+            IrFunc *fn[2]; IrInstr *call = NULL;
+            for (int s = 0; s < 2; s++) {
+                IrFunc *f = fn[s] = ir_func_new(&A, nm(s ? "caller5" : "g5"), i32, IR_FUNC_PURE); IrBlock *e = f->entry;
+                IrValue *n = ir_add_param(f, u64, nm("n")), *m = ir_add_param(f, u64, nm("m"));
+                if (s) { call = ir_instr(f, IR_CALL, i32, 2); call->aux.callee = nm("g5"); call->operands[0] = n; call->operands[1] = m; }
+                IrValue *z = ir_icmp(f, e, IR_CMP_ULT, ir_binop(f, e, O[s ? c % NO : c / NO].op, n, m, u64), ir_const_int(f, e, 9, u64));
+                if (s) ir_assert_coded(f, e, z, 87); else ir_assume(f, e, z);
+                e->instrs_tail->ct = 1 << 24; e->instrs_tail->ct_call = call;
+                if (s) ir_emit(e, call);
+                ir_set_ret(e, ir_const_int(f, e, 0, i32)); ir_finalize_cfg(f);
+            }
+            fn[1]->next = fn[0];
+            if (tv_contracts(fn[1], true) == (c / NO != c % NO)) right++;
+            else { wrong++; printf("  FAIL a contract with %s, called with %s\n", O[c / NO].n, O[c % NO].n); }
+        }
+        for (int c = 0; c < 6; c++) {                          // 7 / m, m a u8: `/` of both signs is one; of an i64 it is not
+            static const IrOp S[3][2] = { {IR_SDIV, IR_UDIV}, {IR_SREM, IR_UREM}, {IR_ASHR, IR_LSHR} };
+            IrFunc *fn[2]; IrInstr *call = NULL; bool plain = c < 3;
+            for (int s = 0; s < 2; s++) {
+                IrFunc *f = fn[s] = ir_func_new(&A, nm(s ? "caller7" : "g7"), i32, IR_FUNC_PURE); IrBlock *e = f->entry;
+                IrType *t = plain ? ir_type_int(&A, 8, false) : u64;
+                IrValue *n = ir_add_param(f, t, nm("n")), *m = ir_add_param(f, t, nm("m")), *w[2] = { n, m };
+                if (s) { call = ir_instr(f, IR_CALL, i32, 2); call->aux.callee = nm("g7"); call->operands[0] = n; call->operands[1] = m; }
+                for (int k = 0; plain && k < 2; k++) { IrInstr *z = ir_instr(f, IR_CAST, u64, 1); z->operands[0] = w[k]; z->aux.cast_kind = IR_CAST_ZEXT; ir_emit(e, z); w[k] = z->result; }
+                IrValue *z = ir_icmp(f, e, IR_CMP_ULT, ir_binop(f, e, S[c % 3][s], w[0], w[1], u64), ir_const_int(f, e, 9, u64));
+                if (s) ir_assert_coded(f, e, z, 87); else ir_assume(f, e, z);
+                e->instrs_tail->ct = 1 << 24; e->instrs_tail->ct_call = call;
+                if (s) ir_emit(e, call);
+                ir_set_ret(e, ir_const_int(f, e, 0, i32)); ir_finalize_cfg(f);
+            }
+            fn[1]->next = fn[0];
+            if (tv_contracts(fn[1], true) != !plain) { wrong++; printf("  FAIL the two signs of operation %d, %s operands\n", c % 3, plain ? "unsigned" : "signed"); }
+        }
+        cases++; if (wrong) fails++; else printf("  ok   each of %d operations is its own: %d pairs\n", (int)NO, right);
+    }
+    // ...and the sign and width of a value that wrapped, or was complemented, under another operation. The function is on i32.
+    {
+        IrType *i = ir_type_int(&A, 32, true), *u = ir_type_int(&A, 32, false), *r = ir_type_int(&A, 64, false);
+        static const struct { const char *what; IrOp gop, fop; int k, c, mode; bool fs, stop; } C[] = {      // mode: a; a -% b; a +% b; ~a
+            {"i32 on both sides: (a -% b) % 3 == 1", IR_SREM, IR_SREM, 3, 1, 1, true, false},
+            {"u32 at the call, a % 3 == 1, the same number", IR_SREM, IR_UREM, 3, 1, 0, false, false},
+            {"u32 at the call, (a -% b) % 3 == 1", IR_SREM, IR_UREM, 3, 1, 1, false, true},
+            {"u32 at the call, (a +% b) / 3 == 1", IR_SDIV, IR_UDIV, 3, 1, 2, false, true},
+            {"u32 at the call, (a -% b) >> 1 == 1", IR_ASHR, IR_LSHR, 1, 1, 1, false, true},
+            {"i32 at the call, an unsigned remainder of (a -% b)", IR_SREM, IR_UREM, 3, 1, 1, true, true},
+            {"i32 on both sides: ~a % 3 == 2", IR_SREM, IR_SREM, 3, 2, 3, true, false},
+            {"u32 at the call, ~a % 3 == 2", IR_SREM, IR_UREM, 3, 2, 3, false, true},
+            {"u32 at the call, ~a >> 1 == 0", IR_ASHR, IR_LSHR, 1, 0, 3, false, true},
+            {"u32 at the call, ~a == 5", IR_CONST, IR_CONST, 0, 5, 3, false, true},
+        };
+        for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
+            IrFunc *fn[2]; IrInstr *call = NULL;
+            for (int s = 0; s < 2; s++) {
+                IrFunc *f = fn[s] = ir_func_new(&A, nm(s ? "caller8" : "g8"), r, IR_FUNC_PURE); IrBlock *e = f->entry;
+                IrType *t = s && !C[c].fs ? u : i;
+                IrValue *a = ir_add_param(f, t, nm("a")), *b = ir_add_param(f, t, nm("b")), *v = a;
+                if (s) { call = ir_instr(f, IR_CALL, r, 2); call->aux.callee = nm("g8"); call->operands[0] = a; call->operands[1] = b; }
+                if (C[c].mode == 3) { IrInstr *n = ir_instr(f, IR_BNOT, t, 1); n->operands[0] = a; ir_emit(e, n); v = n->result; }
+                else if (C[c].mode) { v = ir_binop(f, e, C[c].mode == 1 ? IR_SUB : IR_ADD, a, b, t); e->instrs_tail->wrap = IR_WRAP_MODULAR; }
+                IrOp op = s ? C[c].fop : C[c].gop;
+                if (op != IR_CONST) v = ir_binop(f, e, op, v, ir_const_int(f, e, C[c].k, t), t);
+                IrValue *z = ir_icmp(f, e, IR_CMP_EQ, v, ir_const_int(f, e, C[c].c, t));
+                if (s) ir_assert_coded(f, e, z, 12); else ir_assume(f, e, z);
+                e->instrs_tail->ct = 1 << 24; e->instrs_tail->ct_call = call;
+                if (s) ir_emit(e, call);
+                ir_set_ret(e, ir_const_int(f, e, 0, r)); ir_finalize_cfg(f);
+            }
+            fn[1]->next = fn[0];
+            int bad = tv_contracts(fn[1], true); cases++;
+            if (bad != C[c].stop) { fails++; printf("  FAIL a sign: %s: %d refused\n", C[c].what, bad); }
+            else printf("  ok   a sign: %s%s\n", C[c].what, C[c].stop ? ": TV-CONTRACT" : "");
+        }
+    }
     printf("%d of %d cases\n", cases - fails, cases);
     return fails ? 1 : 0;
 }
