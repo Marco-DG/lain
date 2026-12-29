@@ -95,8 +95,8 @@ certificate the checker refuses, which costs a proof and never makes a false one
 - **That two resource values are two resources.** Each value of a linear type is released exactly
   once, but a value built from a raw integer, such as `Fd(1)`, is trusted to own what it wraps:
   building two from one descriptor closes it twice (§4.3).
-- **That an extern call returns**, does only what its row says (§5.5), keeps no pointer to a `var`
-  or array argument after it returns, and does not use a raw pointer it kept to write a place
+- **That an extern call returns**, does only what its row says (§5.5), keeps no pointer to a `var`,
+  array or text argument after it returns, and does not use a raw pointer it kept to write a place
   that is lent (§10.2).
 - **What `unsafe` waives (§11.2), and what `assume` states.** Inside `unsafe` a pointer that is
   read or written through, or made from an integer, is believed valid, and a variant's field read
@@ -612,7 +612,8 @@ var greeting = "Hello, Lain!"       // Type: u8[:0]
 var msg u8[:0] = "Explicit type"    // Explicit annotation
 ```
 
-Strings can be passed to functions expecting `u8[:0]` or to C functions via `.data`:
+Strings can be passed to functions expecting `u8[:0]`, C functions included (§10.2), and to C functions that
+expect a `*u8` via `.data`:
 
 ```lain
 extern func libc_printf(fmt *u8, ...) i32 effects io
@@ -4166,7 +4167,8 @@ Ownership annotations (`mov`) can be applied to extern parameters and return typ
 `free` takes `mov *void` (it consumes the pointer).
 
 **What C receives.** A struct reaches C as a copy, as between two C functions. A `var` parameter and an
-array reach it as a pointer to the caller's storage. These three
+array reach it as a pointer to the caller's storage. A text (`u8[:0]`) reaches it as a pointer to its
+first byte, without its length: C finds the end by the `0`. These four
 
 ```lain
 type Point { x i32, y i32 }
@@ -4174,6 +4176,7 @@ type Point { x i32, y i32 }
 extern func show(p Point) effects io
 extern func turn(p var Point) effects io
 extern func fill(a var i32[4]) effects io
+extern func say(s u8[:0]) effects io
 ```
 
 are declared in the C as
@@ -4182,10 +4185,31 @@ are declared in the C as
 void show(Point);
 void turn(Point* restrict);
 void fill(int32_t* restrict);
+void say(uint8_t*);
 ```
 
-**A `var` argument is lent for the call only.** The C function may use such a pointer, of a `var` parameter
-or an array, only until it returns. The compiler relies on this, and after the call it assumes that nothing but
+**Declare a C string as `u8[:0]`.** Then the C function can be given only what ends with a `0`. A part of an
+array may not, and is refused:
+
+```lain
+extern func strlen(s u8[:0]) usize effects io
+
+func main() i32 effects io {
+    b = [72 as u8, 105]
+    if strlen("Hi") != 2 { return 1 }
+    return strlen(b[0..2]) as% i32        // ERROR [E089]
+}
+```
+
+If `s` is declared `*u8`, `strlen(b[0..2].data)` compiles, and the C reads past the end of `b`. C stops at the
+first `0`, so for `"a\0b"` this `strlen` returns 1, while the text's `.len` is 3.
+
+Every other slice is refused as a parameter, and every slice and text as a result (`[E131]`): declare
+`p *u8, n usize`. A C function that takes a text cannot become a function value (`[E122]`), because a call
+through a value passes the length too. A Lain function that calls it can.
+
+**A `var` argument is lent for the call only.** The C function may use such a pointer, of a `var` parameter,
+an array or a text, only until it returns. The compiler relies on this, and after the call it assumes that nothing but
 the program changes the argument. A C function that keeps the pointer is a broken extern, in the
 same way as one that does more than its effect row says. Rust's FFI has the same rule: a `&mut T`
 passed to C is valid for the call only. With this C,
@@ -4240,7 +4264,7 @@ one. A C function that breaks one of them makes the program's behaviour undefine
 - it does what its declaration says: it takes and returns those types, it has no effect its row does
   not name, every value it returns or writes is a valid one of its type, and a `[noreturn]` function does
   not return;
-- it keeps no pointer it received for a `var` or array parameter after it returns, nor one from a slice that
+- it keeps no pointer it received for a `var`, array or text parameter after it returns, nor one from a slice that
   a struct brought along;
 - it may keep a raw pointer, but while the place that pointer names is lent, `var` or for reading, it
   does not write the place, nor let it be written, through that pointer: it does not hand the pointer
@@ -4328,6 +4352,7 @@ The `...` is only valid in `extern` function declarations.
 | `*var u8`, `*var T` | `uint8_t*`, `T*` | Writable |
 | `mov *T` | `T*` | Owned pointer |
 | `T[]` | `struct { T* data; size_t len; }` | Passed as two parameters, the length first; an `extern` may neither take nor return one, nor a function type with one (`[E131]`) |
+| `T[:0]` | `struct { T* data; size_t len; }` | As `T[]`, but an `extern` may take one, and C receives `T*` |
 
 ---
 

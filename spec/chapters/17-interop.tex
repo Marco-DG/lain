@@ -87,8 +87,8 @@ contains (\S\,\ref{sec:types.slice}).  The compiler believes this, as it believe
 function that breaks it makes the program's behaviour undefined.
 
 \pnum
-An \lain{extern} receives a struct by value.  Its reference parameters --- a \lain{var} parameter and an
-array parameter, which C receives by address (\S\,\ref{sec:interop.abi}) --- lend the argument's storage
+An \lain{extern} receives a struct by value.  Its reference parameters --- a \lain{var} parameter, an
+array parameter and a text, which C receives by address (\S\,\ref{sec:interop.abi}) --- lend the argument's storage
 for the duration of the call only: the C function shall not keep the address after it returns.
 The compiler believes this too, and an access through an address kept past the call has undefined
 behaviour.  A C function may keep an address it receives as a raw pointer (\lain{\&x}, or a
@@ -98,7 +98,7 @@ that the storage is unchanged by a later call, unless the storage is lent for th
 
 \pnum
 An \lain{extern} writes through a parameter only where it declares so: a \lain{var} parameter, or
-a \lain{*var T}.  Through a \lain{*T}, or an array or struct parameter without \lain{var}, the C
+a \lain{*var T}.  Through a \lain{*T}, or an array, text or struct parameter without \lain{var}, the C
 function shall read only, and the compiler believes this when read-only storage is passed: a
 shared parameter, an immutable array and a module constant may be handed to it, as \lain{s.data}
 or as they are.  It does not believe it about storage the caller may write: what was proven of such
@@ -110,10 +110,27 @@ native Lain functions; the borrow checker tracks ownership of resources
 obtained via extern calls.
 
 \pnum
-An \lain{extern} shall neither take nor return a slice, a sentinel slice
-included~(\diagcode{E131}).  A slice has no C representation as a parameter, and no C
+An \lain{extern} may take a text, a sentinel slice \lain{T[:0]}.  C receives the address of its first
+element and not its length: the \lain{0} behind the last element marks the end.  A C function that stops at
+the first \lain{0} sees fewer than \lain{s.len} elements when one of them is \lain{0}.  A slice that is not
+known to end with a \lain{0} is not a text~(\diagcode{E089}).
+
+\begin{laincode}
+extern func strlen(s u8[:0]) usize effects io
+
+func main() i32 effects io {
+    name = "Lain"
+    if strlen(name) != 4 { return 1 }
+    if strlen("a\0b") != 1 { return 2 }    // the length of the text is 3
+    return 0
+}
+\end{laincode}
+
+\pnum
+An \lain{extern} shall not take any other slice, and shall return neither a slice nor a
+text~(\diagcode{E131}).  A slice has no C representation as a parameter, and no C
 function fills one as a result: its length would be whatever the callee happened to leave
-behind.  Take or return a pointer instead, \lain{*u8} for a C string, and carry the length
+behind.  Take or return a pointer instead, and carry the length
 separately, as \lain{std} does.  A struct with a slice field may still be passed or returned,
 since a C function that returns one is written against the layout of
 \S\,\ref{sec:interop.types}.  Nor shall an \lain{extern} take or return a function type with a
@@ -139,7 +156,7 @@ program calls, and if one of them is false the behaviour is undefined:
   \item the function has the parameter types and the result type declared, does nothing that its
         effect row leaves out, and does not return if it is \tok{[noreturn]};
   \item its result, and every value it writes through a parameter, is valid for its declared type;
-  \item it keeps no address it received for a \lain{var} or array parameter after it returns, nor one from
+  \item it keeps no address it received for a \lain{var}, array or text parameter after it returns, nor one from
         a slice held by a struct it received;
   \item while a place is lent, \lain{var} or for reading, it does not write that place, nor let it be
         written, through a raw pointer it kept from an earlier call: handing the pointer back, or to a
@@ -193,6 +210,7 @@ shared struct \lain{T} & \texttt{T * restrict} & a parameter \\
 \lain{var} struct \lain{T} & \texttt{T * restrict} & a parameter \\
 \lain{mov} struct \lain{T} & \texttt{T}   & by value \\
 \lain{T[]}         & \texttt{struct \{ T* data; size\_t len; \}} & passed as two parameters, the length first; an \lain{extern} may neither take nor return one~(\diagcode{E131}) \\
+\lain{T[:0]}       & \texttt{struct \{ T* data; size\_t len; \}} & as \lain{T[]}, but an \lain{extern} may take one, and C receives \texttt{T*} \\
 \lain{*T}          & \texttt{T*}        & read-only: the compiler refuses a write~(\diagcode{E009}) \\
 \lain{*var T}      & \texttt{T*}        & writable \\
 \end{longtable}
@@ -223,6 +241,7 @@ those to \lain{extern} functions.
 \lain{name T}, \lain{mov name T} & primitive & \texttt{T} & in \\
 \lain{var name T} & primitive & \texttt{T*}     & in/out \\
 \lain{name T[]}   & slice  & \texttt{size\_t}, \texttt{T*} & in (length, then data) \\
+\lain{name T[:0]} of an \lain{extern} & text & \texttt{T*} & in (data alone) \\
 \end{longtable}
 
 \section{Pointer operations}
@@ -245,8 +264,9 @@ requires an \lain{unsafe} block (see \S\,\ref{sec:18-unsafe}).  Taking an addres
 
 \pnum
 Lain strings (\lain{u8[]}) are byte slices, not null-terminated C strings.
-To pass a Lain string to a C function expecting \texttt{char*}, the
-\lain{.data} pointer must be extracted explicitly:
+A C function that expects a C string is declared with a text parameter, \lain{u8[:0]}
+(\S\,\ref{sec:interop.extern}), or with a raw pointer.  To a raw pointer the
+\lain{.data} of a string is given explicitly, and nothing checks that a \lain{0} follows:
 
 \begin{laincode}
 extern func puts(s *u8) int effects io
