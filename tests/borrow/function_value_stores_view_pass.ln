@@ -1,0 +1,37 @@
+// spec: 11.2: a callback that only reads leaves the buffer free to be written; one that stores is fine while the holder is
+// not used afterwards. The names h can have are seen in main, so that put has the same type does not matter to h.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Buf { d u8[4], n i32 }
+type Out { s u8[], n i32 }
+func view(b Buf) u8[] { return b.d[0..4] }
+func put(var o Out, w Out) { o.s = w.s }
+func look(var o Out, w Out) {
+    if w.s.len > 0 { o.n = w.s[0] as i32 }
+}
+func more(var o Out, w Out) {
+    if w.s.len > 1 { o.n = w.s[1] as i32 + 10 }
+}
+func ap(h *func(var Out, Out), var o Out, w Out) { h(var o, w) }
+func first(o Out) i32 {
+    if o.s.len > 0 { return o.s[0] as i32 }
+    return -1
+}
+func main() i32 effects io {
+    var b = Buf([7, 8, 9, 10], 1)
+    var o = Out("", 1)
+    var w = Out(view(b), 2)
+    var h = look
+    if b.n > 0 { h = more }
+    h(var o, w)
+    b.d[0] = 1
+    libc_printf("%d %d\n", o.n, first(o))
+
+    var c = Buf([5, 6, 7, 8], 1)
+    var v = Out(view(c), 3)
+    var q = Out("", 1)
+    ap(put, var q, v)
+    libc_printf("%d %d\n", q.n, first(q))
+    c.d[0] = 1
+    libc_printf("%d\n", c.d[0] as i32)
+    return 0
+}

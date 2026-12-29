@@ -80,6 +80,113 @@ static IrFunc *bor_call_target(IrFunc *mod, const IrInstr *call) {
     bor_sigs[bor_nsigs++] = (BorSig){ ft, g };
     return g;
 }
+// ★ THE FUNCTIONS A CALL THROUGH A VALUE CAN REACH (fv1). A function value is made of a function's name and of nothing
+// else. Where this function shows the names (`h = put; h(var o, s)`, or one of two in a branch), it is those (exact).
+// Else it is any whose address the module takes and that has the type's parameters, in number, mode and type (E122); types
+// that may be one count as one. Such a value may also come from C, and C is believed by its types, as an extern called by
+// name is. Every call through a value is looked at once per module.
+typedef struct { const IrInstr *call; IrFunc **fn; int n; bool exact; } BorReach;
+static BorReach *bor_reach; static size_t bor_creach; static int bor_nreach; static IrFunc *bor_reach_mod;   // open addressing, by call
+typedef struct { IrFunc *f; const IrType *ft; } BorTaken;       // a function, and the type its address is taken with
+static bool bor_may_be(const IrType *a, const IrType *b, int d) {
+    if (!a || !b || d > 8) return true;
+    if (a->kind != b->kind) return false;
+    if (a->kind == IRT_INT) return a->bits == b->bits;
+    if ((a->kind == IRT_STRUCT || a->kind == IRT_SUM) && a->sname && b->sname)
+        return a->sname->length == b->sname->length && !memcmp(a->sname->name, b->sname->name, (size_t)a->sname->length);
+    return bor_may_be(a->elem, b->elem, d + 1);
+}
+static void *bor_grow(void *p, size_t n) {
+    p = realloc(p, n); if (!p) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    return p;
+}
+static void bor_reach_add(BorReach *r, IrFunc *g) {
+    for (int k = 0; k < r->n; k++) if (r->fn[k] == g) return;
+    if (!(r->n & (r->n - 1))) r->fn = bor_grow(r->fn, sizeof *r->fn * (size_t)(r->n ? 2 * r->n : 1));
+    r->fn[r->n++] = g;
+}
+// Is `v` made of functions' names, all to be seen here? A slot counts when it is only stored to and loaded. Past the
+// work the question may take, the answer is no: then the call reaches every function of its type.
+static int bor_names_work;
+static bool bor_names(IrFunc *mod, IrFunc *f, IrInstr **def, IrValue *v, BorReach *r, int depth) {
+    IrInstr *d = v && v->id >= 0 && v->id < f->next_value_id ? def[v->id] : NULL;
+    if (!d || depth > 4 || --bor_names_work < 0) return false;
+    if (d->op == IR_FUNC_REF) { bor_reach_add(r, bor_find_func(mod, d->aux.callee)); return true; }
+    if (d->op == IR_PHI) {
+        for (IrPhiArg *a = d->phi_args; a; a = a->next) if (!bor_names(mod, f, def, a->value, r, depth + 1)) return false;
+        return d->phi_args != NULL;
+    }
+    IrInstr *s = d->op == IR_LOAD && d->n_operands && d->operands[0] && d->operands[0]->id >= 0 && d->operands[0]->id < f->next_value_id ? def[d->operands[0]->id] : NULL;
+    if (!s || s->op != IR_ALLOCA) return false;
+    bool any = false;
+    for (IrBlock *b = f->blocks; b; b = b->next) {
+        for (IrInstr *i = b->phis; i; i = i->next) for (IrPhiArg *a = i->phi_args; a; a = a->next) if (a->value == s->result) return false;
+        for (IrInstr *i = b->instrs; i; i = i->next)
+            for (int o = 0; o < i->n_operands; o++) {
+                if (i->operands[o] != s->result || i->op == IR_LOAD) continue;
+                if (i->op != IR_STORE || o || i->n_operands < 2 || !bor_names(mod, f, def, i->operands[1], r, depth + 1)) return false;
+                any = true;
+            }
+        if (b->term.cond == s->result) return false;
+    }
+    return any;
+}
+static BorReach *bor_reach_at(const IrInstr *call) {
+    size_t h = ((uintptr_t)call >> 4) * 11400714819323198485u;
+    for (h &= bor_creach - 1; bor_reach[h].call && bor_reach[h].call != call; h = (h + 1) & (bor_creach - 1)) {}
+    return &bor_reach[h];
+}
+static void bor_reach_module(IrFunc *mod) {
+    for (size_t i = 0; i < bor_creach; i++) free(bor_reach[i].fn);
+    BorTaken *tk = NULL; int nt = 0; bor_nreach = 0;
+    for (IrFunc *f = mod; f; f = f->next)
+        for (IrBlock *b = f->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next) {
+                if (i->op == IR_CALL && bor_call_type(i)) bor_nreach++;
+                if (i->op != IR_FUNC_REF) continue;
+                IrFunc *g = i->aux.callee ? bor_find_func(mod, i->aux.callee) : NULL;
+                const IrType *t = i->result ? i->result->type : NULL;
+                if (t && t->kind == IRT_PTR && t->elem) t = t->elem;
+                if (!g) { fprintf(stderr, "internal error: the address of a function the module does not have\n"); exit(70); }
+                if (!(nt & (nt - 1))) tk = bor_grow(tk, sizeof *tk * (size_t)(nt ? 2 * nt : 1));
+                tk[nt++] = (BorTaken){ g, t };
+            }
+    for (bor_creach = 8; bor_creach < 2 * (size_t)bor_nreach + 1; bor_creach *= 2) {}
+    bor_reach = bor_grow(bor_reach, sizeof *bor_reach * bor_creach); memset(bor_reach, 0, sizeof *bor_reach * bor_creach);
+    for (IrFunc *f = mod; f && bor_nreach; f = f->next) {
+        IrInstr **def = bor_grow(NULL, sizeof *def * (size_t)(f->next_value_id > 0 ? f->next_value_id : 1)); memset(def, 0, sizeof *def * (size_t)(f->next_value_id > 0 ? f->next_value_id : 1));
+        for (IrBlock *b = f->blocks; b; b = b->next) {
+            for (IrInstr *i = b->phis; i; i = i->next) if (i->result) def[i->result->id] = i;
+            for (IrInstr *i = b->instrs; i; i = i->next) if (i->result) def[i->result->id] = i;
+        }
+        for (IrBlock *b = f->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next) {
+                const IrType *ft = i->op == IR_CALL ? bor_call_type(i) : NULL;
+                if (!ft) continue;
+                BorReach r = { i, NULL, 0, false };
+                bor_names_work = 256;
+                r.exact = bor_names(mod, f, def, i->operands[0], &r, 0);
+                if (!r.exact) r.n = 0;
+                for (int t = 0; t < nt && !r.exact; t++) {
+                    const IrType *g = tk[t].ft; bool typed = g && g->kind == IRT_FUNC, fits = !typed || g->n_fields == ft->n_fields;
+                    for (int k = 0; fits && typed && k < ft->n_fields; k++)
+                        fits = ir_fn_param_mode(ft, k) == ir_fn_param_mode(g, k) && (!ft->fields || !g->fields || bor_may_be(ft->fields[k], g->fields[k], 0));
+                    if (fits) bor_reach_add(&r, tk[t].f);
+                }
+                *bor_reach_at(i) = r;
+            }
+        free(def);
+    }
+    free(tk); bor_reach_mod = mod;
+}
+static const BorReach *bor_reaches(IrFunc *mod, const IrInstr *call) {
+    static const BorReach NONE = { NULL, NULL, 0, false };
+    if (!bor_call_type(call)) return &NONE;
+    if (bor_reach_mod != mod) bor_reach_module(mod);
+    const BorReach *r = bor_reach_at(call);
+    if (!r->call) { fprintf(stderr, "internal error: a call through a value that was not looked at\n"); exit(70); }
+    return r;
+}
 static IrFunc *bor_find_func(IrFunc *mod, const IrName *n) {
     if (!n) return NULL;
     for (IrFunc *f=mod; f; f=f->next)
@@ -203,7 +310,8 @@ static bool bor_places_index(const BorPlaces *l) {              // does one of t
     return false;
 }
 
-static bool bor_arg_loans(Borrow *B, IrFunc *callee, int k, IrValue *arg, BorPlaces *out,
+static IrWriteFootprint vw_writes(IrFunc *mod, const IrInstr *c, IrFunc *sig);   // view.h: what a call writes, by value too
+static bool bor_arg_loans(Borrow *B, const IrInstr *call, IrFunc *callee, int k, IrValue *arg, BorPlaces *out,
                           bool *is_mut, bool *is_arr, bool *is_mv) {
     out->n = 0;
     if (!arg) return false;
@@ -258,7 +366,7 @@ static bool bor_arg_loans(Borrow *B, IrFunc *callee, int k, IrValue *arg, BorPla
     // type, which is the conservative reading.
     if (is_move) *is_mut = true;
     else if (callee && bor_loan_mod && k < 64) {
-        IrWriteFootprint w = ir_param_writes(callee, bor_loan_mod);
+        IrWriteFootprint w = vw_writes(bor_loan_mod, call, callee);
         *is_mut = ((w >> k) & 1u) != 0;
     } else if (callee && bor_loan_mod) {
         // Past the footprint's 64 bits nothing says what the callee writes. The type fallback
@@ -320,7 +428,7 @@ static void bor_collect_loans(Borrow *B, IrFunc *mod, IrInstr *call, IrFunc *cal
         IrValue *arg = call->operands[k];
         BorPlaces p = {0}; BorLoan x = {0};
         x.arg = L->args++;
-        bool lent = bor_arg_loans(B, callee, k, arg, &p, &x.mut, &x.arr, &x.mv);
+        bool lent = bor_arg_loans(B, call, callee, k, arg, &p, &x.mut, &x.arr, &x.mv);
         for (int o=0; lent && o<p.n; o++) { x.p = p.p[o]; bor_loans_add(L, &x); }
         free(p.p);
         if (lent) continue;
@@ -764,7 +872,7 @@ static void bor_check_scoped(Borrow *B, IrFunc *mod, IrFunc *f) {
                     IrFunc *oc = bor_call_target(mod, o);
                     if (oc) for (int a=0;a<o->n_operands;a++) {
                         BorPlaces p = {0}; bool m, arr, mv;
-                        bool hit = bor_arg_loans(B, oc, a, o->operands[a], &p, &m, &arr, &mv) && m
+                        bool hit = bor_arg_loans(B, o, oc, a, o->operands[a], &p, &m, &arr, &mv) && m
                                 && bor_places_overlap(&p, &src);
                         free(p.p);
                         if (hit) { bor_add(B, o->line, o->col, 4); reported=true; break; }
@@ -992,7 +1100,7 @@ static void bor_check_regions_in(Borrow *B, IrFunc *mod, IrFunc *f, BorPlaces *s
             for (int a=0;a<ins->n_operands;a++) {
                 if (a < 64 && !((want>>a)&1u)) continue;
                 BorPlaces p = {0}; bool m, arr, mv;
-                if (bor_arg_loans(B, callee, a, ins->operands[a], &p, &m, &arr, &mv))
+                if (bor_arg_loans(B, ins, callee, a, ins->operands[a], &p, &m, &arr, &mv))
                     for (int o=0;o<p.n;o++) bor_places_add(src, &p.p[o]);
                 free(p.p);
             }
@@ -1093,7 +1201,7 @@ static void bor_check_regions_in(Borrow *B, IrFunc *mod, IrFunc *f, BorPlaces *s
                     if (bor_through_carrier(f, B->def, B->nvar, &r0, slot)) continue;
                 }
                 BorPlaces p = {0}; bool m, arr, mv, hit = false;
-                if (bor_arg_loans(B, oc, a, other->operands[a], &p, &m, &arr, &mv))
+                if (bor_arg_loans(B, other, oc, a, other->operands[a], &p, &m, &arr, &mv))
                     for (int o=0;o<p.n && !hit;o++)
                         hit = !(slot && p.p[o].base_kind==IRPB_LOCAL && p.p[o].base_id==slot->id)
                            && bor_places_overlap(src, &p.p[o]);
@@ -1240,6 +1348,38 @@ static uint64_t bor_indirect_shared(const IrInstr *call, uint64_t *flat) {
     }
     return m;
 }
+// What a call through a function value writes: what its type lets C write, and what any function it can reach does, by its
+// body, `unsafe` code in it included (fv1). By the type alone a struct that holds a slice was written through: `h(l)`, l a
+// cursor over an immutable text, was E009.
+static IrWriteFootprint vw_writes_of(IrFunc *mod, IrFunc *g);
+static void bor_reached_w(IrFunc *mod, const IrInstr *call, uint64_t *wsh, uint64_t *wdp) {
+    uint64_t flat; *wsh = *wdp = ~bor_indirect_shared(call, &flat);
+    if (!bor_call_type(call)) return;
+    const BorReach *r = bor_reaches(mod, call);
+    if (r->exact) *wsh = *wdp = 0;
+    // A recursion's summary says "all" (it is not solved yet); its footprint is, and says which referents are written.
+    // What a parameter without a reference inside points on to is nothing.
+    for (int t = 0; t < r->n; t++) { uint64_t a, b; bor_summary_w(r->fn[t], mod, &a, &b); *wsh |= a & vw_writes_of(mod, r->fn[t]); *wdp |= b & ~flat; }
+}
+// What it gives back and keeps. Where the function's names are seen, what those functions do. Else it keeps what a
+// function of its type keeps (C is believed to keep nothing, as an extern called by name is), and may give back anything:
+// C can put a function into a struct of ours whose result E131 did not ask about.
+static void bor_reached_at(IrFunc *mod, const IrInstr *call, uint64_t *ret, uint64_t *keep, uint64_t *ret_at, uint64_t *keep_at, uint64_t *self_at) {
+    *ret = *keep = *ret_at = *keep_at = *self_at = ~(uint64_t)0;
+    if (!bor_call_type(call)) return;
+    const BorReach *r = bor_reaches(mod, call);
+    if (r->exact) *ret = *ret_at = 0;
+    *keep = *keep_at = *self_at = 0;
+    for (int t = 0; t < r->n; t++) {
+        uint64_t a, b, c, d, e; bor_summary(r->fn[t], mod, &a, &b); bor_summary_at(r->fn[t], mod, &c, &d, &e);
+        *ret |= a; *keep |= b; *ret_at |= c; *keep_at |= d; *self_at |= e;
+    }
+}
+// The same of any call; `callee` is the function it names, or NULL.
+static void bor_call_at(IrFunc *mod, const IrInstr *call, IrFunc *callee, uint64_t *ret, uint64_t *keep, uint64_t *ret_at, uint64_t *keep_at, uint64_t *self_at) {
+    if (!callee) { bor_reached_at(mod, call, ret, keep, ret_at, keep_at, self_at); return; }
+    bor_summary(callee, mod, ret, keep); bor_summary_at(callee, mod, ret_at, keep_at, self_at);
+}
 static IrFunc *bor_callee(BorEsc *E, IrInstr *call) {
     return call->aux.callee && E->mod ? ireff_find(E->mod, call->aux.callee) : NULL;
 }
@@ -1278,8 +1418,8 @@ static const BorTargets *bor_targets(BorEsc *E, IrValue *p) {
             break;
         case IR_CALL: {                     // a returned reference points where its arguments do
             IrFunc *callee = bor_callee(E, d);
-            uint64_t rm = ~(uint64_t)0, km;
-            if (callee) bor_summary(callee, E->mod, &rm, &km);
+            uint64_t rm, km, ra, ka, sa;
+            bor_call_at(E->mod, d, callee, &rm, &km, &ra, &ka, &sa);
             int a0 = bor_call_arg0(d);
             R.outliving = true;                                   // ...or somewhere it owns
             for (int k = a0; k < d->n_operands; k++)
@@ -1332,8 +1472,8 @@ static uint64_t bor_addr_params(BorEsc *E, IrValue *a, int depth) {
         }
         case IR_CALL: {
             IrFunc *callee = bor_callee(E, d);
-            uint64_t rm = ~(uint64_t)0, km;
-            if (callee) bor_summary(callee, E->mod, &rm, &km);
+            uint64_t rm, km, ra, ka, sa;
+            bor_call_at(E->mod, d, callee, &rm, &km, &ra, &ka, &sa);
             int a0 = bor_call_arg0(d);
             for (int k = a0; k < d->n_operands; k++)
                 if (k - a0 >= 64 || ((rm >> (k - a0)) & 1u)) m |= bor_addr_params(E, d->operands[k], depth + 1);
@@ -1416,8 +1556,8 @@ static bool bor_walk(BorEsc *E, IrValue *v0, bool in0, uint64_t *params, uint64_
             }
             case IR_CALL: {
                 IrFunc *callee = bor_callee(E, d);
-                uint64_t rm = ~(uint64_t)0, km, ra = ~(uint64_t)0, ka, sa;
-                if (callee) { bor_summary(callee, E->mod, &rm, &km); bor_summary_at(callee, E->mod, &ra, &ka, &sa); }
+                uint64_t rm, km, ra, ka, sa;
+                bor_call_at(E->mod, d, callee, &rm, &km, &ra, &ka, &sa);
                 int a0 = bor_call_arg0(d);
                 for (int k = a0; k < d->n_operands; k++) {
                     int ai = k - a0;
@@ -1483,8 +1623,8 @@ static void bor_write_params(BorEsc *E, IrValue *a, bool deep0, uint64_t *sh, ui
             }
             case IR_CALL: {
                 IrFunc *callee = bor_callee(E, d);
-                uint64_t rm = ~(uint64_t)0, km;
-                if (callee) bor_summary(callee, E->mod, &rm, &km);
+                uint64_t rm, km, ra, ka, sa;
+                bor_call_at(E->mod, d, callee, &rm, &km, &ra, &ka, &sa);
                 int a0 = bor_call_arg0(d);
                 for (int k = a0; k < d->n_operands; k++)
                     if (k - a0 >= 64 || ((rm >> (k - a0)) & 1u)) BOR_WPUSH(d->operands[k], deep);
@@ -1541,8 +1681,8 @@ static bool bor_deep_hits_seal(BorEsc *E, IrValue *v, int32_t own) {
             case IR_PHI: for (IrPhiArg *p = d->phi_args; p; p = p->next) BOR_DPUSH(p->value); break;
             case IR_CALL: {
                 IrFunc *callee = bor_callee(E, d);
-                uint64_t rm = ~(uint64_t)0, km;
-                if (callee) bor_summary(callee, E->mod, &rm, &km);
+                uint64_t rm, km, ra, ka, sa;
+                bor_call_at(E->mod, d, callee, &rm, &km, &ra, &ka, &sa);
                 int a0 = bor_call_arg0(d);
                 for (int k = a0; k < d->n_operands; k++)
                     if (k - a0 >= 64 || ((rm >> (k - a0)) & 1u)) BOR_DPUSH(d->operands[k]);
@@ -1588,12 +1728,12 @@ static bool bor_can_hold_itself(const IrType *root, const IrType *t, int depth) 
         default: return false;
     }
 }
-// May the call store operand k's own address in operand k's own place? The callee's summary says so. Of a function
-// value nothing is known, but its type says what is only lent, and that place is not written (fm1).
+// May the call store operand k's own address in operand k's own place? The summary says so, of the function named or of
+// those a value can be. Where none is known yet (`!~sa`, a recursion), a value's type says what is only lent (fm1).
 static bool bor_stores_own(const IrInstr *call, int k, int ak, uint64_t sa) {
     if (ak < 64 && !((sa >> ak) & 1u)) return false;
     uint64_t flat;
-    return call->aux.callee || !(bor_arrow_lends(call, k) || (ak < 64 && ((bor_indirect_shared(call, &flat) >> ak) & 1u)));
+    return call->aux.callee || ~sa || !(bor_arrow_lends(call, k) || (ak < 64 && ((bor_indirect_shared(call, &flat) >> ak) & 1u)));
 }
 // The parameters in whose place the call may store operand j: those named by the other operands it writes, and by j when
 // the callee stores j's own reference in j's own place. `h(var x.v, x.buf[0..4])` may leave a slice of x in x. Of a
@@ -1648,8 +1788,8 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, BorSum *S) {
                 // A callee may store any reference it keeps into storage another argument
                 // reaches: a slot passed by address may come back holding it.
                 IrFunc *callee = bor_callee(&E, i);
-                uint64_t rm, km = ~(uint64_t)0, ra, ka = ~(uint64_t)0, sa = ~(uint64_t)0;
-                if (callee) { bor_summary(callee, mod, &rm, &km); bor_summary_at(callee, mod, &ra, &ka, &sa); }
+                uint64_t rm, km, ra, ka, sa;
+                bor_call_at(mod, i, callee, &rm, &km, &ra, &ka, &sa);
                 int a0 = bor_call_arg0(i);
                 for (int k = a0; k < i->n_operands; k++) {
                     IrValue *dst = i->operands[k];
@@ -1686,17 +1826,13 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, BorSum *S) {
                 IrFunc *callee = bor_callee(&E, i);
                 uint64_t ws = ~(uint64_t)0, wd = ~(uint64_t)0;
                 if (callee) bor_summary_w(callee, mod, &ws, &wd);
-                else { uint64_t flat, ro = bor_indirect_shared(i, &flat); ws &= ~ro; wd &= ~flat; }   // the value's type says (fm1)
+                else if (!i->aux.callee) bor_reached_w(mod, i, &ws, &wd);
                 int a0 = bor_call_arg0(i);
                 bool reported = false;
                 for (int k = a0; k < i->n_operands; k++) {
                     IrValue *a = i->operands[k]; int ak = k - a0;
                     if (!a) continue;
                     bool sh = ak >= 64 || ((ws >> ak) & 1u), dp = ak >= 64 || ((wd >> ak) & 1u);
-                    // Through a function value nothing is known of the body, but its type says a struct is
-                    // LENT (`P`, not `var P`), and no function of that type writes it: an immutable one may be
-                    // passed. What the struct's own references reach stays counted as written (dp).
-                    if (!callee && sh && !i->aux.callee && bor_arrow_lends(i, k)) sh = false;
                     if (sh) bor_write_params(&E, a, false, wsh, wdp);
                     if (dp) bor_write_params(&E, a, true, wsh, wdp);
                     // ee32cee reports an immutable array passed straight to a writing parameter
@@ -1723,13 +1859,13 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, BorSum *S) {
                 *keep |= pm; S->keep_at |= pa; S->self_at |= pa & bor_addr_params(&E, i->operands[0], 0);
             } else if (i->op == IR_CALL) {                        // kept by a callee beside it
                 IrFunc *callee = bor_callee(&E, i);
-                uint64_t rm, km = ~(uint64_t)0, ra, ka = ~(uint64_t)0, sa = ~(uint64_t)0;
-                if (callee) { bor_summary(callee, mod, &rm, &km); bor_summary_at(callee, mod, &ra, &ka, &sa); }
+                uint64_t rm, km, ra, ka, sa;
+                bor_call_at(mod, i, callee, &rm, &km, &ra, &ka, &sa);
                 int a0 = bor_call_arg0(i);
                 bool outliving_dst = false; uint64_t outs = 0;    // the operands naming such places
                 uint64_t ws = ~(uint64_t)0, wd = ~(uint64_t)0;
                 if (callee) bor_summary_w(callee, mod, &ws, &wd);
-                else { uint64_t flat; ws = wd = ~bor_indirect_shared(i, &flat); }
+                else if (!i->aux.callee) bor_reached_w(mod, i, &ws, &wd);
                 for (int k = a0; k < i->n_operands; k++) {
                     IrValue *dst = i->operands[k]; int ak = k - a0;
                     if (!dst || !dst->type) continue;

@@ -198,6 +198,23 @@ rc=0
 out=
 at=nonnull 2
 ty=Foo struct
+### tests/borrow/function_value_lends_immutable_pass.ln
+rc=0
+out=4 1 2
+at=nonnull 6
+at=pure 4
+ty=Slice_u8 scalar
+ty=Text struct
+### tests/borrow/function_value_stores_view_pass.ln
+rc=0
+out=18 -1
+out=1 5
+out=1
+at=nonnull 12
+at=pure 4
+ty=Buf struct
+ty=Out struct
+ty=Slice_u8 scalar
 ### tests/borrow/function_value_token_kept_pass.ln
 rc=0
 out=7 8 9

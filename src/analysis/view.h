@@ -204,24 +204,54 @@ static void vw_apply(Vw *w, IrValue *arg, unsigned bits, const VwPath *path, VwM
     }
 }
 static int vw_arg0(const IrInstr *c) { return c->aux.callee ? 0 : 1; }
+// The functions a call can reach, one by one, then NULL: the one it names, or those a value of its type can be.
+static IrFunc *vw_reached(IrFunc *mod, const IrInstr *c, int t) {
+    if (c->aux.callee) return t ? NULL : bor_find_func(mod, c->aux.callee);
+    const BorReach *r = bor_reaches(mod, c);
+    return t < r->n ? r->fn[t] : NULL;
+}
+// What a call may store into an argument: operand k's memory or views (bits) into operand d, for every function it can
+// reach. `for (VwKept z = {0}; vw_kept(mod, call, &z); )` gives them one by one. A callee may add an entry while it is
+// read (the summaries are a fixpoint), so the place in the list is kept as numbers.
+typedef struct { int t, i, d, k; unsigned bits; } VwKept;
+static bool vw_kept(IrFunc *mod, const IrInstr *c, VwKept *z) {
+    for (IrFunc *g; (g = vw_reached(mod, c, z->t)); z->t++, z->i = 0) {
+        const VwSum *S = g->is_extern ? NULL : vw_summary(g, mod);
+        while (S && z->i < S->nkeep) {
+            const VwKeep *e = &S->keep[z->i++];
+            z->d = e->d + vw_arg0(c); z->k = e->k + vw_arg0(c); z->bits = e->bits;
+            if (z->d < c->n_operands && z->k < c->n_operands) return true;
+        }
+    }
+    return false;
+}
 // What a call's result views.
 static void vw_call(Vw *w, IrInstr *c, const VwPath *path, VwMems *out) {
-    IrFunc *g = c->aux.callee ? bor_find_func(w->mod, c->aux.callee) : NULL;
-    const VwSum *s = g && !g->is_extern ? vw_summary(g, w->mod) : NULL;
+    IrFunc *g = bor_call_target(w->mod, c);                    // through a function value: its type's signature
     const IrType *rt = c->result ? c->result->type : NULL;
-    bool ref = rt && rt->kind == IRT_PTR && rt->borrowed && !rt->is_raw;
+    bool ref = rt && rt->kind == IRT_PTR && rt->borrowed && !rt->is_raw, known = false;
     uint64_t mask = g && ref ? bor_ret_borrow_mask(g) : 0;
+    unsigned char ret[64] = {0}, rest = 0;                     // what any function the call can reach gives back
+    for (int t = 0; ; t++) {
+        IrFunc *r = vw_reached(w->mod, c, t);
+        if (!r) break;
+        const VwSum *s = r->is_extern ? NULL : vw_summary(r, w->mod);
+        if (!s) continue;
+        known = true;
+        for (int a = 0; a < 64; a++) ret[a] |= s->top ? 7u : s->ret[a];
+        rest = 7u;
+    }
     for (int k = vw_arg0(c); k < c->n_operands; k++) {
         int a = k - vw_arg0(c);
-        unsigned bits = s ? (a < 64 ? s->ret[a] : 7u) : 0;
-        if (s && s->top) bits = 7u;
+        unsigned bits = a < 64 ? ret[a] : rest;
         if (ref && (a >= 64 || ((mask >> a) & 1u))) bits |= VW_B_MEM;
-        if (!g && (vw_holds(rt) || ref)) bits = 7u;         // through a function value: any argument
         const IrType *at = c->operands[k] ? c->operands[k]->type : NULL;
-        if (at && at->kind == IRT_PTR && at->is_raw && !s) bits = 0;
-        // Of a function value only the types are known: `a = h(var l)`, l a `Lex { src u8[], pos usize }`, gives back a slice
-        // l holds and none of l, which has no bytes to view.
-        if (!g && at && vw_ptrish(at) && at->elem && !vw_may_view(rt, at->elem)) bits &= VW_B_HELD;
+        // Where the function's names are not seen, C may have made the value, and its result may be any argument's.
+        if (!c->aux.callee && !bor_reaches(w->mod, c)->exact && (vw_holds(rt) || ref)) bits = 7u;
+        if (at && at->kind == IRT_PTR && at->is_raw && !known) bits = 0;
+        // Of a function value the types are known too: `a = h(var l)`, l a `Lex { src u8[], pos usize }`, gives back a
+        // slice l holds and none of l, which has no bytes to view.
+        if (!c->aux.callee && at && vw_ptrish(at) && at->elem && !vw_may_view(rt, at->elem)) bits &= VW_B_HELD;
         vw_apply(w, c->operands[k], bits, path, out);
     }
 }
@@ -430,15 +460,12 @@ static void vw_held_at(Vw *w, IrValue *addr, const int *rest, int nrest, const V
                     else vw_held(w, s->operands[1], full + k, nf - k, &here, &g);
                     vw_put(out, &g);
                 }
-            } else if (s->op == IR_CALL && s->aux.callee) {                    // a callee that keeps an argument in it
-                IrFunc *g = bor_find_func(w->mod, s->aux.callee);
-                const VwSum *S = g && !g->is_extern ? vw_summary(g, w->mod) : NULL;
-                for (int z = 0; S && z < S->nkeep; z++) {
-                    if (S->keep[z].d >= s->n_operands || S->keep[z].k >= s->n_operands) continue;
-                    VwMems dst = {0}; vw_mem(w, s->operands[S->keep[z].d], &here, &dst); bool hit = dst.top;
+            } else if (s->op == IR_CALL) {                                     // a callee that keeps an argument in it
+                for (VwKept z = {0}; vw_kept(w->mod, s, &z); ) {
+                    VwMems dst = {0}; vw_mem(w, s->operands[z.d], &here, &dst); bool hit = dst.top;
                     for (int j = 0; j < dst.n && !hit; j++) hit = dst.m[j].at.base_id == m->at.base_id && ir_place_overlaps(&dst.m[j].at, &m->at);
                     vw_free(&dst);
-                    if (hit) { VwMems h = {0}; vw_apply(w, s->operands[S->keep[z].k], S->keep[z].bits, &here, &h); vw_put(out, &h); }
+                    if (hit) { VwMems h = {0}; vw_apply(w, s->operands[z.k], z.bits, &here, &h); vw_put(out, &h); }
                 }
             }
         }
@@ -589,12 +616,10 @@ static bool vw_sum_pass(VwSum *s, IrFunc *mod) {
                     if (k >= 0 && !(k == d && src.m[x].kind == VW_VIEW)) ch |= vw_sum_keep(s, d, k, vw_bits(&w, &src.m[x]));
                 }
             }
-        } else if (i->op == IR_CALL && i->aux.callee) {
-            IrFunc *g = bor_find_func(mod, i->aux.callee); const VwSum *S = g && !g->is_extern ? vw_find_sum(g) : NULL;
-            for (int z = 0; S && z < S->nkeep; z++) {
-                if (S->keep[z].d >= i->n_operands || S->keep[z].k >= i->n_operands) continue;
-                VwMems dst = {0}, from = {0}; int kd = S->keep[z].d, kk = S->keep[z].k; unsigned kb = S->keep[z].bits;
-                vw_ask_mem(&w, i->operands[kd], &dst); vw_apply(&w, i->operands[kk], kb, NULL, &from);
+        } else if (i->op == IR_CALL) {
+            for (VwKept z = {0}; vw_kept(mod, i, &z); ) {
+                VwMems dst = {0}, from = {0};
+                vw_ask_mem(&w, i->operands[z.d], &dst); vw_apply(&w, i->operands[z.k], z.bits, NULL, &from);
                 for (int j = 0; j < dst.n; j++) {
                     int d = dst.m[j].at.base_kind == IRPB_PARAM ? vw_pidx(s->f, dst.m[j].at.base_id) : -1;
                     for (int x = 0; d >= 0 && x < from.n; x++) {
@@ -900,6 +925,67 @@ static void vw_check_rivals(Borrow *B, Vw *w, int q, const VwEvent *ev, int from
     }
 }
 
+// The arguments a call writes. The footprint (footprint.h) takes what is handed to a function value as written; here such a
+// call writes what the functions it can reach write, and what its type lets C write. In all else the two are the same sum,
+// a least fixpoint over the module, and in a module that never calls through a value they are one.
+static bool vw_not_done(IrFunc *g) { (void)g; return false; }
+static IrFunc *vw_writes_mod; static bool vw_writes_apart;
+static void vw_solve_writes(IrFunc *mod) {
+    IrFunc *want = NULL; vw_writes_mod = mod; vw_writes_apart = false;
+    for (IrFunc *f = mod; f; f = f->next) {
+        if (!f->is_extern && !want) want = f;
+        for (IrBlock *b = f->blocks; b; b = b->next) for (IrInstr *i = b->instrs; i; i = i->next) if (i->op == IR_CALL && bor_call_type(i)) vw_writes_apart = true;
+    }
+    IreffSys S; bool ok = true;
+    if (!vw_writes_apart) return;
+    if (!ireff_sys_init(&S, mod, want, vw_not_done)) { vw_writes_apart = false; return; }
+    for (int k = 0; k < S.n && ok; k++) {
+        IrFunc *f = S.fs[k]; int nvar; IrInstr **def = ireff_defs(f, &nvar); IrWriteFootprint w = 0;
+        ireff_memo = calloc((size_t)nvar, sizeof *ireff_memo); ireff_mstate = calloc((size_t)nvar, 1);
+        ok = def && ireff_memo && ireff_mstate;
+        for (IrBlock *b = f->blocks; b && ok; b = b->next)
+            for (IrInstr *i = b->instrs; i && ok; i = i->next) {
+                if (i->op == IR_STORE && i->n_operands >= 1) w |= ireff_write_roots(f, def, nvar, i->operands[0], 0);
+                else if (i->op == IR_OPAQUE && i->aux.opaque.writes) w = ~(IrWriteFootprint)0;
+                if (i->op != IR_CALL) continue;
+                IrFunc *sig = i->aux.callee ? NULL : bor_call_target(mod, i);
+                bool typed = sig && !bor_reaches(mod, i)->exact;
+                for (int o = 0; o < i->n_operands; o++) {
+                    IrWriteFootprint r = ireff_write_roots(f, def, nvar, i->operands[o], 0); int a = o - vw_arg0(i); IrFunc *g;
+                    if (!r || (sig && a < 0)) continue;
+                    if (a < 0 || a >= 64 || (!sig && !i->aux.callee) || (typed && ((ir_param_writes(sig, mod) >> o) & 1u))) { w |= r; continue; }
+                    int t = 0;
+                    for (; (g = vw_reached(mod, i, t)); t++) if (g->is_extern) w |= r; else if (!ireff_sys_edge(&S, k, g, a, r)) ok = false;
+                    if (!t && !sig) w |= r;                    // a name the module does not have
+                }
+            }
+        free(ireff_memo); free(ireff_mstate); ireff_memo = NULL; ireff_mstate = NULL; free(def);
+        S.base[k] = w;
+    }
+    for (int k = 0; k < S.n; k++) S.fs[k]->param_writes_reached = ok ? S.base[k] : ~(IrWriteFootprint)0;
+    for (bool ch = ok; ch; ) {
+        ch = false;
+        for (int k = 0; k < S.n; k++)
+            for (int q = 0; q < S.ne[k]; q++) {
+                IreffEdge *e = &S.e[k][q]; IrWriteFootprint *w = &S.fs[k]->param_writes_reached;
+                if (((e->callee->param_writes_reached >> e->arg) & 1u) && (e->roots & ~*w)) { *w |= e->roots; ch = true; }
+            }
+    }
+    ireff_sys_free(&S);
+}
+static IrWriteFootprint vw_writes_of(IrFunc *mod, IrFunc *g) {
+    if (vw_writes_mod != mod) vw_solve_writes(mod);
+    return ir_param_writes(g, mod) & (vw_writes_apart && !g->is_extern ? g->param_writes_reached : ~(IrWriteFootprint)0);
+}
+static IrWriteFootprint vw_writes(IrFunc *mod, const IrInstr *c, IrFunc *sig) {     // sig: bor_call_target's answer for c
+    if (!sig) return ~(IrWriteFootprint)0;
+    if (c->aux.callee) return vw_writes_of(mod, sig);
+    const BorReach *r = bor_reaches(mod, c);
+    IrWriteFootprint w = r->exact ? 0 : ir_param_writes(sig, mod);                // C's, by the type
+    for (int t = 0; t < r->n; t++) w |= vw_writes_of(mod, r->fn[t]) << 1;         // operand 0 is the value itself
+    return w;
+}
+
 static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
     vw_module(mod);
     Vw w; vw_open(&w, f, mod);
@@ -919,7 +1005,7 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
             VwEvent *e = VW_EV(q, VW_AGAIN); IrPlace p = vw_root(IRPB_LOCAL, i->result->id); VwMem m = vw_of(VW_SELF, &p); vw_add(&e->m, &m);
         } else if (i->op == IR_CALL) {
             IrFunc *g = bor_call_target(mod, i);               // through a function value: its type's signature
-            IrWriteFootprint wr = g ? ir_param_writes(g, mod) : ~(IrWriteFootprint)0;
+            IrWriteFootprint wr = vw_writes(mod, i, g);
             IrParam *p = g ? g->params : NULL; int ev0 = nev;
             for (int k = 0; k < i->n_operands; k++, p = p ? p->next : NULL) {
                 IrValue *arg = i->operands[k];
@@ -966,12 +1052,10 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
             }
             vw_free(&s);
         }
-        if (i->op == IR_CALL && i->aux.callee) {
-            IrFunc *g = bor_find_func(mod, i->aux.callee); const VwSum *S = g && !g->is_extern ? vw_summary(g, mod) : NULL;
-            for (int z = 0; S && z < S->nkeep; z++) {
-                if (S->keep[z].d >= i->n_operands || S->keep[z].k >= i->n_operands) continue;
-                VwMems dst = {0}, s = {0}; vw_ask_mem(&w, i->operands[S->keep[z].d], &dst);
-                vw_apply(&w, i->operands[S->keep[z].k], S->keep[z].bits, NULL, &s);
+        if (i->op == IR_CALL) {
+            for (VwKept z = {0}; vw_kept(mod, i, &z); ) {
+                VwMems dst = {0}, s = {0}; vw_ask_mem(&w, i->operands[z.d], &dst);
+                vw_apply(&w, i->operands[z.k], z.bits, NULL, &s);
                 for (int j = 0; j < dst.n; j++) {
                     VwCarrier c; memset(&c, 0, sizeof c); c.slot = dst.m[j]; c.exit_use = dst.m[j].at.base_kind == IRPB_PARAM;
                     if (c.slot.kind != VW_VIEW) vw_check_creation(B, &w, q, &c, &s, ev, nev);

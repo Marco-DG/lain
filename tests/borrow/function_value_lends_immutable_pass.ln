@@ -1,0 +1,23 @@
+// spec: 7 (E009), 12: what a function value is lent is written if a function it can be writes it. None here does, so an
+// immutable array, and a struct with a slice of one, may be lent.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Text { s u8[], n i32 }
+func first(a i32[3]) i32 { return a[0] }
+func head(t Text) i32 {
+    if t.s.len > 0 { return t.s[0] as i32 }
+    return t.n
+}
+func twice(h *func(Text) i32, t Text) i32 {
+    x = h(t)
+    if x < 100 { return x + 1 }
+    return x
+}
+func main() i32 effects io {
+    a = [4, 5, 6]
+    b u8[2] = [1, 2]
+    t = Text(b[0..2], 3)
+    f = first
+    g = head
+    libc_printf("%d %d %d\n", f(a), g(t), twice(head, t))
+    return 0
+}
