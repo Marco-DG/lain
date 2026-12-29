@@ -1,0 +1,5 @@
+// EXPECT: [E086]
+// An address converted to a type that excludes 0 owes that it is not 0, in `unsafe` too
+type NZ = usize != 0
+func f(p *i32) usize { unsafe { return p as NZ } }
+func main() i32 { return 0 }

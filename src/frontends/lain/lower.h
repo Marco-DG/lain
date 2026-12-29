@@ -4825,10 +4825,10 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             // `as|` into a refined type clamps at the base's width, then to the refinement (rf1)
             IrType  *refined = e->as.cast_expr.kind == CAST_SATURATING && dt && dt->kind == IRT_INT && dt->has_refine ? dt : NULL;
             if (refined) { IrType *bt = ir_type_new(c->a, IRT_INT); *bt = *dt; bt->has_refine = bt->has_ne = false; dt = bt; }
-            // `x as R` out of a float (ff1): into the base type, then into R, which owes both ends and the
+            // `x as R` out of anything that is no integer, a float (ff1) or an address: into the base type, then into R, which owes both ends and the
             // excluded value as an integer's cast does. The conversion's own proof never spoke of the latter.
             IrType  *landing = NULL;
-            if (x && x->type && x->type->kind == IRT_FLOAT && ir_unrefined(c, dt) != dt) { landing = dt; dt = ir_unrefined(c, dt); }
+            if (x && x->type && x->type->kind != IRT_INT && x->type->kind != IRT_BOOL && ir_unrefined(c, dt) != dt) { landing = dt; dt = ir_unrefined(c, dt); }
             IrInstr *ins = ir_instr(c->f, IR_CAST, dt, 1);
             ins->operands[0]=x; ins->source_as = true;
             // ★ The cast KIND, from the types and the tier — every source-level `as` used to

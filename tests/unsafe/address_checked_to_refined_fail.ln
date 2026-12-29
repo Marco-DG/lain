@@ -1,0 +1,5 @@
+// EXPECT: [E100]
+// What the backend does not support is refused by its own message, whatever type it has
+type Low = usize <= 10
+func f(p *i32) usize { unsafe { return (p as? Low) else 3 } }
+func main() i32 { return 0 }

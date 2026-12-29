@@ -284,6 +284,7 @@ static void tv_refined_rule(TvCtx *T, const IrInstr *x) {
     if (!ir_is_refined(t)) return;
     switch (x->op) {
         case IR_CONST: return;                                 // read by its value: nothing is stated of its type
+        case IR_OPAQUE: return;                                // an unmodelled value: refused before C, with its own message
         case IR_CAST:
             TV_NEED(x->wrap == IR_WRAP_CHECK && a && a->type && (a->type->kind == IRT_INT || a->type->kind == IRT_BOOL), "TV-REFINED",
                     "a cast to a refined type that is not a checked one from an integer", t, tv_t(a));
