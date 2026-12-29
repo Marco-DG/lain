@@ -3081,13 +3081,13 @@ static bool sema_body_writes_id(StmtList *body, Id *pn) {
 // result type (the payload T, or a checked op's value type). A `panic` arm
 // aborts and an `else return` arm targets the enclosing return type, so both are
 // exempt — they're validated elsewhere.
-static void sema_join(Type **joined, Expr *x, const char *ctx, const char *label);   // below
+static void sema_join(Type **joined, ExprList **lits, Expr *x, const char *ctx, const char *label);   // below
 static void check_else_arm(Expr *e, Type *result_ty) {
     if (!sema_walk_phase) return;
     if (e->as.else_expr.is_panic || e->as.else_expr.arm_is_return) return;
     Expr *arm = e->as.else_expr.arm;
     if (!arm || !arm->type || !result_ty) return;
-    sema_join(&result_ty, arm, "else fallback value", "else");
+    sema_join(&result_ty, NULL, arm, "else fallback value", "else");
 }
 
 // ── Recursion-measure INFERENCE ─────────────────────────────────────────────
@@ -3394,8 +3394,51 @@ static bool sema_never_yields(Expr *x) {
 // A branch that must be released meets only one that must be too: joined with a borrow, either the
 // borrow was released or the owned one never was. (`0` is no pointer at all, and meets both.)
 static bool sema_type_is_linear(Type *t);   // ownership_spelling.h
-static void sema_join(Type **joined, Expr *x, const char *ctx, const char *label) {
+// ★ A LITERAL HAS NO SAY IN THE TYPE OF THE WHOLE (cj1). `case n { 77: 3  else: n }` on an i64 took the i32
+// of its first arm and refused the second (E086), and the same arms the other way round were accepted. While
+// every branch so far is an integer literal (*lits), the first branch with a type that an i32 does not hold
+// gives its own, if each of those literals is a value of it.
+static bool sema_int_literal(Expr *x, int64_t *v) {
+    bool neg = false;
+    if (x && x->kind == EXPR_UNARY && x->as.unary_expr.op == TOKEN_MINUS) { neg = true; x = x->as.unary_expr.right; }
+    if (!x || x->kind != EXPR_LITERAL || (neg && x->as.literal_expr.value == INT64_MIN)) return false;
+    *v = neg ? -x->as.literal_expr.value : x->as.literal_expr.value;
+    return true;
+}
+static void sema_join_literals(Type **joined, ExprList **lits, Expr *x) {
+    int64_t v; int jb = 0, tb = 0; bool js = true, ts = true;
+    Expr *fx = x->kind == EXPR_UNARY && x->as.unary_expr.op == TOKEN_MINUS ? x->as.unary_expr.right : x;
+    bool flit = fx && fx->kind == EXPR_FLOAT_LITERAL;
+    if ((sema_int_literal(x, &v) || flit) && (*lits || !*joined)) {
+        ExprList *n = arena_push_aligned(sema_arena, ExprList); memset(n, 0, sizeof *n);
+        n->expr = x; n->next = *lits; *lits = n;
+        return;
+    }
+    Type *t = x->type; while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    Type *j = *joined; while (j && j->kind == TYPE_COMPTIME) j = j->element_type;
+    t = t ? resolve_type_alias(t) : NULL; j = j ? resolve_type_alias(j) : NULL;
+    ExprList *had = *lits; *lits = NULL;
+    if (had && t && j && is_float_type(t) && is_float_type(j)) {         // `1: 0.5` beside an f32: each literal is one
+        for (ExprList *l = had; l; l = l->next) if (sema_int_literal(l->expr, &v)) return;
+        Type *w = arena_push_aligned(sema_arena, Type); *w = *t; w->mode = MODE_SHARED;
+        *joined = w;
+        if (sema_walk_phase || !current_function_decl)
+            for (ExprList *l = had; l; l = l->next)
+                check_conversion(l->expr->type, w, range_unknown(), l->expr, l->expr->line, l->expr->col, "case arm", "1");
+        return;
+    }
+    if (!had || !t || !j || !parse_iN_uN(j, &jb, &js) || !parse_iN_uN(t, &tb, &ts)) return;
+    if (js ? tb < jb || (tb == jb && ts) : !ts && tb <= jb) return;      // the literals' type holds every value of t
+    for (ExprList *l = had; l; l = l->next)
+        if (sema_int_literal(l->expr, &v) && (ts ? tb < 64 && (v < -((int64_t)1 << (tb-1)) || v > ((int64_t)1 << (tb-1)) - 1)
+                                                 : v < 0 || (tb < 63 && v >= (int64_t)1 << tb))) return;
+    Type *w = arena_push_aligned(sema_arena, Type); *w = *t;
+    w->refine.known = false; w->mode = MODE_SHARED;
+    *joined = w;
+}
+static void sema_join(Type **joined, ExprList **lits, Expr *x, const char *ctx, const char *label) {
     if (!x || !x->type || sema_never_yields(x)) return;
+    if (lits) sema_join_literals(joined, lits, x);
     if (!*joined) {
         // a literal's own value is not the type of the whole
         Type *t = x->type;
@@ -5075,12 +5118,12 @@ static void sema_infer_expr_kind(Expr *e) {
         diagnostic_show_line(e->line, e->col);
         exit(1);
     }
-    Type *elem_type = NULL;
+    Type *elem_type = NULL; ExprList *elem_lits = NULL;
     isize count = 0;
     for (ExprList *el = elems; el; el = el->next) {
         sema_infer_expr(el->expr);
         char nel[24]; snprintf(nel, sizeof nel, "%ld", (long)count + 1);
-        sema_join(&elem_type, el->expr, "array element", nel);
+        sema_join(&elem_type, &elem_lits, el->expr, "array element", nel);
         count++;
     }
     if (sema_is_fixed_array(elem_type)) sema_nested_array_error(e->line, e->col);
@@ -5282,7 +5325,7 @@ static void sema_infer_expr_kind(Expr *e) {
   case EXPR_MATCH: {
     sema_infer_expr(e->as.match_expr.value);
     sema_check_case_scrutinee(e->as.match_expr.value, e->line, e->col);
-    Type *inferred_type = NULL;
+    Type *inferred_type = NULL; ExprList *arm_lits = NULL;
     int n_arm = 0;
     // A union scrutinee's `else` arm holds its value when every marker has an arm, as in a case
     // statement (I.129: here it did not narrow, so `else: r` was a union among integer arms).
@@ -5323,7 +5366,7 @@ static void sema_infer_expr_kind(Expr *e) {
             exit(1);
         }
         char narm[24]; snprintf(narm, sizeof narm, "%d", ++n_arm);
-        sema_join(&inferred_type, c->body, "case arm", narm);
+        sema_join(&inferred_type, &arm_lits, c->body, "case arm", narm);
         sema_narrows = old_narrows;
         sema_pop_scope();
     }

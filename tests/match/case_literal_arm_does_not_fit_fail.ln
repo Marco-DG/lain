@@ -1,0 +1,10 @@
+// EXPECT: [E086]
+// -1 is no u32, so the arms have no one type that holds both.
+func f(k i32, n u32) i64 {
+    y = case k {
+        1: -1
+        else: n
+    }
+    return y
+}
+func main() i32 { return f(1, 2) as% i32 }

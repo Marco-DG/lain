@@ -1997,6 +1997,10 @@ out=
 at=const 2
 ty=E struct
 ty=Pt struct
+### tests/match/case_literal_arm_first_pass.ln
+rc=0
+out=
+at=const 16
 ### tests/match/match_advanced_pass.ln
 rc=0
 out=Kind is: 1
