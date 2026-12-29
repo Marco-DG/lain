@@ -248,6 +248,14 @@ incorrect}:
         \lain{var}, or lending the place \lain{var} while the slice is still used afterwards.  In safe
         code both are \illformed{} (\S\,\ref{sec:own.diag}); \lain{unsafe} does not make them defined.
   \item Reading or writing through a pointer outside the object it points into.
+  \item Moving a pointer, by \lain{p + n} or \lain{p - n}, to a place that is neither an element of the
+        array it points into nor one past the last, even if nothing is read or written there.  A place
+        that is not an element of an array counts as an array of one element, and a block from an
+        allocator as an array of the elements that fit in it.  A pointer to bytes made from the
+        address of a place, \lain{(\&s) as *u8}, may step over every byte of that place: there the
+        place counts as an array of its \lain{@sizeof} bytes.  If the place is an element of an array,
+        as in \lain{(\&s.a[0]) as *u8}, the bytes are those of the whole array \lain{a}, and not of the
+        rest of \lain{s}.
   \item The difference of two pointers that are not in one object, or not a whole number of elements
         apart.
   \item Accessing a field of an ADT through a tag that does not match

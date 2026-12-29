@@ -4550,7 +4550,11 @@ A slice used while its place is lent `var` breaks the same promise, and is undef
 
 **Moving a pointer.** `p + n` and `p - n` move it by `n` elements, and need no `unsafe`. `q - p`, the
 number of elements between two pointers, is written inside `unsafe` (`[E060]` outside): it states that
-both are in one object, a whole number of elements apart. `&p.f` on a raw `p` is written inside `unsafe` as well (`[E060]`).
+both are in one object, a whole number of elements apart. A pointer may be moved to any element of the
+array it points into, or to one past the last. Moving it further is undefined behaviour, even if nothing
+is read there. A pointer to bytes, `(&s) as *u8`, may step over all the `@sizeof(S)` bytes of `s`, to copy or
+hash them (a struct has to be `[ordered]` for that cast, §2.7). From `(&s.a[0]) as *u8` it may step over the
+array `a`, and not over the rest of `s`. `&p.f` on a raw `p` is written inside `unsafe` as well (`[E060]`).
 
 **An access through a raw pointer copies bytes.** `*p` through a `*T` reads the `@sizeof(T)` bytes
 at the address, and `*p = v` writes them, whatever the memory held. The address need not be a
