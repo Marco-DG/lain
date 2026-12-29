@@ -1,0 +1,42 @@
+// spec: 11.4 (E010): a slice of the caller's array may be given back through two calls; an array of this function may be
+// read by a callee that gives back or stores something else, or whose result can hold no slice of it.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Out { s u8[], n i32 }
+type Lex { src u8[], pos i32 }
+type B { buf u8[4], n i32 }
+func part(b u8[4]) u8[] { return b[1..4] }
+func over(b B) u8[] { return part(b.buf) }
+func sum(b u8[4]) i32 { return b[0] as i32 + b[3] as i32 }
+func count(var n i32, b u8[4]) u8[] {
+    n = b[1] as i32
+    return b[0..2]
+}
+func skip(var l Lex, b u8[4]) u8[] {
+    if l.pos < 9 { l.pos = b[2] as i32 }
+    return l.src
+}
+func total(var n i32) {
+    x = B([1, 2, 3, 4], 1)
+    n = sum(x.buf)
+    s = count(var n, x.buf)
+    if s.len > 0 and n < 99 { n = s[0] as i32 + n }
+}
+func rest(var l Lex) u8[] {
+    t = [1 as u8, 2, 3, 4]
+    return skip(var l, t)
+}
+func fill(var o Out, b B) { o.s = part(b.buf) }
+func main() i32 effects io {
+    var b = B([5, 6, 7, 8], 1)
+    s = over(b)
+    var n = 0
+    total(var n)
+    var l = Lex("abc", 1)
+    r = rest(var l)
+    var o = Out("", 1)
+    fill(var o, b)
+    if s.len > 0 and r.len > 0 and o.s.len > 2 {
+        libc_printf("%d %d %d %d %d\n", s[0] as i32, n, r[0] as i32, l.pos, o.s[2] as i32)
+    }
+    return 0
+}

@@ -1,0 +1,14 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 8, Col 5: this reference would outlive the value it borrows
+// spec: 11.4 (E010): over hands its own array on, and what comes back views the array of g.
+func part(b i32[4]) i32[] { return b[1..4] }
+func over(b i32[4]) i32[] { return part(b) }
+func g() i32[] {
+    t = [5, 6, 7, 8]
+    return over(t)
+}
+func main() i32 {
+    s = g()
+    if s.len > 0 { return s[0] }
+    return 0
+}

@@ -1,0 +1,17 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 11, Col 5: this reference would outlive the value it borrows
+// spec: 11.4 (E010): link leaves a slice of x.buf in x.v, so x may not be copied out of the function it lives in.
+type V { s u8[], n i32 }
+type X { v V, buf u8[4] }
+func part(b u8[4]) u8[] { return b[0..4] }
+func link(var x X) { x.v.s = part(x.buf) }
+func make() X {
+    var x = X(V("", 1), [5, 6, 7, 8])
+    link(var x)
+    return x
+}
+func main() i32 {
+    x = make()
+    if x.v.s.len > 0 { return x.v.s[0] as i32 }
+    return 0
+}

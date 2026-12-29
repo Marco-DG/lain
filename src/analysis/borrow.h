@@ -1184,6 +1184,16 @@ static bool bor_holds_ref(const IrType *t, int depth) {
         default: return false;
     }
 }
+static bool bor_can_hold_itself(const IrType *root, const IrType *t, int depth);
+// ★ AN ARRAY IS GIVEN BY ITS ADDRESS (hole 99). Does operand o give its callee a reference that may end in a `to`? What
+// holds one does. An array of numbers holds none, and the walks passed over it, but its place is what the callee gets:
+// `return part(x.buf)` with `func part(b u8[4]) u8[] { return b[0..4] }` gave back a slice of a dead frame. It counts
+// where the callee may hand on its own reference (`at`) and a `to` can hold a view of what lies in it.
+static bool bor_gives(const IrValue *o, int ai, uint64_t at, const IrType *to) {
+    if (!o || !o->type) return false;
+    if (bor_holds_ref(o->type, 0)) return true;
+    return o->type->kind == IRT_ARRAY && (ai >= 64 || ((at >> ai) & 1u)) && bor_can_hold_itself(o->type->elem, to, 0);
+}
 static void bor_vals_add_in(BorVals *L, IrValue *v, bool in) {
     if (!v) return;
     for (int k = 0; k < L->n; k++) if (L->v[k] == v) { L->in[k] = L->in[k] && in; return; }   // v itself says more
@@ -1412,7 +1422,7 @@ static bool bor_walk(BorEsc *E, IrValue *v0, bool in0, uint64_t *params, uint64_
                 for (int k = a0; k < d->n_operands; k++) {
                     int ai = k - a0;
                     if (ai < 64 && !((rm >> ai) & 1u)) continue;
-                    if (d->operands[k] && bor_holds_ref(d->operands[k]->type, 0)) BOR_PUSH_IN(d->operands[k], ai < 64 && !((ra >> ai) & 1u));
+                    if (bor_gives(d->operands[k], ai, ra, v->type)) BOR_PUSH_IN(d->operands[k], ai < 64 && !((ra >> ai) & 1u));
                 }
                 break;
             }
@@ -1591,11 +1601,12 @@ static bool bor_stores_own(const IrInstr *call, int k, int ak, uint64_t sa) {
 static uint64_t bor_kept_in(BorEsc *E, IrInstr *call, int j, uint64_t w, uint64_t sa) {
     int a0 = bor_call_arg0(call); uint64_t m = 0;
     const IrType *jt = call->operands[j]->type, *of = bor_is_ref(jt) ? jt->elem : NULL;
+    bool typed = !~sa || !bor_holds_ref(jt, 0);
     for (int k = a0; k < call->n_operands; k++) {
         IrValue *dst = call->operands[k]; int ak = k - a0;
         if (!dst || !bor_is_ref(dst->type) || (ak < 64 && !((w >> ak) & 1u)) || !bor_targets(E, dst)->outliving) continue;
         if (k == j && !bor_stores_own(call, j, ak, sa)) continue;
-        if (!~sa && !bor_can_hold_itself(of, dst->type->elem, 0)) continue;
+        if (typed && !bor_can_hold_itself(of, dst->type->elem, 0)) continue;
         m |= bor_addr_params(E, dst, 0);
     }
     return m;
@@ -1652,7 +1663,7 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, BorSum *S) {
                                 continue;
                             }
                             if (aj < 64 && !((km >> aj) & 1u)) continue;
-                            if (i->operands[j] && bor_holds_ref(i->operands[j]->type, 0)) bor_vals_add_in(&E.stored[t->slots[s]], i->operands[j], aj < 64 && !((ka >> aj) & 1u));
+                            if (bor_gives(i->operands[j], aj, ka, dst->type->elem)) bor_vals_add_in(&E.stored[t->slots[s]], i->operands[j], aj < 64 && !((ka >> aj) & 1u));
                         }
                 }
             }
@@ -1715,18 +1726,18 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, BorSum *S) {
                 uint64_t rm, km = ~(uint64_t)0, ra, ka = ~(uint64_t)0, sa = ~(uint64_t)0;
                 if (callee) { bor_summary(callee, mod, &rm, &km); bor_summary_at(callee, mod, &ra, &ka, &sa); }
                 int a0 = bor_call_arg0(i);
-                bool outliving_dst = false;
+                bool outliving_dst = false; uint64_t outs = 0;    // the operands naming such places
                 uint64_t ws = ~(uint64_t)0, wd = ~(uint64_t)0;
                 if (callee) bor_summary_w(callee, mod, &ws, &wd);
                 else { uint64_t flat; ws = wd = ~bor_indirect_shared(i, &flat); }
-                for (int k = a0; k < i->n_operands && !outliving_dst; k++) {
+                for (int k = a0; k < i->n_operands; k++) {
                     IrValue *dst = i->operands[k]; int ak = k - a0;
                     if (!dst || !dst->type) continue;
                     // An array or a slice counts when an element can hold a reference and the callee writes there:
                     // `put(var os, t[0..2])` left a slice of this frame in the caller's array (only a pointer was asked).
                     if ((dst->type->kind == IRT_SLICE || dst->type->kind == IRT_ARRAY) &&
                         (!bor_holds_ref(dst->type->elem, 0) || (ak < 64 && !(((ws | wd) >> ak) & 1u)))) continue;
-                    if (bor_is_ref(dst->type) && bor_targets(&E, dst)->outliving) outliving_dst = true;
+                    if (bor_is_ref(dst->type) && bor_targets(&E, dst)->outliving) { outliving_dst = true; outs |= (uint64_t)1 << (ak < 63 ? ak : 63); }
                 }
                 if (!outliving_dst) continue;
                 bool reported = false;
@@ -1734,7 +1745,10 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, BorSum *S) {
                     int aj = j - a0;
                     if (aj < 64 && !((km >> aj) & 1u)) continue;
                     IrValue *a = i->operands[j];
-                    if (!a || !bor_holds_ref(a->type, 0)) continue;
+                    bool given = false;
+                    for (int k = a0; k < i->n_operands && !given; k++)
+                        given = k != j && ((outs >> (k - a0 < 63 ? k - a0 : 63)) & 1u) && bor_is_ref(i->operands[k]->type) && bor_gives(a, aj, ka, i->operands[k]->type->elem);
+                    if (!given && (!a || !bor_holds_ref(a->type, 0))) continue;
                     uint64_t pm = 0, pa = 0;
                     if (bor_walk(&E, a, aj < 64 && !((ka >> aj) & 1u), &pm, &pa) && B && !reported) { bor_add(B, i->line, i->col, 10); reported = true; }
                     *keep |= pm; S->keep_at |= pa;

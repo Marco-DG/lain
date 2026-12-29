@@ -1,0 +1,16 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 9, Col 5: this reference would outlive the value it borrows
+// spec: 11.4 (E010): over leaves a slice of the array it was given in the place it was given, and make has the array.
+type Out { s u8[], n i32 }
+func put(var o Out, b u8[4]) { o.s = b[0..4] }
+func over(var o Out, b u8[4]) { put(var o, b) }
+func make(var o Out) {
+    t = [5 as u8, 6, 7, 8]
+    over(var o, t)
+}
+func main() i32 {
+    var o = Out("", 1)
+    make(var o)
+    if o.s.len > 0 { return o.s[0] as i32 }
+    return 0
+}

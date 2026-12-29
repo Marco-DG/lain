@@ -31,6 +31,15 @@ at=access 18
 at=nonnull 10
 at=pure 10
 ty=Slice_u8 scalar
+### tests/borrow/array_passed_on_pass.ln
+rc=0
+out=6 3 97 3 8
+at=nonnull 16
+at=pure 6
+ty=B struct
+ty=Lex struct
+ty=Out struct
+ty=Slice_u8 scalar
 ### tests/borrow/array_payload_view_inside_pass.ln
 rc=0
 out=36 3 36 1 24 17
