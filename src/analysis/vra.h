@@ -379,7 +379,16 @@ static bool vra_is_param_cell(Vra *V, int id) {
 // no address at all and marked nothing, which was a fail-open predating the oracle. Casts are
 // followed for the same reason: a laundered pointer is still the address.
 static void vra_mark_addr(Vra *V, IrValue *v, bool persist, int depth) {
-    if (!v || v->id<0 || v->id>=V->nvar || depth>64) return;
+    if (!v || v->id<0 || v->id>=V->nvar) return;
+    if (depth > 64) {               // it marked nothing; the cell is not known, so every local escapes
+        for (int c = 0; c < V->nvar; c++)
+            if (V->def[c] && V->def[c]->op == IR_ALLOCA) {
+                V->escaped[c] = true;
+                if (persist) V->persist[c] = true;
+                if (V->strict_esc && !V->marking_benign) V->strict_esc[c] = true;
+            }
+        return;
+    }
     IrInstr *d = V->def[v->id];
     if (!d) return;                                   // a parameter: not our cell
     if (d->op == IR_ALLOCA) {
@@ -476,7 +485,7 @@ static int vra_field_cell_base(Vra *V, int v) {
     // the root's. Walk to the root, every step a struct-typed field; the root is then judged
     // like a one-level base. Its whole-struct writers are the root and every struct on the path
     // (vra_field_descends), and the root is what escapes.
-    for (int guard = 0; guard < 16; guard++) {
+    for (int guard = 0; guard < 64; guard++) {      // 16; past it the field is unmodelled (-1 below)
         IrInstr *bd0 = (base>=0 && base<V->nvar) ? V->def[base] : NULL;
         if (!bd0 || bd0->op != IR_FIELD_PTR || bd0->n_operands < 1) break;
         IrType *bt = bd0->result ? bd0->result->type : NULL;
@@ -542,12 +551,15 @@ static int vra_ref_target(Vra *V, int addr) {
 static bool vra_field_descends(Vra *V, int q, int anc) {
     if (q < 0 || q >= V->nvar || anc < 0 || anc >= V->nvar) return false;
     IrInstr *d = V->def[q];
-    for (int guard = 0; d && d->op == IR_FIELD_PTR && d->n_operands >= 1 && guard < 16; guard++) {
+    int guard = 0;
+    for (; d && d->op == IR_FIELD_PTR && d->n_operands >= 1 && guard < 64; guard++) {
         int x = d->operands[0]->id;
         if (x == anc || vra_canon_cell(V, x) == vra_canon_cell(V, anc)) return true;
         d = (x >= 0 && x < V->nvar) ? V->def[x] : NULL;
     }
-    return false;
+    // past the cap it answered "not beneath", so overwriting an ancestor 17 fields up kept the
+    // field's old facts; past it now, it may be beneath, and is forgotten
+    return guard >= 64;
 }
 static void vra_forget_fields_of(Vra *V, Octagon *W, int base) {
     for (IrBlock *b=V->f->blocks; b; b=b->next)

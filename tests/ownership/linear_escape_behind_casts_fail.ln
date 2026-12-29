@@ -1,0 +1,19 @@
+// EXPECT: [E002]
+// One allocation stored in both fields of Two, the first behind 9 casts: the walk from a
+// value to the slot it came from stopped at 8 casts, so the second escape was not seen and
+// rel freed it twice. A definition chain has no cycle: it now follows every cast.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Two { mov a *void, mov b *void }
+func rel(mov {a, b} Two) effects io {
+    libc_free(mov a)
+    libc_free(mov b)
+}
+func main() i32 effects io, alloc {
+    p = libc_malloc(16)
+    unsafe {
+        t = Two(p as *void as *void as *void as *void as *void as *void as *void as *void as *void, p)
+        rel(mov t)
+    }
+    return 0
+}

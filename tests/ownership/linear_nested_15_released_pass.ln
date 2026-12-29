@@ -1,0 +1,31 @@
+// A resource at the nesting limit (N14 holds 15 levels, Box the 16th), released once: accepted,
+// and now because it is tracked. Past 8 levels nothing was (linear_nested_10_never_released_fail).
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+func mk() Box effects io, alloc {
+    return Box(libc_malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+type N0 { mov b Box }
+type N1 { mov c N0 }
+type N2 { mov c N1 }
+type N3 { mov c N2 }
+type N4 { mov c N3 }
+type N5 { mov c N4 }
+type N6 { mov c N5 }
+type N7 { mov c N6 }
+type N8 { mov c N7 }
+type N9 { mov c N8 }
+type N10 { mov c N9 }
+type N11 { mov c N10 }
+type N12 { mov c N11 }
+type N13 { mov c N12 }
+type N14 { mov c N13 }
+func main() i32 effects io, alloc {
+    var x = N14(N13(N12(N11(N10(N9(N8(N7(N6(N5(N4(N3(N2(N1(N0(Box(libc_malloc(16)))))))))))))))))
+    rel(mov x.c.c.c.c.c.c.c.c.c.c.c.c.c.c.b)
+    return 0
+}

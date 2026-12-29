@@ -1,0 +1,10 @@
+// A pointer holds no level: what it refers to is not part of the value. A recursive type holds
+// one (Node), and the check of what its pointers refer to ends on the type it already checked.
+type Node { left *Node, right *Node, v i32 }
+type Tree { root Node, n i32 }
+func size(t *Tree, k *Node) i32 {
+    return 0
+}
+func main() i32 {
+    return 0
+}

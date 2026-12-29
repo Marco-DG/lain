@@ -880,6 +880,22 @@ Not supported. `type Token.Kind { Identifier, Number }` is parsed, but nothing c
 variants (`Token.Kind.Identifier` is `[E128]`), so no value of the type can be made. Give the type a
 name of its own: `type TokenKind { Identifier, Number }`.
 
+### 2.12 Nesting Limit
+
+A type holds at most 16 levels by value. Each struct, enum, array or vector it contains, itself
+included, is one level, and the fields of an enum's variant are one more:
+
+```lain
+type P { x i32, y i32 }     // 1 level
+type Seg { a P, b P }       // 2: Seg, then P
+type Path { s Seg[8] }      // 4: Path, the array, Seg, P
+type Node { next *Node }    // 1: what a pointer refers to is not held
+```
+
+A program that uses a type holding more, as the type of a value or as what a pointer or slice
+refers to, is refused where it first uses it (`[E100]`), a limit of this implementation. Hold an
+inner level through a pointer, or flatten it.
+
 ---
 
 ## 3. Variables & Mutability
@@ -1185,6 +1201,7 @@ visible in its own declaration, at every level. A linear value must be consumed 
 | Consumed inside a loop | `[E002]` — consuming a value declared outside the loop from inside it *is* consuming it twice |
 | Consumed on some paths but not others | `[E016]` |
 | Moved without writing `mov` | `[E007]` |
+| More than 63 resources in one value, a limit of this implementation | `[E100]`: split the value |
 
 The rule holds **whatever the field's type**. A `mov` field of type `i32` makes its struct linear
 exactly as a pointer would: an `i32` can perfectly well be a resource, a POSIX file descriptor being

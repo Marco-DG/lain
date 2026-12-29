@@ -1,0 +1,26 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: more than 16 levels of struct, enum, array or vector by value
+// One level past the limit (type_nesting_16_levels_pass is the limit). Each analysis walks a type
+// level by level, and their walks stopped at 8 or 16 levels answering "nothing here": a resource
+// 8 structs down was never released, a slice of a local 17 structs down escaped its frame.
+type W0 { v i32 }
+type W1 { w W0 }
+type W2 { w W1 }
+type W3 { w W2 }
+type W4 { w W3 }
+type W5 { w W4 }
+type W6 { w W5 }
+type W7 { w W6 }
+type W8 { w W7 }
+type W9 { w W8 }
+type W10 { w W9 }
+type W11 { w W10 }
+type W12 { w W11 }
+type W13 { w W12 }
+type W14 { w W13 }
+type W15 { w W14 }
+type W16 { w W15 }
+func main() i32 {
+    x = W16(W15(W14(W13(W12(W11(W10(W9(W8(W7(W6(W5(W4(W3(W2(W1(W0(7)))))))))))))))))
+    return 0
+}

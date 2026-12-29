@@ -25,7 +25,7 @@
 #define LIN_WHOLE_BIT 63u
 
 #define LIN_MAX_LEAVES 63
-#define LIN_MAX_PATH    8
+#define LIN_MAX_PATH   64   // 8; above LAIN_TYPE_NEST_MAX (ir/nesting.h), so only width can overflow
 
 typedef struct { int8_t n; int16_t step[LIN_MAX_PATH]; } LinPath;
 
@@ -62,8 +62,12 @@ typedef struct {
 // site for an implicit drop is the front end's policy, and front ends differ: Rust and C++
 // insert the drop, a strict linear discipline rejects. We report only where a resource would
 // actually be lost, which is the intersection every front end agrees is a bug.
+// ★ PAST THE CAP, THE SAFE ANSWER. A cap's answer past it is the conservative one for its
+// own question; an accepted program never reaches a type cap, since types nest at most
+// LAIN_TYPE_NEST_MAX levels by value (E100), a quarter of it.
 static bool lin_has_release_obligation(const IrType *t, int depth) {
-    if (!t || depth > 8) return false;
+    if (!t) return false;
+    if (depth > 64) return true;                             // it was `false` past 8 (hole 23)
     if ((t->kind==IRT_PTR || t->kind==IRT_SLICE) && t->linear) return true;
     // ★ A `mov` SCALAR IS A RESOURCE WHATEVER ITS TYPE (I.82, I.92). The rule above charged only
     // pointers and slices, on the premise that an integer is not a resource; but a POSIX file
@@ -143,9 +147,11 @@ static bool lin_discharged(const Lin *L, int slot, uint64_t m) {
 //     moved twice   a bit already set     — precise at any depth
 //     use-after-move  any leaf under the place being read is set
 //
-// Depth and width are bounded (8 and 63) and EXCEEDING EITHER FAILS CLOSED, the same way the
+// Depth and width are bounded (64 and 63) and EXCEEDING EITHER FAILS CLOSED, the same way the
 // old field bound did: an obligation with no bit is one nobody is tracking, and for a
-// memory-safety property that must refuse, not shrug.
+// memory-safety property that must refuse, not shrug. Depth is above the language's type-nesting
+// limit (ir/nesting.h), so only width is reached, and the refusal says it is a limit (E100):
+// it was E003, "not consumed", on a `Box[70]` whose every element was released.
 
 // Enumerate the obligation leaves of `t`, appending each one's path. Returns false if the
 // type needs more leaves or more depth than can be represented.
@@ -307,12 +313,17 @@ static IrFunc *lin_find_func(const IrName *n) {
 // `lin_root_slot` walks back from a value to the slot it was loaded out of. Casts are
 // ownership-TRANSPARENT — `libc_free(mov ptr as *void)` loads the owned pointer, casts it,
 // and frees the cast; without following the cast the source slot looks unconsumed.
+// it stopped after 8 casts and answered "no slot", so a resource escaping behind 9 casts was
+// never consumed and could escape twice. A def chain is acyclic: follow every cast.
 static int lin_root_slot(Lin *L, IrValue *v, int depth) {
-    if (!v || v->id<0 || v->id>=L->nvar || depth>8) return -1;
+    (void)depth;
+    for (int guard = 0; v && v->id>=0 && v->id<L->nvar && L->def[v->id] && L->def[v->id]->op==IR_CAST &&
+                        L->def[v->id]->n_operands>=1 && !L->movesl[v->id] && guard <= L->nvar; guard++)
+        v = L->def[v->id]->operands[0];
+    if (!v || v->id<0 || v->id>=L->nvar) return -1;
     if (L->movesl[v->id]) return v->id;   // the value IS the resource (sum payload, home-less param)
     IrInstr *d = L->def[v->id];
     if (!d) return -1;
-    if (d->op==IR_CAST && d->n_operands>=1) return lin_root_slot(L, d->operands[0], depth+1);
     if (d->op==IR_LOAD && d->n_operands>=1 && d->operands[0]) {
         int b = d->operands[0]->id;
         if (b>=0 && b<L->nvar && L->movesl[b]) return b;
@@ -923,7 +934,8 @@ static Lin *lin_analyze(IrFunc *f) {
                 isize cl = b->term.cond&&b->term.cond->line?b->term.cond->col:bc;
                 if (!ln && L->def[s]) { ln = L->def[s]->line; cl = L->def[s]->col; }
                 // E003 leak: never consumed on ANY path, and a resource would be lost.
-                if (L->linsl[s] && !lin_discharged(L,s,out[s])) { lin_add(L, s, ln, cl, 3); continue; }
+                // E100 when the slot's leaves could not be listed: nothing in it was tracked
+                if (L->linsl[s] && !lin_discharged(L,s,out[s])) { lin_add(L, s, ln, cl, L->slot_nleaf[s] < 0 ? 100 : 3); continue; }
                 // E016: consumed on some paths, not others — the state is not well-defined.
                 if (L->movesl[s] && lin_discharged(L,s,out[s]) && seen[b->id] && hered[s]
                     && !lin_discharged(L,s,must[s])) lin_add(L, s, ln, cl, 16);
@@ -951,7 +963,7 @@ static void lin_free(Lin *L){
 // reads the same whichever of the two found it.
 static void lin_finding_text(int c, const char **code, const char **msg) {
     *code = c==1 ? "E001" : c==2 ? "E002" : c==16 ? "E016" : c==20 ? "E020"
-          : (c==21 || c==22) ? "E021" : c==40 ? "E140" : "E003";
+          : (c==21 || c==22) ? "E021" : c==40 ? "E140" : c==100 ? "E100" : "E003";
     *msg  = c==1 ? "use of a value that was already moved"
           : c==2 ? "this value is moved twice"
           : c==20 ? "cannot move out of a borrow — this place is lent to the function, not owned by it; its owner still holds it"
@@ -959,6 +971,7 @@ static void lin_finding_text(int c, const char **code, const char **msg) {
           : c==22 ? "this assignment overwrites a linear value through a borrow — the resource there is the owner's, it cannot be consumed here, and it would be lost"
           : c==16 ? "consumed on some paths but not others"
           : c==40 ? "a value that must be released is returned as a plain one, which releases nothing: declare the return type `mov`, so the caller receives the obligation"
+          : c==100 ? "this value holds more than 63 resources that must each be released, more than ownership tracking can follow (a limit of this implementation, not of the program), so none of them is tracked and it is refused: split the value"
           : "a linear value is not consumed before it goes out of scope";
 }
 #endif // LAIN_LINEARITY_H

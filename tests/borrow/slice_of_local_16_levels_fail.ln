@@ -1,0 +1,28 @@
+// EXPECT: [E010]
+// A slice of a local escapes in 16 levels of struct, the nesting limit. The walk asking
+// whether a type holds a reference stopped at 16 and said no, so at 17 the slice escaped (17 is
+// now past the limit, type_nesting_17_levels_fail); it now goes past the limit.
+type V0 { s i32[] }
+type V1 { v V0 }
+type V2 { v V1 }
+type V3 { v V2 }
+type V4 { v V3 }
+type V5 { v V4 }
+type V6 { v V5 }
+type V7 { v V6 }
+type V8 { v V7 }
+type V9 { v V8 }
+type V10 { v V9 }
+type V11 { v V10 }
+type V12 { v V11 }
+type V13 { v V12 }
+type V14 { v V13 }
+type V15 { v V14 }
+func make() V15 {
+    var a i32[4] = [1, 2, 3, 4]
+    return V15(V14(V13(V12(V11(V10(V9(V8(V7(V6(V5(V4(V3(V2(V1(V0(a[0..4]))))))))))))))))
+}
+func main() i32 {
+    r = make()
+    return 0
+}

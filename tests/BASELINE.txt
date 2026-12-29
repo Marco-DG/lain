@@ -2499,6 +2499,29 @@ rc=0
 out=
 ty=Res struct
 ty=Two struct
+### tests/ownership/linear_nested_15_released_pass.ln
+rc=0
+out=
+ty=Box struct
+ty=N0 struct
+ty=N1 struct
+ty=N10 struct
+ty=N11 struct
+ty=N12 struct
+ty=N13 struct
+ty=N14 struct
+ty=N2 struct
+ty=N3 struct
+ty=N4 struct
+ty=N5 struct
+ty=N6 struct
+ty=N7 struct
+ty=N8 struct
+ty=N9 struct
+### tests/ownership/linear_width_63_released_pass.ln
+rc=0
+out=
+ty=Box struct
 ### tests/ownership/loop_reassign_consume_pass.ln
 rc=134
 out=
@@ -4785,6 +4808,11 @@ ty=TokenOrdered struct
 link=no each
 at=pure 2
 ty=P struct
+### tests/types/extern_callback_recursive_type_pass.ln
+rc=0
+out=
+ty=Node struct
+ty=P struct
 ### tests/types/f32_literal_rounds_everywhere_pass.ln
 rc=4
 out=
@@ -5020,6 +5048,32 @@ ty=Vec2 struct
 rc=0
 out=
 ty=Slice_u8 scalar
+### tests/types/type_nesting_16_levels_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=W0 struct
+ty=W1 struct
+ty=W10 struct
+ty=W11 struct
+ty=W12 struct
+ty=W13 struct
+ty=W14 struct
+ty=W15 struct
+ty=W2 struct
+ty=W3 struct
+ty=W4 struct
+ty=W5 struct
+ty=W6 struct
+ty=W7 struct
+ty=W8 struct
+ty=W9 struct
+### tests/types/type_nesting_recursive_pointer_pass.ln
+rc=0
+out=
+at=pure 2
+ty=Node struct
+ty=Tree struct
 ### tests/types/unsafe_adt_pass.ln
 rc=0
 out=Radius is 10

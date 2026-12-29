@@ -1,0 +1,9 @@
+// EXPECT: [E106]
+// Foo is declared nowhere, 34 pointers down. The walk looking for unknown type names stopped
+// at 32 levels and said none, so the parameter lowered as void and the module compiled.
+func f(p **********************************Foo) i32 {
+    return 0
+}
+func main() i32 {
+    return 0
+}

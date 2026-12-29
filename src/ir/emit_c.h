@@ -1943,7 +1943,8 @@ static void ir_emit_one_sum_body(IrType *st, FILE *o) {
 // that is — has the layout the C side was written against, which is its declaration. Marked by
 // NAME: lowering may build more than one IrType for the same struct.
 static void ir_iface_mark(IrType *t, int depth) {
-    if (!t || depth > 64) return;
+    if (!t) return;
+    if (depth > 64) { ir_iface_n = -1; return; }   // past the cap every struct keeps its order
     switch (t->kind) {
         case IRT_PTR: case IRT_ARRAY: case IRT_SLICE: case IRT_VECTOR:
             ir_iface_mark(t->elem, depth + 1); return;
@@ -2156,7 +2157,8 @@ static void ir_lain_type(const IrType *t, char *b, size_t n) {
 // refused, inside `unsafe` too (`unsafe` permits the cast, not an unspecified layout); the
 // author marks the struct [ordered]. A struct of one field has no order to expose.
 static IrType *ir_reorderable_in(IrType *t, int depth) {
-    if (!t || depth > 32) return NULL;
+    if (!t) return NULL;
+    if (depth > 64) return t;               // past the cap, may be reorderable: refuse the cast
     if (t->kind == IRT_ARRAY) return ir_reorderable_in(t->elem, depth + 1);
     if (t->kind == IRT_SUM) {
         // A tagged sum's payloads are stored like structs (ir_sum_payload_order): one of more

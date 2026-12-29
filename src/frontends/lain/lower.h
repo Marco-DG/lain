@@ -762,7 +762,7 @@ static bool ir_name_int(const char *nm, int len, int *bits, bool *sgn) {
 // struct of 1.1e12 bytes got a bound 65 times too weak, Handwriting.)
 static __int128 ir_size_upper(const IrType *t, int depth) {
     __int128 cap = (__int128)1 << 64;
-    if (!t || depth > 16) return cap;
+    if (!t || depth > 64) return cap;       // 16, raised past the type-nesting limit
     switch (t->kind) {
         case IRT_INT:   return t->bits <= 8 ? 1 : t->bits <= 16 ? 2 : t->bits <= 32 ? 4 : 8;
         case IRT_FLOAT: return t->float_bits <= 32 ? 4 : 8;

@@ -1,0 +1,18 @@
+// EXPECT: [E122]
+// The callback is 12 structs down in what the extern is given. Past 8 levels nothing was found, so C passed
+// the struct itself to a Lain function that takes its address.
+type P { a i32, b i32 }
+type W0 { cb *func(P) i32 }
+type W1 { w W0 }
+type W2 { w W1 }
+type W3 { w W2 }
+type W4 { w W3 }
+type W5 { w W4 }
+type W6 { w W5 }
+type W7 { w W6 }
+type W8 { w W7 }
+type W9 { w W8 }
+type W10 { w W9 }
+type W11 { w W10 }
+extern func reg(h *W11) i32 effects io
+func main() i32 { return 0 }

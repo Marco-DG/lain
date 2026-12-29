@@ -312,7 +312,8 @@ static void bor_loans_add(BorLoans *L, const BorLoan *x) {
 // (`v.push(v.len())`), not an explicit `&mut` argument sitting beside a shared one. The
 // by-value-copy rule in bor_arg_loan still protects the two-phase pattern, because a scalar
 // copy creates no loan at any depth.
-#define BOR_ARG_DEPTH 3
+// It was 3, so the rule above read differently four calls down. The tree's own depth bounds it.
+#define BOR_ARG_DEPTH 512
 static void bor_collect_loans(Borrow *B, IrFunc *mod, IrInstr *call, IrFunc *callee, BorLoans *L, int depth) {
     for (int k=0; k<call->n_operands; k++) {
         IrValue *arg = call->operands[k];
@@ -1167,8 +1168,12 @@ static void bor_summary(IrFunc *callee, IrFunc *mod, uint64_t *ret, uint64_t *ke
 static void bor_summary_at(IrFunc *callee, IrFunc *mod, uint64_t *ret_at, uint64_t *keep_at, uint64_t *self_at);
 static void bor_summary_w(IrFunc *callee, IrFunc *mod, uint64_t *wsh, uint64_t *wdp);
 
+// ★ PAST THE CAP, THE SAFE ANSWER. A cap's answer past it is the conservative one for its
+// own question; an accepted program never reaches a type cap, since types nest at most
+// LAIN_TYPE_NEST_MAX levels by value (E100), a quarter of it.
 static bool bor_holds_ref(const IrType *t, int depth) {
-    if (!t || depth > 16) return false;
+    if (!t) return false;
+    if (depth > 64) return true;                             // it was `false` past 16 (hole 25)
     switch (t->kind) {
         case IRT_PTR: case IRT_SLICE: return true;
         case IRT_ARRAY: return bor_holds_ref(t->elem, depth + 1);

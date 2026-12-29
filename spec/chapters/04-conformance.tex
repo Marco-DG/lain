@@ -123,6 +123,7 @@ Struct fields                                  & 256         & \S\,\ref{sec:07-t
 Enum variants                                  & 256         & \S\,\ref{sec:07-types} \\
 Comptime evaluation depth                      & 256         & \S\,\ref{sec:14-generics} \\
 Type parameters of a generic type or function  & 8           & \S\,\ref{sec:gen.type-params} \\
+Levels a type holds by value                   & 16          & \S\,\ref{sec:types.taxonomy} \\
 Scope nesting depth                            & 64          & \S\,\ref{sec:06-basics} \\
 \end{longtable}
 
@@ -131,7 +132,10 @@ Scope nesting depth                            & 64          & \S\,\ref{sec:06-b
   function, fewer than the minimum for function parameters above, which it meets for a function
   that is not generic.  It refuses a generic function with more at the declaration
   (\diagcode{E124}), as it does a declaration with more than eight type parameters; both are known
-  limitations.
+  limitations.  It refuses a type holding more than 16 levels by value
+  (\S\,\ref{sec:types.taxonomy}), and a value holding more than 63 resources that must each be
+  released (\S\,\ref{sec:11-ownership}), each with \diagcode{E100}: its analyses would otherwise
+  judge the program on a part of the value they did not follow.
 \end{note}
 
 \section{Safe and unsafe fragments}

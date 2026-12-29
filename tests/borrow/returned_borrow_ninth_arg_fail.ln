@@ -1,0 +1,45 @@
+// EXPECT: [E004]
+// r may borrow any of pick's nine arguments, and x9 is written while r is live. A returned
+// borrow kept a loan on at most 8 arguments, so with 9 the write compiled.
+func pick(var a1 i32, var a2 i32, var a3 i32, var a4 i32, var a5 i32, var a6 i32, var a7 i32, var a8 i32, var a9 i32, k i32) var i32 {
+    if k == 1 {
+        return var a1
+    }
+    if k == 2 {
+        return var a2
+    }
+    if k == 3 {
+        return var a3
+    }
+    if k == 4 {
+        return var a4
+    }
+    if k == 5 {
+        return var a5
+    }
+    if k == 6 {
+        return var a6
+    }
+    if k == 7 {
+        return var a7
+    }
+    if k == 8 {
+        return var a8
+    }
+    return var a9
+}
+func main() i32 {
+    var x1 i32 = 0
+    var x2 i32 = 0
+    var x3 i32 = 0
+    var x4 i32 = 0
+    var x5 i32 = 0
+    var x6 i32 = 0
+    var x7 i32 = 0
+    var x8 i32 = 0
+    var x9 i32 = 0
+    var r = pick(var x1, var x2, var x3, var x4, var x5, var x6, var x7, var x8, var x9, 9)
+    x9 = 7
+    r = 5
+    return x9
+}

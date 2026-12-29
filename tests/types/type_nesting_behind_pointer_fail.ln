@@ -1,0 +1,26 @@
+// EXPECT: [E100]
+// What a pointer refers to is a type the program uses (a place below a pointer parameter
+// walks its fields), so it is held to the limit too, though no value of W16 is ever made.
+type W0 { v i32 }
+type W1 { w W0 }
+type W2 { w W1 }
+type W3 { w W2 }
+type W4 { w W3 }
+type W5 { w W4 }
+type W6 { w W5 }
+type W7 { w W6 }
+type W8 { w W7 }
+type W9 { w W8 }
+type W10 { w W9 }
+type W11 { w W10 }
+type W12 { w W11 }
+type W13 { w W12 }
+type W14 { w W13 }
+type W15 { w W14 }
+type W16 { w W15 }
+func f(p *W16) i32 {
+    return 0
+}
+func main() i32 {
+    return 0
+}

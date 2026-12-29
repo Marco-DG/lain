@@ -1,0 +1,5 @@
+// ...and the search ends on a type that leads back to itself.
+type P { a i32, b i32 }
+type Node { next *Node, cb *func(*P) i32 }
+extern func reg(h *Node) i32 effects io
+func main() i32 { return 0 }

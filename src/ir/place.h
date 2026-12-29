@@ -22,7 +22,7 @@
 
 #include "ir.h"
 
-#define IR_PLACE_MAX_PROJ 8
+#define IR_PLACE_MAX_PROJ 24   // 8; above LAIN_TYPE_NEST_MAX (ir/nesting.h), as own_kernel.h
 
 typedef enum {
     IRPB_INVALID = 0,

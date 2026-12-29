@@ -56,7 +56,7 @@ static int own_shadow_func(IrFunc *f, IrFunc *mod, void *buf, size_t cap, char *
     for (int i = 0; L && i < L->nfinds; i++) {
         int c = L->finds[i].code;
         const char *s = c == 1 ? "E001" : c == 2 ? "E002" : c == 16 ? "E016" : c == 20 ? "E020" :
-                        (c == 21 || c == 22) ? "E021" : c == 40 ? "E140" : "E003";
+                        (c == 21 || c == 22) ? "E021" : c == 40 ? "E140" : c == 100 ? "E100" : "E003";
         if (!*line) *line = L->finds[i].line;
         if (!strstr(codes, s) && nl < (int)sizeof codes - 8)
             nl += snprintf(codes + nl, sizeof codes - (size_t)nl, "%s%s", nl ? " " : "", s);

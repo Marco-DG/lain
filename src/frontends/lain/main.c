@@ -24,6 +24,7 @@
 #include "ir/emit_c.h"
 #include "ir/ghost.h"
 #include "ir/wide.h"
+#include "ir/nesting.h"   // a type nests at most LAIN_TYPE_NEST_MAX levels by value (E100)
 #include "ir/interp.h"   // --interpret: the IR's semantics, executable (DECIDE-W step 1)
 #include "ir/verify.h"   // tv1: the IR typing judgement, after lowering and before C
 #include "analysis/judge_shadow.h"   // --judge=shadow: the proof engine's judge beside VRA (PE.6)
@@ -279,6 +280,8 @@ int main(int argc, char **argv) {
           if (se) { sema_destroy(); return 1; } }
         IrFunc *mod = ir_lower_module(program, &ir_arena);
         ir_mod = mod;
+        // Before anything walks a type: every walk's cap is above this limit.
+        if (ir_type_nest_verify_module(mod, args.filename)) { sema_destroy(); return 1; }
         if (ir_ghost_verify_module(mod)) { sema_destroy(); return 70; }   // contracts: non-interference
         if (ir_wide_verify_module(mod))  { sema_destroy(); return 70; }   // Phase 7: a wide value stays in its expression
         if (ir_type_verify_module(mod))  { sema_destroy(); return 70; }   // tv1: every instruction is well typed
@@ -397,6 +400,7 @@ int main(int argc, char **argv) {
     if (!ir_mod) {
         ir_arena = arena_new(memory_alloc, MEMORY_PAGE_MINIMUM_SIZE*4096);
         ir_mod = ir_lower_module(program, &ir_arena);
+        if (ir_type_nest_verify_module(ir_mod, args.filename)) { sema_destroy(); return 1; }
     }
     if (!layout_reported && ir_emit_layout_report(ir_mod, &ir_arena, args.dump_niche, args.filename)) {
         sema_destroy(); return 1;

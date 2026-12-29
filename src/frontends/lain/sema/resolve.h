@@ -469,7 +469,7 @@ static bool sema_type_param_named(DeclList *tps, Id *n) {
     return false;
 }
 static Id *sema_unknown_type_name(Type *t, DeclList *tp1, DeclList *tp2, int depth) {
-    if (!t || depth > 32) return NULL;
+    if (!t || depth > 1024) return NULL;     // 32; above the parser's nesting limit (dp1: 500)
     switch (t->kind) {
         case TYPE_SIMPLE: {
             Id *n = t->base_type;
@@ -522,7 +522,7 @@ static Id *sema_unknown_type_name(Type *t, DeclList *tp1, DeclList *tp2, int dep
 // `Small | NotFound` reached the code generator as "unhandled-expr", since `return NotFound` reads
 // the name as the type. Markers and types share one namespace.
 static void sema_check_marker_names(Type *t, isize line, isize col, int depth) {
-    if (!t || depth > 32) return;
+    if (!t || depth > 1024) return;          // 32; above the parser's nesting limit (dp1: 500)
     if (t->kind == TYPE_UNION)
         for (IdList *m = t->union_markers; m; m = m->next) {
             Id *n = m->id;

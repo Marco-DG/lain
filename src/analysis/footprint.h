@@ -46,7 +46,8 @@ static int ireff_param_index(IrFunc *f, IrValue *v) {
 //     gives up, and misses the escape entirely. That is why this returns a mask: one value
 //     may carry the addresses of several parameters at once.
 static IrRetainFootprint ireff_addr_mask(IrFunc *f, IrInstr **def, int nvar, IrValue *v, int depth) {
-    if (!v || v->id<0 || v->id>=nvar || depth>64) return 0;
+    if (!v || v->id<0 || v->id>=nvar) return 0;
+    if (depth>64) return ~(IrRetainFootprint)0;             // past the cap, it may retain every one
     IrInstr *d = def[v->id];
     if (!d) { int k = ireff_param_index(f, v); return k<0 ? 0 : k<64 ? (IrRetainFootprint)1<<k : ~(IrRetainFootprint)0; }   // no bit for it: all of them
     switch (d->op) {
@@ -639,13 +640,27 @@ static const IrType *ir_func_lends(const IrType *t, bool *slice) {
     }
     return s;
 }
-static const IrType *ir_func_lends_inside(const IrType *t, int d) {   // anywhere in a type
-    if (!t || d > 8) return NULL;
-    const IrType *s = ir_func_lends(t, NULL);
-    if (s) return s;
-    if (t->kind == IRT_STRUCT || t->kind == IRT_SUM)
-        for (int k = 0; k < t->n_fields && !s; k++) s = ir_func_lends_inside(t->fields[k], d + 1);
-    else if (t->kind == IRT_PTR || t->kind == IRT_ARRAY || t->kind == IRT_SLICE) s = ir_func_lends_inside(t->elem, d + 1);
+// Anywhere in a type, however deep: a pointer may lead back to the type it is in, so each is asked once.
+static const IrType *ir_func_lends_inside(const IrType *t) {
+    const IrType **v = NULL, *s = NULL; int n = 0, cap = 0;
+    for (int i = -1; i < n && !s; i++) {
+        const IrType *x = i < 0 ? t : v[i];
+        if (!x || (s = ir_func_lends(x, NULL))) continue;
+        bool fields = x->kind == IRT_STRUCT || x->kind == IRT_SUM;
+        if (!fields && x->kind != IRT_PTR && x->kind != IRT_ARRAY && x->kind != IRT_SLICE) continue;
+        for (int k = 0; k < (fields ? x->n_fields : 1); k++) {
+            const IrType *y = fields ? x->fields[k] : x->elem;
+            bool seen = !y || y == t;
+            for (int j = 0; j < n && !seen; j++) seen = v[j] == y;
+            if (seen) continue;
+            if (n == cap) {
+                cap = cap ? 2 * cap : 16; v = realloc(v, sizeof *v * (size_t)cap);
+                if (!v) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+            }
+            v[n++] = y;
+        }
+    }
+    free(v);
     return s;
 }
 static void ir_callback_error(const char *file, long long ln, long long co, const IrFunc *e, const IrType *s, const char *what) {
@@ -659,11 +674,11 @@ static int ir_check_extern_callbacks(IrFunc *mod, const char *file) {
     int n = 0;
     for (IrFunc *e = mod; e; e = e->next) {                    // what no call can put right
         if (!e->is_extern) continue;
-        const IrType *s = ir_func_lends_inside(e->ret_type, 0);
+        const IrType *s = ir_func_lends_inside(e->ret_type);
         for (IrParam *p = e->params; p && !s; p = p->next) {
             const IrType *pt = p->value ? p->value->type : NULL; bool sl = false;
             const IrType *d = ir_func_lends(pt, &sl);
-            if (d ? sl : (s = ir_func_lends_inside(pt, 0)) != NULL) { if (!s) s = d; }
+            if (d ? sl : (s = ir_func_lends_inside(pt)) != NULL) { if (!s) s = d; }
         }
         if (!s) continue;
         ir_callback_error(file, (long long)e->src_line, (long long)e->src_col, e, s, "a function lent a struct cannot cross into extern");

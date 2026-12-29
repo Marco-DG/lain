@@ -105,8 +105,10 @@ static IrCAnnot ir_c_annot(IrFunc *f, IrFunc *mod) {
 // nothing about what it reaches.
 static bool ir_is_borrow_ptr(const IrType *t) { return t && t->kind == IRT_PTR && t->borrowed && !t->is_raw; }
 // Could a value of type `t` carry a raw pointer, directly or in a field or element held by value?
+// past the cap, yes, so no `restrict` (it was `false` past 16, hole 24).
 static bool ir_carries_raw(const IrType *t, int depth) {
-    if (!t || depth > 16) return false;
+    if (!t) return false;
+    if (depth > 64) return true;
     switch (t->kind) {
         case IRT_PTR:
             // A borrow is the checker's business, but what it points AT may hold raw pointers:

@@ -46,3 +46,7 @@ tests/borrow/coarg_slice_through_function_value_fail.ln analysis-only main   E13
 tests/borrow/coarg_slice_bound_through_function_value_fail.ln analysis-only main   E139 through a function value; the kernel's R-COARG needs a callee
 tests/borrow/coarg_slice_from_call_pass.ln kernel-only main   R-COARG does not follow a slice a call returned to the array it views
 tests/borrow/coarg_slice_from_call_bound_pass.ln kernel-only main   R-COARG does not follow a slice a call returned to the array it views
+
+# ── more resources in one value than the analysis follows ────────────────────────────────────────
+# linearity.h follows 63 resources of one value and refuses a value with more, as a limit (E100).
+tests/ownership/linear_width_64_fail.ln analysis-only main   a limit of linearity.h: the program releases all 64, and the kernel follows them

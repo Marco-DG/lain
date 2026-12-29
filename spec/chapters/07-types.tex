@@ -44,6 +44,15 @@ All primitive types are unrestricted.  A struct type is linear if and only
 if at least one of its fields is of a linear type.  This property is
 transitive.
 
+\pnum
+\index{implementation limits!type nesting}
+Each struct, enum, array or vector type a type contains by value, itself included, is one
+\emph{level} it holds; the fields of an enum's variant are one more, as a struct of them would be.
+A pointer, a slice or a function type holds no level, because what it refers to is not part of the
+value, so a recursive type (\lain{type Node \{ next *Node \}}) holds one.  A program that uses a
+type holding more than 16 levels, as the type of a value or as what a pointer or slice refers to,
+is ill-formed in this implementation~(\diagcode{E100}, \S\,\ref{sec:conformance.limits}).
+
 \section{Primitive types}
 \label{sec:types.primitive}
 \index{primitive type}

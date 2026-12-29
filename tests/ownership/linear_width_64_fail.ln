@@ -1,0 +1,81 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: more than 63 resources that must each be released
+// One more than it follows: refused as a limit, not as a leak. It was E003, "not consumed",
+// about a program that releases every element.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+func mk() Box effects io, alloc {
+    return Box(libc_malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+func main() i32 effects io, alloc {
+    var a Box[64] = [mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk(), mk()]
+    rel(mov a[0])
+    rel(mov a[1])
+    rel(mov a[2])
+    rel(mov a[3])
+    rel(mov a[4])
+    rel(mov a[5])
+    rel(mov a[6])
+    rel(mov a[7])
+    rel(mov a[8])
+    rel(mov a[9])
+    rel(mov a[10])
+    rel(mov a[11])
+    rel(mov a[12])
+    rel(mov a[13])
+    rel(mov a[14])
+    rel(mov a[15])
+    rel(mov a[16])
+    rel(mov a[17])
+    rel(mov a[18])
+    rel(mov a[19])
+    rel(mov a[20])
+    rel(mov a[21])
+    rel(mov a[22])
+    rel(mov a[23])
+    rel(mov a[24])
+    rel(mov a[25])
+    rel(mov a[26])
+    rel(mov a[27])
+    rel(mov a[28])
+    rel(mov a[29])
+    rel(mov a[30])
+    rel(mov a[31])
+    rel(mov a[32])
+    rel(mov a[33])
+    rel(mov a[34])
+    rel(mov a[35])
+    rel(mov a[36])
+    rel(mov a[37])
+    rel(mov a[38])
+    rel(mov a[39])
+    rel(mov a[40])
+    rel(mov a[41])
+    rel(mov a[42])
+    rel(mov a[43])
+    rel(mov a[44])
+    rel(mov a[45])
+    rel(mov a[46])
+    rel(mov a[47])
+    rel(mov a[48])
+    rel(mov a[49])
+    rel(mov a[50])
+    rel(mov a[51])
+    rel(mov a[52])
+    rel(mov a[53])
+    rel(mov a[54])
+    rel(mov a[55])
+    rel(mov a[56])
+    rel(mov a[57])
+    rel(mov a[58])
+    rel(mov a[59])
+    rel(mov a[60])
+    rel(mov a[61])
+    rel(mov a[62])
+    rel(mov a[63])
+    return 0
+}
