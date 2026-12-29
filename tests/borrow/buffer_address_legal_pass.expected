@@ -1,0 +1,12 @@
+value_then_grow 4
+var_binding_done 32
+loop_after 7
+loop_index 14
+grow_first 91
+two_calls 32
+loop_calls 216
+for_in_read 8
+elem_value 31
+elem_and_len 31
+struct_and_len 31
+field_moved_out 1

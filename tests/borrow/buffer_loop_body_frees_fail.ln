@@ -1,0 +1,54 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 48, Col 18: this lends `v` as `var` inside a loop that still reads its elements: do this after the loop, or loop over an index and compare it with the length on every turn
+// spec: an address into an owned buffer is a view of it: the body of a loop over the elements frees them.
+// Was accepted: a use after free in safe code.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr *void) effects io
+[ordered]
+type Rec { n i32, m i32 }
+[ordered]
+type Blk { d u8[64], r Rec[8] }
+type V { mov items u8[], mov recs Rec[], p *var Blk, n i32 }
+func mk(k u8) V effects io, alloc {
+    unsafe {
+        q = libc_malloc(128) as *var Blk
+        q.d[0] = k
+        q.d[1] = k
+        q.r[0] = Rec(k as i32, 1)
+        return V(q.d[0..2], q.r[0..1], q, 1)
+    }
+}
+func close(mov v V) i32 effects io {
+    unsafe {
+        libc_free(v.p as *void)
+        _ = mov v.items as u8[]
+        _ = mov v.recs as Rec[]
+    }
+    return 1
+}
+func grow(var v V) i32 effects io, alloc {
+    unsafe {
+        q = libc_malloc(128) as *var Blk
+        q.d[0] = 9
+        q.d[1] = 9
+        q.r[0] = Rec(9, 9)
+        libc_free(v.p as *void)
+        v.items = q.d[0..2]
+        v.recs = q.r[0..1]
+        v.p = q
+    }
+    return 1
+}
+func len(v V) i32 { return v.n }
+func main() i32 effects io, alloc {
+    var v = mk(3)
+    var r = 0
+    if v.items.len > 1 and v.recs.len > 0 {
+        for x in v.items {
+            c0 = grow(var v)
+            r = r +% (x as i32) +% c0
+        }
+    }
+    c = close(mov v)
+    return r
+}

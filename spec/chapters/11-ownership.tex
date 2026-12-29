@@ -154,6 +154,16 @@ Uninit      & read or \lain{mov}            & \illformed{} \\
 \end{constraint}
 
 \begin{constraint}
+  An address into memory that a value owns through a pointer or an owned slice borrows that value for
+  as long as the address is used: the address of an element or of a field of one, taken for an
+  argument, for a \lain{var} binding or for the place an assignment writes, and the elements a
+  \lain{for} statement goes through, until its last turn.  While it is, moving the owner or lending it
+  \lain{var} is \illformed{}~(\diagcode{E004}).  The arguments of a call are evaluated from left to
+  right, so in \lain{f(var v.items[0], g(var v))} the address is in use while \lain{g} runs.  A value
+  read from the memory is no address.
+\end{constraint}
+
+\begin{constraint}
   Reading a variable, struct field, or array element before it has been
   initialized (use of an uninitialized value; the Uninit state) is
   \illformed{}~(\diagcode{E005}).  Definite-assignment analysis tracks

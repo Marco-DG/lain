@@ -1,0 +1,32 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 25, Col 21: this moves `s` inside a loop that still reads its elements: do this after the loop, or loop over an index and compare it with the length on every turn
+// An array in memory that an owned pointer reaches is read element by element: a `for` over it holds its address for
+// the whole loop, so the body may not free it.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[4] }
+type S { mov p *var Blk, k i32 }
+func fresh(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        p = malloc(4) as mov *var Blk
+        p.d = [b, b, b, b]
+        return mov p
+    }
+}
+func del(mov p *var Blk) i32 effects io {
+    unsafe { free(mov p as *void) }
+    return 1
+}
+func main() i32 effects io, alloc {
+    var s = S(fresh(3), 0)
+    var t = 0
+    unsafe {
+        for x in s.p.d {
+            k = del(mov s.p)
+            s.p = fresh(9)
+            t = t +% x as i32
+        }
+    }
+    k = del(mov s.p)
+    return t
+}

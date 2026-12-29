@@ -20,6 +20,11 @@
 //      argument) reaches a change with no overwriting between, and something that can still yield the
 //      slice is read after it. A place behind a parameter is read by the caller at the exit.
 //
+// AN ADDRESS INTO A BUFFER IS A VIEW OF IT TOO (ea1, hole 72). `wr(var v.items[0], grow(var v))` takes the address
+// first, and grow frees the buffer; so do `for x in v.items { grow(var v) }`, `v.items[0] = growb(var v)` and
+// a `var` binding of an element. Only memory behind an owner's pointer can go away under an address, and only
+// when the owner is lent `var` or moved: writing it, or the owner's own storage, is no fault here.
+//
 // A raw pointer lends nothing (spec 11), so a slice made from one of unknown origin is no loan. The rest
 // fails closed: past the step budget a view is of anything.
 #ifndef LAIN_VIEW_H
@@ -68,6 +73,16 @@ static bool vw_holds(const IrType *t, int depth) {
             return false;
         default: return false;
     }
+}
+// An address the program holds, or an owned slice read from its owner: not a slice of its own (vw_holds).
+static bool vw_address(const IrType *t) {
+    return t && ((t->kind == IRT_PTR && !t->is_raw && !t->linear) || (t->kind == IRT_SLICE && t->linear));
+}
+// Does i compute an address the program goes on to use? That of an ARRAY has the array's own type: `for x in s.p.d`,
+// d a `u8[4]` in the block s.p owns, holds it for the whole loop.
+static bool vw_makes_address(const IrInstr *i) {
+    return i->result && i->op != IR_ALLOCA && (vw_address(i->result->type) ||
+           (i->result->type && i->result->type->kind == IRT_ARRAY && (i->op == IR_FIELD_PTR || i->op == IR_ELEM_PTR)));
 }
 static bool vw_proj_eq(const IrPlace *a, const IrPlace *b) {
     if (a->nproj != b->nproj) return false;
@@ -522,7 +537,7 @@ static bool vw_conflict(const VwMem *x, const VwEvent *e) {
 }
 
 // ── what keeps a view alive ──────────────────────────────────────────────────────────────────
-typedef struct { IrValue *ssa; VwMem slot; bool exit_use; } VwCarrier;
+typedef struct { IrValue *ssa; VwMem slot; bool exit_use, addr; } VwCarrier;   // addr: an address, not a slice (ea1)
 
 static bool vw_reads(const VwCarrier *c, const VwMems *rd) {
     for (int i = 0; i < rd->n; i++) {
@@ -627,16 +642,34 @@ static void vw_report(Borrow *B, Vw *w, const VwEvent *e, const VwCarrier *c, co
     int h; f->owner = vw_name(w, x ? x->at.base_id : -1, &h);
     f->holder = vw_name(w, c->ssa ? c->ssa->id : c->slot.at.base_id, &h);
     f->self = x && x->at.base_id == h;
+    f->addr = c->addr;
+    // read again only by the next turn of a loop (`for x in v.items`): no use of it follows the change in the text
+    f->loop = c->ssa && !c->ssa->src_name;
+    for (int k = e->q; k < w->n && f->loop; k++) if (vw_uses(w, k, c)) f->loop = false;
     IrInstr *hd = h >= 0 && h < w->nvar ? w->def[h] : NULL;
     const IrType *ht = hd && hd->op == IR_ALLOCA ? hd->aux.alloca_ty : c->ssa ? c->ssa->type : NULL;
     f->holds = !(ht && ht->kind == IRT_SLICE);
 }
 
+// Is `v` the value the move at `q` takes? It was read from that place last before the move: it left the owner
+// with the move, and is no view of it.
+static bool vw_moved_out(Vw *w, int q, const IrValue *v) {
+    IrPlace p = ir_place_of(w->def, w->nvar, w->ins[q].i->operands[0]);
+    for (int k = q - 1; k >= 0 && w->ins[k].b == w->ins[q].b; k--) {
+        IrInstr *i = w->ins[k].i;
+        if (i->op != IR_LOAD) continue;
+        IrPlace a = ir_place_of(w->def, w->nvar, i->operands[0]);
+        if (a.valid && p.valid && a.base_kind == p.base_kind && a.base_id == p.base_id && a.nproj == p.nproj && ir_place_overlaps(&a, &p)) return i->result == v;
+    }
+    return false;
+}
 // One creation at `q`: is what it views changed while its carrier is still used?
 static void vw_check_creation(Borrow *B, Vw *w, int q, const VwCarrier *c, const VwMems *src, const VwEvent *ev, int nev) {
     if (!src->n && !src->top) return;
     for (int k = 0; k < nev; k++) {
         const VwEvent *e = &ev[k]; const VwMem *x = NULL;
+        if (c->addr && !(e->act == VW_MOVE || (e->act == VW_LEND && e->strong))) continue;
+        if (c->addr && c->ssa && e->act == VW_MOVE && vw_moved_out(w, e->q, c->ssa)) continue;
         for (int j = 0; j < src->n && !x; j++) if (vw_conflict(&src->m[j], e)) x = &src->m[j];
         if (!x && !(src->top && e->act != VW_AGAIN && !c->ssa)) continue;
         if (e->act == VW_WRITE && !c->ssa && vw_kills(w, e->q, c)) continue;   // the holder given a new view
@@ -691,7 +724,8 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
     for (int q = 0; q < w.n; q++) {
         IrInstr *i = w.ins[q].i;
         if (i->result && vw_holds(i->result->type, 0)) any = true;
-        if (i->op == IR_LOAD && i->result && vw_holds(i->result->type, 0)) vw_ask_mem(&w, i->operands[0], &w.ins[q].rd);
+        if (vw_makes_address(i)) any = true;
+        if (i->op == IR_LOAD && i->result && (vw_holds(i->result->type, 0) || (vw_address(i->result->type) && i->result->type->borrowed))) vw_ask_mem(&w, i->operands[0], &w.ins[q].rd);
         if (i->op == IR_STORE && i->n_operands >= 1) {
             VwEvent *e = VW_EV(q, VW_WRITE); e->via = i->operands[0]; vw_ask_mem(&w, i->operands[0], &e->m);
         } else if (i->op == IR_CONSUME && i->n_operands >= 1) {
@@ -722,6 +756,21 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
             VwCarrier c; memset(&c, 0, sizeof c); c.ssa = i->result;
             VwMems s = {0}; vw_ask_held(&w, i->result, &s);
             vw_check_creation(B, &w, q, &c, &s, ev, nev); vw_free(&s);
+        }
+        bool kept = i->op == IR_STORE && i->n_operands >= 2 && i->operands[1] && vw_address(i->operands[1]->type) && i->operands[1]->type->kind == IRT_PTR;
+        if (vw_makes_address(i) || kept) {       // an address into a buffer (ea1)
+            VwMems s = {0}, b = {0}; vw_ask_mem(&w, kept ? i->operands[1] : i->result, &s);
+            for (int j = 0; j < s.n; j++) if (s.m[j].kind == VW_PTR) vw_add(&b, &s.m[j]);
+            if (b.n && !kept) {
+                VwCarrier c; memset(&c, 0, sizeof c); c.ssa = i->result; c.addr = true;
+                vw_check_creation(B, &w, q, &c, &b, ev, nev);
+            }
+            const VwMems *to = b.n && kept ? vw_target(&w, q) : NULL;
+            for (int j = 0; to && j < to->n; j++) {
+                VwCarrier c; memset(&c, 0, sizeof c); c.slot = to->m[j]; c.addr = true;
+                if (c.slot.kind == VW_SELF) vw_check_creation(B, &w, q, &c, &b, ev, nev);
+            }
+            vw_free(&s); vw_free(&b);
         }
         if (i->op == IR_STORE && i->n_operands >= 2 && i->operands[1] && vw_holds(i->operands[1]->type, 0)) {
             VwMems s = {0}; vw_ask_held(&w, i->operands[1], &s);

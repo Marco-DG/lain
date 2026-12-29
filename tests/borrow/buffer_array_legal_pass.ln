@@ -1,0 +1,50 @@
+// spec: an array behind an owned pointer may be read in a loop or lent while something else changes; the pointer may be
+// moved when the loop is over, or in a loop over a copy.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[4] }
+type S { mov p *var Blk, k i32 }
+func fresh(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        p = malloc(4) as mov *var Blk
+        p.d = [b, b, b, b]
+        return mov p
+    }
+}
+func del(mov p *var Blk) i32 effects io {
+    unsafe { free(mov p as *void) }
+    return 1
+}
+func first(a u8[4], k i32) i32 { return a[0] as i32 +% k }
+func main() i32 effects io, alloc {
+    var s = S(fresh(3), 0)
+    var o = S(fresh(4), 0)
+    var t = 0
+    unsafe {
+        for x in s.p.d {
+            k = del(mov o.p)
+            o.p = fresh(5)
+            s.k = s.k +% 1
+            t = t +% x as i32
+        }
+        libc_printf("%d %d\n", t, s.k)
+        k = del(mov s.p)
+        s.p = fresh(6)
+        t = 0
+        c = s.p.d
+        for x in c {
+            j = del(mov s.p)
+            s.p = fresh(7)
+            t = t +% x as i32
+        }
+        libc_printf("%d\n", t)
+        t = s.p.d[0] as i32
+        j = del(mov s.p)
+        s.p = fresh(8)
+        libc_printf("%d %d\n", t, first(s.p.d, 1))
+    }
+    a = del(mov s.p)
+    b = del(mov o.p)
+    return 0
+}

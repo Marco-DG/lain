@@ -1,0 +1,55 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 51, Col 17: this lends `v` as `var` while a reference into its buffer is still used: do this before that use begins, or after it ends
+// spec: an address into an owned buffer is a view of it: the same in the place that is written.
+// Was accepted: a use after free in safe code.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr *void) effects io
+[ordered]
+type Rec { n i32, m i32 }
+[ordered]
+type Blk { d u8[64], r Rec[8] }
+type V { mov items u8[], mov recs Rec[], p *var Blk, n i32 }
+func mk(k u8) V effects io, alloc {
+    unsafe {
+        q = libc_malloc(128) as *var Blk
+        q.d[0] = k
+        q.d[1] = k
+        q.r[0] = Rec(k as i32, 1)
+        return V(q.d[0..2], q.r[0..1], q, 1)
+    }
+}
+func close(mov v V) i32 effects io {
+    unsafe {
+        libc_free(v.p as *void)
+        _ = mov v.items as u8[]
+        _ = mov v.recs as Rec[]
+    }
+    return 1
+}
+func grow(var v V) i32 effects io, alloc {
+    unsafe {
+        q = libc_malloc(128) as *var Blk
+        q.d[0] = 9
+        q.d[1] = 9
+        q.r[0] = Rec(9, 9)
+        libc_free(v.p as *void)
+        v.items = q.d[0..2]
+        v.recs = q.r[0..1]
+        v.p = q
+    }
+    return 1
+}
+func len(v V) i32 { return v.n }
+func growi(var v V) usize < 2 effects io, alloc {
+    c = grow(var v)
+    return 1
+}
+func main() i32 effects io, alloc {
+    var v = mk(3)
+    var r = 0
+    if v.items.len > 1 and v.recs.len > 0 {
+        v.items[growi(var v)] = 4
+    }
+    c = close(mov v)
+    return r
+}

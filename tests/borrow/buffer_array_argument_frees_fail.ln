@@ -1,0 +1,25 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 23, Col 35: this moves `s` while a reference into its buffer is still used: do this before that use begins, or after it ends
+// The same array as an argument travels as an address, taken before the next argument frees the memory.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[4] }
+type S { mov p *var Blk, k i32 }
+func fresh(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        p = malloc(4) as mov *var Blk
+        p.d = [b, b, b, b]
+        return mov p
+    }
+}
+func del(mov p *var Blk) i32 effects io {
+    unsafe { free(mov p as *void) }
+    return 1
+}
+func first(a u8[4], k i32) i32 { return a[0] as i32 +% k }
+func main() i32 effects io, alloc {
+    var s = S(fresh(3), 0)
+    var t = 0
+    unsafe { t = first(s.p.d, del(mov s.p)) }
+    return t
+}

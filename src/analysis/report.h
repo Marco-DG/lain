@@ -506,7 +506,16 @@ static int ir_report_findings(IrFunc *f, IrFunc *mod, const char *file, bool num
                                        fi->holds ? "which holds a slice of it" : "a slice of it");
                               snprintf(use, sizeof use, "end the use of `%.*s` first", (int)fi->holder->length, fi->holder->name); }
             else            { snprintf(hold, sizeof hold, "a slice of it"); snprintf(use, sizeof use, "end the use of the slice first"); }
-            if (fi->self && fi->holds) {
+            if (fi->loop && fi->view != 1 && fi->view != 4) { // ea1: `for x in v.items { grow(var v) }`
+                snprintf(vmsg, sizeof vmsg, "this %s %s%s inside a loop that still reads its elements: do this after the loop, or "
+                         "loop over an index and compare it with the length on every turn",
+                         fi->view == 2 ? "lends" : "moves", own, fi->view == 2 ? " as `var`" : "");
+            } else if (fi->addr) {                            // ea1: an address into the owner's buffer
+                if (fi->holder && !fi->self) snprintf(hold, sizeof hold, "`%.*s`, a reference into its buffer,", (int)fi->holder->length, fi->holder->name);
+                else snprintf(hold, sizeof hold, "a reference into its buffer");
+                snprintf(vmsg, sizeof vmsg, "this %s %s%s while %s is still used: do this before that use begins, or after it ends",
+                         fi->view == 2 ? "lends" : "moves", own, fi->view == 2 ? " as `var`" : "", hold);
+            } else if (fi->self && fi->holds) {
                 snprintf(hold, sizeof hold, "it holds a slice of itself"); snprintf(use, sizeof use, "give that slice another value first");
                 snprintf(vmsg, sizeof vmsg, "this %s %s%s while %s: %s, or copy the value",
                          fi->view == 1 ? "changes" : fi->view == 2 ? "lends" : "moves", own, fi->view == 2 ? " as `var`" : "", hold, use);

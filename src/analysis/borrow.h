@@ -26,7 +26,7 @@
 // view: 0, or 1 + what changed memory a slice still views (view.h): 1 a write, 2 a `var` loan, 3 a move,
 // 4 a temporary made again. `owner` and `holder` are the two names, where the program
 // gave them; `holds`: the holder is not the slice but a value that has it inside; `self`: it is the owner.
-typedef struct { isize line, col; int code; int view; bool holds, self; IrName *owner, *holder; } BorrowFinding;
+typedef struct { isize line, col; int code; int view; bool holds, self, addr, loop; IrName *owner, *holder; } BorrowFinding;
 typedef struct { IrFunc *f; IrInstr **def; int nvar; BorrowFinding *finds; int nfinds, cap; } Borrow;
 
 static void bor_add(Borrow *B, isize line, isize col, int code) {

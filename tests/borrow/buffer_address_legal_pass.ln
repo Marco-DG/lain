@@ -1,0 +1,187 @@
+// spec: an address into an owned buffer ends with its last use: the owner may be changed before it is taken or after,
+// a value read from the buffer is no address, and a call that only reads the owner may stand beside one.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr *void) effects io
+[ordered]
+type Rec { n i32, m i32 }
+[ordered]
+type Blk { d u8[64], r Rec[8] }
+type V { mov items u8[], mov recs Rec[], p *var Blk, n i32 }
+func mk(k u8) V effects io, alloc {
+    unsafe {
+        q = malloc(128) as *var Blk
+        q.d[0] = k
+        q.d[1] = k
+        q.r[0] = Rec(k as i32, 1)
+        return V(q.d[0..2], q.r[0..1], q, 1)
+    }
+}
+func close(mov v V) i32 effects io {
+    unsafe {
+        free(v.p as *void)
+        _ = mov v.items as u8[]
+        _ = mov v.recs as Rec[]
+    }
+    return 1
+}
+func grow(var v V) i32 effects io, alloc {
+    unsafe {
+        q = malloc(128) as *var Blk
+        q.d[0] = 9
+        q.d[1] = 9
+        q.r[0] = Rec(9, 9)
+        free(v.p as *void)
+        v.items = q.d[0..2]
+        v.recs = q.r[0..1]
+        v.p = q
+    }
+    return 1
+}
+func len(v V) i32 { return v.n }
+func wr(var x u8, k i32) i32 {
+    y = x as i32
+    x = 7
+    return y *% 10 +% k
+}
+func rr(r Rec, k i32) i32 { return r.n *% 10 +% k }
+func rb(x u8, k i32) i32 { return x as i32 *% 10 +% k }
+func take(mov s u8[]) i32 {
+    unsafe { _ = mov s as u8[] }
+    return 1
+}
+extern func libc_printf(fmt *u8, ...) i32 effects io
+func t_value_then_grow() i32 effects io, alloc {
+    var v = mk(3)
+    var r = 0
+    if v.items.len > 1 and v.recs.len > 0 {
+        r = (v.items[0] as i32) +% grow(var v)
+    }
+    c = close(mov v)
+    return r
+}
+func t_var_binding_done() i32 effects io, alloc {
+    var v = mk(3)
+    var r = 0
+    if v.items.len > 1 and v.recs.len > 0 {
+        var x = var v.items[0]
+        r = wr(var x, 1)
+        k = grow(var v)
+        r = r +% k
+    }
+    c = close(mov v)
+    return r
+}
+func t_loop_after() i32 effects io, alloc {
+    var v = mk(3)
+    var r = 0
+    if v.items.len > 1 and v.recs.len > 0 {
+        var c1 = 0
+        for x in v.items { c1 = c1 +% (x as i32) }
+        c0 = grow(var v)
+        r = c1 +% c0
+    }
+    c = close(mov v)
+    return r
+}
+func t_loop_index() i32 effects io, alloc {
+    var v = mk(3)
+    var r = 0
+    if v.items.len > 1 and v.recs.len > 0 {
+        n = v.items.len
+        for i in 0..n {
+            if i < v.items.len { r = r +% (v.items[i] as i32) }
+            r = r +% grow(var v)
+        }
+    }
+    c = close(mov v)
+    return r
+}
+func t_grow_first() i32 effects io, alloc {
+    var v = mk(3)
+    var r = 0
+    if v.items.len > 1 and v.recs.len > 0 {
+        k = grow(var v)
+        if v.items.len > 0 { r = wr(var v.items[0], k) }
+    }
+    c = close(mov v)
+    return r
+}
+func t_two_calls() i32 effects io, alloc {
+    var v = mk(3)
+    var r = 0
+    if v.items.len > 1 and v.recs.len > 0 {
+        r = wr(var v.items[0], 1)
+        r = r +% grow(var v)
+    }
+    c = close(mov v)
+    return r
+}
+func t_loop_calls() i32 effects io, alloc {
+    var v = mk(3)
+    var r = 0
+    if v.items.len > 1 and v.recs.len > 0 {
+        for i in 0..3 {
+            if v.items.len > 0 { r = r +% wr(var v.items[0], 1) }
+            r = r +% grow(var v)
+        }
+    }
+    c = close(mov v)
+    return r
+}
+func t_for_in_read() i32 effects io, alloc {
+    var v = mk(3)
+    var r = 0
+    if v.items.len > 1 and v.recs.len > 0 {
+        for x in v.items { r = r +% (x as i32) +% len(v) }
+    }
+    c = close(mov v)
+    return r
+}
+func t_elem_value() i32 effects io, alloc {
+    var v = mk(3)
+    var r = 0
+    if v.items.len > 1 and v.recs.len > 0 {
+        r = rb(v.items[0], grow(var v))
+    }
+    c = close(mov v)
+    return r
+}
+func t_elem_and_len() i32 effects io, alloc {
+    var v = mk(3)
+    var r = 0
+    if v.items.len > 1 and v.recs.len > 0 {
+        r = wr(var v.items[0], len(v))
+    }
+    c = close(mov v)
+    return r
+}
+func t_struct_and_len() i32 effects io, alloc {
+    var v = mk(3)
+    var r = 0
+    if v.items.len > 1 and v.recs.len > 0 {
+        r = rr(v.recs[0], len(v))
+    }
+    c = close(mov v)
+    return r
+}
+func t_field_moved_out() i32 effects io, alloc {
+    v = mk(3)
+    unsafe { _ = mov v.recs as Rec[] }
+    r = take(mov v.items)
+    return r
+}
+func main() i32 effects io, alloc {
+    libc_printf("value_then_grow %d\n", t_value_then_grow())
+    libc_printf("var_binding_done %d\n", t_var_binding_done())
+    libc_printf("loop_after %d\n", t_loop_after())
+    libc_printf("loop_index %d\n", t_loop_index())
+    libc_printf("grow_first %d\n", t_grow_first())
+    libc_printf("two_calls %d\n", t_two_calls())
+    libc_printf("loop_calls %d\n", t_loop_calls())
+    libc_printf("for_in_read %d\n", t_for_in_read())
+    libc_printf("elem_value %d\n", t_elem_value())
+    libc_printf("elem_and_len %d\n", t_elem_and_len())
+    libc_printf("struct_and_len %d\n", t_struct_and_len())
+    libc_printf("field_moved_out %d\n", t_field_moved_out())
+    return 0
+}

@@ -1426,6 +1426,28 @@ another field, or a constant index outside its range. A struct that only holds a
 else's memory, as a lexer holds its source, does not own that memory, so it may change while a slice
 taken through it is still used.
 
+An address into a buffer that a value owns is a borrow in the same way: an element lent to a call, a
+`var` binding of one, and the elements a `for` is going through. While it is used, the owner may not
+be moved or lent `var` (`E004`). Arguments are evaluated from left to right, so in
+`set(var b.bytes[0], refill(var b))` the address is taken first, and `refill` may free the buffer it
+points into. Call `refill` in a statement before it. To change the owner while you go through its
+elements, loop over an index and compare it with the length on every turn:
+
+```lain
+type Buf { mov bytes u8[] }
+extern func refill(b var Buf) i32 effects io, alloc
+
+func sum(var b Buf) i32 effects io, alloc {
+    var total = 0
+    n = b.bytes.len
+    for i in 0..n {
+        if i < b.bytes.len { total = total +% (b.bytes[i] as i32) }
+        total = total +% refill(var b)
+    }
+    return total
+}
+```
+
 A whole array and a pointer variable cannot be bound yet (`E100`): `var r = var a[0..4]` lends the
 elements of an array.
 
@@ -4585,7 +4607,7 @@ and it is reconciled against the compiler's own strings by a gate.
 | `[E001]` | Use after move | Reading or passing a value whose linear state is consumed |
 | `[E002]` | Consumed twice | A second `mov` of an already-consumed value — including consuming a value from inside a loop it was declared outside of |
 | `[E003]` | Unconsumed linear value | A linear value goes out of scope without being consumed |
-| `[E004]` | Borrow conflict | A mutable borrow conflicts with an existing borrow, or memory is changed while a slice of it is still used |
+| `[E004]` | Borrow conflict | A mutable borrow conflicts with an existing borrow, or memory is changed while a slice of it, or an address into it, is still used |
 | `[E005]` | Use of an uninitialised value | A read on a path that did not write it (definite initialisation) |
 | `[E007]` | Implicit move | A linear value transferred to a `mov` parameter without writing `mov` |
 | `[E008]` | Move of a borrowed value | Borrowing and moving the same value in one call, `f(x, mov x)`; a move while a held borrow is live is `[E004]` |
