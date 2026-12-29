@@ -3964,7 +3964,9 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             if (ty && ty->kind == IRT_SLICE) {   // u8[:0] context → a fat {data,len}
                 IrValue *ln = ir_const_int(c->f, c->cur, e->as.string_expr.length,
                                            ir_type_int(c->a,64,false));
-                return ir_make_slice(c->f, c->cur, data, ln, ty->elem);
+                IrValue *sl = ir_make_slice(c->f, c->cur, data, ln, ty->elem);
+                sl->type->sentinel = true;                     // a literal's bytes end in a 0, whole
+                return sl;
             }
             return data;   // fixed u8[N:0] / pointer context: the data pointer
         }
@@ -5763,7 +5765,9 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                              ir_const_int(c->f, c->cur, k<n ? (unsigned char)bytes[k] : 0, u8t));
                 }
                 IrValue *ln = ir_const_int(c->f, c->cur, n, idxt);
-                ir_store(c->f, c->cur, slot, ir_make_slice(c->f, c->cur, buf, ln, u8t));
+                IrValue *sl = ir_make_slice(c->f, c->cur, buf, ln, u8t);
+                sl->type->sentinel = true;                     // its last store, above, is the 0
+                ir_store(c->f, c->cur, slot, sl);
             } else if (vinit) {
                 // `s u8[] = buf` — the DECLARED type's representation (see ir_coerce_repr). The
                 // array's base pointer was stored into the slice slot: C that gcc rejects.

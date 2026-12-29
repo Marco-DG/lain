@@ -203,8 +203,8 @@ static bool tv_fits(TvCtx *T, const IrInstr *x, const IrType *want, const IrValu
     const IrInstr *dv = tv_def(T, v);
     if (dv && dv->op == IR_OPAQUE) return true;     // an unmodelled value: its type is a placeholder, refused before C
     // A SENTINEL slice is a claim the judge reads (index len holds 0, PE.16): a plain slice may not
-    // stand where one is required, while a sentinel slice may fill a plain slot (strict mode, av2).
-    if (tv_agg && want->kind == IRT_SLICE && want->sentinel && t->kind == IRT_SLICE && !t->sentinel) return false;
+    // stand where one is required, while a sentinel slice may fill a plain slot.
+    if (want->kind == IRT_SLICE && want->sentinel && t->kind == IRT_SLICE && !t->sentinel) return false;
     if (!tv_null && want->kind == IRT_PTR && tv_const(T, v, &k) && k == 0) return true;   // NULL (until nl1)
     if (want->kind == IRT_FLOAT && t->kind == IRT_INT && tv_const(T, v, &k))     // a literal promoted, if exact
         return tv_int_exact_in(k, want->float_bits);
@@ -306,6 +306,52 @@ static void tv_refined_rule(TvCtx *T, const IrInstr *x) {
         default: tv_fail(T, x, 0, "TV-REFINED", "a result of a refined type that nothing establishes", t, NULL); return;
     }
     TV_NEED(ir_same_refinement(from, t), "TV-REFINED", "a value read at a refinement its source does not have", t, from);
+}
+// ── TV-SENTINEL (ts1): who may give a slice of type `T[:0]` ───────────────────────────────────────
+// The generator states of an element of such a slice that at index len it is 0 (gen.h, jg_sentinel_elem). So the 0 is put there by
+// what MAKES the slice, and tv_fits lets no plain slice stand where one is required. Two instructions' operands show it: the bytes of
+// a string literal, whole (its C literal ends in a 0), and the writable copy of one, an array of exactly len + 1 whose last element
+// this block set to a constant 0 before. A load, a call and a payload read it at the type their source has.
+static bool tv_sent_made(const TvCtx *T, const IrInstr *x) {
+    const IrInstr *d = tv_def(T, x->operands[0]);
+    int64_t n, k, z;
+    if (!d || !tv_const(T, x->operands[1], &n) || n < 0) return false;
+    if (d->op == IR_STR_CONST) return n == d->aux.str.len;
+    if (d->op != IR_ALLOCA || d->data || d->n_operands || !d->aux.alloca_ty || d->aux.alloca_ty->kind != IRT_ARRAY ||
+        (int64_t)d->aux.alloca_ty->array_len != n + 1) return false;
+    for (const IrInstr *s = d->next; s && s != x; s = s->next) {
+        const IrInstr *e = s->op == IR_STORE && s->n_operands >= 2 ? tv_def(T, s->operands[0]) : NULL;
+        if (e && e->op == IR_ELEM_PTR && e->n_operands >= 2 && e->operands[0] == d->result &&
+            tv_const(T, e->operands[1], &k) && k == n) return s->next == x || (s->next && s->next->op == IR_CONST && s->next->next == x) ? tv_const(T, s->operands[1], &z) && z == 0 : false;
+    }
+    return false;
+}
+static void tv_sentinel_rule(TvCtx *T, const IrInstr *x) {
+    const IrValue *a = x->n_operands >= 1 ? x->operands[0] : NULL;
+    const IrType *t = tv_t(x->result), *from = NULL;
+    if (!t || t->kind != IRT_SLICE || !t->sentinel) return;
+    switch (x->op) {
+        case IR_OPAQUE: return;                                // refused before C
+        case IR_MAKE_SLICE:
+            TV_NEED(x->n_operands == 2 && tv_sent_made(T, x), "TV-SENTINEL", "a slice said to end in a 0 that nothing here puts there", NULL, t);
+            return;
+        case IR_LOAD: from = a && a->type && a->type->kind == IRT_PTR ? a->type->elem : NULL; break;
+        case IR_CALL:
+            if (x->aux.callee) { const IrFunc *g = tv_callee(T, x->aux.callee); from = g ? g->ret_type : NULL; }
+            else {
+                const IrType *ft = tv_t(a); if (ft && ft->kind == IRT_PTR) ft = ft->elem;
+                from = ft && ft->kind == IRT_FUNC ? ft->elem : NULL;
+            }
+            break;
+        case IR_SUM_PAYLOAD: {
+            const IrType *s = tv_t(a); int v = x->aux.sum.variant, fi = x->aux.sum.field;
+            const IrType *pt = s && s->kind == IRT_SUM && s->fields && v >= 0 && v < s->n_fields ? s->fields[v] : NULL;
+            from = pt && pt->kind == IRT_STRUCT ? (fi >= 0 && fi < pt->n_fields && pt->fields ? pt->fields[fi] : NULL) : pt;
+            break;
+        }
+        default: break;
+    }
+    TV_NEED(from && from->kind == IRT_SLICE && from->sentinel, "TV-SENTINEL", "a slice said to end in a 0 whose source does not say it", t, from);
 }
 static void tv_rule(TvCtx *T, const IrInstr *x) {
     const IrValue *r = x->result;
@@ -605,7 +651,7 @@ static int ir_type_verify(const IrFunc *f, const IrFunc *mod, bool report_only) 
             tv_fail(&T, NULL, f->blocks && f->blocks->instrs ? f->blocks->instrs->line : 0, "TV-AGG-PARAM",
                     "an aggregate parameter is a value, not an address", NULL, pp->value->type);
     for (const IrBlock *b = f->blocks; b; b = b->next) {
-        for (const IrInstr *x = b->instrs; x; x = x->next) { tv_rule(&T, x); tv_refined_rule(&T, x); }
+        for (const IrInstr *x = b->instrs; x; x = x->next) { tv_rule(&T, x); tv_refined_rule(&T, x); tv_sentinel_rule(&T, x); }
         tv_term(&T, b, b->id >= 0 && b->id < nb && seen[b->id]);
     }
     free(T.def); free(seen); free(work);

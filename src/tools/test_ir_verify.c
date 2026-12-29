@@ -414,6 +414,44 @@ int main(void) {
             else printf("  ok   %s%s\n", what, good ? "" : ": TV-REFINED");
         }
     }
+    // TV-SENTINEL (ts1): a slice said to end in a 0 comes from what puts the 0 there
+    {
+        IrType *u8 = ir_type_int(&A, 8, false), *u64 = ir_type_int(&A, 64, false), *pl = ir_type_new(&A, IRT_SLICE), *se = ir_type_new(&A, IRT_SLICE);
+        pl->elem = u8; se->elem = u8; se->sentinel = true;
+        enum { SHORT, LONG, NOZERO, ONE, OTHER, BIG, AGAIN, BETWEEN, PARAMP, LOADPL, FILL, LIT, COPY, LOADSE, DROP, NKIND };
+        static const char *W[NKIND] = { "part of a literal", "past a literal", "an array with no 0 stored", "an array that ends in a 1", "an array with its 0 elsewhere",
+            "an array longer than len + 1", "an array whose 0 is written over", "the same, by the last instruction before", "a pointer handed in",
+            "a load of a plain slice", "a plain slice stored where one is required", "a whole literal", "a literal's copy", "a load of such a slice", "one stored in a plain place" };
+        for (int k = 0; k < NKIND; k++) {
+            IrFunc *f = ir_func_new(&A, nm("sn"), i32, IR_FUNC_PURE); IrBlock *e = f->entry; IrValue *d = NULL, *n = NULL, *r = NULL;
+            #define SN_K(v) ir_const_int(f, e, v, u64)
+            #define SN_PUT(at, v) do { IrValue *ix_ = SN_K(at), *ep_ = ir_elem_ptr(f, e, d, ix_, u8), *vv_ = ir_const_int(f, e, v, u8); ir_store(f, e, ep_, vv_); } while (0)
+            if (k == SHORT || k == LONG || k == LIT) { d = ir_str_const(f, e, "abc", 3); n = SN_K(k == SHORT ? 2 : k == LONG ? 4 : 3); }
+            else if (k == PARAMP) { d = ir_add_param(f, ptr_to(u8), nm("p")); n = SN_K(3); }
+            else if ((k >= NOZERO && k <= BETWEEN) || k == COPY) {
+                d = ir_alloca_array(f, e, array_of(u8, k == BIG ? 5 : 4));
+                if (k == BETWEEN) {
+                    n = SN_K(3); IrValue *q = ir_elem_ptr(f, e, d, SN_K(3), u8), *z = ir_const_int(f, e, 0, u8), *s7 = ir_const_int(f, e, 7, u8);
+                    ir_store(f, e, q, z); ir_store(f, e, q, s7);
+                } else {
+                    if (k == NOZERO) SN_PUT(2, 7); else SN_PUT(k == OTHER ? 2 : 3, k == ONE);
+                    if (k == AGAIN) SN_PUT(3, 7);
+                    n = SN_K(3);
+                }
+            }
+            if (d) { r = ir_make_slice(f, e, d, n, u8); r->type->sentinel = true; }
+            else if (k == LOADPL || k == LOADSE) (void)ir_load(f, e, ir_add_param(f, ptr_to(k == LOADPL ? pl : se), nm("p")), se);
+            else ir_store(f, e, ir_add_param(f, ptr_to(k == FILL ? se : pl), nm("p")), ir_add_param(f, k == FILL ? pl : se, nm("s")));
+            #undef SN_K
+            #undef SN_PUT
+            ir_set_ret(e, ir_const_int(f, e, 0, i32));
+            bool good = k >= LIT; const char *want = k == FILL ? "TV-STORE" : "TV-SENTINEL";
+            ir_finalize_cfg(f); tv_last_rule = NULL; int nb = ir_type_verify(f, f, true);
+            bool ok = good ? nb == 0 : nb >= 1 && tv_last_rule && !strcmp(tv_last_rule, want); cases++;
+            if (!ok) { fails++; printf("  FAIL sentinel: %s: %d violations, last %s\n", W[k], nb, tv_last_rule ? tv_last_rule : "none"); }
+            else printf("  ok   sentinel: %s%s%s\n", W[k], good ? "" : ": ", good ? "" : want);
+        }
+    }
     printf("%d of %d cases\n", cases - fails, cases);
     return fails ? 1 : 0;
 }
