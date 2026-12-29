@@ -95,8 +95,9 @@ certificate the checker refuses, which costs a proof and never makes a false one
 - **That two resource values are two resources.** Each value of a linear type is released exactly
   once, but a value built from a raw integer, such as `Fd(1)`, is trusted to own what it wraps:
   building two from one descriptor closes it twice (§4.3).
-- **That an extern call returns**, does only what its row says (§5.5), and keeps no pointer to a
-  `var`, struct or array argument after it returns (§10.2).
+- **That an extern call returns**, does only what its row says (§5.5), keeps no pointer to a `var`,
+  struct or array argument after it returns, and does not use a raw pointer it kept to write a place
+  that is lent (§10.2).
 - **What `unsafe` waives (§11.2), and what `assume` states.** Inside `unsafe` a pointer that is
   read or written through, or made from an integer, is believed valid, and a variant's field read
   without a `case` is believed to belong to the variant the value holds. An `assume` is believed.
@@ -4196,7 +4197,8 @@ func main() i32 effects io {
 ```
 
 To give C a pointer it may keep, declare the parameter as a raw pointer and pass `&n`. C may then
-write `n` during any later call, so test `n` after those calls:
+write `n` during any later call, as long as `n` is not lent at that moment, so test `n` after those
+calls:
 
 ```lain
 extern func ext_keep(x *var u32) effects io

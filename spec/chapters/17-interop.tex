@@ -92,8 +92,9 @@ parameter, which C receives by address (\S\,\ref{sec:interop.abi}) --- lend the 
 for the duration of the call only: the C function shall not keep the address after it returns.
 The compiler believes this too, and an access through an address kept past the call has undefined
 behaviour.  A C function may keep an address it receives as a raw pointer (\lain{\&x}, or a
-\lain{*T} value), and an implementation shall not assume that the storage it points to is
-unchanged by later calls.
+\lain{*T} value), and a later call may write the storage it points to at any moment when that
+storage is not lent (\S\,\ref{sec:interop.promises}).  An implementation shall therefore not assume
+that the storage is unchanged by a later call, unless the storage is lent for the whole of that call.
 
 \pnum
 An \lain{extern} writes through a parameter only where it declares so: a \lain{var} parameter, or
