@@ -2816,9 +2816,23 @@ ty=Slice_u8 scalar
 ### tests/statements/semicolon_same_line_pass.ln
 rc=11
 out=
+### tests/statements/shared_param_read_by_extern_pass.ln
+rc=0
+out=shared
+out=shared
+out=4
+out=constant
+at=nonnull 14
+at=pure 2
+ty=Slice_u8 scalar
 ### tests/statements/star_scan_stops_at_line_end_pass.ln
 rc=0
 out=
+### tests/statements/var_array_param_written_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=vector_size 1
 ### tests/statements/while_loop_pass.ln
 rc=0
 out=Testing while loop (0 to 9):

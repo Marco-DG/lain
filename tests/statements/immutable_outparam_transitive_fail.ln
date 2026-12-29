@@ -1,10 +1,15 @@
 // EXPECT: [E009]
-// The footprint is transitive: `pass` writes its parameter by handing it to `set0`.
-func set0(dst i32[3], v i32) {
-    dst[0] = v
+// EXPECT-TEXT: writes that parameter through a raw pointer
+// `fill` writes its shared parameter through a raw pointer it makes in `unsafe`, and `pass` hands its
+// own on to it. An immutable array reaches the write through both calls: here a module constant.
+func fill(b i32[3]) {
+    unsafe {
+        p = &b[0] as *var i32
+        *p = 9
+    }
 }
 func pass(d i32[3]) {
-    set0(d, 7)
+    fill(d)
 }
 T i32[3] = [1, 2, 3]
 func main() i32 {

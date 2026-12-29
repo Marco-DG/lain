@@ -1,0 +1,41 @@
+// A shared parameter handed to something that only reads it: an extern's `*u8`, a variadic argument,
+// `&s[0]`, an extern's array parameter without `var`, a call through a pointer to a function that takes
+// it shared. None of them writes it, so a caller passes on its own shared parameter, an immutable array
+// or a module constant. Each `put` here "wrote" its parameter once, and every such call was E009.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+extern func libc_puts(s *u8) i32 effects io
+extern func memcmp(a u8[4], b u8[4], n usize) i32 effects io
+extern func strnlen(p *u8, n usize) usize effects io
+NAME = "constant"
+func put(s u8[:0]) effects io {
+    libc_puts(s.data)
+}
+func show(s u8[:0]) effects io {
+    libc_printf("%s\n", s.data)
+}
+func first(s u8[4]) effects io {
+    libc_printf("%d\n", strnlen(&s[0], 4) as% i32)
+}
+func same(a u8[4], b u8[4]) bool effects io {
+    return memcmp(a, b, 4) == 0
+}
+func len(s u8[:0]) i32 {
+    return s.len as% i32
+}
+func through(s u8[:0], f *func(u8[:0]) i32) i32 {
+    return f(s)
+}
+func all(s u8[:0], k u8[4], m u8[4]) i32 effects io {
+    put(s)
+    show(s)
+    first(k)
+    if !same(k, m) { return 1 }
+    return through(s, len)
+}
+func main() i32 effects io {
+    k u8[4] = [7, 2, 3, 4]
+    m u8[4] = [7, 2, 3, 4]
+    if all("shared", k, m) != 6 { return 1 }
+    put(NAME)
+    return 0
+}

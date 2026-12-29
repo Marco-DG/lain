@@ -94,13 +94,14 @@ static IrInstr *ireff_own_slot(IrInstr **def, int nvar, IrValue *v) {
 // one. The answers are the walk's own, found once.
 static IrWriteFootprint *ireff_memo;   // per value of the function being summarised
 static uint8_t          *ireff_mstate; // 0 not asked, 1 being walked, 2 known
+static bool              ireff_union;  // ireff_roots_once: a value met again adds nothing, at any depth
 static IrWriteFootprint ireff_write_roots_raw(IrFunc *f, IrInstr **def, int nvar, IrValue *v, int depth);
 static IrWriteFootprint ireff_write_roots(IrFunc *f, IrInstr **def, int nvar, IrValue *v, int depth) {
     if (!ireff_memo || !v || v->id<0 || v->id>=nvar) return ireff_write_roots_raw(f, def, nvar, v, depth);
     if (ireff_mstate[v->id] == 2) return ireff_memo[v->id];
-    if (ireff_mstate[v->id] == 1) return ~(IrWriteFootprint)0;
+    if (ireff_mstate[v->id] == 1) return ireff_union ? 0 : ~(IrWriteFootprint)0;
     ireff_mstate[v->id] = 1;
-    IrWriteFootprint r = ireff_write_roots_raw(f, def, nvar, v, depth);
+    IrWriteFootprint r = ireff_write_roots_raw(f, def, nvar, v, ireff_union ? 0 : depth);
     ireff_memo[v->id] = r; ireff_mstate[v->id] = 2;
     return r;
 }
@@ -493,35 +494,133 @@ static IrRetainFootprint ir_param_retains(IrFunc *f, IrFunc *mod) {
     return f->param_retains;
 }
 
-// ★ AN IMMUTABLE ARRAY HANDED TO A PARAMETER THE CALLEE WRITES. An array parameter is an
-// output reference (`func set0(dst i32[3], v i32) { dst[0] = v }` writes the caller's array), so
-// passing it an immutable local or a module constant let the callee write what the program
-// declared immutable. sema marks such arguments (Expr.ro_root → IrInstr.ro_args); the callee's
-// write footprint decides, and an extern, which may write anything, is refused conservatively.
-static int ir_check_readonly_args(IrFunc *mod, const char *file) {
+// ★ AN IMMUTABLE ARRAY HANDED TO A PARAMETER THE CALLEE WRITES. An immutable local, a module constant
+// or a shared parameter, passed to an array or slice parameter: sema marks such arguments
+// (Expr.ro_root → IrInstr.ro_args) and has refused every `var` lend of one, so the callee writes it
+// only through a raw pointer it makes in `unsafe`.
+//
+// WHO WRITES HERE IS WHO DECLARES IT. ir_param_writes answers another question, whether a fact about
+// the storage survives the call, and there an extern may do anything: `read(fd, buf *u8)` is declared
+// with a plain `*u8` in real programs. Whether read-only storage may be PASSED is a matter of what the
+// callee is declared to do: an extern, a variadic argument and a call through a pointer write through
+// a `*var T` and not through a `*T`, as in Lain. Asked of ir_param_writes, `func put(s u8[:0], f *FILE)
+// { fputs(s.data, f) }` "wrote" s, and no caller could pass on its own shared slice.
+static bool ireff_grants_write(const IrType *t) {    // does a value of type t carry a writable address?
+    if (!t) return true;
+    if (t->kind == IRT_PTR) return t->ptr_mut;
+    if (t->kind == IRT_STRUCT || t->kind == IRT_SUM)
+        for (int k = 0; k < t->n_fields; k++)
+            if (t->fields[k] && ireff_grants_write(t->fields[k])) return true;
+    return false;                                     // an array or a slice: a `var` one is never lent this
+}
+// The type the callee declares for operand a: an extern's parameter, a function pointer's (operand 0
+// is the pointer), and for a variadic argument the argument's own.
+static const IrType *ireff_declared_arg_type(const IrInstr *call, IrFunc *callee, int a) {
+    if (callee) {
+        IrParam *p = callee->params;
+        for (int k = 0; p && k < a; k++) p = p->next;
+        if (p) return p->value ? p->value->type : NULL;
+    } else if (!call->aux.callee && a >= 1) {
+        const IrType *ft = call->operands[0] ? call->operands[0]->type : NULL;
+        if (ft && ft->kind == IRT_PTR) ft = ft->elem;
+        if (ft && ft->kind == IRT_FUNC && a - 1 < ft->n_fields) return ft->fields[a - 1];
+    }
+    return call->operands[a] ? call->operands[a]->type : NULL;
+}
+// The parameters `v` may point into, asked once per question with a fresh visited set.
+static IrWriteFootprint ireff_roots_once(IrFunc *f, IrInstr **def, int nvar, IrValue *v) {
+    ireff_memo = calloc((size_t)nvar, sizeof *ireff_memo);
+    ireff_mstate = calloc((size_t)nvar, 1);
+    IrWriteFootprint r = ~(IrWriteFootprint)0;
+    if (ireff_memo && ireff_mstate) { ireff_union = true; r = ireff_write_roots(f, def, nvar, v, 0); ireff_union = false; }
+    free(ireff_memo); free(ireff_mstate); ireff_memo = NULL; ireff_mstate = NULL;
+    return r;
+}
+typedef struct { int f, g, arg; IrWriteFootprint roots; } IrPermEdge;   // f passes `roots` as g's arg
+// w[i] = the parameters function i of the module writes, by its body and by what its callees declare.
+// Recursion is a fixpoint: a call inside a cycle is an edge, propagated until nothing is added.
+static IrWriteFootprint *ireff_permitted_writes(IrFunc *mod, int *count) {
     int n = 0;
+    for (IrFunc *f = mod; f; f = f->next) n++;
+    IrFunc **fn = calloc((size_t)n + 1, sizeof *fn);
+    IrWriteFootprint *w = calloc((size_t)n + 1, sizeof *w);
+    IrPermEdge *e = NULL; int ne = 0, cap = 0;
+    if (!fn || !w) { free(fn); free(w); return NULL; }
+    n = 0;
+    for (IrFunc *f = mod; f; f = f->next) fn[n++] = f;
+    for (int x = 0; x < n; x++) {
+        IrFunc *f = fn[x];
+        if (f->is_extern) continue;
+        int nvar = f->next_value_id > 0 ? f->next_value_id : 1;
+        IrInstr **def = calloc((size_t)nvar, sizeof *def);
+        if (!def) { w[x] = ~(IrWriteFootprint)0; continue; }
+        for (IrBlock *b = f->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next)
+                if (i->result && i->result->id >= 0 && i->result->id < nvar) def[i->result->id] = i;
+        for (IrBlock *b = f->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next) {
+                if (i->op == IR_STORE && i->n_operands >= 1)
+                    w[x] |= ireff_roots_once(f, def, nvar, i->operands[0]);
+                else if (i->op == IR_OPAQUE && i->aux.opaque.writes)
+                    w[x] = ~(IrWriteFootprint)0;
+                if (i->op != IR_CALL) continue;
+                IrFunc *g = ireff_find(mod, i->aux.callee);
+                int gi = -1;
+                if (g && !g->is_extern) for (gi = 0; fn[gi] != g; gi++) {}
+                for (int a = 0; a < i->n_operands; a++) {
+                    if (gi < 0 && !ireff_grants_write(ireff_declared_arg_type(i, g, a))) continue;
+                    IrWriteFootprint r = ireff_roots_once(f, def, nvar, i->operands[a]);
+                    if (!r) continue;
+                    if (gi < 0 || a >= 64) { w[x] |= r; continue; }
+                    if (ne == cap) {
+                        cap = cap ? cap * 2 : 64;
+                        IrPermEdge *ne2 = realloc(e, (size_t)cap * sizeof *e);
+                        if (!ne2) { free(e); free(def); free(fn); free(w); return NULL; }
+                        e = ne2;
+                    }
+                    e[ne++] = (IrPermEdge){ x, gi, a, r };
+                }
+            }
+        free(def);
+    }
+    for (bool more = true; more; ) {
+        more = false;
+        for (int k = 0; k < ne; k++)
+            if (((w[e[k].g] >> e[k].arg) & 1u) && (e[k].roots & ~w[e[k].f])) { w[e[k].f] |= e[k].roots; more = true; }
+    }
+    free(e); free(fn);
+    *count = n;
+    return w;
+}
+static int ir_check_readonly_args(IrFunc *mod, const char *file) {
+    int n = 0, nw = 0;
+    IrWriteFootprint *pw = NULL;                      // made at the first marked argument
     for (IrFunc *f = mod; f; f = f->next) {
         if (f->is_extern) continue;
         for (IrBlock *b = f->blocks; b; b = b->next)
             for (IrInstr *i = b->instrs; i; i = i->next) {
                 if (i->op != IR_CALL || !i->ro_args) continue;
                 IrFunc *callee = ireff_find(mod, i->aux.callee);
-                IrWriteFootprint w = callee ? ir_param_writes(callee, mod) : ~(IrWriteFootprint)0;
-                uint64_t bad = w & i->ro_args;
+                if (!callee || callee->is_extern) continue;   // declared without `var`: it only reads
+                if (!pw && !(pw = ireff_permitted_writes(mod, &nw))) return 1;
+                int ci = 0;
+                for (IrFunc *g = mod; g != callee; g = g->next) ci++;
+                uint64_t bad = pw[ci] & i->ro_args;
                 if (!bad) continue;
                 int k = 0; while (k < 64 && !(bad & ((uint64_t)1 << k))) k++;
                 const IrName *cn = i->aux.callee;
                 fprintf(stderr, "[E009] Error");
                 ir_diag_locus(i->line, i->col, f);
-                fprintf(stderr, ": argument %d of '%.*s' is an immutable array, and '%.*s' %s that "
-                        "parameter: an array parameter is an output reference. Pass a `var` copy.\n",
+                fprintf(stderr, ": argument %d of '%.*s' is an immutable array, and '%.*s' writes that "
+                        "parameter through a raw pointer. Pass a `var` copy.\n",
                         k + 1, cn ? (int)cn->length : 1, cn ? cn->name : "?", cn ? (int)cn->length : 1,
-                        cn ? cn->name : "?", (callee && !callee->is_extern) ? "writes" : "may write");
+                        cn ? cn->name : "?");
                 if (file && i->line)
                     fprintf(stderr, "  --> %s:%lld:%lld\n", file, (long long)i->line, (long long)i->col);
                 n++;
             }
     }
+    free(pw);
     return n;
 }
 

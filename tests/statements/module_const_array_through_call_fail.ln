@@ -6,13 +6,14 @@
 // read 1; now that a table's slice is a view of its read-only static object, it would write
 // .rodata. Refused (E009).
 TBL i32[2] = [1, 2]
-func w(d i32[]) {
+func w(var d i32[]) {
     if d.len > 0 { d[0] = 9 }
 }
 func idw(d i32[2]) i32[] {
     return d[0..2]
 }
 func main() i32 {
-    w(idw(TBL))
+    var r = idw(TBL)
+    w(var r)
     return TBL[0]
 }

@@ -1727,9 +1727,15 @@ static void sema_check_write_through_readonly(Expr *target, isize line, isize co
 // `var r = var x` made a writable view of an immutable `x`, and every one of them wrote a module
 // constant table too, which is read-only static data. The place must be one the program may write
 // (sema_place_writable), whatever the route, and inside `unsafe` as well.
-// The immutable BINDING whose storage `place` is, or NULL: an immutable local or a module
-// constant (`*global` says which), never a parameter of array or slice type (an output reference)
-// and never anything reached through a pointer.
+// The immutable BINDING whose storage `place` is, or NULL: an immutable local, a shared parameter
+// or a module constant (`*global` says which), never an owned (`mov`) parameter of array type (the
+// callee's own copy) and never anything reached through a pointer.
+static bool sema_owned_array_param(Decl *rd) {
+    if (!rd || rd->kind != DECL_VARIABLE || !rd->as.variable_decl.is_parameter) return false;
+    Type *pt = rd->as.variable_decl.type;
+    while (pt && pt->kind == TYPE_COMPTIME) pt = pt->element_type;
+    return pt && pt->mode == MODE_OWNED && (pt->kind == TYPE_ARRAY || pt->kind == TYPE_SLICE);
+}
 static Expr *sema_readonly_root(Expr *place, bool *global, Id **shown) {
     *global = false; *shown = NULL;
     if (!place || sema_place_writable(place)) return NULL;
@@ -1743,11 +1749,7 @@ static Expr *sema_readonly_root(Expr *place, bool *global, Id **shown) {
     if (!root || root->kind != EXPR_IDENTIFIER || !root->as.identifier_expr.id) return NULL;
     Decl *rd = root->decl;
     *shown = root->as.identifier_expr.id;
-    if (rd && rd->kind == DECL_VARIABLE && rd->as.variable_decl.is_parameter) {
-        Type *pt = rd->as.variable_decl.type;
-        while (pt && pt->kind == TYPE_COMPTIME) pt = pt->element_type;
-        if (pt && (pt->kind == TYPE_ARRAY || pt->kind == TYPE_SLICE)) return NULL;
-    }
+    if (sema_owned_array_param(rd)) return NULL;
     if (rd && rd->kind == DECL_VARIABLE && !rd->as.variable_decl.is_parameter) {
         extern DeclList *sema_decls;
         for (DeclList *dl = sema_decls; dl && !*global; dl = dl->next) if (dl->decl == rd) *global = true;
@@ -1767,14 +1769,13 @@ static void sema_check_place_writable(Expr *place, isize line, isize col, const 
     if (!root || root->kind != EXPR_IDENTIFIER || !root->as.identifier_expr.id) return;
     Id *id = root->as.identifier_expr.id;
     Decl *rd = root->decl;
-    // An ARRAY or SLICE parameter is an output reference: `func set0(dst i32[3], v i32)` writes
-    // `dst[0]` into the caller's array (tests/memory/fixed_array_outparam_pass.ln). That is the
-    // language's convention for a written array parameter, not an immutable binding's elements.
-    if (rd && rd->kind == DECL_VARIABLE && rd->as.variable_decl.is_parameter) {
-        Type *pt = rd->as.variable_decl.type;
-        while (pt && pt->kind == TYPE_COMPTIME) pt = pt->element_type;
-        if (pt && (pt->kind == TYPE_ARRAY || pt->kind == TYPE_SLICE)) return;
-    }
+    // ★ A SHARED PARAMETER'S ELEMENTS ARE READ-ONLY TOO. An array or slice parameter was
+    // taken as an output reference, so `func f(b u8[16]) { b[0] = 4 }` wrote the caller's array
+    // through a parameter the spec makes an immutable borrow (LANGUAGE 4.1, `p T`), and so did
+    // `@store(b, ...)`, `var r = var b[0]`, `var b[0..4]` and `set(var b[0])` (hole 30); a struct
+    // parameter's field write was already refused. A parameter the callee writes is declared
+    // `var`. An owned (`mov`) array parameter is the callee's own copy, and stays writable.
+    if (sema_owned_array_param(rd)) return;
     bool global = false;
     if (rd && rd->kind == DECL_VARIABLE && !rd->as.variable_decl.is_parameter) {
         extern DeclList *sema_decls;
@@ -2731,6 +2732,14 @@ static void sema_check_wide_access(Expr *e, int bk) {
                 "pointer `*T`. Declare it `*var T` to write through it.\n", (long)e->line, (long)e->col);
         diagnostic_show_line(e->line, e->col);
         exit(1);
+    }
+    // @store writes elements of `b`, so `b` must be writable as `b[i] = v` requires: a
+    // shared parameter's or an immutable binding's elements are not (E009).
+    if (bk == BUILTIN_STORE && sema_walk_phase && bt && (bt->kind == TYPE_ARRAY || bt->kind == TYPE_SLICE)) {
+        Expr at = *e->as.builtin_expr.arg;
+        at.kind = EXPR_INDEX; at.as.index_expr.target = e->as.builtin_expr.arg;
+        at.as.index_expr.index = e->as.builtin_expr.arg2; at.type = bt->element_type;
+        sema_check_place_writable(&at, e->line, e->col, "@store into the elements of");
     }
     if (bt && bt->kind != TYPE_ARRAY && bt->kind != TYPE_SLICE && bt->kind != TYPE_POINTER) {
         fprintf(stderr, "[E100] Error Ln %li, Col %li: @%s: the buffer must be an array, a "
@@ -4077,8 +4086,8 @@ static void sema_infer_expr_kind(Expr *e) {
                     { char lbl[176]; snprintf(lbl, sizeof lbl, "'%s'", buf);
                       sema_check_var_refined_arg(ptype, p->decl->as.variable_decl.constraints, parg, lbl); }
                     // An immutable array handed to an ARRAY parameter: the callee may write it
-                    // as an output reference. The IR decides, from the callee's write footprint
-                    // (ir_check_readonly_args).
+                    // through a raw pointer it makes in `unsafe`. The IR decides, from the callee's
+                    // body (ir_check_readonly_args).
                     Type *pt0 = ptype; while (pt0 && pt0->kind == TYPE_COMPTIME) pt0 = pt0->element_type;
                     if (pt0 && (pt0->kind == TYPE_ARRAY || pt0->kind == TYPE_SLICE) && pt0->mode != MODE_MUTABLE &&
                         parg->kind != EXPR_MUT) {

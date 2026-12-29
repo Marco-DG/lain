@@ -1,9 +1,10 @@
 // EXPECT: [E009]
-// An extern has no body to show it does not write an array parameter, so an immutable array is
-// refused there conservatively. Copy it into a `var` to pass it.
-extern func fill(buf u8[4], n usize) effects io
+// EXPECT-TEXT: cannot lend as `var` 'msg'
+// An extern that fills the caller's array declares it `var`, as a function does, and an immutable
+// array is not lent to it. Copy it into a `var` to pass it.
+extern func fill(buf var u8[4], n usize) effects io
 func main() i32 effects io {
     msg u8[4] = [1, 2, 3, 4]
-    fill(msg, 4)
+    fill(var msg, 4)
     return 0
 }

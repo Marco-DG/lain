@@ -1,0 +1,10 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: cannot @store into the elements of 's'
+// `s = buf[0..16]` is an immutable view: `s[0] = 9` was E009, and `@store(s, ...)` wrote
+// through it. A @store is checked as the element writes it makes.
+func main() i32 {
+    var buf u8[16] = [1 for i in 0..16]
+    s = buf[0..16]
+    @store(s, 0, @splat(u8x16, 9))
+    return buf[3] as i32
+}

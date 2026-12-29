@@ -646,14 +646,14 @@ by their operand; the range of \lain{@movemask}.
 
 \begin{example}
 \begin{laincode}
-func reverse(arr i32[], out i32[arr.len]) {
+func reverse(arr i32[], var out i32[arr.len]) {
     n = arr.len
     for i in 0..n {
         out[n - i - 1] = arr[i]   // n - i - 1 is in [0, n - 1] since i < n
     }
 }
 
-func concat(a i32[<= 1000000], b i32[<= 1000000], out i32[a.len + b.len]) {
+func concat(a i32[<= 1000000], b i32[<= 1000000], var out i32[a.len + b.len]) {
     for j in 0..b.len {
         out[j + a.len] = b[j]     // j + a.len < b.len + a.len == out.len
     }

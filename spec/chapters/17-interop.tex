@@ -96,6 +96,14 @@ behaviour.  A C function may keep an address it receives as a raw pointer (\lain
 unchanged by later calls.
 
 \pnum
+An \lain{extern} writes through a parameter only where it declares so: a \lain{var} parameter, or
+a \lain{*var T}.  Through a \lain{*T}, or an array or struct parameter without \lain{var}, the C
+function shall read only, and the compiler believes this when read-only storage is passed: a
+shared parameter, an immutable array and a module constant may be handed to it, as \lain{s.data}
+or as they are.  It does not believe it about storage the caller may write: what was proven of such
+storage is forgotten at the call.
+
+\pnum
 Ownership annotations on extern parameters work identically to those on
 native Lain functions; the borrow checker tracks ownership of resources
 obtained via extern calls.

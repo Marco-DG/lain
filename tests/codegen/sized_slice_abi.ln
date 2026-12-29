@@ -18,19 +18,19 @@
 // Pinned to the new engine: on the bounded form the OLD one reports `out[i] = src[i]` as out of
 // bounds, though `i < out.len = n - 1 < n = src.len` is plain.
 
-func copy_same(src i32[], out i32[src.len]) {
+func copy_same(src i32[], var out i32[src.len]) {
     for i in 0..out.len {
         out[i] = src[i]
     }
 }
 
-func slide(n usize >= 1 and <= 4096, src i32[n], out i32[n - 1]) {
+func slide(n usize >= 1 and <= 4096, src i32[n], var out i32[n - 1]) {
     for i in 0..out.len {
         out[i] = src[i]
     }
 }
 
-func concat_prefix(na usize < 4096, a i32[na], nb usize < 4096, b i32[nb], out i32[na + nb]) {
+func concat_prefix(na usize < 4096, a i32[na], nb usize < 4096, b i32[nb], var out i32[na + nb]) {
     for i in 0..na {
         out[i] = a[i]
     }

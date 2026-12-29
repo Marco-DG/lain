@@ -1,0 +1,15 @@
+// EXPECT: [E009]
+// A parameter without `var` or `mov` is an immutable borrow (LANGUAGE 4.1), and so are its
+// elements. An array or slice parameter was taken as an output reference: this wrote the
+// caller's array (hole 30). A parameter the callee writes is declared `var`.
+func set(var x u8) {
+    x = 4
+}
+func f(b u8[16]) {
+    set(var b[0])
+}
+func main() i32 {
+    var buf u8[16] = [0 for i in 0..16]
+    f(buf)
+    return buf[0] as i32
+}

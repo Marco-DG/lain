@@ -762,7 +762,7 @@ A \textit{size expression} (\textit{size\_expr}) may be any of:
 \begin{laincode}
 // Exact-length constraint: out must have length == a.len + b.len
 // (the bounds keep a.len + b.len from overflowing a usize)
-func concat(a i32[<= 1000000], b i32[<= 1000000], out i32[a.len + b.len]) {
+func concat(a i32[<= 1000000], b i32[<= 1000000], var out i32[a.len + b.len]) {
     for j in 0..a.len { out[j] = a[j] }
     for j in 0..b.len { out[j + a.len] = b[j] }
 }
@@ -771,7 +771,7 @@ func concat(a i32[<= 1000000], b i32[<= 1000000], out i32[a.len + b.len]) {
 func first(arr i32[> 0]) i32 { return arr[0] }
 
 // Derived constraint using member .len (src is not empty, so src.len - 1 cannot underflow)
-func slide(src i32[>= 1], out i32[src.len - 1]) {
+func slide(src i32[>= 1], var out i32[src.len - 1]) {
     for i in 0..out.len { out[i] = src[i + 1] -% src[i] }
 }
 \end{laincode}
@@ -815,7 +815,7 @@ compiler decomposes it into a pair of C parameters:
 Whether the callee may write through the pointer is stated by the GCC attribute
 \texttt{access(read\_only, $p$, $n$)} or \texttt{access(read\_write, $p$, $n$)}, where $p$ and
 $n$ are the positions of the pointer and its length. A slice whose length is an expression over
-other parameters' lengths (\lain{out i32[a.len + b.len]}) is passed the same way: its length is
+other parameters' lengths (\lain{var out i32[a.len + b.len]}) is passed the same way: its length is
 an ordinary parameter, checked against the expression at every call
 (\S\,\ref{sec:vra.sized-slice-callsite}).
 

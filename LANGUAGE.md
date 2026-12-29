@@ -1050,6 +1050,28 @@ Every parameter, variable and field has one of three ownership modes:
 | **Mutable** | `var p T` | Exclusive read-write borrow. Only one at a time. | `T*` |
 | **Owned** | `mov p T` | Ownership transfer. Value must be consumed exactly once. | `T` (by value) |
 
+A shared parameter's elements and fields are read-only too, an array's or a slice's as well as a
+struct's. A function that fills the caller's array declares it `var`, and the caller lends it:
+`fill(var buf, 7)`.
+
+```lain
+func fill(var out u8[4], v u8) {
+    out[0] = v
+    out[3] = v
+}
+
+func clear(b u8[4]) {
+    b[0] = 0                     // ERROR [E009]
+}
+```
+
+```
+[E009] Error Ln 7, Col 5: cannot write to an element or field of 'b', an immutable binding: its elements and fields are immutable too. Declare it `var`.
+   |
+ 7 |     b[0] = 0                     // ERROR [E009]
+   |     ^
+```
+
 ### 4.2 Move Semantics (`mov`)
 
 The `mov` operator transfers ownership of a value. After a move, the source variable is **invalidated**.

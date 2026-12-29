@@ -1,12 +1,13 @@
 // EXPECT: [E009]
-// An array parameter is an output reference: `set0` writes the caller's array. Handing it an
-// IMMUTABLE array let it write what the program declared immutable; the callee's write footprint
-// says it does, so the call is refused.
-func set0(dst i32[3], v i32) {
+// EXPECT-TEXT: cannot lend as `var` 'a'
+// `set0` writes the caller's array, so it declares the parameter `var`, and an IMMUTABLE array is
+// not lent to it: the program declared it immutable. (An array parameter without `var` was an
+// output reference, written in the caller; it is an immutable borrow now, LANGUAGE 4.1.)
+func set0(var dst i32[3], v i32) {
     dst[0] = v
 }
 func main() i32 {
     a i32[3] = [1, 2, 3]
-    set0(a, 99)
+    set0(var a, 99)
     return a[0]
 }

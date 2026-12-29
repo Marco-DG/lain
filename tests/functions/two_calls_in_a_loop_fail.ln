@@ -1,0 +1,27 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: a required precondition is not established here
+// The second call's sum may exceed the bound (ported from vx-lang/Vx, fn_dsa_norm_sums_that_can_wrap,
+// Apache-2.0 WITH LLVM-exception). It is here for its TIME too: walking back from each argument once per
+// path took more than nine minutes on this loop, and takes a second.
+func add_square_small(sum u32 <= 70265242, z i16) u32 {
+    w = z as i32
+    return sum + ((w * w) as u32)
+}
+func is_short(s1 i16[], s2 i16[], bound u32 <= 70265242) bool {
+    var sum u32 = 0
+    var i usize = 0
+    while i < s1.len and i < s2.len
+        invariant sum <= bound
+    {
+        sum = add_square_small(sum, s1[i])
+        sum = add_square_small(sum, s2[i])
+        if sum > bound { return false }
+        i = i + 1
+    }
+    return true
+}
+func main() i32 {
+    v i16[1] = [3]
+    if is_short(v[0..1], v[0..1], 100) { return 0 }
+    return 1
+}

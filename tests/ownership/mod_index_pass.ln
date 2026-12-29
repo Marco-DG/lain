@@ -3,7 +3,7 @@
 // Proof: modulus == array's own .len; i >= 0 from loop range; len > 0 from constraint.
 // i % buf.len ∈ [0, buf.len-1] → trivially < buf.len → safe.
 
-func ring_fill(buf i32[> 0], src i32[], out i32[src.len]) {
+func ring_fill(buf i32[> 0], src i32[], var out i32[src.len]) {
     for i in 0..src.len {
         out[i] = buf[i % buf.len]
     }
@@ -13,6 +13,6 @@ func main() i32 {
     var ring i32[3] = [10, 20, 30]
     var src  i32[5] = [0, 0, 0, 0, 0]
     var out  i32[5] = [0, 0, 0, 0, 0]
-    ring_fill(ring, src, out)
+    ring_fill(ring, src, var out)
     return out[0]
 }

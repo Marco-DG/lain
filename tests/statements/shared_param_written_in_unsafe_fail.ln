@@ -1,0 +1,16 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: writes that parameter through a raw pointer
+// What `unsafe` writes through a shared parameter is seen from outside, through an extern that takes a
+// `*var u8` and through recursion: `save` may not hand its own shared slice to a function that does.
+extern func fill(p *var u8, n usize) effects io
+func f(s u8[], n i32 >= 0 and <= 5) effects io {
+    g(s, n)
+    unsafe { fill(s.data as *var u8, s.len) }
+}
+func g(s u8[], n i32 >= 0 and <= 5) effects io {
+    if n > 0 { f(s, n - 1) }
+}
+func save(s u8[]) effects io {
+    g(s, 2)
+}
+func main() i32 { return 0 }

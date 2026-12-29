@@ -1,5 +1,5 @@
 // A `var` declared inside a block (an `if` or `while` body) may be written like any `var`: its
-// elements, its fields, through a reference binding, lent `var`, or passed to an output
+// elements, its fields, through a reference binding, lent `var`, or passed to a `var`
 // parameter. Since 50b804b all of these were E009 "an immutable binding": the check re-looked
 // the name up after the block's scope was gone, and an unknown name read as immutable. The
 // resolver now records each local's writability where the name meets its binding.
@@ -7,7 +7,7 @@ type P {
     x i32
     y i32
 }
-func set0(d i32[3], v i32) {
+func set0(var d i32[3], v i32) {
     d[0] = v
 }
 func bump(n var i32) {
@@ -23,7 +23,7 @@ func f(c bool) i32 {
         var q = var p
         q.y = 7
         var arr i32[3] = [0, 0, 0]
-        set0(arr, 8)
+        set0(var arr, 8)
         var n i32 = 1
         bump(var n)
         t = a[0] +% p.x +% p.y +% arr[0] +% n

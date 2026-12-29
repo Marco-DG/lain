@@ -1,0 +1,9 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: a read-only pointer `*T` cannot become a writable `*var T`
+// The twin of shared_param_read_by_extern_pass: this extern takes a `*var u8`, so it writes, and
+// `s.data` of a shared slice is a `*u8`.
+extern func fill(p *var u8, n usize) effects io
+func put(s u8[]) effects io {
+    fill(s.data, s.len)
+}
+func main() i32 { return 0 }

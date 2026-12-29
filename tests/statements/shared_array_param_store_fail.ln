@@ -1,0 +1,13 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: cannot @store into the elements of 'b'
+// A parameter without `var` or `mov` is an immutable borrow (LANGUAGE 4.1), and so are its
+// elements. An array or slice parameter was taken as an output reference: this wrote the
+// caller's array (hole 30). A parameter the callee writes is declared `var`.
+func f(b u8[16]) {
+    @store(b, 0, @splat(u8x16, 9))
+}
+func main() i32 {
+    var buf u8[16] = [0 for i in 0..16]
+    f(buf)
+    return buf[0] as i32
+}
