@@ -201,7 +201,7 @@ static int ir_report_check(const char *file, Vra *V, VraCheck *c) {
                         "the length of this runtime-sized array is not provably non-negative: `var a T[n]` allocates n elements on the stack, so test `n >= 0` (or use an unsigned length) first");
             else if (c->diag == 1085)
                 ir_diag(file, c->line, c->col, "E085",
-                        "the length of this runtime-sized array is not provably small enough: its size in bytes, n * sizeof(element), would wrap around. Bound n first (`if n > LIMIT { ... }`)");
+                        "the length of this runtime-sized array is not provably small enough: its size, n * sizeof(element) bytes, may pass 2^63 - 1, the most an object has. Bound n where it is declared (`n usize <= 4096`), or test it first (`if n > 4096 { return ... }`)");
             else if (c->diag == 2085)             // the judge's objsize (--judge=authority): VRA has no such check
                 ir_diag(file, c->line, c->col, "E085",
                         "this slice's length is not provably small enough for an object: its size in bytes would wrap around. A slice of T holds at most ISIZE_MAX / sizeof(T) elements");

@@ -623,6 +623,14 @@ array type, \lain{type Buf4 = u8[K]}, and is that array type.
   \lain{unsafe}; an index VRA cannot bound is \diagcode{E085} as for any array.
 \end{note}
 
+\begin{constraint}
+  The length \lain{n} of such an array shall be proven non-negative, and small enough that its
+  size, $n \times \texttt{sizeof(T)}$ bytes, is at most $2^{63}-1$, the most an object has
+  (\diagcode{E085}).  A length declared with a bound, \lain{n usize <= 4096}, is.  A size within that
+  limit may still be more than the stack has left: the program then stops at the stack's guard page,
+  before anything outside the array is written.
+\end{constraint}
+
 \pnum
 Array elements are laid out contiguously in memory in increasing index
 order, with element~0 at the base address.  The stride between elements is

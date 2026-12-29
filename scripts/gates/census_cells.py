@@ -1183,7 +1183,7 @@ add("extern-call-spelling", "an extern's var parameter given its argument withou
 # (size_t)-1, and the guarded `if 5 < a.len { a[5] = 7 }` below was proven in bounds and wrote past the
 # frame (ASan: dynamic-stack-buffer-overflow WRITE; -O2 printed 7). Only the interpreter objected ("a
 # slice of -1 elements"), so C against the interpreter is the instrument for this shape. An unsigned
-# length needs no test. A signed one needs `n >= 0` proven first, and the test must be the right one:
+# length needs no such test, only the bound on its size (I.121, below). A signed one needs `n >= 0` proven first, and the test must be the right one:
 # `n < -1` lets -1 through. Elements are u8 throughout, so the allocation's size is the length itself.
 # Closed by I.118: a signed runtime length is an E085 obligation, `n >= 0`, at the declaration.
 def _len_prog(param, body, args):
@@ -1220,9 +1220,8 @@ add("array-runtime-length", "an i32 length inside `if 0 <= n`",
     _out([-1, 3, 8], least=0))
 add("array-runtime-length", "an i32 parameter refined `>= 0`",
     _len_prog("i32 >= 0", _arr("n"), [3, 8]), _out([3, 8]))
-for t in ("usize", "u8"):
-    add("array-runtime-length", "a %s length with no test" % t, _len_prog(t, _arr("n"), [3, 8]),
-        _out([3, 8]))
+add("array-runtime-length", "a usize length with no test", _len_prog("usize", _arr("n"), [3, 8]), "__ILLFORMED__")
+add("array-runtime-length", "a u8 length with no test", _len_prog("u8", _arr("n"), [3, 8]), _out([3, 8]))
 
 
 # ── axis: a CONSTANT array length, in every position a type is written (I.84) ─────────────────────
@@ -1274,15 +1273,17 @@ add("array-constant-length", "a type alias of length 0",
 # 64-bit length and an element wider than a byte it wraps: n = 2^62 + 1 i32 elements asked for 4 bytes,
 # the array's len stayed 2^62 + 1, and the guarded write a[5] was proven in bounds and landed past the
 # frame (ASan: dynamic-stack-buffer-overflow WRITE), with or without I.118's `n >= 0` test in front. The
-# bound is n <= SIZE_MAX / sizeof(T). A test in front that stops one short of it must be refused: for a
-# 32-byte struct, `n > 2^59` lets 2^59 through, whose size 2^64 wraps to 0. The bound's other side is not
+# bound is n <= (2^63 - 1) / sizeof(T). A test in front that stops one short of it must be refused: for a
+# 32-byte struct, `n > 2^58` lets 2^58 through, whose size is 2^63. The bound's other side is not
 # pinned, because the compiler bounds a struct's size from above (every field rounded up to 8 bytes,
 # plus 8) and the octagon holds bounds only up to about 2^60, so a test AT the exact bound may be
-# refused; nothing promises it. A u8 element or a 32-bit length cannot wrap. Separately, an
+# refused; nothing promises it. A 32-bit length of small elements cannot pass it. A length of BYTES can: the
+# bound was SIZE_MAX / sizeof(T), nothing for a u8, and 2^64 - 16 bytes taken from the stack pointer wrapped
+# it, so the array lay above the frame. Separately, an
 # allocation larger than the stack's guard gap jumped it and wrote into another mapping. The probing
 # that stops it ends in a fault, which a cell expecting output cannot state, so only its allowed side
 # is here: a 3 MiB array that must still run.
-# Closed by I.121: n <= SIZE_MAX / sizeof(T) is an E085 obligation at the declaration, and the
+# Closed by I.121 and rz1: n <= (2^63 - 1) / sizeof(T) is an E085 obligation at the declaration, and the
 # emitted allocation touches its pages from the top down, so an oversized one faults at the guard.
 def _arr_t(elem, store, read):
     return ('    var a %s[n]\n    if 5 < a.len {\n        a[5] = %s\n        return %s\n    }\n    return 1\n'
@@ -1291,7 +1292,7 @@ _A_I32 = _arr_t("i32", "7", "a[5]")
 _POS = 'type Pos {\n    line i32\n    col i32\n}\n'
 _BIG = 'type Big {\n' + ''.join('    %s i32\n' % f for f in "abcdefgh") + '}\n'
 _A_BIG = _arr_t("Big", "Big(7, 0, 0, 0, 0, 0, 0, 0)", "a[5].a")
-_BOUND32 = (2**64 - 1) // 32       # DERIVED: SIZE_MAX / sizeof(Big), eight i32 fields = 32 bytes
+_BOUND32 = (2**63 - 1) // 32       # DERIVED: the largest object / sizeof(Big), eight i32 fields = 32 bytes
 def _test(cond):
     return '    if %s {\n        return 0\n    }\n' % cond
 # DERIVED: as in the runtime-length axis, f(n) is 7 when index 5 exists (5 < n) and 1 otherwise; no
@@ -1305,16 +1306,16 @@ for label, prog, exp, plan in (
          _len_prog("usize", _arr_t("u16", "7", "a[5] as i32"), [8]), "__ILLFORMED__", None),
         ("struct elements, a usize length with no test",
          _POS + _len_prog("usize", _arr_t("Pos", "Pos(7, 0)", "a[5].line"), [8]), "__ILLFORMED__", None),
-        ("32-byte struct elements, after `if n > 2^59`: one past the bound",
+        ("32-byte struct elements, after `if n > 2^58`: one past the bound",
          _BIG + _len_prog("usize", _test("n > %d" % (_BOUND32 + 1)) + _A_BIG, [8]), "__ILLFORMED__", None),
         ("i32 elements, a usize length after `if n > 1024`",
          _len_prog("usize", _test("n > 1024") + _A_I32, [3, 8]), _out([3, 8]), None),
         ("i32 elements, a u32 length with no test",
          _len_prog("u32", _A_I32, [3, 8]), _out([3, 8]), None),
         ("u8 elements, a u64 length with no test",
-         _len_prog("u64", _arr("n"), [3, 8]), _out([3, 8]), None),
+         _len_prog("u64", _arr("n"), [3, 8]), "__ILLFORMED__", None),
         ("u8 elements, 3 MiB: deeper than a page, within the stack",
-         _len_prog("usize", _arr("n"), [3145728]), _out([3145728]), None)):
+         _len_prog("usize <= 4194304", _arr("n"), [3145728]), _out([3145728]), None)):
     add("array-runtime-size", label, prog, exp, plan=plan)
 
 

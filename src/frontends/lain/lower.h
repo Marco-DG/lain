@@ -5741,19 +5741,22 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                             ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur, IR_CMP_SGE, nv,
                                             ir_const_int(c->f, c->cur, 0, nv->type)), 85);
                         IrType *el = slot_ty->elem ? slot_ty->elem : ir_type_int(c->a,8,false);
-                        // ★ THE BYTE SIZE MUST NOT WRAP (I.121). The storage is n * sizeof(T)
-                        // bytes, computed in size_t: 2^62 + 1 i32 elements wrapped to 4 bytes
-                        // while the slice kept len 2^62 + 1, so a guarded write was proven in
-                        // bounds (Handwriting; ASan dynamic-stack-buffer-overflow). Lain does not
-                        // compute C layouts, so the element's size is an UPPER bound (exact for
-                        // a primitive); the obligation n <= SIZE_MAX / bound is emitted only
-                        // where n's own width times that bound could exceed 64 bits.
+                        // ★ THE BYTE SIZE MUST NOT WRAP (I.121), AND MUST FIT AN isize (rz1). The
+                        // storage is n * sizeof(T) bytes, computed in size_t: 2^62 + 1 i32 elements
+                        // wrapped to 4 bytes while the slice kept len 2^62 + 1, so a guarded write
+                        // was proven in bounds (Handwriting; ASan dynamic-stack-buffer-overflow). And
+                        // a size past 2^63 - 1 is no object's: taken from the stack pointer it wraps
+                        // the address, so `var a u8[n]` with n = 2^64 - 16 lay ABOVE the frame, and
+                        // `a[40] = 7` under `if a.len > 40` wrote into it. A size that fits lies below,
+                        // where the probe (emit_c.h) meets the guard page first. Lain does not compute
+                        // C layouts, so the element's size is an UPPER bound (exact for a primitive);
+                        // the obligation n <= ISIZE_MAX / bound is emitted only where n's own width
+                        // times that bound could pass it.
                         {   __int128 esz = ir_size_upper(el, 0);
                             int nb = nv->type->bits - (nv->type->is_signed ? 1 : 0);
                             __int128 nmax = ((__int128)1 << nb) - 1;
-                            if (esz > 1 && nmax > (__int128)UINT64_MAX / esz) {   // by division: no product overflows
-                                __int128 lim = (__int128)UINT64_MAX / esz;
-                                if (nv->type->is_signed && lim > (__int128)INT64_MAX) lim = INT64_MAX;
+                            __int128 lim = (__int128)INT64_MAX / (esz > 0 ? esz : 1);     // by division: no product overflows
+                            if (nmax > lim) {
                                 ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur,
                                                 nv->type->is_signed ? IR_CMP_SLE : IR_CMP_ULE, nv,
                                                 ir_const_int(c->f, c->cur, (int64_t)(uint64_t)lim, nv->type)), 1085);

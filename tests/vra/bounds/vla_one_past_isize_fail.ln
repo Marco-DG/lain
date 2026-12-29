@@ -1,0 +1,8 @@
+// EXPECT: [E085]
+// EXPECT-TEXT: its size, n * sizeof(element) bytes, may pass 2^63 - 1
+// One element too many: 1152921504606846976 * 8 is 2^63.
+func f(n usize <= 1152921504606846976) usize {
+    var a u64[n]
+    return a.len
+}
+func main() i32 { return 0 }

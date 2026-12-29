@@ -360,7 +360,7 @@ Diagnostic codes are divided into the following ranges:
     Issued when the analysis cannot prove a non-negativity or upper-bound
     requirement for an array/slice index or sub-slice endpoint; for the length
     of a runtime-sized array, which shall be non-negative and small enough
-    that its size in bytes does not wrap around; or for the length of a slice,
+    that its size in bytes is at most $2^{63}-1$; or for the length of a slice,
     whose size in bytes shall not exceed the object-size limit
     (\S\,\ref{sec:types.slice}).
     \\[4pt]

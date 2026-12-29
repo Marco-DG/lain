@@ -5469,6 +5469,12 @@ ty=Slice_i32 scalar
 rc=0
 out=
 ty=Slice_i32 scalar
+### tests/vra/bounds/vla_isize_bound_pass.ln
+rc=0
+out=3 5 0 7 9
+at=const 8
+ty=Slice_u64 scalar
+ty=Slice_u8 scalar
 ### tests/vra/bounds/vra_body_return_inference_pass.ln
 rc=0
 out=

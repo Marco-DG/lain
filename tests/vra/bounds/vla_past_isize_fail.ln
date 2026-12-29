@@ -1,0 +1,13 @@
+// EXPECT: [E085]
+// EXPECT-TEXT: its size, n * sizeof(element) bytes, may pass 2^63 - 1
+// Taken from the stack pointer, 2^64 - 16 bytes wrap around: `a` lay above the frame, and a[40], in bounds by the test,
+// wrote into it. An element of one byte was asked for no bound, since its size in bytes cannot wrap.
+func f(n usize) i32 {
+    var b u8[16] = [1 for i in 0..16]
+    var a u8[n]
+    if a.len > 40 { a[40] = 7 }
+    var s = 0
+    for i in 0..16 { s = s +% b[i] as i32 }
+    return s
+}
+func main() i32 { return f(18446744073709551600) }

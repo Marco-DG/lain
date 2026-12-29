@@ -11,7 +11,7 @@ W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 cat > "$W/huge.ln" <<'LN'
 extern func libc_printf(fmt *u8, ...) i32 effects io
 
-func f(n usize) i32 {
+func f(n usize <= 1099511627776) i32 {
     var a u8[n]
     if 5 < a.len {
         a[5] = 7

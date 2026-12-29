@@ -1,5 +1,5 @@
 // EXPECT: [E085]
-// EXPECT-TEXT: its size in bytes, n * sizeof(element), would wrap around
+// EXPECT-TEXT: its size, n * sizeof(element) bytes, may pass 2^63 - 1
 // I.121 (Handwriting): the element-size bound must never fall below the real size. It capped at 2^40,
 // so for this 1,116,691,496,440-byte struct the bound allowed n up to 16,777,215, while every n from
 // 16,519,105 up makes n * sizeof(B) wrap. The bound now saturates past SIZE_MAX instead.

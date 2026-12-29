@@ -1,0 +1,25 @@
+// spec: §7 (runtime-length local arrays): the largest length a type may promise, a bound tested first, and lengths whose own
+// type is narrow enough: 1152921504606846975 * 8 is below 2^63.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+func most(n usize <= 1152921504606846975) usize {
+    var a u64[n]
+    return a.len
+}
+func tested(n usize) usize {
+    if n > 4096 { return 0 }
+    var a u8[n]
+    return a.len
+}
+func narrow(n u32) usize {
+    var a u64[n]
+    return a.len
+}
+func signed_len(n i64) usize {
+    if n < 0 { return 0 }
+    var a u8[n]
+    return a.len
+}
+func main() i32 effects io {
+    libc_printf("%d %d %d %d %d\n", most(3) as% i32, tested(5) as% i32, tested(5000) as% i32, narrow(7) as% i32, signed_len(9) as% i32)
+    return 0
+}

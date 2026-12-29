@@ -1,5 +1,5 @@
 // EXPECT: [E085]
-// EXPECT-TEXT: its size in bytes, n * sizeof(element), would wrap around
+// EXPECT-TEXT: its size, n * sizeof(element) bytes, may pass 2^63 - 1
 // I.121 (Handwriting): 2^62 + 1 i32 elements is 4 bytes once n * sizeof(T) wraps, while the slice
 // keeps len 2^62 + 1, so the guarded write was proven in bounds (ASan dynamic-stack-buffer-overflow;
 // -O0 and -O2 print 7). A 64-bit length of elements wider than a byte must be bounded first.
