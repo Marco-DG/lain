@@ -1,0 +1,7 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Annotate it explicitly, e.g. `mov p T | Marker = ...`
+extern func libc_malloc(size usize) mov *void | none effects io, alloc
+func main() i32 effects io, alloc {
+    p = libc_malloc(8)
+    return 0
+}

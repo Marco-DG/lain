@@ -3902,6 +3902,7 @@ static void sema_infer_expr_kind(Expr *e) {
                      // silently (and other mismatches emitted broken C).
                      Type *field_ty = (field->decl && field->decl->kind == DECL_VARIABLE)
                                       ? field->decl->as.variable_decl.type : NULL;
+                     if (field_ty) sema_field_union_coerce(&arg->expr, field_ty);
                      if (field_ty && arg->expr) {
                          Range r;
                          if (arg->expr->kind == EXPR_LITERAL)
@@ -4209,6 +4210,7 @@ static void sema_infer_expr_kind(Expr *e) {
             // F-022 fix: verify argument type matches field type.
             if (f->decl && f->decl->kind == DECL_VARIABLE && a->expr) {
                 Type *field_ty = f->decl->as.variable_decl.type;
+                if (field_ty && sema_walk_phase) sema_field_union_coerce(&a->expr, field_ty);
                 Type *arg_ty = a->expr->type;
                 if (field_ty && arg_ty && sema_walk_phase) {
                     // THE BOUNDARY RELATION every other boundary uses (check_conversion). A

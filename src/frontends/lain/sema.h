@@ -92,6 +92,7 @@ static bool sema_is_narrowed(Expr *e);
 // Union (`T | markers`) construction coercion — defined below (after the includes);
 // forward-declared here so the call-argument check in typecheck.h can reach it.
 static void sema_union_coerce(Expr **slot, Type *target);
+static void sema_field_union_coerce(Expr **slot, Type *field);
 static void sema_check_returned(Expr **slot, long line, long col);
 
 // If `t` is a union enum (`T | markers`), the payload type T (the `some`
@@ -173,12 +174,21 @@ static Decl *find_union_enum(Type *t) {
     return NULL;
 }
 
+static bool sema_union_is_owned(Type *t) {
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    return t && (t->mode == MODE_OWNED || (t->kind == TYPE_UNION && t->element_type && t->element_type->mode == MODE_OWNED));
+}
 static Type *union_payload_type(Type *t) {
     Decl *U = find_union_enum(t);
     if (!U) return NULL;
+    // ★ THE ENUM IS SHARED, SO THE USE SAYS WHO OWNS (on1). `mov *T | none` and `*T | none` are one enum, whose
+    // payload has no `mov`. Read from there, `if o { free(mov o) }` gave free a plain `*T`.
+    bool owned = sema_union_is_owned(t);
     Variant *sv = U->as.enum_decl.variants;   // `some` payload variant is first
-    if (sv && sv->fields && sv->fields->decl && sv->fields->decl->kind == DECL_VARIABLE)
-        return sv->fields->decl->as.variable_decl.type;
+    if (sv && sv->fields && sv->fields->decl && sv->fields->decl->kind == DECL_VARIABLE) {
+        Type *v = sv->fields->decl->as.variable_decl.type;
+        return owned && v->mode == MODE_SHARED ? type_with_mode(sema_arena, v, MODE_OWNED) : v;
+    }
     return NULL;
 }
 
@@ -263,7 +273,8 @@ static void sema_union_coerce(Expr **slot, Type *target) {
     Decl *U = find_union_enum(target);
     if (!U) return;
     Expr *e = *slot;
-    Type *uty = type_simple(sema_arena, U->as.enum_decl.type_name);
+    Type *uty = type_with_mode(sema_arena, type_simple(sema_arena, U->as.enum_decl.type_name),
+                               target->mode == MODE_OWNED ? MODE_OWNED : MODE_SHARED);
     // Payload-marker construction: `Marker(args)` where Marker is a fielded variant
     // of U (not the internal `__payload`) → rewrite to U.Marker(args). Placed before
     // the guards so a bare-marker call, however it resolved, is normalized to the
@@ -312,11 +323,26 @@ static void sema_union_coerce(Expr **slot, Type *target) {
     Type *payload = (sv && sv->fields && sv->fields->decl && sv->fields->decl->kind == DECL_VARIABLE)
                     ? sv->fields->decl->as.variable_decl.type : NULL;
     if (!e->type || !payload || !(types_equal_exact(e->type, payload) || sema_literal_lands(e, payload))) return;
+    // The shared payload has no `mov`, so asked of it, a plain pointer entered an owned union unquestioned.
+    if (payload->kind == TYPE_POINTER && sema_union_is_owned(target)) {
+        char ub[128]; type_describe(target, ub, sizeof ub);
+        check_conversion(e->type, type_with_mode(sema_arena, payload, MODE_OWNED), range_unknown(), e,
+                         e->line, e->col, "the value of the owned union", ub);
+    }
     Expr *tgt = expr_type(sema_arena, uty); tgt->decl = U;
     Expr *pw = expr_member(sema_arena, tgt, sv->name);   // the payload variant, by its own name
     Expr *call = expr_call(sema_arena, pw, expr_list(sema_arena, e));
     sema_infer_expr(call);
     *slot = call;
+}
+
+// A struct's or a variant's field takes a value or a marker into its union as a binding does (on1). An owned
+// value into a PLAIN union field stays refused by the conversion: nothing would release it.
+static void sema_field_union_coerce(Expr **slot, Type *field) {
+    Type *t = slot && *slot ? (*slot)->type : NULL;
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    if (t && t->kind == TYPE_POINTER && t->mode == MODE_OWNED && !sema_union_is_owned(field)) return;
+    sema_union_coerce(slot, field);
 }
 
 /*─────────────────────────────────────────────────────────────────╗
@@ -2465,10 +2491,12 @@ static void walk_stmt(Stmt *s) {
                 fprintf(stderr,
                     "[E012] Error Ln %li, Col %li: '%.*s' is initialized from a call returning "
                     "an error union, whose type cannot be inferred. Annotate it explicitly, "
-                    "e.g. `var %.*s T | Marker = ...` (the union's value type followed by its "
+                    "e.g. `%s %.*s T | Marker = ...` (the union's value type followed by its "
                     "markers).\n",
                     (long)s->line, (long)s->col,
                     (int)(vn ? vn->length : 1), vn ? vn->name : "?",
+                    // `var` for a result that must be released would be the plain union, which owes nothing
+                    sema_union_is_owned(s->as.var_stmt.expr->type) ? "mov" : "var",
                     (int)(vn ? vn->length : 1), vn ? vn->name : "?");
                 (void)fb;
                 diagnostic_show_line(s->line, s->col);

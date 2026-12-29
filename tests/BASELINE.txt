@@ -2599,6 +2599,30 @@ ty=Lexer struct
 rc=0
 out=
 ty=Res struct
+### tests/ownership/owned_optional_field_from_call_pass.ln
+rc=0
+out=
+ty=Holder struct
+ty=__U_ptr_u8_none scalar
+### tests/ownership/owned_optional_field_from_value_pass.ln
+rc=0
+out=
+ty=Holder struct
+ty=__U_ptr_u8_none scalar
+### tests/ownership/owned_optional_in_field_pass.ln
+rc=7
+out=
+ty=Holder struct
+ty=Slot scalar
+ty=__U_ptr_void_none scalar
+### tests/ownership/owned_optional_local_release_pass.ln
+rc=0
+out=
+ty=__U_ptr_u8_none scalar
+### tests/ownership/owned_optional_param_release_pass.ln
+rc=0
+out=
+ty=__U_ptr_u8_none scalar
 ### tests/ownership/owned_optional_release_pass.ln
 refused=1
 ### tests/ownership/owned_ptr_explicit_cast_pass.ln

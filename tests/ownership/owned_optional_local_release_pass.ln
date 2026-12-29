@@ -1,0 +1,13 @@
+// an owned optional local is released inside its `if`. Exits 0, with nothing leaked.
+extern func libc_malloc(size usize) mov *u8 effects io, alloc
+extern func libc_free(ptr mov *u8) effects io
+func acquire() mov *u8 | none effects io, alloc {
+    return libc_malloc(8)
+}
+func main() i32 effects io, alloc {
+    mov o *u8 | none = acquire()
+    if o {
+        libc_free(mov o)
+    }
+    return 0
+}

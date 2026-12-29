@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// A plain union field releases nothing, so it does not take an owned value.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+type Look { o *void | none }
+func main() i32 effects io, alloc {
+    l = Look(libc_malloc(8))
+    return 0
+}

@@ -1,0 +1,12 @@
+// an owned optional parameter is released inside its `if`. Exits 0, with nothing leaked.
+extern func libc_malloc(size usize) mov *u8 effects io, alloc
+extern func libc_free(ptr mov *u8) effects io
+func rel(mov o *u8 | none) effects io {
+    if o {
+        libc_free(mov o)
+    }
+}
+func main() i32 effects io, alloc {
+    rel(libc_malloc(8))
+    return 0
+}

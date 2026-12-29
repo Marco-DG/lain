@@ -1,0 +1,46 @@
+// An owned optional is released through `if`, `case` or a field, wherever it lives, and a field takes
+// a value or a marker as a binding does. Exits 7.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(p mov *void) effects io
+type Holder { mov o *void | none }
+type Slot {
+    Full { mov o *void | none }
+    Empty
+}
+func acquire(n usize) mov *void | none effects io, alloc {
+    if n == 0 { return none }
+    return libc_malloc(n)
+}
+func by_if(mov {o} Holder) i32 effects io {
+    if o {
+        libc_free(mov o)
+        return 1
+    }
+    return 0
+}
+func by_case(mov o *void | none) i32 effects io {
+    case o {
+        none: return 0
+        else: libc_free(mov o)
+    }
+    return 2
+}
+func by_slot(mov s Slot) i32 effects io {
+    case s {
+        Full(o): return by_if(Holder(mov o))
+        Empty: return 0
+    }
+}
+func main() i32 effects io, alloc {
+    var n i32 = by_if(Holder(libc_malloc(8)))
+    n = n +% by_if(Holder(none)) +% by_if(Holder(acquire(8)))
+    n = n +% by_case(acquire(8)) +% by_case(acquire(0))
+    x = libc_malloc(8)
+    n = n +% by_if(Holder(mov x)) +% by_slot(Slot.Full(libc_malloc(8)))
+    mov y *void | none = acquire(8)
+    if y {
+        libc_free(mov y)
+        n = n +% 1
+    }
+    return n
+}

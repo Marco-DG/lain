@@ -1,0 +1,8 @@
+// EXPECT: [E003]
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(p mov *void) effects io
+type Holder { mov o *void | none }
+func main() i32 effects io, alloc {
+    h = Holder(libc_malloc(8))
+    return 0
+}

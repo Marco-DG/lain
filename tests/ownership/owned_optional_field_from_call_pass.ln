@@ -1,0 +1,16 @@
+// the same field takes the owned optional a call returns. Exits 0, with nothing leaked.
+extern func libc_malloc(size usize) mov *u8 effects io, alloc
+extern func libc_free(ptr mov *u8) effects io
+type Holder { mov o *u8 | none }
+func acquire() mov *u8 | none effects io, alloc {
+    return libc_malloc(8)
+}
+func rel(mov {o} Holder) effects io {
+    if o {
+        libc_free(mov o)
+    }
+}
+func main() i32 effects io, alloc {
+    rel(Holder(acquire()))
+    return 0
+}
