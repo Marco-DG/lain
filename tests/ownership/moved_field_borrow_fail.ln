@@ -9,11 +9,15 @@ type F {
     mov h *FILE
 }
 
-func main() i32 effects io, alloc {
-    var f = F(fopen("/dev/null", "w"))
+func main() i32 effects io, alloc, raises {
+    var f = F(opened())
     fclose(mov f.h)
     fputs("x", f.h)
-    f.h = fopen("/dev/null", "w")
+    f.h = opened()
     fclose(mov f.h)
     return 0
+}
+
+func opened() mov *FILE effects io, alloc, raises {
+    return fopen("/dev/null", "w") else panic("no /dev/null")
 }

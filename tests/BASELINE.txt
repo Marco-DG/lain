@@ -3044,6 +3044,13 @@ out=malloc and free (OK)
 out=All extern tests passed.
 at=nonnull 4
 ty=Slice_u8 scalar
+### tests/stdlib/file_not_opened_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=Slice_u8 scalar
+ty=__U_mutptr_u8_none scalar
+ty=__U_ptr_FILE_none scalar
 ### tests/stdlib/fs_smoke_pass.ln
 rc=0
 out=Opening file: test_output.txt

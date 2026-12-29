@@ -865,7 +865,7 @@ extern type FILE      // C's FILE struct
 
 ```lain
 extern type FILE
-extern func fopen(filename *u8, mode *u8) mov *FILE
+extern func fopen(filename *u8, mode *u8) mov *FILE | none
 extern func fclose(stream mov *FILE) int
 ```
 
@@ -3931,10 +3931,10 @@ Lain ships with a minimal standard library:
 extern type FILE
 
 extern func printf(fmt *u8, ...) int effects io
-extern func fopen(filename *u8, mode *u8) mov *FILE effects io, alloc
+extern func fopen(filename *u8, mode *u8) mov *FILE | none effects io, alloc
 extern func fclose(stream mov *FILE) int effects io
 extern func fputs(s *u8, stream *FILE) int effects io
-extern func fgets(s *var u8, n int, stream *FILE) *var u8 effects io
+extern func fgets(s *var u8, n int, stream *FILE) *var u8 | none effects io
 extern func libc_printf(fmt *u8, ...) int effects io
 extern func libc_puts(s *u8) int effects io
 ```
@@ -3970,16 +3970,10 @@ type File {
     mov handle *FILE       // Owned file handle -> File is linear
 }
 
-// fopen returns null on failure, and wrapping that null in a File would defer the
-// fault to a later fputs or fclose on a null handle. Until Result lands, open_file
-// panics instead, so a File never holds a null handle: a defined abort rather than
-// undefined behaviour. The null check reads the owned pointer, so it needs `unsafe`;
-// the pointer is still consumed on the success path by File(raw).
+// fopen answers `none` when it fails, and a File holds a handle, so the failure is
+// met here: a panic, not a later fputs on no file.
 func open_file(path u8[:0], mode u8[:0]) mov File effects io, raises, alloc {
-    var raw = fopen(path.data, mode.data)
-    unsafe {
-        if raw == 0 { panic("open_file: could not open file") }
-    }
+    raw = fopen(path.data, mode.data) else panic("open_file: could not open file")
     return File(raw)
 }
 
@@ -4188,7 +4182,7 @@ See §2.9. Opaque types allow wrapping C handles safely:
 
 ```lain
 extern type FILE
-extern func fopen(filename *u8, mode *u8) mov *FILE
+extern func fopen(filename *u8, mode *u8) mov *FILE | none
 ```
 
 ### 10.4 Variadic Parameters

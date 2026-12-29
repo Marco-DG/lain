@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 7, Col 5: 'f' is initialized from a call returning an error union
+// A file that does not open is `none`. Its null pointer went to `fclose`, which crashed: the type said that
+// fopen always answers with a file.
+import std.c.{fopen, fclose}
+func main() i32 effects io, alloc {
+    f = fopen("/no/such/file", "r")
+    fclose(mov f)
+    return 0
+}

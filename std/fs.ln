@@ -3,17 +3,10 @@ type File {
     mov handle *FILE
 }
 
-// Open a file, or abort. fopen returns null on failure; wrapping that null in a
-// File would defer the fault to a later fputs/fclose on a null handle (undefined
-// behavior). Until first-class error handling (Result) lands, open_file panics on
-// failure so a File never holds a null handle — a defined abort instead of UB.
-// The null check reads the owned pointer, so it lives in an `unsafe` block; the
-// pointer is still consumed on the success path by File(raw).
+// Open a file, or abort. fopen answers `none` when it fails, and a File holds a
+// handle, so the failure is met here: a panic, not a later fputs on no file.
 func open_file(path u8[:0], mode u8[:0]) mov File effects io, raises, alloc {
-    var raw = fopen(path.data, mode.data)
-    unsafe {
-        if raw == 0 { panic("open_file: could not open file") }
-    }
+    raw = fopen(path.data, mode.data) else panic("open_file: could not open file")
     return File(raw)
 }
 

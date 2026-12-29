@@ -243,7 +243,7 @@ layout is unknown to Lain; it may only be used behind a pointer.
 
 \begin{laincode}
 extern type FILE
-extern func fopen(path *u8, mode *u8) mov *FILE effects io, alloc
+extern func fopen(path *u8, mode *u8) mov *FILE | none effects io, alloc
 \end{laincode}
 
 \begin{constraint}

@@ -98,14 +98,14 @@ The following C functions are declared in \lain{std.c}:
   & Shared \lain{fmt}; variadic \\
 \lain{extern func libc\_puts(s *u8) int effects io}
   & Shared \lain{s} \\
-\lain{extern func fopen(filename *u8, mode *u8) mov *FILE effects io, alloc}
-  & Returns owned handle \\
+\lain{extern func fopen(filename *u8, mode *u8) mov *FILE \| none effects io, alloc}
+  & Returns owned handle, or \lain{none} where C returns a null pointer: the file could not be opened \\
 \lain{extern func fclose(stream mov *FILE) int effects io}
   & Consumes handle \\
 \lain{extern func fputs(s *u8, stream *FILE) int effects io}
   & Shared args \\
-\lain{extern func fgets(s *var u8, n int, stream *FILE) *var u8 effects io}
-  & Mutable buffer \\
+\lain{extern func fgets(s *var u8, n int, stream *FILE) *var u8 \| none effects io}
+  & Mutable buffer; \lain{none} where C returns a null pointer: at the end of the file with nothing read, or on a read error \\
 \end{longtable}
 
 \begin{note}
