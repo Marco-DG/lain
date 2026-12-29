@@ -2493,6 +2493,10 @@ ty=Slice_i32 scalar
 ### tests/ownership/elif_borrow_pass.ln
 link=no close_handle
 ty=Resource struct
+### tests/ownership/else_return_on_owned_union_pass.ln
+rc=6
+out=
+ty=__U_ptr_void_none scalar
 ### tests/ownership/extern_spelling_written_pass.ln
 link=no bump sink
 ### tests/ownership/field_consume_pass.ln

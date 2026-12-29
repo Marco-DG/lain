@@ -649,6 +649,22 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
 } while (0)
 #endif
 
+// ★ THE OBLIGATIONS AN INSTRUCTION BEGINS. A projected payload is owned where it is projected; a slot
+// from the first instruction that names it, since nothing can be in it before (its fields' and elements'
+// addresses are taken from it, so they name it too). It was the alloca: an `else` takes its result cell
+// before the test and fills it on the value's path alone, so `q = mk() else return none` and `try mk()`
+// reported a leak (E003) on the path where there was no value. An alloca that runs again, in a loop, is a
+// new and empty slot; what the last one held is judged there (the reporting sweep).
+static void lin_begins(const Lin *L, const IrInstr *ins, bool *on) {
+    if (ins->op == IR_SUM_PAYLOAD && ins->result && ins->result->id >= 0 && ins->result->id < L->nvar)
+        on[ins->result->id] = true;
+    if (ins->op == IR_ALLOCA && ins->result && ins->result->id >= 0 && ins->result->id < L->nvar)
+        on[ins->result->id] = false;
+    for (int k = 0; k < ins->n_operands; k++) {
+        const IrValue *o = ins->operands[k];
+        if (o && o->id >= 0 && o->id < L->nvar && L->def[o->id] && L->def[o->id]->op == IR_ALLOCA) on[o->id] = true;
+    }
+}
 static Lin *lin_analyze(IrFunc *f) {
     Lin *L = calloc(1,sizeof *L);
     L->f=f; L->nvar = f->next_value_id>0?f->next_value_id:1; L->nb = f->next_block_id;
@@ -840,9 +856,7 @@ static Lin *lin_analyze(IrFunc *f) {
             bool *cur = calloc(L->nvar,sizeof(bool));
             memcpy(cur, crt[b->id], L->nvar*sizeof(bool));
             for (IrInstr *ins=b->instrs; ins; ins=ins->next)
-                if ((ins->op==IR_ALLOCA || ins->op==IR_SUM_PAYLOAD)
-                    && ins->result && ins->result->id>=0 && ins->result->id<L->nvar)
-                    cur[ins->result->id]=true;
+                lin_begins(L, ins, cur);
             IrBlock *succ[3]={0,0,0}; int ns=0;
             switch (b->term.kind) {
                 case IR_TERM_BR:      succ[ns++]=b->term.a; break;
@@ -909,6 +923,15 @@ static Lin *lin_analyze(IrFunc *f) {
         memcpy(hrep, L->hold_in[b->id], L->nvar*sizeof(uint64_t));
         L->hold = hrep; lin_run_block(L, b, out, true); L->hold = NULL;
         free(hrep);
+        // An alloca reached with its slot in being: the last iteration's is gone, so it is judged as at a
+        // return. No instruction before the alloca in this block can name the slot: the in-state is its own.
+        for (IrInstr *ins=b->instrs; ins; ins=ins->next) {
+            int s = ins->op==IR_ALLOCA && ins->result ? ins->result->id : -1;
+            if (s<0 || s>=L->nvar || !crt[b->id][s]) continue;
+            if (L->linsl[s] && !lin_discharged(L,s,L->in[b->id][s])) lin_add(L, s, ins->line, ins->col, 3);
+            else if (L->movesl[s] && seen[b->id] && crtm[b->id][s] && !lin_discharged(L,s,inmust[b->id][s]))
+                lin_add(L, s, ins->line, ins->col, 16);
+        }
         if (b->term.kind==IR_TERM_RET) {
             memcpy(must, inmust[b->id], L->nvar*sizeof(uint64_t));
             if (seen[b->id]) lin_run_block(L, b, must, false);
@@ -919,9 +942,10 @@ static Lin *lin_analyze(IrFunc *f) {
             bool *hered = calloc(L->nvar,sizeof(bool));
             memcpy(hered, crtm[b->id], L->nvar*sizeof(bool));
             for (IrInstr *ins=b->instrs; ins; ins=ins->next)
+            { lin_begins(L, ins, here);
                 if ((ins->op==IR_ALLOCA || ins->op==IR_SUM_PAYLOAD)
                     && ins->result && ins->result->id>=0 && ins->result->id<L->nvar)
-                    { here[ins->result->id]=true; hered[ins->result->id]=true; }
+                    hered[ins->result->id]=true; }
             // Where control leaves: the `return`'s own position (a RET terminator carries one),
             // else the last placed instruction of the block. A block with neither (the join after
             // an `if` that falls off the end) left the leak at line 0, so the last resort is the

@@ -1,0 +1,11 @@
+// EXPECT: [E003]
+// Each turn's value is lost when the next turn starts; the only return is on the path without one.
+extern func libc_malloc(size usize) mov *void | none effects io, alloc
+extern func libc_free(p mov *void) effects io
+func f() i32 effects io, alloc, diverge {
+    while true {
+        p = libc_malloc(8) else return 1
+    }
+    return 0
+}
+func main() i32 effects io, alloc, diverge { return f() }

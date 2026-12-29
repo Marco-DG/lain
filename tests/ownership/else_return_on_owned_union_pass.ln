@@ -1,0 +1,24 @@
+// The path that leaves without a value owes no release: an `else return`, a `try`, and both in a
+// loop, where each turn has a slot of its own. Exits 6.
+extern func libc_malloc(size usize) mov *void | none effects io, alloc
+extern func libc_free(p mov *void) effects io
+func fwd(n usize) mov *void | none effects io, alloc {
+    p = libc_malloc(n) else return none
+    return p
+}
+func tried(n usize) mov *void | none effects io, alloc {
+    p = try fwd(n)
+    return p
+}
+func each(k i32) i32 effects io, alloc {
+    var done = 0
+    for i in 0..k {
+        p = tried(8) else return 1
+        libc_free(mov p)
+        q = fwd(8) else return 2
+        libc_free(mov q)
+        done = done +% 2
+    }
+    return done
+}
+func main() i32 effects io, alloc { return each(3) }

@@ -1,0 +1,12 @@
+// EXPECT: [E003]
+// `p` is held when the second allocation fails, and the return releases nothing.
+extern func libc_malloc(size usize) mov *void | none effects io, alloc
+extern func libc_free(p mov *void) effects io
+func f() i32 effects io, alloc {
+    p = libc_malloc(8) else return 1
+    q = libc_malloc(8) else return 2
+    libc_free(mov p)
+    libc_free(mov q)
+    return 0
+}
+func main() i32 effects io, alloc { return f() }

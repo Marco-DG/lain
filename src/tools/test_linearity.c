@@ -73,8 +73,12 @@ int main(void){
 
     // 6) owned-ptr slot, never consumed, function returns  →  leak (E003)
     { IrFunc *f=ir_func_new(&A,nm("leak"),unit,IR_FUNC_PROC); IrBlock *e=f->entry;
-      ir_alloca(f,e,owned_ptr); ir_set_ret(e,NULL);
+      ir_store(f, e, ir_alloca(f,e,owned_ptr), ir_add_param(f, owned_ptr, NULL)); ir_set_ret(e,NULL);
       lin_expect("owned resource dropped → E003 leak", count(f,3), 1); }
+    // 6b) the same slot, never filled  →  nothing to release
+    { IrFunc *f=ir_func_new(&A,nm("empty"),unit,IR_FUNC_PROC); IrBlock *e=f->entry;
+      ir_alloca(f,e,owned_ptr); ir_set_ret(e,NULL);
+      lin_expect("an owned slot nothing filled owes nothing", count(f,3), 0); }
 
     // 7) owned-ptr slot consumed via mov before return  →  no leak
     { IrFunc *f=ir_func_new(&A,nm("moved"),unit,IR_FUNC_PROC); IrBlock *e=f->entry;
@@ -128,7 +132,7 @@ int main(void){
       IrType *res = ir_type_new(&A,IRT_STRUCT); res->n_fields=1; res->linear=true;
       res->fields=arena_push_many_aligned(&A,IrType*,1); res->fields[0]=lp;
       { IrFunc *f=ir_func_new(&A,nm("structleak"),unit,IR_FUNC_PROC); IrBlock *e=f->entry;
-        ir_alloca(f,e,res); ir_set_ret(e,NULL);
+        ir_store(f, e, ir_alloca(f,e,res), ir_add_param(f, res, NULL)); ir_set_ret(e,NULL);
         lin_expect("struct owning a resource leaks", count(f,3), 1); }
       // the SAME type in a BORROWED binding  →  not a leak (the callee owes nothing)
       { IrFunc *f=ir_func_new(&A,nm("structborrow"),unit,IR_FUNC_PROC); IrBlock *e=f->entry;
@@ -176,7 +180,7 @@ int main(void){
       // an OPAQUE linear struct (a cross-module type: no visible fields) fails CLOSED
       { IrType *op = ir_type_new(&A,IRT_STRUCT); op->n_fields=0; op->linear=true;
         IrFunc *f=ir_func_new(&A,nm("opaqueleak"),unit,IR_FUNC_PROC); IrBlock *e=f->entry;
-        ir_alloca(f,e,op); ir_set_ret(e,NULL);
+        ir_store(f, e, ir_alloca(f,e,op), ir_add_param(f, op, NULL)); ir_set_ret(e,NULL);
         lin_expect("opaque linear struct leaks (fail closed)", count(f,3), 1); }
     }
 
@@ -220,7 +224,7 @@ int main(void){
         IrBlock *e=f->entry, *late=ir_new_block(f), *bail=ir_new_block(f);
         ir_set_br_cond(e, ir_const_int(f,e,1,ir_type_bool(&A)), bail, late);
         ir_set_ret(bail,NULL);                       // returns BEFORE anything is acquired
-        ir_alloca(f,late,lp); ir_set_ret(late,NULL); // and here it genuinely leaks
+        ir_store(f, late, ir_alloca(f,late,lp), ir_add_param(f, lp, NULL)); ir_set_ret(late,NULL); // and here it genuinely leaks
         lin_expect("a return the resource never reaches is clean", count(f,3), 1); }
     }
 
