@@ -1,0 +1,15 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 8, Col 5: this reference would outlive the value it borrows
+// spec: 19.3 (E010): put stores the slice of a local in the array the caller lent.
+type Out { s u8[] }
+func put(var os Out[2], s u8[]) { os[1].s = s }
+func fill(var os Out[2]) {
+    t u8[2] = [7, 6]
+    put(var os, t[0..2])
+}
+func main() i32 {
+    m u8[2] = [9, 8]
+    var o = [Out(m[0..2]), Out(m[0..2])]
+    fill(var o)
+    return o[1].s.len as| i32
+}

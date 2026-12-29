@@ -132,6 +132,15 @@ at=nonnull 2
 at=pure 2
 at=returns_nonnull 2
 ty=Data struct
+### tests/borrow/self_view_used_here_pass.ln
+rc=0
+out=2
+out=8
+at=access 6
+at=nonnull 8
+at=pure 4
+ty=H struct
+ty=Slice_u8 scalar
 ### tests/borrow/slice_bindings_disjoint_halves_pass.ln
 rc=0
 out=
@@ -212,6 +221,27 @@ ty=Q struct
 ty=Slice_u8 scalar
 ty=V struct
 ty=W struct
+### tests/borrow/struct_copy_returned_pass.ln
+rc=0
+out=7 2 2
+out=8 3 1
+out=8 3 0
+out=8 3 6
+at=access 10
+at=nonnull 20
+at=pure 12
+ty=C struct
+ty=List struct
+ty=Slice_u8 scalar
+### tests/borrow/struct_lent_through_value_pass.ln
+rc=0
+out=2 4 6 2 8
+at=nonnull 8
+at=pure 4
+ty=B struct
+ty=Slice_u8 scalar
+ty=T struct
+ty=V struct
 ### tests/borrow/var_of_places_pass.ln
 rc=44
 out=

@@ -1,0 +1,15 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 9, Col 5: this reference would outlive the value it borrows
+// spec: 19.3 (E010): the struct that is returned holds a slice of the place it is copied from.
+type H { a u8[4], s u8[] }
+func link(var h H) { h.s = h.a[0..2] }
+func mk(d u8[]) H {
+    var h = H([1, 2, 3, 4], d)
+    link(var h)
+    return h
+}
+func main() i32 {
+    m u8[2] = [9, 8]
+    r = mk(m[0..2])
+    return r.s.len as| i32
+}

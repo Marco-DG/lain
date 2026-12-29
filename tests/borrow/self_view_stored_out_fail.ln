@@ -1,0 +1,17 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 10, Col 5: this reference would outlive the value it borrows
+// spec: 19.3 (E010): it is stored in a place of the caller.
+type H { a u8[4], s u8[] }
+type Out { s u8[] }
+func link(var h H) { h.s = h.a[0..2] }
+func fill(var o Out, d u8[]) {
+    var h = H([1, 2, 3, 4], d)
+    link(var h)
+    o.s = h.s
+}
+func main() i32 {
+    m u8[2] = [9, 8]
+    var o = Out(m[0..2])
+    fill(var o, m[0..2])
+    return o.s.len as| i32
+}

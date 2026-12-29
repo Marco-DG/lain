@@ -1,0 +1,16 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 10, Col 5: this reference would outlive the value it borrows
+// spec: 19.3 (E010): the place is a field of another struct.
+type H { a u8[4], s u8[] }
+type W { n i32, h H }
+func link(var h H) { h.s = h.a[0..2] }
+func mk(d u8[]) u8[] {
+    var w = W(1, H([1, 2, 3, 4], d))
+    link(var w.h)
+    return w.h.s
+}
+func main() i32 {
+    m u8[2] = [9, 8]
+    r = mk(m[0..2])
+    return r.len as| i32
+}

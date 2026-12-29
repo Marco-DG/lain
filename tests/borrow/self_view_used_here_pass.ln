@@ -1,0 +1,24 @@
+// spec: 19.3 (E010): a slice of h kept in h is no fault while h lives, and a slice of another argument may leave when that
+// argument is the caller's.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type H { a u8[4], s u8[] }
+func link(var h H) { h.s = h.a[0..2] }
+func from(var h H, d u8[]) { h.s = d }
+func here(d u8[]) i32 {
+    var h = H([1, 2, 3, 4], d)
+    link(var h)
+    if h.s.len > 1 { return h.s[1] as i32 }
+    return 0
+}
+func out(d u8[]) u8[] {
+    var h = H([1, 2, 3, 4], "x")
+    from(var h, d)
+    return h.s
+}
+func main() i32 effects io {
+    m u8[2] = [9, 8]
+    r = out(m[0..2])
+    libc_printf("%d\n", here(m[0..2]))
+    if r.len > 1 { libc_printf("%d\n", r[1] as i32) }
+    return 0
+}

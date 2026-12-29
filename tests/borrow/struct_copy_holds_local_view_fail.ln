@@ -1,0 +1,15 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 9, Col 5: this reference would outlive the value it borrows
+// spec: 19.3 (E010): next gives back what c holds, and that is a slice of a local.
+type C { s u8[], n i32 }
+func next(c C) C { return C(c.s, c.n +% 1) }
+func mk(d u8[]) C {
+    t u8[2] = [7, 8]
+    c = C(t[0..2], 0)
+    return next(c)
+}
+func main() i32 {
+    m u8[2] = [9, 8]
+    r = mk(m[0..2])
+    return r.s.len as| i32
+}

@@ -1,0 +1,15 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 9, Col 5: this reference would outlive the value it borrows
+// spec: 19.3 (E010): link stores a slice of h in h itself. What h.s views is in this frame.
+type H { a u8[4], s u8[] }
+func link(var h H) { h.s = h.a[0..2] }
+func mk(d u8[]) u8[] {
+    var h = H([1, 2, 3, 4], d)
+    link(var h)
+    return h.s
+}
+func main() i32 {
+    m u8[2] = [9, 8]
+    r = mk(m[0..2])
+    return r.len as| i32
+}

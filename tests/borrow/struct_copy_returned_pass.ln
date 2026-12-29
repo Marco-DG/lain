@@ -1,0 +1,50 @@
+// spec: 19.3 (E010): a function that is lent a struct and gives back what the struct holds gives back nothing of the
+// place. A cursor by value, or lent `var` and moved on, may leave the function that made it.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type C { s u8[], n i32 }
+type List { rows C[2], n i32 }
+func same(c C) C { return c }
+func next(c C) C {
+    if c.s.len == 0 { return c }
+    return C(c.s[1..c.s.len], c.n +% 1)
+}
+func rest(c C) u8[] { return c.s }
+func skip(var c C) {
+    if c.s.len > 0 { c.s = c.s[1..c.s.len] }
+    c.n = c.n +% 1
+}
+func add(var l List, c C) { l.rows[1] = c }
+func by_value(d u8[]) C {
+    var c = C(d, 0)
+    c = next(c)
+    c = next(c)
+    return c
+}
+func by_var(d u8[]) C {
+    var c = C(d, 0)
+    skip(var c)
+    return same(c)
+}
+func view_only(d u8[]) u8[] {
+    c = next(C(d, 0))
+    return rest(c)
+}
+func into_callers(var l List, d u8[]) {
+    c = next(C(d, 5))
+    add(var l, c)
+}
+func show(s u8[], n i32) effects io {
+    if s.len > 0 { libc_printf("%d %d %d\n", s[0] as i32, s.len as| i32, n) }
+}
+func main() i32 effects io {
+    m u8[4] = [9, 8, 7, 6]
+    a = by_value(m[0..4])
+    show(a.s, a.n)
+    b = by_var(m[0..4])
+    show(b.s, b.n)
+    show(view_only(m[0..4]), 0)
+    var l = List([C("x", 0), C("y", 0)], 2)
+    into_callers(var l, m[0..4])
+    show(l.rows[1].s, l.rows[1].n)
+    return 0
+}

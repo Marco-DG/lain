@@ -1127,7 +1127,8 @@ static void bor_check_regions_in(Borrow *B, IrFunc *mod, IrFunc *f, BorPlaces *s
 // `rodata`: it may point into a module constant's static table, which outlives every frame
 // (so E010 lets it go) and is never written (so E009 refuses any write that reaches it).
 typedef struct { int16_t n; int8_t state; bool outliving, rodata; int slots[BOR_ESC_MAX_SLOTS]; } BorTargets;
-typedef struct { IrValue **v; int n, cap; } BorVals;
+// `in`: not v itself, but what the place v names holds (a callee copied it out of there).
+typedef struct { IrValue **v; bool *in; int n, cap; } BorVals;
 typedef struct {
     IrFunc *f, *mod; IrInstr **def; int nvar;
     int *pidx;           // per value: its parameter index, or -1
@@ -1151,12 +1152,19 @@ typedef struct {
 //   wdp   the parameters through which it writes storage a reference HELD in them points to
 //         (`t = b.s  t[0] = 9` for a by-value `b Box`), so a struct passed `var` whose callee
 //         writes only its own fields does not count as writing what its slices point into.
-typedef struct { IrFunc *f; uint64_t ret, keep, wsh, wdp; int state; } BorSum;
+// ★ THE ADDRESS OF A PLACE, OR WHAT IT HOLDS (cr1). `next(c C) C { return C(c.s[1..], c.n) }` gives back a slice that c
+// holds and nothing of c itself, whose place is the caller's to lose. Both were "c's reference", so `return next(c)`
+// on a local c was E010. Of ret and keep, `_at` are the parameters whose own reference may be what is meant, the
+// address of the place it names; for the others it is only what that place holds. `self_at` are those whose own
+// reference may be STORED, and so in the very place it names: `link(var h H) { h.s = h.a[0..2] }`. The caller did
+// not see that, and `link(var h) return h.s` gave back a slice of a dead frame.
+typedef struct { IrFunc *f; uint64_t ret, keep, wsh, wdp, ret_at, keep_at, self_at; int state; } BorSum;
 #define BOR_SUM_MAX 4096
 static BorSum  bor_sums[BOR_SUM_MAX];
 static int     bor_nsums;
 static IrFunc *bor_sums_mod;
 static void bor_summary(IrFunc *callee, IrFunc *mod, uint64_t *ret, uint64_t *keep);
+static void bor_summary_at(IrFunc *callee, IrFunc *mod, uint64_t *ret_at, uint64_t *keep_at, uint64_t *self_at);
 static void bor_summary_w(IrFunc *callee, IrFunc *mod, uint64_t *wsh, uint64_t *wdp);
 
 static bool bor_holds_ref(const IrType *t, int depth) {
@@ -1170,12 +1178,16 @@ static bool bor_holds_ref(const IrType *t, int depth) {
         default: return false;
     }
 }
-static void bor_vals_add(BorVals *L, IrValue *v) {
+static void bor_vals_add_in(BorVals *L, IrValue *v, bool in) {
     if (!v) return;
-    for (int k = 0; k < L->n; k++) if (L->v[k] == v) return;
-    if (L->n == L->cap) { L->cap = L->cap ? L->cap * 2 : 4; L->v = realloc(L->v, (size_t)L->cap * sizeof *L->v); }
-    L->v[L->n++] = v;
+    for (int k = 0; k < L->n; k++) if (L->v[k] == v) { L->in[k] = L->in[k] && in; return; }   // v itself says more
+    if (L->n == L->cap) {
+        L->cap = L->cap ? L->cap * 2 : 4;
+        L->v = realloc(L->v, (size_t)L->cap * sizeof *L->v); L->in = realloc(L->in, (size_t)L->cap * sizeof *L->in);
+    }
+    L->in[L->n] = in; L->v[L->n++] = v;
 }
+static void bor_vals_add(BorVals *L, IrValue *v) { bor_vals_add_in(L, v, false); }
 static void bor_tg_union(BorTargets *a, const BorTargets *b) {
     if (b->outliving) a->outliving = true;
     if (b->rodata) a->rodata = true;
@@ -1275,6 +1287,9 @@ static int bor_direct_slot(BorEsc *E, IrValue *a) {
     return -1;
 }
 
+static bool bor_is_ref(const IrType *t) {
+    return t && (t->kind == IRT_PTR || t->kind == IRT_SLICE || t->kind == IRT_ARRAY);
+}
 // The parameters an address that leaves the frame may come from: storage the caller passed in.
 // Anything not followed counts as every parameter (fail-closed for the summary).
 static uint64_t bor_addr_params(BorEsc *E, IrValue *a, int depth) {
@@ -1314,20 +1329,37 @@ static uint64_t bor_addr_params(BorEsc *E, IrValue *a, int depth) {
 }
 
 // Where can the references that flow into v come from? Returns true if any roots in one of this
-// function's locals, and adds the parameters any roots in to *params.
-static bool bor_walk(BorEsc *E, IrValue *v0, uint64_t *params) {
+// function's locals, and adds the parameters any roots in to *params. *at gets those of them whose own
+// reference it may be, and not only one that the place it names holds. With `in0`, the references asked
+// about are those that the place v names holds.
+static bool bor_walk(BorEsc *E, IrValue *v0, bool in0, uint64_t *params, uint64_t *at) {
     char *seen = calloc((size_t)E->nvar, 1);
-    IrValue **wl = malloc((size_t)(E->nvar > 0 ? E->nvar : 1) * sizeof *wl);
-    if (!seen || !wl) { free(seen); free(wl); *params = ~(uint64_t)0; return true; }
+    typedef struct { IrValue *v; bool in; } BorItem;
+    BorItem *wl = malloc((size_t)(E->nvar > 0 ? E->nvar : 1) * 2 * sizeof *wl);
+    if (!seen || !wl) { free(seen); free(wl); *params = *at = ~(uint64_t)0; return true; }
     int top = 0; bool local = false;
-#define BOR_PUSH(x) do { IrValue *x_ = (x); if (x_ && x_->id >= 0 && x_->id < E->nvar && !seen[x_->id]) { seen[x_->id] = 1; wl[top++] = x_; } } while (0)
-    BOR_PUSH(v0);
+#define BOR_PUSH_IN(x, i_) do { IrValue *x_ = (x); bool in_ = (i_) && x_ && bor_is_ref(x_->type); \
+        if (x_ && x_->id >= 0 && x_->id < E->nvar && !(seen[x_->id] & (in_ ? 2 : 1))) { seen[x_->id] |= in_ ? 2 : 1; wl[top++] = (BorItem){ x_, in_ }; } } while (0)
+#define BOR_PUSH(x) BOR_PUSH_IN(x, false)
+    BOR_PUSH_IN(v0, in0);
     while (top > 0) {
-        IrValue *v = wl[--top];
+        BorItem it = wl[--top];
+        IrValue *v = it.v;
+        if (it.in) {                                              // what is stored in the place v names
+            const BorTargets *t = bor_targets(E, v);
+            for (int k = 0; k < t->n; k++) {
+                BorVals *L = &E->stored[t->slots[k]];
+                for (int j = 0; j < L->n; j++) BOR_PUSH_IN(L->v[j], L->in[j]);
+            }
+            // storage that outlives the frame holds what the caller put there: its parameters'
+            // references (anything local stored there is a sink of its own)
+            if (t->outliving) *params |= bor_addr_params(E, v, 0);
+            continue;
+        }
         IrInstr *d = E->def[v->id];
         if (!d) {                                                 // a parameter: the caller's
             int pi = E->pidx[v->id];
-            if (pi >= 0) *params |= pi < 64 ? (uint64_t)1 << pi : ~(uint64_t)0;
+            if (pi >= 0) { uint64_t m = pi < 64 ? (uint64_t)1 << pi : ~(uint64_t)0; *params |= m; *at |= m; }
             continue;
         }
         switch (d->op) {
@@ -1347,17 +1379,10 @@ static bool bor_walk(BorEsc *E, IrValue *v0, uint64_t *params) {
             case IR_PHI:
                 for (IrPhiArg *a = d->phi_args; a; a = a->next) BOR_PUSH(a->value);
                 break;
-            case IR_LOAD: {                                       // whatever was stored there
-                const BorTargets *t = bor_targets(E, d->n_operands >= 1 ? d->operands[0] : NULL);
-                for (int k = 0; k < t->n; k++) {
-                    BorVals *L = &E->stored[t->slots[k]];
-                    for (int j = 0; j < L->n; j++) BOR_PUSH(L->v[j]);
-                }
-                // storage that outlives the frame holds what the caller put there: its parameters'
-                // references (anything local stored there is a sink of its own)
-                if (t->outliving) *params |= bor_addr_params(E, d->n_operands >= 1 ? d->operands[0] : NULL, 0);
+            case IR_LOAD:                                         // whatever was stored there
+                if (d->n_operands >= 1 && d->operands[0] && bor_is_ref(d->operands[0]->type)) BOR_PUSH_IN(d->operands[0], true);
+                else { *params = *at = ~(uint64_t)0; local = true; }
                 break;
-            }
             case IR_STRUCT_NEW: case IR_SUM_NEW: {
                 IrType *rt = d->result ? d->result->type : NULL;
                 IrType *pl = rt && rt->kind == IRT_SUM && d->aux.sum.variant >= 0 && d->aux.sum.variant < rt->n_fields
@@ -1366,13 +1391,7 @@ static bool bor_walk(BorEsc *E, IrValue *v0, uint64_t *params) {
                     IrValue *o = d->operands[k];
                     IrType *ft = pl && (pl->kind == IRT_STRUCT || pl->kind == IRT_SUM) && k < pl->n_fields ? pl->fields[k] : NULL;
                     if (ft && ft->kind == IRT_ARRAY) {            // copied in: lends nothing, but
-                        if (!bor_holds_ref(ft->elem, 0)) continue;  // the references it holds move
-                        const BorTargets *t = bor_targets(E, o);
-                        for (int s = 0; s < t->n; s++) {
-                            BorVals *L = &E->stored[t->slots[s]];
-                            for (int j = 0; j < L->n; j++) BOR_PUSH(L->v[j]);
-                        }
-                        if (t->outliving) *params |= bor_addr_params(E, o, 0);
+                        if (bor_holds_ref(ft->elem, 0)) BOR_PUSH_IN(o, true);   // the references it holds move
                         continue;
                     }
                     if (o && bor_holds_ref(o->type, 0)) BOR_PUSH(o);
@@ -1381,13 +1400,13 @@ static bool bor_walk(BorEsc *E, IrValue *v0, uint64_t *params) {
             }
             case IR_CALL: {
                 IrFunc *callee = bor_callee(E, d);
-                uint64_t rm = ~(uint64_t)0, km;
-                if (callee) bor_summary(callee, E->mod, &rm, &km);
+                uint64_t rm = ~(uint64_t)0, km, ra = ~(uint64_t)0, ka, sa;
+                if (callee) { bor_summary(callee, E->mod, &rm, &km); bor_summary_at(callee, E->mod, &ra, &ka, &sa); }
                 int a0 = bor_call_arg0(d);
                 for (int k = a0; k < d->n_operands; k++) {
                     int ai = k - a0;
                     if (ai < 64 && !((rm >> ai) & 1u)) continue;
-                    if (d->operands[k] && bor_holds_ref(d->operands[k]->type, 0)) BOR_PUSH(d->operands[k]);
+                    if (d->operands[k] && bor_holds_ref(d->operands[k]->type, 0)) BOR_PUSH_IN(d->operands[k], ai < 64 && !((ra >> ai) & 1u));
                 }
                 break;
             }
@@ -1401,15 +1420,13 @@ static bool bor_walk(BorEsc *E, IrValue *v0, uint64_t *params) {
         }
     }
 #undef BOR_PUSH
+#undef BOR_PUSH_IN
     free(seen); free(wl);
     return local;
 }
 
 // One pass over f: what each slot may hold, then the three sinks. With B it reports E010 for
 // every reference to a local that reaches one; it always fills f's summary (*ret, *keep).
-static bool bor_is_ref(const IrType *t) {
-    return t && (t->kind == IRT_PTR || t->kind == IRT_SLICE || t->kind == IRT_ARRAY);
-}
 // The parameters a write through `a` changes: *sh those whose referent it writes, *dp those
 // through which it reaches storage by a reference held inside them (a by-value aggregate's
 // references, or one read out of a parameter's referent).
@@ -1523,9 +1540,48 @@ static bool bor_deep_hits_seal(BorEsc *E, IrValue *v, int32_t own) {
     return hit;
 }
 
-static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, uint64_t *ret, uint64_t *keep,
-                            uint64_t *wsh, uint64_t *wdp) {
-    *ret = 0; *keep = 0; *wsh = 0; *wdp = 0;
+// Can a place of type t hold a reference to a part of itself? Only when a reference in it is to a type that lies in
+// it too: `{ a u8[4], s u8[] }` can, `{ s u8[], at usize }` cannot. Asked where nothing is known of the callee.
+static bool bor_lies_in(const IrType *t, const IrType *want, int depth) {
+    if (!t || !want || depth > 64) return true;
+    if (t->kind == want->kind)
+        switch (t->kind) {
+            case IRT_INT: if (t->bits == want->bits) return true; break;
+            case IRT_FLOAT: if (t->float_bits == want->float_bits) return true; break;
+            case IRT_STRUCT: case IRT_SUM:
+                if (!t->sname || !want->sname || (t->sname->length == want->sname->length && !memcmp(t->sname->name, want->sname->name, (size_t)t->sname->length))) return true;
+                break;
+            default: return true;
+        }
+    if (t->kind == IRT_ARRAY || t->kind == IRT_VECTOR) return bor_lies_in(t->elem, want, depth + 1);
+    if (t->kind != IRT_STRUCT && t->kind != IRT_SUM) return false;
+    if (t->n_fields > 0 && !t->fields) return true;
+    for (int k = 0; k < t->n_fields; k++) if (t->fields[k] && bor_lies_in(t->fields[k], want, depth + 1)) return true;
+    return false;
+}
+static bool bor_can_hold_itself(const IrType *root, const IrType *t, int depth) {
+    if (!t) return false;
+    if (depth > 64) return true;
+    switch (t->kind) {
+        case IRT_PTR: case IRT_SLICE: return bor_lies_in(root, t->elem, 0);
+        case IRT_ARRAY: case IRT_VECTOR: return bor_can_hold_itself(root, t->elem, depth + 1);
+        case IRT_STRUCT: case IRT_SUM:
+            if (t->n_fields > 0 && !t->fields) return true;
+            for (int k = 0; k < t->n_fields; k++) if (bor_can_hold_itself(root, t->fields[k], depth + 1)) return true;
+            return false;
+        default: return false;
+    }
+}
+// May the call store operand k's own address in operand k's own place? The callee's summary says so. Of a function
+// value nothing is known, but its type says what is only lent, and that place is not written (fm1).
+static bool bor_stores_own(const IrInstr *call, int k, int ak, uint64_t sa) {
+    if (ak < 64 && !((sa >> ak) & 1u)) return false;
+    uint64_t flat;
+    return call->aux.callee || !(bor_arrow_lends(call, k) || (ak < 64 && ((bor_indirect_shared(call, &flat) >> ak) & 1u)));
+}
+static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, BorSum *S) {
+    uint64_t *ret = &S->ret, *keep = &S->keep, *wsh = &S->wsh, *wdp = &S->wdp;
+    *ret = *keep = *wsh = *wdp = 0; S->ret_at = S->keep_at = S->self_at = 0;
     BorEsc E; memset(&E, 0, sizeof E);
     E.f = f; E.mod = mod; E.nvar = f->next_value_id > 0 ? f->next_value_id : 1;
     E.def = calloc((size_t)E.nvar, sizeof *E.def);
@@ -1533,7 +1589,7 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, uint64_t *ret, ui
     E.tg = calloc((size_t)E.nvar, sizeof *E.tg);
     E.direct = calloc((size_t)E.nvar, sizeof *E.direct);
     E.stored = calloc((size_t)E.nvar, sizeof *E.stored);
-    if (!E.def || !E.pidx || !E.tg || !E.direct || !E.stored) { *ret = *keep = *wsh = *wdp = ~(uint64_t)0; goto done; }
+    if (!E.def || !E.pidx || !E.tg || !E.direct || !E.stored) { *ret = *keep = *wsh = *wdp = S->ret_at = S->keep_at = S->self_at = ~(uint64_t)0; goto done; }
     for (int k = 0; k < E.nvar; k++) E.pidx[k] = -1;
     { int pi = 0;
       for (IrParam *p = f->params; p; p = p->next, pi++)
@@ -1560,8 +1616,8 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, uint64_t *ret, ui
                 // A callee may store any reference it keeps into storage another argument
                 // reaches: a slot passed by address may come back holding it.
                 IrFunc *callee = bor_callee(&E, i);
-                uint64_t rm, km = ~(uint64_t)0;
-                if (callee) bor_summary(callee, mod, &rm, &km);
+                uint64_t rm, km = ~(uint64_t)0, ra, ka = ~(uint64_t)0, sa = ~(uint64_t)0;
+                if (callee) { bor_summary(callee, mod, &rm, &km); bor_summary_at(callee, mod, &ra, &ka, &sa); }
                 int a0 = bor_call_arg0(i);
                 for (int k = a0; k < i->n_operands; k++) {
                     IrValue *dst = i->operands[k];
@@ -1570,8 +1626,12 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, uint64_t *ret, ui
                     for (int s = 0; s < t->n; s++)
                         for (int j = a0; j < i->n_operands; j++) {
                             int aj = j - a0;
-                            if (j == k || (aj < 64 && !((km >> aj) & 1u))) continue;
-                            if (i->operands[j] && bor_holds_ref(i->operands[j]->type, 0)) bor_vals_add(&E.stored[t->slots[s]], i->operands[j]);
+                            if (j == k) {                         // its own address, into its own place
+                                if (bor_stores_own(i, k, aj, sa) && (~sa || bor_can_hold_itself(dst->type->elem, dst->type->elem, 0))) bor_vals_add(&E.stored[t->slots[s]], dst);
+                                continue;
+                            }
+                            if (aj < 64 && !((km >> aj) & 1u)) continue;
+                            if (i->operands[j] && bor_holds_ref(i->operands[j]->type, 0)) bor_vals_add_in(&E.stored[t->slots[s]], i->operands[j], aj < 64 && !((ka >> aj) & 1u));
                         }
                 }
             }
@@ -1626,19 +1686,26 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, uint64_t *ret, ui
                 IrValue *val = i->operands[1];
                 if (!val || !bor_holds_ref(val->type, 0)) continue;
                 if (!bor_targets(&E, i->operands[0])->outliving) continue;
-                uint64_t pm = 0;
-                if (bor_walk(&E, val, &pm) && B) bor_add(B, i->line, i->col, 10);
-                *keep |= pm;
+                uint64_t pm = 0, pa = 0;
+                if (bor_walk(&E, val, false, &pm, &pa) && B) bor_add(B, i->line, i->col, 10);
+                *keep |= pm; S->keep_at |= pa; S->self_at |= pa;
             } else if (i->op == IR_CALL) {                        // kept by a callee beside it
                 IrFunc *callee = bor_callee(&E, i);
-                uint64_t rm, km = ~(uint64_t)0;
-                if (callee) bor_summary(callee, mod, &rm, &km);
+                uint64_t rm, km = ~(uint64_t)0, ra, ka = ~(uint64_t)0, sa = ~(uint64_t)0;
+                if (callee) { bor_summary(callee, mod, &rm, &km); bor_summary_at(callee, mod, &ra, &ka, &sa); }
                 int a0 = bor_call_arg0(i);
                 bool outliving_dst = false;
+                uint64_t ws = ~(uint64_t)0, wd = ~(uint64_t)0;
+                if (callee) bor_summary_w(callee, mod, &ws, &wd);
+                else { uint64_t flat; ws = wd = ~bor_indirect_shared(i, &flat); }
                 for (int k = a0; k < i->n_operands && !outliving_dst; k++) {
-                    IrValue *dst = i->operands[k];
-                    if (dst && dst->type && dst->type->kind == IRT_PTR && bor_targets(&E, dst)->outliving)
-                        outliving_dst = true;
+                    IrValue *dst = i->operands[k]; int ak = k - a0;
+                    if (!dst || !dst->type) continue;
+                    // An array or a slice counts when an element can hold a reference and the callee writes there:
+                    // `put(var os, t[0..2])` left a slice of this frame in the caller's array (only a pointer was asked).
+                    if ((dst->type->kind == IRT_SLICE || dst->type->kind == IRT_ARRAY) &&
+                        (!bor_holds_ref(dst->type->elem, 0) || (ak < 64 && !(((ws | wd) >> ak) & 1u)))) continue;
+                    if (bor_is_ref(dst->type) && bor_targets(&E, dst)->outliving) outliving_dst = true;
                 }
                 if (!outliving_dst) continue;
                 bool reported = false;
@@ -1647,25 +1714,26 @@ static void bor_escape_pass(Borrow *B, IrFunc *f, IrFunc *mod, uint64_t *ret, ui
                     if (aj < 64 && !((km >> aj) & 1u)) continue;
                     IrValue *a = i->operands[j];
                     if (!a || !bor_holds_ref(a->type, 0)) continue;
-                    uint64_t pm = 0;
-                    if (bor_walk(&E, a, &pm) && B && !reported) { bor_add(B, i->line, i->col, 10); reported = true; }
-                    *keep |= pm;
+                    uint64_t pm = 0, pa = 0;
+                    if (bor_walk(&E, a, aj < 64 && !((ka >> aj) & 1u), &pm, &pa) && B && !reported) { bor_add(B, i->line, i->col, 10); reported = true; }
+                    *keep |= pm; S->keep_at |= pa;
+                    if (bor_stores_own(i, j, aj, sa)) S->self_at |= pa;
                 }
             }
         }
         if (b->term.kind == IR_TERM_RET && b->term.cond) {        // returned
             IrValue *rv = b->term.cond;
             if (!bor_holds_ref(rv->type, 0)) continue;
-            uint64_t pm = 0;
-            if (bor_walk(&E, rv, &pm) && B)                       // reported at the `return`
+            uint64_t pm = 0, pa = 0;
+            if (bor_walk(&E, rv, false, &pm, &pa) && B)           // reported at the `return`
                 bor_add(B, b->term.line ? b->term.line : rv->line, b->term.line ? b->term.col : rv->col, 10);
-            *ret |= pm; *keep |= pm;
+            *ret |= pm; *keep |= pm; S->ret_at |= pa; S->keep_at |= pa;
         }
     }
 done:
     for (int k = 0; k < E.nvar; k++) {
-        if (E.direct) free(E.direct[k].v);
-        if (E.stored) free(E.stored[k].v);
+        if (E.direct) { free(E.direct[k].v); free(E.direct[k].in); }
+        if (E.stored) { free(E.stored[k].v); free(E.stored[k].in); }
     }
     free(E.def); free(E.pidx); free(E.tg); free(E.direct); free(E.stored);
 }
@@ -1686,12 +1754,21 @@ static void bor_summary(IrFunc *callee, IrFunc *mod, uint64_t *ret, uint64_t *ke
     if (bor_nsums == BOR_SUM_MAX) return;
     int me = bor_nsums++;
     bor_sums[me].f = callee; bor_sums[me].state = 1;
-    bor_sums[me].wsh = bor_sums[me].wdp = ~(uint64_t)0;            // in progress: everything
-    uint64_t r, kp, ws, wd;
-    bor_escape_pass(NULL, callee, mod, &r, &kp, &ws, &wd);
-    bor_sums[me].ret = r; bor_sums[me].keep = kp; bor_sums[me].wsh = ws; bor_sums[me].wdp = wd;
-    bor_sums[me].state = 2;
-    *ret = r; *keep = kp;
+    BorSum S = { .f = callee, .state = 2 };                       // in progress: everything
+    bor_escape_pass(NULL, callee, mod, &S);
+    bor_sums[me] = S;
+    *ret = S.ret; *keep = S.keep;
+}
+// Of those, the parameters whose OWN reference is meant (BorSum), and those whose own may be stored. An extern is
+// believed to store none (spec 17).
+static void bor_summary_at(IrFunc *callee, IrFunc *mod, uint64_t *ret_at, uint64_t *keep_at, uint64_t *self_at) {
+    *ret_at = *keep_at = *self_at = ~(uint64_t)0;
+    if (!callee) return;
+    uint64_t r, kp;
+    bor_summary(callee, mod, &r, &kp);                            // fills the memo entry
+    if (callee->is_extern) { *ret_at = r; *keep_at = kp; *self_at = 0; return; }
+    for (int k = 0; k < bor_nsums; k++)
+        if (bor_sums[k].f == callee && bor_sums[k].state == 2) { *ret_at = bor_sums[k].ret_at; *keep_at = bor_sums[k].keep_at; *self_at = bor_sums[k].self_at; return; }
 }
 // What a callee writes through its parameters. An extern is believed by its TYPES: a `*var T`,
 // an array or a slice parameter (an output reference) may be written, through anything it
@@ -1716,8 +1793,8 @@ static void bor_summary_w(IrFunc *callee, IrFunc *mod, uint64_t *wsh, uint64_t *
 }
 
 static void bor_check_escapes(Borrow *B, IrFunc *f, IrFunc *mod) {
-    uint64_t r, k, ws, wd;
-    bor_escape_pass(B, f, mod, &r, &k, &ws, &wd);
+    BorSum S;
+    bor_escape_pass(B, f, mod, &S);
 }
 
 #include "view.h"         // a slice is a borrow of what it views

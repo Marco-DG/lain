@@ -1,0 +1,27 @@
+// spec: 11 (borrows), 12 (function pointers): a struct that is only LENT to a function value is not written by it, so nothing
+// is stored in it, not its own address either. An immutable one that holds a pointer or a slice may be passed. Prints 2 4 6 2 8.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type B { p *var i32, tag i32 }
+type V { s u8[], tag i32 }
+type T { f *func(B) i32, n i32 }
+func peek(b B) i32 { return b.tag }
+func look(v V) i32 { return v.tag }
+func ap(f *func(B) i32, b B) i32 { return f(b) }
+func ap2(f *func(B) i32, b B) i32 { return ap(f, b) +% ap(f, b) }
+func main() i32 effects io {
+    var x = 1
+    var w u8[4] = [1, 2, 3, 4]
+    b = B(&x, 2)
+    v = V(w[0..2], 8)
+    f = peek
+    libc_printf("%d ", f(b))
+    libc_printf("%d ", ap2(peek, b))
+    var r = 0
+    for i in 0..3 { r = r +% ap(peek, b) }
+    libc_printf("%d ", r)
+    t = T(peek, 1)
+    libc_printf("%d ", t.f(b))
+    g = look
+    libc_printf("%d\n", g(v))
+    return 0
+}
