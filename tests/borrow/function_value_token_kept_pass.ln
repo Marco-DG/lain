@@ -1,0 +1,30 @@
+// spec: 11.2 (E004), 12: of a function value only the types are known. A `Lex` has no bytes of its own that a `u8[]` could view,
+// so a token it gives back views the text, and the next one may be read while the first is used. Prints 7 8 9.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Lex { src u8[], pos usize }
+type Tok { s u8[], n i32 }
+func next(var l Lex) Tok {
+    if l.pos < l.src.len {
+        p = l.pos
+        l.pos = p + 1
+        return Tok(l.src[p..p + 1], 1)
+    }
+    return Tok("", 0)
+}
+func byte(t Tok) i32 {
+    if t.s.len > 0 { return t.s[0] as i32 }
+    return 0
+}
+func three(h *func(var Lex) Tok, var l Lex) effects io {
+    a = h(var l)
+    b = h(var l)
+    l.pos = 2
+    c = h(var l)
+    libc_printf("%d %d %d\n", byte(a), byte(b), byte(c))
+}
+func main() i32 effects io {
+    var z u8[3] = [7, 8, 9]
+    var l = Lex(z[0..3], 0)
+    three(next, var l)
+    return 0
+}

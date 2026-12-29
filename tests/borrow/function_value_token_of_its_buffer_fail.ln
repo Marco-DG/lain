@@ -1,0 +1,15 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 11, Col 9: this lends `l` as `var` while `a`, a slice of it, is still used: end the use of `a` first, or copy the value
+// spec: 11.2 (E004), 12: this lexer keeps bytes of its own, and what h gives back may be a slice of them.
+type Lex { src u8[], buf u8[4] }
+func own(var l Lex) u8[] {
+    l.buf[0] = l.buf[0] +% 1
+    return l.buf[0..1]
+}
+func f(h *func(var Lex) u8[], var l Lex) i32 {
+    a = h(var l)
+    b = h(var l)
+    if a.len > 0 and b.len > 0 { return a[0] as i32 }
+    return 0
+}
+func main() i32 { return 0 }

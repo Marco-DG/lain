@@ -1,0 +1,21 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 12, Col 13: this moves `b` while `ks`, a slice of it, is still used: end the use of `ks` first, or copy the value
+// spec: 11.2 (E004): the elements of ks view b, as those of ms did, and b is released.
+type H { s u8[], n i32 }
+func pass(hs mov H[]) mov H[] { return mov hs }
+func release(mov b u8[]) { unsafe { _ = mov b as u8[] } }
+func f(mov a u8[], mov hs H[]) i32 {
+    var b = mov a
+    var ms = mov hs
+    if ms.len > 0 { ms[0].s = b[0..b.len] }
+    ks = pass(mov ms)
+    release(mov b)
+    var r = 0
+    if ks.len > 0 {
+        q = ks[0].s
+        if q.len > 0 { r = q[0] as i32 }
+    }
+    unsafe { _ = mov ks as H[] }
+    return r
+}
+func main() i32 { return 0 }

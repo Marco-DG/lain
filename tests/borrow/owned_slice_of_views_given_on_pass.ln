@@ -1,0 +1,19 @@
+// spec: 11.2 (E004), 10 (`mov`): an owned slice is no slice of itself, also when its elements hold slices. It is given on, taken
+// out of its struct, chosen in a branch and released.
+type H { s u8[], n i32 }
+type G { mov hs H[], n i32 }
+func stop(hs mov H[]) i32 effects raises { panic("no release here") }
+func pass(hs mov H[]) i32 effects raises { return stop(mov hs) }
+func out(g mov G) mov H[] { return mov g.hs }
+func wrap(hs mov H[]) mov G { return G(mov hs, 1) }
+func there_and_back(hs mov H[]) mov H[] { return out(wrap(mov hs)) }
+func drop(hs mov H[]) {
+    unsafe { _ = mov hs as H[] }
+}
+func read_then_drop(hs mov H[]) i32 {
+    var r = 0
+    if hs.len > 0 { r = hs[0].n }
+    drop(mov hs)
+    return r
+}
+func main() i32 { return 0 }

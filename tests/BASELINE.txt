@@ -106,6 +106,14 @@ rc=0
 out=
 at=nonnull 2
 ty=Foo struct
+### tests/borrow/function_value_token_kept_pass.ln
+rc=0
+out=7 8 9
+at=nonnull 6
+at=pure 2
+ty=Lex struct
+ty=Slice_u8 scalar
+ty=Tok struct
 ### tests/borrow/loop_refills_buffer_pass.ln
 rc=0
 out=15
@@ -118,9 +126,29 @@ at=nonnull 8
 at=pure 4
 ty=S struct
 ty=Slice_u8 scalar
+### tests/borrow/owned_slice_of_views_given_on_pass.ln
+rc=0
+out=
+at=access 12
+at=const 2
+at=nonnull 12
+at=pure 6
+ty=G struct
+ty=H struct
+ty=Slice_H scalar
+ty=Slice_u8 scalar
 ### tests/borrow/raw_write_beside_a_ref_of_another_pass.ln
 rc=0
 out=
+### tests/borrow/records_that_hold_slices_moved_pass.ln
+rc=0
+out=213 321 312 123 312 
+at=access 12
+at=nonnull 12
+ty=O struct
+ty=Q struct
+ty=Slice_Q scalar
+ty=Slice_u8 scalar
 ### tests/borrow/recursion_footprint_pass.ln
 rc=0
 out=f writes

@@ -1,0 +1,13 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 7, Col 5: this lends `b` as `var` while `s`, a slice of it, is still used: end the use of `s` first, or copy the value
+// spec: 11.2 (E004): the slice s of an owned buffer is used after a callee has written the buffer.
+func fill(var b u8[]) { if b.len > 0 { b[0] = 200 } }
+func f(mov b u8[]) i32 {
+    s = b[0..b.len]
+    fill(var b)
+    var r = 0
+    if s.len > 0 { r = s[0] as i32 }
+    unsafe { _ = mov b as u8[] }
+    return r
+}
+func main() i32 { return 0 }
