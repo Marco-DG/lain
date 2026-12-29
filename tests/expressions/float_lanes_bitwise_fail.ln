@@ -1,0 +1,4 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: `<<%` on a `Vec(4, f32)` operand: bitwise operators take integers
+func f(a Vec(4, f32), b Vec(4, f32)) Vec(4, f32) { return a <<% b }
+func main() i32 { return 0 }

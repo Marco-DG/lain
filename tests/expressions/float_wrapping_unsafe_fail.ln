@@ -1,0 +1,6 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: `+%` on a `f32` operand: it says what an integer does when it overflows
+func f(x i8, y f32) i8 {
+    unsafe { return x +% y }
+}
+func main() i32 { return 0 }

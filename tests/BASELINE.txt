@@ -1209,6 +1209,11 @@ at=access 4
 at=nonnull 4
 at=pure 4
 ty=Slice_u8 scalar
+### tests/expressions/float_operators_pass.ln
+rc=0
+out=
+at=const 6
+at=vector_size 1
 ### tests/expressions/i64_literal_pass.ln
 rc=0
 out=5000000000

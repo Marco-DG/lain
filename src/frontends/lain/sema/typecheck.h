@@ -2354,6 +2354,32 @@ static void sema_exact_operand(Expr *x) {
 // — i32-vs-usize comparisons (`i < xs.len`) are idiomatic; struct/enum '==' is
 // handled separately. `unsafe` does not bypass it: it licenses memory operations, not
 // comparing an f64 with an i32 (accepted inside `unsafe` until 2026-10-01).
+// The bitwise operators, `%` and the forms with an overflow policy take INTEGERS, scalars or lanes (spec 07, 08).
+// io1: only the scalar bitwise ones and `%` were asked. `x *% y` of an i32 and an f64 converted y to an i32 first:
+// undefined out of its range, and 5 *% 2.5 was 10. A mix with the float on the left was already E012.
+static void sema_check_integer_operator(Expr *e, Type *lt, Type *rt) {
+    TokenKind k = e->as.binary_expr.op; const char *os = token_kind_to_str(k); char why[160];
+    switch (k) {
+        case TOKEN_AMPERSAND: case TOKEN_PIPE: case TOKEN_CARET:
+        case TOKEN_SHIFT_LEFT: case TOKEN_SHIFT_RIGHT: case TOKEN_SHIFT_LEFT_PERCENT:
+            snprintf(why, sizeof why, "bitwise operators take integers (spec 08)"); break;
+        case TOKEN_PERCENT: snprintf(why, sizeof why, "`%%` is defined on integers only (spec 08)"); break;
+        case TOKEN_PLUS_PERCENT: case TOKEN_MINUS_PERCENT: case TOKEN_ASTERISK_PERCENT: case TOKEN_SLASH_PERCENT:
+        case TOKEN_PLUS_PIPE: case TOKEN_MINUS_PIPE: case TOKEN_ASTERISK_PIPE: case TOKEN_SLASH_PIPE:
+        case TOKEN_PLUS_QUESTION: case TOKEN_MINUS_QUESTION: case TOKEN_ASTERISK_QUESTION:
+            snprintf(why, sizeof why, "it says what an integer does when it overflows (spec 07); floats take `%c`", os[0]); break;
+        default: return;
+    }
+    for (int side = 0; side < 2; side++) {
+        Type *t = side ? rt : lt, *n = t ? resolve_type_alias(t) : NULL;
+        if (n && n->kind == TYPE_VECTOR) n = n->element_type ? resolve_type_alias(n->element_type) : NULL;
+        if (!n || !is_float_type(n)) continue;
+        char tb[128]; type_describe(t, tb, sizeof tb);
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: `%s` on a `%s` operand: %s.\n", (long)e->line, (long)e->col, os, tb, why);
+        diagnostic_show_line(e->line, e->col);
+        exit(1);
+    }
+}
 static void check_comparison_operands(Type *lt, Type *rt, Expr *le, Expr *re,
                                       const char *op, isize line, isize col) {
     if (!lt || !rt) return;
@@ -4546,6 +4572,7 @@ static void sema_infer_expr_kind(Expr *e) {
                 }
             }
             if (vt) {
+                sema_check_integer_operator(e, vt, NULL);
                 if (vt->element_type && is_float_type(vt->element_type))     // `v * 2.0`, `v < 2.5`
                     sema_float_literal_as(vt == ltv ? e->as.binary_expr.right : e->as.binary_expr.left, vt->element_type);
                 // The other operand, when it is not a vector, becomes lanes of vt (uw1e): a scalar
@@ -4725,22 +4752,7 @@ static void sema_infer_expr_kind(Expr *e) {
             // spec 08: bitwise operators take integers, and `%` is defined on integers only. On
             // an f64 both were accepted: `a & a` emitted C that gcc rejects, and `a % b` was
             // refused only as a division whose divisor might be zero (E015), not for what it is.
-            {
-                TokenKind bk = e->as.binary_expr.op;
-                bool bitwise = bk == TOKEN_AMPERSAND || bk == TOKEN_PIPE || bk == TOKEN_CARET ||
-                               bk == TOKEN_SHIFT_LEFT || bk == TOKEN_SHIFT_RIGHT ||
-                               bk == TOKEN_SHIFT_LEFT_PERCENT;
-                Type *fl = (lt && is_float_type(resolve_type_alias(lt))) ? lt
-                         : (rt && is_float_type(resolve_type_alias(rt))) ? rt : NULL;
-                if ((bitwise || bk == TOKEN_PERCENT) && fl) {
-                    char tb[128]; type_describe(fl, tb, sizeof tb);
-                    fprintf(stderr, "[E012] Error Ln %li, Col %li: `%s` on a `%s` operand: %s (spec 08).\n",
-                            (long)e->line, (long)e->col, token_kind_to_str(bk), tb,
-                            bitwise ? "bitwise operators take integers" : "`%` is defined on integers only");
-                    diagnostic_show_line(e->line, e->col);
-                    exit(1);
-                }
-            }
+            sema_check_integer_operator(e, lt, rt);
             // Q-002 simplified (post Phase 4 rollback): result type follows
             // Sprint 10 widening — max(rank(lt), rank(rt)). Wrap/sat ops
             // keep the LHS type unchanged (the operation bounds the result

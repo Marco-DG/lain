@@ -5222,7 +5222,7 @@ rejected with `[E086]`. There is no wrapping to fall back on unless you ask for 
 | `+?` `-?` `*?` | Checked, handled inline by `else` (a fallback value, or `else panic(...)`) |
 | `as?` | Checked narrowing cast, handled the same way |
 | inside `unsafe { }` | The same as outside: `unsafe` waives no arithmetic obligation |
-| **Floating-point** (`f32`, `f64`) | IEEE 754: overflow to ±infinity, underflow to 0 or denormal |
+| **Floating-point** (`f32`, `f64`) | IEEE 754: overflow to ±infinity, underflow to 0 or denormal. Only `+` `-` `*` `/`: the other forms take integers (`[E012]`) |
 
 `+` **widens**: `a + b` on two `i32` has an intermediate type wide enough to hold any result,
 so the addition itself never overflows. The obligation is on the **narrowing** — storing that

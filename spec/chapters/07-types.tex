@@ -426,8 +426,9 @@ two's-complement modular arithmetic.  A saturating form clamps to the target typ
 maximum.  Every form is defined at every integer width, odd widths included: a wrapping result
 is reduced modulo \(2^N\) for the type's own \(N\), not for the width of the machine type that
 holds it.
-The checked, wrapping and saturating \emph{operators} compute in one integer type, chosen from
-their operands and never wider than the wider stated one:
+The checked, wrapping and saturating \emph{operators} take integers: a floating-point operand is
+\illformed{}~(\diagcode{E012}), since a float has no modulus to wrap at and overflows to an infinity.
+They compute in one integer type, chosen from their operands and never wider than the wider stated one:
 \begin{itemize}
   \item an integer literal, negated or not, and plain arithmetic (\lain{+}, \lain{-}, \lain{*},
         \lain{/}, whose type the compiler widened so that it cannot overflow) take the other
@@ -875,7 +876,8 @@ provably within its range~(\diagcode{E086}).
 
 \pnum
 The arithmetic, bitwise and shift operators and the comparisons apply lane by lane, on the lane
-type and with its signedness. A scalar operand applies to every lane: it is converted to the lane
+type and with its signedness; an operator that takes integers takes integer lanes
+(\diagcode{E012}). A scalar operand applies to every lane: it is converted to the lane
 type as any implicit conversion is (\S\,\ref{sec:types.rank}), so it shall be provably within the
 lane type's range (\diagcode{E086}). A shift's amount is the exception, since it is not a lane
 value and keeps its own type. Integer lanes \emph{wrap}: a lane's result is taken modulo

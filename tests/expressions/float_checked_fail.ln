@@ -1,0 +1,4 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: `*?` on a `f64` operand: it says what an integer does when it overflows
+func f(x i32, y f64) i32 { return x *? y else 0 }
+func main() i32 { return 0 }

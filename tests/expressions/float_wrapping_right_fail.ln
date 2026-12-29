@@ -1,0 +1,5 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: `*%` on a `f64` operand: it says what an integer does when it overflows
+// 5 *% 2.5 was 10, and a float out of the range of i32 was undefined.
+func f(x i32, y f64) i32 { return x *% y }
+func main() i32 { return 0 }

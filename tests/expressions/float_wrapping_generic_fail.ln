@@ -1,0 +1,5 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: `+%` on a `f64` operand: it says what an integer does when it overflows
+func add(T type, x T, y T) T { return x +% y }
+func g(x f64) f64 { return add(x, 1.0) }
+func main() i32 { return 0 }
