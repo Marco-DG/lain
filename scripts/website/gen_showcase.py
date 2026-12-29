@@ -69,7 +69,8 @@ def keywords():
 def wrap_signature(line):
     """A function's first line as the site shows it: each `__attribute__((...))` on its own line,
     and a long parameter list one parameter a line. Only whitespace changes."""
-    out = []
+    out, static = [], line.startswith("static __attribute__((")
+    line = line[len("static "):] if static else line
     while line.startswith("__attribute__(("):
         depth = 0
         for k, ch in enumerate(line):
@@ -84,7 +85,7 @@ def wrap_signature(line):
     if len(line) > 56 and "(" not in params:
         ps = [x.strip() for x in params.split(",")]
         line = head + "(" + (",\n    ").join(ps) + ")" + tail
-    return "\n".join(out + [line])
+    return ("static " if static else "") + "\n".join(out + [line])
 
 
 def c_function(csrc, fn):
@@ -223,7 +224,7 @@ def judge_question(lain, work, name, m, errors, where):
     tools = judge_tools(lain)
     rc, out, err = sh([str(tools / "judge_vc_driver"), name], work)
     blocks = re.findall(r"^vc .*?^end$", out, re.M | re.S)
-    hit = [b for b in blocks if b.split("\n")[0].split()[1].endswith("_" + m["fn"])
+    hit = [b for b in blocks if b.split("\n")[0].split()[1].endswith("." + m["fn"])
            and b.split("\n")[0].endswith(" " + m["vc"])]
     if rc != 0 or len(hit) != 1:
         errors.append("%s: %s: %d VCs of %s end with %r (driver rc=%d)" % (where, name, len(hit), m["fn"],

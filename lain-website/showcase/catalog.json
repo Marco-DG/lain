@@ -268,7 +268,7 @@
                   "program": "bor_add_first_alias.ln",
                   "from": 9
                 },
-                "The refused program can still be run with `--check-contracts`, which executes it operation by operation. It prints `2 4 5 6`, the result of the aliased call.",
+                "The refused program can still be run with `--check-contracts`, which executes it operation by operation. It stops at the call, because both arguments reach the same storage and `add_first` writes through one of them.",
                 "The other half of the rule is checked inside the function. A shared parameter cannot be written, and a function that assigns to a field of one is rejected with E009.",
                 {
                   "h": "What the C compiler is told"
@@ -1116,7 +1116,6 @@
                 },
                 "In the C each array parameter becomes two, a length followed by a pointer, and the declaration of `add` states three things about the pointers. They are `restrict`, because the borrow checker rejects every call in which `out` could share memory with `a` or `b` (Exclusive borrows). They are `nonnull`, because a borrow is never null. Each `access` attribute pairs a pointer with the parameter that holds its length, and says whether the function only reads the array, `read_only`, or may also write it, `read_write`; which arrays a function writes is computed from its body.",
                 "Compiled with -O3, gcc vectorizes the loop of `add` as it is. When `restrict` is removed from the same C, gcc reports that the loop is versioned for vectorization because of possible aliasing, and it emits a test of whether the arrays overlap, followed by a second loop for the case where they do.",
-                "A C program that calls `add` is checked against the same declaration. gcc warns when the caller states a length greater than the array it passes, passes one array as both `out` and `a`, or passes a null pointer, at -O0 as at -O2.",
                 {
                   "h": "Raw pointers"
                 },
@@ -1129,7 +1128,7 @@
                   "program": "get.ln",
                   "from": 1
                 },
-                "A function that also receives no reference, not even inside a struct or a union, is declared `const`, since its result depends on the values of its arguments alone; `sq` below is one. Within one C file gcc sees the body of every function and derives both facts itself, so these two attributes take effect where a function is called from another file.",
+                "A function that also receives no reference, not even inside a struct or a union, is declared `const`, since its result depends on the values of its arguments alone; `sq` below is one. A program is one C file, so gcc sees the body of every function and derives much of this itself. It does not derive that a loop ends. At -O1 it removes an unused call of a function with a loop when the function is declared `const`, and keeps the call when it is not. At -O2 it inlines a small function first, and the loop stays.",
                 {
                   "h": "Refinements"
                 },
@@ -1797,7 +1796,8 @@
                 "array-suffix"
               ],
               "prose": [
-                "A slice is a view of consecutive elements of an array, made of a pointer to its first element and a length `.len`; its type is written with empty brackets after the element type. `arr[1..4]` is the slice of the elements 1, 2 and 3, since the upper bound is excluded. Indexing a slice is checked like indexing an array, and `s[3]` on a slice of length 3 is rejected with E085."
+                "A slice is a view of consecutive elements of an array, made of a pointer to its first element and a length `.len`; its type is written with empty brackets after the element type. `arr[1..4]` is the slice of the elements 1, 2 and 3, since the upper bound is excluded. Indexing a slice is checked like indexing an array, and `s[3]` on a slice of length 3 is rejected with E085.",
+                "`arr[1..4]` can only be read. `var arr[1..4]` makes a slice that writes the array as well: `s[0] = 9` changes `arr[1]`. Without `var` the same assignment is rejected with E009. A slice is a borrow of its array for as long as it is used, so changing `arr[1]` before the last use of `s` is rejected with E004."
               ],
               "specimens": [
                 {
@@ -1814,6 +1814,26 @@
                   "label": "`s[3]`",
                   "file": "ty_slice_oob.ln",
                   "expect": "E085"
+                },
+                {
+                  "label": "`var arr[1..4]`",
+                  "file": "ty_slice_var.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
+                },
+                {
+                  "label": "The same without `var`",
+                  "file": "ty_slice_readonly.ln",
+                  "expect": "E009"
+                },
+                {
+                  "label": "Changing `arr` too early",
+                  "file": "ty_slice_borrow.ln",
+                  "expect": "E004"
                 }
               ]
             },
@@ -2236,7 +2256,8 @@
                 "assignment-operator"
               ],
               "prose": [
-                "A compound assignment such as `x += 100` stands for the plain assignment it abbreviates, and likewise for the other operators in the grammar. It carries the same proof obligation as that assignment. In `compound`, `x` is at most 15 after `x &= 15`, so `x += 100` is accepted; in `bump`, `x` may be 255 and the same statement is rejected with E086."
+                "`x += 100` adds 100 to `x` in place, and the other operators work the same way. It carries the same proof obligation as the assignment written out. In `compound`, `x` is at most 15 after `x &= 15`, so `x += 100` is accepted; in `bump`, `x` may be 255 and the same statement is rejected with E086.",
+                "The place is evaluated once. `a[next(var i)] += 1` calls `next` once, so it reads and writes one element."
               ],
               "specimens": [
                 {
@@ -2253,6 +2274,16 @@
                   "label": "`x += 100` on any `u8`",
                   "file": "ex_compound_over.ln",
                   "expect": "E086"
+                },
+                {
+                  "label": "`a[next(var i)] += 1`",
+                  "file": "ex_compound_once.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "run"
+                    }
+                  ]
                 }
               ]
             },
@@ -2830,7 +2861,7 @@
                 "parameter"
               ],
               "prose": [
-                "A parameter has one of three modes. A plain parameter, such as `d Data` in `read`, is a shared borrow: the function may read the argument but not change it, and writing to `d.value` is rejected with E009. A `var` parameter is an exclusive borrow, which the function may modify. A `mov` parameter takes ownership of the argument. The C tab shows how each mode is passed: a pointer to `const`, a pointer, and a value."
+                "A parameter has one of three modes. A plain parameter, such as `d Data` in `read`, is a shared borrow: the function may read the argument but not change it, and writing to `d.value` is rejected with E009. A `var` parameter is an exclusive borrow, which the function may modify. A `mov` parameter takes ownership of the argument. The C tab shows how each mode is passed: `read` and `set` receive a pointer, and `take` receives the value."
               ],
               "specimens": [
                 {
@@ -3976,7 +4007,7 @@
               "id": "flat-namespace-and-c-names",
               "title": "Flat namespace and C names",
               "prose": [
-                "All the modules of a program share one namespace, so two modules may not declare the same name. `geom` declares `area`, and a second `area` in the importing module is rejected with E013. In the emitted C, a function's name is prefixed with its module's, and `area` becomes `geom_area`."
+                "All the modules of a program share one namespace, so two modules may not declare the same name. `geom` declares `area`, and a second `area` in the importing module is rejected with E013. In the emitted C every function is `static` and its name begins with `lain_f_`: `area` becomes `lain_f_area`, which no function of a C library is called."
               ],
               "specimens": [
                 {
@@ -4107,7 +4138,7 @@
                 "extern-declaration"
               ],
               "prose": [
-                "`extern type FILE` declares a type defined in C whose contents Lain does not know. It is used only through pointers, such as the `mov *FILE` that `fopen` returns. A variable of type `FILE` itself has no known size, and is rejected with E012."
+                "`extern type FILE` declares a type defined in C whose contents Lain does not know. It is used only through pointers, such as the `mov *FILE | none` that `fopen` returns: the file, or `none` when it cannot be opened. A variable of type `FILE` itself has no known size, and is rejected with E012."
               ],
               "specimens": [
                 {
@@ -4154,7 +4185,7 @@
               "id": "type-mapping",
               "title": "Type mapping",
               "prose": [
-                "Each Lain type has a fixed C type: `i32` is `int32_t`, `u8` is `uint8_t`, `usize` is `uint64_t`, and both `*u8` and `*var u8` are `uint8_t*`. A slice is passed as two arguments, its length and then a pointer to its data, as the C tab shows. A slice has no single C type, so an `extern` function that takes one is rejected with E131."
+                "Each Lain type has a fixed C type: `i32` is `int32_t`, `u8` is `uint8_t`, `usize` is `uint64_t`, and both `*u8` and `*var u8` are `uint8_t*`. A slice is passed as two arguments, its length and then a pointer to its data, as the C tab shows. A slice has no single C type, so an `extern` function that takes one is rejected with E131. A `u8[:0]` is the exception: C receives its pointer without the length, as the call of `strlen` shows."
               ],
               "specimens": [
                 {
@@ -4174,6 +4205,19 @@
                   "label": "`extern func take(s u8[])`",
                   "file": "io_map_slice.ln",
                   "expect": "E131"
+                },
+                {
+                  "label": "`extern func strlen(s u8[:0])`",
+                  "file": "io_map_text.ln",
+                  "expect": "pass",
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "main"
+                      ]
+                    }
+                  ]
                 }
               ]
             }
@@ -4513,7 +4557,7 @@
                     ]
                   ]
                 },
-                "The pointer returned by `fopen` must be passed to `fclose`, and a program that does not close it is rejected with E003."
+                "`fopen` returns `none` when the file cannot be opened. Otherwise the pointer it returns must be passed to `fclose`, and a program that does not close it is rejected with E003."
               ],
               "specimens": [
                 {

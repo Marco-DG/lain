@@ -1,0 +1,7 @@
+extern func strlen(s u8[:0]) usize effects io
+
+func main() i32 effects io {
+    name = "Lain"
+    if strlen(name) != 4 { return 1 }
+    return 0
+}

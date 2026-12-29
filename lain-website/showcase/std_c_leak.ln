@@ -1,7 +1,7 @@
 import std.c.{printf, fopen, fputs, fclose}
 
 func main() i32 effects io, alloc {
-    f = fopen("out.txt", "w")
+    f = fopen("out.txt", "w") else return 1
     fputs("hello\n", f)
     printf("%s\n", "written")
     return 0

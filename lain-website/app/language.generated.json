@@ -1,5 +1,5 @@
 {
- "compiler": "12855176",
+ "compiler": "c12f9b2d",
  "keywords": [
   "and",
   "as",
@@ -52,13 +52,13 @@
      {
       "id": "proof",
       "label": "CERTIFICATE",
-      "text": "certificate find_find\n  const %3 = 0\n  const %14 = 1\n  header bb1\n    %1:target in [0, 255]\n    %2:i in [0, +inf]\n    %1:target - %2:i <= 255\n    -%1:target - %2:i <= 0\n  measure loop bb1 rises %4 %5\n  ret in [0, 9223372036854775807]\nend",
+      "text": "certificate find.find\n  const %3 = 0\n  const %14 = 1\n  header bb1\n    %1:target in [0, 255]\n    %2:i in [0, +inf]\n    %1:target - %2:i <= 255\n    -%1:target - %2:i <= 0\n  measure loop bb1 rises %4 %5\n  ret in [0, 9223372036854775807]\nend",
       "note": "--emit-certificate, then --check-certificate: accepted, exit 0"
      },
      {
       "id": "c",
       "label": "C",
-      "text": "__attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint64_t find_find(size_t __len_v0,\n    uint8_t* restrict __ptr_v0,\n    uint8_t v1) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v2 = &slot2;\n  v3 = 0;\n  *v2 = v3;\n  goto L1;\n L1: ;\n  v4 = *v2;\n  v5 = v0.len;\n  v6 = (v4 < v5);\n  if (v6) goto L2; else goto L3;\n L2: ;\n  v7 = *v2;\n  v8 = v0.data;\n  v9 = &v8[v7];\n  v10 = *v9;\n  v11 = (v10 == v1);\n  if (v11) goto L4; else goto L5;\n L3: ;\n  v16 = v0.len;\n  return v16;\n L4: ;\n  v12 = *v2;\n  return v12;\n L5: ;\n  v13 = *v2;\n  v14 = 1;\n  v15 = (v13 + (uint64_t)v14);\n  *v2 = v15;\n  goto L1;\n}",
+      "text": "static __attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint64_t lain_f_find(size_t __len_v0,\n    uint8_t* restrict __ptr_v0,\n    uint8_t v1) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v2 = &slot2;\n  v3 = 0;\n  *v2 = v3;\n  goto L1;\n L1: ;\n  v4 = *v2;\n  v5 = v0.len;\n  v6 = (v4 < v5);\n  if (v6) goto L2; else goto L3;\n L2: ;\n  v7 = *v2;\n  v8 = v0.data;\n  v9 = &v8[v7];\n  v10 = *v9;\n  v11 = (v10 == v1);\n  if (v11) goto L4; else goto L5;\n L3: ;\n  v16 = v0.len;\n  return v16;\n L4: ;\n  v12 = *v2;\n  return v12;\n L5: ;\n  v13 = *v2;\n  v14 = 1;\n  v15 = (v13 + (uint64_t)v14);\n  *v2 = v15;\n  goto L1;\n}",
       "note": "emitted C, local declarations left out, the first line wrapped"
      }
     ]
@@ -129,7 +129,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "int main(void) {\n L0: ;\n  v0 = &slot0;\n  v2 = (uint8_t*)\"notes.txt\";\n  v3 = 9;\n  v4 = (Slice_u8){ v2, v3 };\n  v5 = (uint8_t*)\"w\";\n  v6 = 1;\n  v7 = (Slice_u8){ v5, v6 };\n  v1 = std_fs_open_file(v4.len, v4.data, v7.len, v7.data);\n  *v0 = v1;\n  v8 = (uint8_t*)\"one\\n\";\n  v9 = 4;\n  v10 = (Slice_u8){ v8, v9 };\n  std_fs_write_file(v0, v10.len, v10.data);\n  v11 = 0;\n  v12 = (uint8_t*)\"two\\n\";\n  v13 = 4;\n  v14 = (Slice_u8){ v12, v13 };\n  std_fs_write_file(v0, v14.len, v14.data);\n  v15 = 0;\n  v16 = *v0;\n  std_fs_close_file(v16);\n  v17 = 0;\n  v18 = 0;\n  return v18;\n}",
+           "text": "int main(void) {\n L0: ;\n  v0 = &slot0;\n  v2 = (uint8_t*)\"notes.txt\";\n  v3 = 9;\n  v4 = (Slice_u8){ v2, v3 };\n  v5 = (uint8_t*)\"w\";\n  v6 = 1;\n  v7 = (Slice_u8){ v5, v6 };\n  v1 = lain_f_open_file(v4.len, v4.data, v7.len, v7.data);\n  *v0 = v1;\n  v8 = (uint8_t*)\"one\\n\";\n  v9 = 4;\n  v10 = (Slice_u8){ v8, v9 };\n  lain_f_write_file(v0, v10.len, v10.data);\n  v11 = 0;\n  v12 = (uint8_t*)\"two\\n\";\n  v13 = 4;\n  v14 = (Slice_u8){ v12, v13 };\n  lain_f_write_file(v0, v14.len, v14.data);\n  v15 = 0;\n  v16 = *v0;\n  lain_f_close_file(v16);\n  v17 = 0;\n  v18 = 0;\n  return v18;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -331,8 +331,8 @@
            4
           ],
           [
-           20,
-           22
+           13,
+           15
           ]
          ]
         },
@@ -375,7 +375,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((nonnull))\nvoid bor_add_first_add_first(int32_t* restrict v0,\n    int32_t* restrict v1) {\n L0: ;\n  v2 = &slot2;\n  v3 = 0;\n  *v2 = v3;\n  v4 = 4;\n  goto L1;\n L1: ;\n  v5 = *v2;\n  v6 = (v5 < v4);\n  if (v6) goto L2; else goto L3;\n L2: ;\n  v7 = *v2;\n  v8 = &v0[v7];\n  v9 = *v2;\n  v10 = &v0[v9];\n  v11 = *v10;\n  v12 = 0;\n  v13 = &v1[v12];\n  v14 = *v13;\n  v15 = (int32_t)((uint32_t)v11 + (uint32_t)v14);\n  *v8 = v15;\n  v16 = *v2;\n  v17 = 1;\n  v18 = (v16 + v17);\n  *v2 = v18;\n  goto L1;\n L3: ;\n  return;\n}",
+           "text": "static __attribute__((nonnull))\nvoid lain_f_add_first(int32_t* restrict v0,\n    int32_t* restrict v1) {\n L0: ;\n  v2 = &slot2;\n  v3 = 0;\n  *v2 = v3;\n  v4 = 4;\n  goto L1;\n L1: ;\n  v5 = *v2;\n  v6 = (v5 < v4);\n  if (v6) goto L2; else goto L3;\n L2: ;\n  v7 = *v2;\n  v8 = &v0[v7];\n  v9 = *v2;\n  v10 = &v0[v9];\n  v11 = *v10;\n  v12 = 0;\n  v13 = &v1[v12];\n  v14 = *v13;\n  v15 = (int32_t)((uint32_t)v11 + (uint32_t)v14);\n  *v8 = v15;\n  v16 = *v2;\n  v17 = 1;\n  v18 = (v16 + v17);\n  *v2 = v18;\n  goto L1;\n L3: ;\n  return;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -395,8 +395,8 @@
           {
            "id": "check",
            "label": "RUN ANYWAY",
-           "text": "lain --check-contracts: the program is refused (above); it runs anyway, every operation and every contract checked as it goes\n2 4 5 6 ",
-           "note": "lain --check-contracts exited with 0"
+           "text": "lain --check-contracts: the program is refused (above); it runs anyway, every operation and every contract checked as it goes\nlain --interpret: PROOF FAILED at bor_add_first_alias.ln:11:5 (in main): arguments 1 and 2 of one call reach the same storage and the callee writes through the first: the exclusive borrow the analysis discharged does not hold",
+           "note": "lain --check-contracts exited with 99"
           }
          ],
          "changes": [
@@ -445,7 +445,7 @@
          "program": "bor_add_first_alias.ln",
          "from": 9
         },
-        "The refused program can still be run with `--check-contracts`, which executes it operation by operation. It prints `2 4 5 6`, the result of the aliased call.",
+        "The refused program can still be run with `--check-contracts`, which executes it operation by operation. It stops at the call, because both arguments reach the same storage and `add_first` writes through one of them.",
         "The other half of the rule is checked inside the function. A shared parameter cannot be written, and a function that assigns to a field of one is rejected with E009.",
         {
          "h": "What the C compiler is told"
@@ -480,7 +480,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint64_t find_find(size_t __len_v0,\n    uint8_t* restrict __ptr_v0,\n    uint8_t v1) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v2 = &slot2;\n  v3 = 0;\n  *v2 = v3;\n  goto L1;\n L1: ;\n  v4 = *v2;\n  v5 = v0.len;\n  v6 = (v4 < v5);\n  if (v6) goto L2; else goto L3;\n L2: ;\n  v7 = *v2;\n  v8 = v0.data;\n  v9 = &v8[v7];\n  v10 = *v9;\n  v11 = (v10 == v1);\n  if (v11) goto L4; else goto L5;\n L3: ;\n  v16 = v0.len;\n  return v16;\n L4: ;\n  v12 = *v2;\n  return v12;\n L5: ;\n  v13 = *v2;\n  v14 = 1;\n  v15 = (v13 + (uint64_t)v14);\n  *v2 = v15;\n  goto L1;\n}",
+           "text": "static __attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint64_t lain_f_find(size_t __len_v0,\n    uint8_t* restrict __ptr_v0,\n    uint8_t v1) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v2 = &slot2;\n  v3 = 0;\n  *v2 = v3;\n  goto L1;\n L1: ;\n  v4 = *v2;\n  v5 = v0.len;\n  v6 = (v4 < v5);\n  if (v6) goto L2; else goto L3;\n L2: ;\n  v7 = *v2;\n  v8 = v0.data;\n  v9 = &v8[v7];\n  v10 = *v9;\n  v11 = (v10 == v1);\n  if (v11) goto L4; else goto L5;\n L3: ;\n  v16 = v0.len;\n  return v16;\n L4: ;\n  v12 = *v2;\n  return v12;\n L5: ;\n  v13 = *v2;\n  v14 = 1;\n  v15 = (v13 + (uint64_t)v14);\n  *v2 = v15;\n  goto L1;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -611,7 +611,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((const))\nint32_t ovf_mid_mid(int32_t v0, int32_t v1) {\n L0: ;\n  v2 = ((int64_t)v0 + (int64_t)v1);\n  v3 = 2;\n  v4 = ((int64_t)v2 / (int64_t)v3);\n  return v4;\n}",
+           "text": "static __attribute__((const))\nint32_t lain_f_mid(int32_t v0, int32_t v1) {\n L0: ;\n  v2 = ((int64_t)v0 + (int64_t)v1);\n  v3 = 2;\n  v4 = ((int64_t)v2 / (int64_t)v3);\n  return v4;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -828,7 +828,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((const))\nuint32_t dv_mean_ref_mean(uint32_t v0, uint32_t v1) {\n L0: ;\n  v2 = 1;\n  v3 = ((uint64_t)v1 >= (uint64_t)v2);\n  if (!(v3)) __builtin_unreachable();\n  v4 = (v0 / v1);\n  return v4;\n}",
+           "text": "static __attribute__((const))\nuint32_t lain_f_mean(uint32_t v0, uint32_t v1) {\n L0: ;\n  v2 = 1;\n  v3 = ((uint64_t)v1 >= (uint64_t)v2);\n  if (!(v3)) __builtin_unreachable();\n  v4 = (v0 / v1);\n  return v4;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -1482,7 +1482,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((const))\nint32_t fn_pure_add(int32_t v0, int32_t v1) {\n L0: ;\n  v2 = 0;\n  v3 = (v0 >= v2);\n  v4 = 1000;\n  v5 = (v0 <= v4);\n  v6 = 0;\n  v7 = (v1 >= v6);\n  v8 = 1000;\n  v9 = (v1 <= v8);\n  if (!(v3 & v5 & v7 & v9)) __builtin_unreachable();\n  v10 = ((int64_t)v0 + (int64_t)v1);\n  return v10;\n}",
+           "text": "static __attribute__((const))\nint32_t lain_f_add(int32_t v0, int32_t v1) {\n L0: ;\n  v2 = 0;\n  v3 = (v0 >= v2);\n  v4 = 1000;\n  v5 = (v0 <= v4);\n  v6 = 0;\n  v7 = (v1 >= v6);\n  v8 = 1000;\n  v9 = (v1 <= v8);\n  if (!(v3 & v5 & v7 & v9)) __builtin_unreachable();\n  v10 = ((int64_t)v0 + (int64_t)v1);\n  return v10;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -1569,7 +1569,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint8_t con_window_window(size_t __len_v0,\n    uint8_t* restrict __ptr_v0,\n    uint64_t v1,\n    uint64_t v2) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v3 = 0;\n  v4 = (v2 == v3);\n  if (v4) goto L1; else goto L2;\n L1: ;\n  v5 = 0;\n  return v5;\n L2: ;\n  v6 = (v1 + v2);\n  v7 = 1;\n  v8 = (v6 - (uint64_t)v7);\n  v9 = v0.data;\n  v10 = &v9[v8];\n  v11 = *v10;\n  return v11;\n}",
+           "text": "static __attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint8_t lain_f_window(size_t __len_v0,\n    uint8_t* restrict __ptr_v0,\n    uint64_t v1,\n    uint64_t v2) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v3 = 0;\n  v4 = (v2 == v3);\n  if (v4) goto L1; else goto L2;\n L1: ;\n  v5 = 0;\n  return v5;\n L2: ;\n  v6 = (v1 + v2);\n  v7 = 1;\n  v8 = (v6 - (uint64_t)v7);\n  v9 = v0.data;\n  v10 = &v9[v8];\n  v11 = *v10;\n  return v11;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped; --check-erasure: the same bytes as the program without its contracts"
           }
          ]
@@ -1711,13 +1711,13 @@
           {
            "id": "vc",
            "label": "QUESTION",
-           "text": "vc find_find 9cb500be bb2.2 bounds.hi 0\n  var %s2@head.bb1\n  var len(%v0)\n  var %v1\n  var %s2@bb0.2\n  var %v3\n  var %v5\n  hyp h1 type %s2 u64 : -1*%s2@head.bb1 <= 0\n  hyp h2 type %s2 u64 : 1*%s2@head.bb1 <= 18446744073709551615\n  hyp h3 claim bb1 #0 : -1*%s2@head.bb1 + 1*%v1 <= 255\n  hyp h4 claim bb1 #1 : -1*%s2@head.bb1 + -1*%v1 <= 0\n  hyp h5 claim bb1 #2 : -1*%s2@head.bb1 <= 0\n  hyp h6 claim bb1 #3 : 1*%s2@head.bb1 <= 9223372036854775807\n  hyp h7 claim bb1 #4 : -1*%s2@head.bb1 <= 1\n  hyp h8 claim bb1 #5 : -1*%s2@head.bb1 + 1*%s2@bb0.2 <= 0\n  hyp h9 counter %s2@head.bb1 : -1*%s2@head.bb1 + 1*%v3 <= 0\n  hyp h10 objsize %v0 : -1*len(%v0) <= 0\n  hyp h11 objsize %v0 : 1*len(%v0) <= 9223372036854775807\n  hyp h12 type %v1 u8 : -1*%v1 <= 0\n  hyp h13 type %v1 u8 : 1*%v1 <= 255\n  hyp h14 type %s2 u64 : -1*%s2@bb0.2 <= 0\n  hyp h15 type %s2 u64 : 1*%s2@bb0.2 <= 18446744073709551615\n  hyp h16 store %s2@bb0.2 : 1*%s2@bb0.2 + -1*%v3 = 0\n  hyp h17 def %v3 const : 1*%v3 = 0\n  hyp h18 guard bb1->bb2 : 1*%s2@head.bb1 + -1*%v5 <= -1\n  hyp h19 type %v5 u64 : -1*%v5 <= 0\n  hyp h20 type %v5 u64 : 1*%v5 <= 18446744073709551615\n  hyp h21 def %v5 slice_len : -1*len(%v0) + 1*%v5 = 0\n  goal 1*%s2@head.bb1 + -1*len(%v0) <= -1\nend",
+           "text": "vc find.find 9cb500be bb2.2 bounds.hi 0\n  var %s2@head.bb1\n  var len(%v0)\n  var %v1\n  var %s2@bb0.2\n  var %v3\n  var %v5\n  hyp h1 type %s2 u64 : -1*%s2@head.bb1 <= 0\n  hyp h2 type %s2 u64 : 1*%s2@head.bb1 <= 18446744073709551615\n  hyp h3 claim bb1 #0 : -1*%s2@head.bb1 + 1*%v1 <= 255\n  hyp h4 claim bb1 #1 : -1*%s2@head.bb1 + -1*%v1 <= 0\n  hyp h5 claim bb1 #2 : -1*%s2@head.bb1 <= 0\n  hyp h6 claim bb1 #3 : 1*%s2@head.bb1 <= 9223372036854775807\n  hyp h7 claim bb1 #4 : -1*%s2@head.bb1 <= 1\n  hyp h8 claim bb1 #5 : -1*%s2@head.bb1 + 1*%s2@bb0.2 <= 0\n  hyp h9 counter %s2@head.bb1 : -1*%s2@head.bb1 + 1*%v3 <= 0\n  hyp h10 objsize %v0 : -1*len(%v0) <= 0\n  hyp h11 objsize %v0 : 1*len(%v0) <= 9223372036854775807\n  hyp h12 type %v1 u8 : -1*%v1 <= 0\n  hyp h13 type %v1 u8 : 1*%v1 <= 255\n  hyp h14 type %s2 u64 : -1*%s2@bb0.2 <= 0\n  hyp h15 type %s2 u64 : 1*%s2@bb0.2 <= 18446744073709551615\n  hyp h16 store %s2@bb0.2 : 1*%s2@bb0.2 + -1*%v3 = 0\n  hyp h17 def %v3 const : 1*%v3 = 0\n  hyp h18 guard bb1->bb2 : 1*%s2@head.bb1 + -1*%v5 <= -1\n  hyp h19 type %v5 u64 : -1*%v5 <= 0\n  hyp h20 type %v5 u64 : 1*%v5 <= 18446744073709551615\n  hyp h21 def %v5 slice_len : -1*len(%v0) + 1*%v5 = 0\n  goal 1*%s2@head.bb1 + -1*len(%v0) <= -1\nend",
            "note": "judge_vc_driver find.ln: one of the 19 questions it states"
           },
           {
            "id": "jcert",
            "label": "CERTIFICATE",
-           "text": "cert find_find 9cb500be bb2.2 bounds.hi 0 v1\n  f1 = lin 1*h18 + 1*h21 + 1*g\n  close f1\nend\n\nimplied find_find 9cb500be bb2.2 bounds.hi 0",
+           "text": "cert find.find 9cb500be bb2.2 bounds.hi 0 v1\n  f1 = lin 1*h18 + 1*h21 + 1*g\n  close f1\nend\n\nimplied find.find 9cb500be bb2.2 bounds.hi 0",
            "note": "solve_vc wrote the certificate; judge_check ran it through the kernel"
           }
          ]
@@ -1725,7 +1725,7 @@
         {
          "label": "h18 replaced by h16",
          "file": "find.ln",
-         "source": "cert find_find 9cb500be bb2.2 bounds.hi 0 v1\n  f1 = lin 1*h16 + 1*h21 + 1*g\n  close f1\nend",
+         "source": "cert find.find 9cb500be bb2.2 bounds.hi 0 v1\n  f1 = lin 1*h16 + 1*h21 + 1*g\n  close f1\nend",
          "lang": "cert",
          "expect": "refused",
          "info": [
@@ -1734,7 +1734,7 @@
          ],
          "verdict": {
           "rc": 1,
-          "text": "REFUSED find_find 9cb500be bb2.2 bounds.hi 0: a close of a fact that still has a variable (1)",
+          "text": "REFUSED find.find 9cb500be bb2.2 bounds.hi 0: a close of a fact that still has a variable (1)",
           "code": null,
           "line": 2,
           "info": [
@@ -1797,7 +1797,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((nonnull))\n__attribute__((access(read_write, 2, 1)))\n__attribute__((access(read_only, 4, 3)))\n__attribute__((access(read_only, 6, 5)))\nvoid da_add_add(size_t __len_v0,\n    int32_t* restrict __ptr_v0,\n    size_t __len_v1,\n    int32_t* restrict __ptr_v1,\n    size_t __len_v2,\n    int32_t* restrict __ptr_v2,\n    uint64_t v3) {\n  Slice_i32 v0 = { __ptr_v0, __len_v0 };\n  Slice_i32 v1 = { __ptr_v1, __len_v1 };\n  Slice_i32 v2 = { __ptr_v2, __len_v2 };\n L0: ;\n  v4 = v0.len;\n  v5 = (v4 <= v3);\n  v6 = (v4 >= v3);\n  v7 = v1.len;\n  v8 = (v7 <= v3);\n  v9 = (v7 >= v3);\n  v10 = v2.len;\n  v11 = (v10 <= v3);\n  v12 = (v10 >= v3);\n  if (!(v5 & v6 & v8 & v9 & v11 & v12)) __builtin_unreachable();\n  v13 = &slot13;\n  v14 = 0;\n  *v13 = v14;\n  goto L1;\n L1: ;\n  v15 = *v13;\n  v16 = (v15 < v3);\n  if (v16) goto L2; else goto L3;\n L2: ;\n  v17 = *v13;\n  v18 = v0.data;\n  v19 = &v18[v17];\n  v20 = *v13;\n  v21 = v1.data;\n  v22 = &v21[v20];\n  v23 = *v22;\n  v24 = *v13;\n  v25 = v2.data;\n  v26 = &v25[v24];\n  v27 = *v26;\n  v28 = (int32_t)((uint32_t)v23 + (uint32_t)v27);\n  *v19 = v28;\n  v29 = *v13;\n  v30 = 1;\n  v31 = (v29 + v30);\n  *v13 = v31;\n  goto L1;\n L3: ;\n  return;\n}",
+           "text": "static __attribute__((nonnull))\n__attribute__((access(read_write, 2, 1)))\n__attribute__((access(read_only, 4, 3)))\n__attribute__((access(read_only, 6, 5)))\nvoid lain_f_add(size_t __len_v0,\n    int32_t* restrict __ptr_v0,\n    size_t __len_v1,\n    int32_t* restrict __ptr_v1,\n    size_t __len_v2,\n    int32_t* restrict __ptr_v2,\n    uint64_t v3) {\n  Slice_i32 v0 = { __ptr_v0, __len_v0 };\n  Slice_i32 v1 = { __ptr_v1, __len_v1 };\n  Slice_i32 v2 = { __ptr_v2, __len_v2 };\n L0: ;\n  v4 = v0.len;\n  v5 = (v4 <= v3);\n  v6 = (v4 >= v3);\n  v7 = v1.len;\n  v8 = (v7 <= v3);\n  v9 = (v7 >= v3);\n  v10 = v2.len;\n  v11 = (v10 <= v3);\n  v12 = (v10 >= v3);\n  if (!(v5 & v6 & v8 & v9 & v11 & v12)) __builtin_unreachable();\n  v13 = &slot13;\n  v14 = 0;\n  *v13 = v14;\n  goto L1;\n L1: ;\n  v15 = *v13;\n  v16 = (v15 < v3);\n  if (v16) goto L2; else goto L3;\n L2: ;\n  v17 = *v13;\n  v18 = v0.data;\n  v19 = &v18[v17];\n  v20 = *v13;\n  v21 = v1.data;\n  v22 = &v21[v20];\n  v23 = *v22;\n  v24 = *v13;\n  v25 = v2.data;\n  v26 = &v25[v24];\n  v27 = *v26;\n  v28 = (int32_t)((uint32_t)v23 + (uint32_t)v27);\n  *v19 = v28;\n  v29 = *v13;\n  v30 = 1;\n  v31 = (v29 + v30);\n  *v13 = v31;\n  goto L1;\n L3: ;\n  return;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -1817,7 +1817,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((access(read_write, 2, 1)))\n__attribute__((access(read_only, 4, 3)))\n__attribute__((access(read_only, 6, 5)))\nvoid da_raw_add(size_t __len_v0,\n    int32_t* __ptr_v0,\n    size_t __len_v1,\n    int32_t* __ptr_v1,\n    size_t __len_v2,\n    int32_t* __ptr_v2,\n    uint64_t v3,\n    int32_t* v4) {\n  Slice_i32 v0 = { __ptr_v0, __len_v0 };\n  Slice_i32 v1 = { __ptr_v1, __len_v1 };\n  Slice_i32 v2 = { __ptr_v2, __len_v2 };\n L0: ;\n  v5 = v0.len;\n  v6 = (v5 <= v3);\n  v7 = (v5 >= v3);\n  v8 = v1.len;\n  v9 = (v8 <= v3);\n  v10 = (v8 >= v3);\n  v11 = v2.len;\n  v12 = (v11 <= v3);\n  v13 = (v11 >= v3);\n  if (!(v6 & v7 & v9 & v10 & v12 & v13)) __builtin_unreachable();\n  v14 = &slot14;\n  v15 = 0;\n  *v14 = v15;\n  goto L1;\n L1: ;\n  v16 = *v14;\n  v17 = (v16 < v3);\n  if (v17) goto L2; else goto L3;\n L2: ;\n  v18 = *v14;\n  v19 = v0.data;\n  v20 = &v19[v18];\n  v21 = *v14;\n  v22 = v1.data;\n  v23 = &v22[v21];\n  v24 = *v23;\n  v25 = *v14;\n  v26 = v2.data;\n  v27 = &v26[v25];\n  v28 = *v27;\n  v29 = (int32_t)((uint32_t)v24 + (uint32_t)v28);\n  *v20 = v29;\n  v30 = *v14;\n  v31 = 1;\n  v32 = (v30 + v31);\n  *v14 = v32;\n  goto L1;\n L3: ;\n  return;\n}",
+           "text": "static __attribute__((access(read_write, 2, 1)))\n__attribute__((access(read_only, 4, 3)))\n__attribute__((access(read_only, 6, 5)))\nvoid lain_f_add(size_t __len_v0,\n    int32_t* __ptr_v0,\n    size_t __len_v1,\n    int32_t* __ptr_v1,\n    size_t __len_v2,\n    int32_t* __ptr_v2,\n    uint64_t v3,\n    int32_t* v4) {\n  Slice_i32 v0 = { __ptr_v0, __len_v0 };\n  Slice_i32 v1 = { __ptr_v1, __len_v1 };\n  Slice_i32 v2 = { __ptr_v2, __len_v2 };\n L0: ;\n  v5 = v0.len;\n  v6 = (v5 <= v3);\n  v7 = (v5 >= v3);\n  v8 = v1.len;\n  v9 = (v8 <= v3);\n  v10 = (v8 >= v3);\n  v11 = v2.len;\n  v12 = (v11 <= v3);\n  v13 = (v11 >= v3);\n  if (!(v6 & v7 & v9 & v10 & v12 & v13)) __builtin_unreachable();\n  v14 = &slot14;\n  v15 = 0;\n  *v14 = v15;\n  goto L1;\n L1: ;\n  v16 = *v14;\n  v17 = (v16 < v3);\n  if (v17) goto L2; else goto L3;\n L2: ;\n  v18 = *v14;\n  v19 = v0.data;\n  v20 = &v19[v18];\n  v21 = *v14;\n  v22 = v1.data;\n  v23 = &v22[v21];\n  v24 = *v23;\n  v25 = *v14;\n  v26 = v2.data;\n  v27 = &v26[v25];\n  v28 = *v27;\n  v29 = (int32_t)((uint32_t)v24 + (uint32_t)v28);\n  *v20 = v29;\n  v30 = *v14;\n  v31 = 1;\n  v32 = (v30 + v31);\n  *v14 = v32;\n  goto L1;\n L3: ;\n  return;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ],
@@ -1848,7 +1848,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nint32_t get_get(size_t __len_v0,\n    int32_t* restrict __ptr_v0,\n    uint64_t v1,\n    uint64_t v2) {\n  Slice_i32 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v3 = v0.len;\n  v4 = (v3 <= v1);\n  v5 = (v3 >= v1);\n  v6 = (v2 < v1);\n  if (!(v4 & v5 & v6)) __builtin_unreachable();\n  v7 = v0.data;\n  v8 = &v7[v2];\n  v9 = *v8;\n  return v9;\n}",
+           "text": "static __attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nint32_t lain_f_get(size_t __len_v0,\n    int32_t* restrict __ptr_v0,\n    uint64_t v1,\n    uint64_t v2) {\n  Slice_i32 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v3 = v0.len;\n  v4 = (v3 <= v1);\n  v5 = (v3 >= v1);\n  v6 = (v2 < v1);\n  if (!(v4 & v5 & v6)) __builtin_unreachable();\n  v7 = v0.data;\n  v8 = &v7[v2];\n  v9 = *v8;\n  return v9;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -1868,7 +1868,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((nonnull))\n__attribute__((access(read_write, 2, 1)))\nint32_t get_io_get(size_t __len_v0,\n    int32_t* __ptr_v0,\n    uint64_t v1,\n    uint64_t v2) {\n  Slice_i32 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v3 = v0.len;\n  v4 = (v3 <= v1);\n  v5 = (v3 >= v1);\n  v6 = (v2 < v1);\n  if (!(v4 & v5 & v6)) __builtin_unreachable();\n  v8 = (uint8_t*)\"%d\\n\";\n  v9 = 3;\n  v10 = (Slice_u8){ v8, v9 };\n  v11 = v10.data;\n  v12 = v0.data;\n  v13 = &v12[v2];\n  v14 = *v13;\n  v7 = printf(v11, v14);\n  v15 = v0.data;\n  v16 = &v15[v2];\n  v17 = *v16;\n  return v17;\n}",
+           "text": "static __attribute__((nonnull))\n__attribute__((access(read_write, 2, 1)))\nint32_t lain_f_get(size_t __len_v0,\n    int32_t* __ptr_v0,\n    uint64_t v1,\n    uint64_t v2) {\n  Slice_i32 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v3 = v0.len;\n  v4 = (v3 <= v1);\n  v5 = (v3 >= v1);\n  v6 = (v2 < v1);\n  if (!(v4 & v5 & v6)) __builtin_unreachable();\n  v8 = (uint8_t*)\"%d\\n\";\n  v9 = 3;\n  v10 = (Slice_u8){ v8, v9 };\n  v11 = v10.data;\n  v12 = v0.data;\n  v13 = &v12[v2];\n  v14 = *v13;\n  v7 = printf(v11, v14);\n  v15 = v0.data;\n  v16 = &v15[v2];\n  v17 = *v16;\n  return v17;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ],
@@ -1914,7 +1914,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((const))\nint32_t da_sq_sq(int32_t v0) {\n L0: ;\n  v1 = 0;\n  v2 = (v0 >= v1);\n  v3 = 46340;\n  v4 = (v0 <= v3);\n  if (!(v2 & v4)) __builtin_unreachable();\n  v5 = ((int64_t)v0 * (int64_t)v0);\n  return v5;\n}",
+           "text": "static __attribute__((const))\nint32_t lain_f_sq(int32_t v0) {\n L0: ;\n  v1 = 0;\n  v2 = (v0 >= v1);\n  v3 = 46340;\n  v4 = (v0 <= v3);\n  if (!(v2 & v4)) __builtin_unreachable();\n  v5 = ((int64_t)v0 * (int64_t)v0);\n  return v5;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -1932,7 +1932,6 @@
         },
         "In the C each array parameter becomes two, a length followed by a pointer, and the declaration of `add` states three things about the pointers. They are `restrict`, because the borrow checker rejects every call in which `out` could share memory with `a` or `b` (Exclusive borrows). They are `nonnull`, because a borrow is never null. Each `access` attribute pairs a pointer with the parameter that holds its length, and says whether the function only reads the array, `read_only`, or may also write it, `read_write`; which arrays a function writes is computed from its body.",
         "Compiled with -O3, gcc vectorizes the loop of `add` as it is. When `restrict` is removed from the same C, gcc reports that the loop is versioned for vectorization because of possible aliasing, and it emits a test of whether the arrays overlap, followed by a second loop for the case where they do.",
-        "A C program that calls `add` is checked against the same declaration. gcc warns when the caller states a length greater than the array it passes, passes one array as both `out` and `a`, or passes a null pointer, at -O0 as at -O2.",
         {
          "h": "Raw pointers"
         },
@@ -1945,7 +1944,7 @@
          "program": "get.ln",
          "from": 1
         },
-        "A function that also receives no reference, not even inside a struct or a union, is declared `const`, since its result depends on the values of its arguments alone; `sq` below is one. Within one C file gcc sees the body of every function and derives both facts itself, so these two attributes take effect where a function is called from another file.",
+        "A function that also receives no reference, not even inside a struct or a union, is declared `const`, since its result depends on the values of its arguments alone; `sq` below is one. A program is one C file, so gcc sees the body of every function and derives much of this itself. It does not derive that a loop ends. At -O1 it removes an unused call of a function with a loop when the function is declared `const`, and keeps the call when it is not. At -O2 it inlines a small function first, and the loop stays.",
         {
          "h": "Refinements"
         },
@@ -1992,7 +1991,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((const))\n__U_u8_r0_199_NotFound_Denied niche_markers_look(int32_t v0) {\n L0: ;\n  v1 = 0;\n  v2 = (v0 < v1);\n  if (v2) goto L1; else goto L2;\n L1: ;\n  v3 = (__U_u8_r0_199_NotFound_Denied)201ll;\n  return v3;\n L2: ;\n  v4 = 9;\n  v5 = (v0 > v4);\n  if (v5) goto L3; else goto L4;\n L3: ;\n  v6 = (__U_u8_r0_199_NotFound_Denied)200ll;\n  return v6;\n L4: ;\n  v7 = &slot7;\n  v8 = 7;\n  *v7 = v8;\n  v9 = *v7;\n  v10 = (__U_u8_r0_199_NotFound_Denied)v9;\n  return v10;\n}",
+           "text": "static __attribute__((const))\n__U_u8_r0_199_NotFound_Denied lain_f_look(int32_t v0) {\n L0: ;\n  v1 = 0;\n  v2 = (v0 < v1);\n  if (v2) goto L1; else goto L2;\n L1: ;\n  v3 = (__U_u8_r0_199_NotFound_Denied)201ll;\n  return v3;\n L2: ;\n  v4 = 9;\n  v5 = (v0 > v4);\n  if (v5) goto L3; else goto L4;\n L3: ;\n  v6 = (__U_u8_r0_199_NotFound_Denied)200ll;\n  return v6;\n L4: ;\n  v7 = &slot7;\n  v8 = 7;\n  *v7 = v8;\n  v9 = *v7;\n  v10 = (__U_u8_r0_199_NotFound_Denied)v9;\n  return v10;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -2051,7 +2050,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "int main(void) {\n L0: ;\n  v0 = &slot0;\n  v2 = 4000000000;\n  v1 = niche_half_half(v2);\n  *v0 = v1;\n  v3 = *v0;\n  v4 = (v3 == (uint32_t)2147483648ll) ? 1 : 0;\n  v5 = 1;\n  v6 = (v4 != v5);\n  if (v6) goto L1; else goto L2;\n L1: ;\n  v7 = *v0;\n  v8 = (uint32_t)v7;\n  v10 = (uint8_t*)\"%u\\n\";\n  v11 = 3;\n  v12 = (Slice_u8){ v10, v11 };\n  v13 = v12.data;\n  v9 = printf(v13, v8);\n  goto L2;\n L2: ;\n  v15 = (uint8_t*)\"%zu\\n\";\n  v16 = 4;\n  v17 = (Slice_u8){ v15, v16 };\n  v18 = v17.data;\n  _Static_assert(1 * sizeof(__U_u32_r0_2147483647_none) == 4, \"@sizeof: the size the analyses use is the C compiler's\");\n  v19 = (uint64_t)1 * sizeof(__U_u32_r0_2147483647_none);\n  v14 = printf(v18, v19);\n  v20 = 0;\n  return v20;\n}",
+           "text": "int main(void) {\n L0: ;\n  v0 = &slot0;\n  v2 = 4000000000;\n  v1 = lain_f_half(v2);\n  *v0 = v1;\n  v3 = *v0;\n  v4 = (v3 == (uint32_t)2147483648ll) ? 1 : 0;\n  v5 = 1;\n  v6 = (v4 != v5);\n  if (v6) goto L1; else goto L2;\n L1: ;\n  v7 = (uint32_t)v3;\n  v9 = (uint8_t*)\"%u\\n\";\n  v10 = 3;\n  v11 = (Slice_u8){ v9, v10 };\n  v12 = v11.data;\n  v8 = printf(v12, v7);\n  goto L2;\n L2: ;\n  v14 = (uint8_t*)\"%zu\\n\";\n  v15 = 4;\n  v16 = (Slice_u8){ v14, v15 };\n  v17 = v16.data;\n  _Static_assert(1 * sizeof(__U_u32_r0_2147483647_none) == 4, \"@sizeof: the size the analyses use is the C compiler's\");\n  v18 = (uint64_t)1 * sizeof(__U_u32_r0_2147483647_none);\n  v13 = printf(v17, v18);\n  v19 = 0;\n  return v19;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ],
@@ -2215,7 +2214,7 @@
           {
            "id": "check",
            "label": "RUN ANYWAY",
-           "text": "lain --check-contracts: the program is refused (above); it runs anyway, every operation and every contract checked as it goes\nlain --interpret: PROOF FAILED at find_off_by_one_main.ln:4:12 (in find_off_by_one_main_find): access at index 3 outside [0, 3)",
+           "text": "lain --check-contracts: the program is refused (above); it runs anyway, every operation and every contract checked as it goes\nlain --interpret: PROOF FAILED at find_off_by_one_main.ln:4:12 (in find_off_by_one_main.find): access at index 3 outside [0, 3)",
            "note": "lain --check-contracts exited with 99"
           }
          ]
@@ -3146,7 +3145,8 @@
         }
        ],
        "prose": [
-        "A slice is a view of consecutive elements of an array, made of a pointer to its first element and a length `.len`; its type is written with empty brackets after the element type. `arr[1..4]` is the slice of the elements 1, 2 and 3, since the upper bound is excluded. Indexing a slice is checked like indexing an array, and `s[3]` on a slice of length 3 is rejected with E085."
+        "A slice is a view of consecutive elements of an array, made of a pointer to its first element and a length `.len`; its type is written with empty brackets after the element type. `arr[1..4]` is the slice of the elements 1, 2 and 3, since the upper bound is excluded. Indexing a slice is checked like indexing an array, and `s[3]` on a slice of length 3 is rejected with E085.",
+        "`arr[1..4]` can only be read. `var arr[1..4]` makes a slice that writes the array as well: `s[0] = 9` changes `arr[1]`. Without `var` the same assignment is rejected with E009. A slice is a borrow of its array for as long as it is used, so changing `arr[1]` before the last use of `s` is rejected with E004."
        ],
        "specimens": [
         {
@@ -3178,6 +3178,52 @@
           "rc": 1,
           "text": "[E085] Error Ln 4, Col 12: index is not provably within bounds\n  --> ty_slice_oob.ln:4:12\n   |\n 4 |     return s[3]\n   |            ^\n       this index is out of bounds for main()",
           "code": "E085",
+          "line": 4
+         },
+         "modes": []
+        },
+        {
+         "label": "`var arr[1..4]`",
+         "file": "ty_slice_var.ln",
+         "source": "import std.c.{printf}\n\nfunc main() i32 effects io {\n    var arr = [1, 2, 3, 4, 5]\n    s = var arr[1..4]\n    s[0] = 9\n    printf(\"%d %d\\n\", arr[0], arr[1])\n    return 0\n}",
+         "expect": "pass",
+         "verdict": {
+          "rc": 0,
+          "text": "",
+          "code": null,
+          "line": null
+         },
+         "modes": [
+          {
+           "id": "run",
+           "label": "RUN",
+           "text": "1 9",
+           "note": "exit 0"
+          }
+         ]
+        },
+        {
+         "label": "The same without `var`",
+         "file": "ty_slice_readonly.ln",
+         "source": "func main() i32 {\n    var arr = [1, 2, 3, 4, 5]\n    s = arr[1..4]\n    s[0] = 9\n    return arr[1]\n}",
+         "expect": "E009",
+         "verdict": {
+          "rc": 1,
+          "text": "[E009] Error Ln 4, Col 5: cannot write to an element or field of 's', an immutable binding: its elements and fields are immutable too. Declare it `var`.\n  --> ty_slice_readonly.ln:4:5\n   |\n 4 |     s[0] = 9\n   |     ^",
+          "code": "E009",
+          "line": 4
+         },
+         "modes": []
+        },
+        {
+         "label": "Changing `arr` too early",
+         "file": "ty_slice_borrow.ln",
+         "source": "func main() i32 {\n    var arr = [1, 2, 3, 4, 5]\n    s = arr[1..4]\n    arr[1] = 9\n    return s[0]\n}",
+         "expect": "E004",
+         "verdict": {
+          "rc": 1,
+          "text": "[E004] Error Ln 4, Col 5: this changes `arr` while `s`, a slice of it, is still used: end the use of `s` first, or copy the value\n  --> ty_slice_borrow.ln:4:5\n   |\n 4 |     arr[1] = 9\n   |     ^",
+          "code": "E004",
           "line": 4
          },
          "modes": []
@@ -3967,7 +4013,8 @@
         }
        ],
        "prose": [
-        "A compound assignment such as `x += 100` stands for the plain assignment it abbreviates, and likewise for the other operators in the grammar. It carries the same proof obligation as that assignment. In `compound`, `x` is at most 15 after `x &= 15`, so `x += 100` is accepted; in `bump`, `x` may be 255 and the same statement is rejected with E086."
+        "`x += 100` adds 100 to `x` in place, and the other operators work the same way. It carries the same proof obligation as the assignment written out. In `compound`, `x` is at most 15 after `x &= 15`, so `x += 100` is accepted; in `bump`, `x` may be 255 and the same statement is rejected with E086.",
+        "The place is evaluated once. `a[next(var i)] += 1` calls `next` once, so it reads and writes one element."
        ],
        "specimens": [
         {
@@ -4002,6 +4049,26 @@
           "line": 3
          },
          "modes": []
+        },
+        {
+         "label": "`a[next(var i)] += 1`",
+         "file": "ex_compound_once.ln",
+         "source": "import std.c.{printf}\n\ntype I = i32 >= 0 and <= 1\n\nfunc next(var i I) I {\n    old = i\n    i = 1\n    return old\n}\n\nfunc main() i32 effects io {\n    var a i32[2] = [10, 20]\n    var i I = 0\n    a[next(var i)] += 1\n    printf(\"%d %d\\n\", a[0], a[1])\n    return 0\n}",
+         "expect": "pass",
+         "verdict": {
+          "rc": 0,
+          "text": "",
+          "code": null,
+          "line": null
+         },
+         "modes": [
+          {
+           "id": "run",
+           "label": "RUN",
+           "text": "11 20",
+           "note": "exit 0"
+          }
+         ]
         }
        ]
       },
@@ -4112,7 +4179,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((pure))\n__attribute__((nonnull))\n_Bool ex_eq_struct_same(Point* restrict v0,\n    Point* restrict v1) {\n L0: ;\n  v2 = &v0->x;\n  v3 = &v1->x;\n  v4 = *v2;\n  v5 = *v3;\n  v6 = (v4 == v5);\n  v7 = &v0->y;\n  v8 = &v1->y;\n  v9 = *v7;\n  v10 = *v8;\n  v11 = (v9 == v10);\n  v12 = (v6 & v11);\n  return v12;\n}",
+           "text": "static __attribute__((pure))\n__attribute__((nonnull))\n_Bool lain_f_same(Point* restrict v0,\n    Point* restrict v1) {\n L0: ;\n  v2 = &v0->x;\n  v3 = &v1->x;\n  v4 = *v2;\n  v5 = *v3;\n  v6 = (v4 == v5);\n  v7 = &v0->y;\n  v8 = &v1->y;\n  v9 = *v7;\n  v10 = *v8;\n  v11 = (v9 == v10);\n  v12 = (v6 & v11);\n  return v12;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -5077,7 +5144,7 @@
         }
        ],
        "prose": [
-        "A parameter has one of three modes. A plain parameter, such as `d Data` in `read`, is a shared borrow: the function may read the argument but not change it, and writing to `d.value` is rejected with E009. A `var` parameter is an exclusive borrow, which the function may modify. A `mov` parameter takes ownership of the argument. The C tab shows how each mode is passed: a pointer to `const`, a pointer, and a value."
+        "A parameter has one of three modes. A plain parameter, such as `d Data` in `read`, is a shared borrow: the function may read the argument but not change it, and writing to `d.value` is rejected with E009. A `var` parameter is an exclusive borrow, which the function may modify. A `mov` parameter takes ownership of the argument. The C tab shows how each mode is passed: `read` and `set` receive a pointer, and `take` receives the value."
        ],
        "specimens": [
         {
@@ -5095,7 +5162,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((pure))\n__attribute__((nonnull))\nint32_t own_modes_read(Data* restrict v0) {\n L0: ;\n  v1 = &v0->value;\n  v2 = *v1;\n  return v2;\n}\n\n__attribute__((nonnull))\nvoid own_modes_set(Data* restrict v0) {\n L0: ;\n  v1 = &v0->value;\n  v2 = 1;\n  *v1 = v2;\n  return;\n}\n\n__attribute__((const))\nint32_t own_modes_take(Data v0) {\n L0: ;\n  v1 = &slot1;\n  *v1 = v0;\n  v2 = &v1->value;\n  v3 = *v2;\n  return v3;\n}",
+           "text": "static __attribute__((pure))\n__attribute__((nonnull))\nint32_t lain_f_read(Data* restrict v0) {\n L0: ;\n  v1 = &v0->value;\n  v2 = *v1;\n  return v2;\n}\n\nstatic __attribute__((nonnull))\nvoid lain_f_set(Data* restrict v0) {\n L0: ;\n  v1 = &v0->value;\n  v2 = 1;\n  *v1 = v2;\n  return;\n}\n\nstatic __attribute__((const))\nint32_t lain_f_take(Data v0) {\n L0: ;\n  v1 = &slot1;\n  *v1 = v0;\n  v2 = &v1->value;\n  v3 = *v2;\n  return v3;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -5600,7 +5667,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((const))\nint32_t fn_pure_add(int32_t v0, int32_t v1) {\n L0: ;\n  v2 = 0;\n  v3 = (v0 >= v2);\n  v4 = 1000;\n  v5 = (v0 <= v4);\n  v6 = 0;\n  v7 = (v1 >= v6);\n  v8 = 1000;\n  v9 = (v1 <= v8);\n  if (!(v3 & v5 & v7 & v9)) __builtin_unreachable();\n  v10 = ((int64_t)v0 + (int64_t)v1);\n  return v10;\n}",
+           "text": "static __attribute__((const))\nint32_t lain_f_add(int32_t v0, int32_t v1) {\n L0: ;\n  v2 = 0;\n  v3 = (v0 >= v2);\n  v4 = 1000;\n  v5 = (v0 <= v4);\n  v6 = 0;\n  v7 = (v1 >= v6);\n  v8 = 1000;\n  v9 = (v1 <= v8);\n  if (!(v3 & v5 & v7 & v9)) __builtin_unreachable();\n  v10 = ((int64_t)v0 + (int64_t)v1);\n  return v10;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -6476,7 +6543,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((const))\nint32_t gen_mono_gen_mono_larger_i32(int32_t v0,\n    int32_t v1) {\n L0: ;\n  v2 = (v0 > v1);\n  if (v2) goto L1; else goto L2;\n L1: ;\n  return v0;\n L2: ;\n  return v1;\n}\n\n__attribute__((const))\nuint8_t gen_mono_gen_mono_larger_u8(uint8_t v0,\n    uint8_t v1) {\n L0: ;\n  v2 = (v0 > v1);\n  if (v2) goto L1; else goto L2;\n L1: ;\n  return v0;\n L2: ;\n  return v1;\n}",
+           "text": "static __attribute__((const))\nint32_t lain_f_larger_i32(int32_t v0, int32_t v1) {\n L0: ;\n  v2 = (v0 > v1);\n  if (v2) goto L1; else goto L2;\n L1: ;\n  return v0;\n L2: ;\n  return v1;\n}\n\nstatic __attribute__((const))\nuint8_t lain_f_larger_u8(uint8_t v0, uint8_t v1) {\n L0: ;\n  v2 = (v0 > v1);\n  if (v2) goto L1; else goto L2;\n L1: ;\n  return v0;\n L2: ;\n  return v1;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -6616,7 +6683,7 @@
        "grammar": [
         {
          "rule": "expression",
-         "text": "expression            ::= or-expression { \"else\" [ \"return\" ] or-expression }\n                          % the error handler; it binds most loosely of all"
+         "text": "expression            ::= or-expression { \"else\" ( \"return\" [ or-expression ] | or-expression ) }\n                          % the error handler; it binds most loosely of all"
         }
        ],
        "prose": [
@@ -6911,7 +6978,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint64_t bi_likely_count(size_t __len_v0,\n    uint8_t* restrict __ptr_v0) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v1 = &slot1;\n  v2 = 0;\n  *v1 = v2;\n  v3 = &slot3;\n  v4 = 0;\n  *v3 = v4;\n  v5 = v0.len;\n  goto L1;\n L1: ;\n  v6 = *v3;\n  v7 = (v6 < v5);\n  if (v7) goto L2; else goto L3;\n L2: ;\n  v8 = *v3;\n  v9 = v0.data;\n  v10 = &v9[v8];\n  v11 = *v10;\n  v12 = 0;\n  v13 = (v11 == v12);\n  if (__builtin_expect(!!(v13), 0)) goto L4; else goto L5;\n L3: ;\n  v21 = *v1;\n  return v21;\n L4: ;\n  v14 = *v1;\n  return v14;\n L5: ;\n  v15 = *v1;\n  v16 = 1;\n  v17 = (v15 + (uint64_t)v16);\n  *v1 = v17;\n  v18 = *v3;\n  v19 = 1;\n  v20 = (v18 + v19);\n  *v3 = v20;\n  goto L1;\n}\n\n__attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint8_t bi_likely_first(size_t __len_v0,\n    uint8_t* restrict __ptr_v0) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v1 = v0.len;\n  v2 = 0;\n  v3 = ((uint64_t)v1 > (uint64_t)v2);\n  if (__builtin_expect(!!(v3), 1)) goto L1; else goto L2;\n L1: ;\n  v4 = 0;\n  v5 = v0.data;\n  v6 = &v5[v4];\n  v7 = *v6;\n  return v7;\n L2: ;\n  v8 = 0;\n  return v8;\n}",
+           "text": "static __attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint64_t lain_f_count(size_t __len_v0,\n    uint8_t* restrict __ptr_v0) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v1 = &slot1;\n  v2 = 0;\n  *v1 = v2;\n  v3 = &slot3;\n  v4 = 0;\n  *v3 = v4;\n  v5 = v0.len;\n  goto L1;\n L1: ;\n  v6 = *v3;\n  v7 = (v6 < v5);\n  if (v7) goto L2; else goto L3;\n L2: ;\n  v8 = *v3;\n  v9 = v0.data;\n  v10 = &v9[v8];\n  v11 = *v10;\n  v12 = 0;\n  v13 = (v11 == v12);\n  if (__builtin_expect(!!(v13), 0)) goto L4; else goto L5;\n L3: ;\n  v21 = *v1;\n  return v21;\n L4: ;\n  v14 = *v1;\n  return v14;\n L5: ;\n  v15 = *v1;\n  v16 = 1;\n  v17 = (v15 + (uint64_t)v16);\n  *v1 = v17;\n  v18 = *v3;\n  v19 = 1;\n  v20 = (v18 + v19);\n  *v3 = v20;\n  goto L1;\n}\n\nstatic __attribute__((pure))\n__attribute__((nonnull))\n__attribute__((access(read_only, 2, 1)))\nuint8_t lain_f_first(size_t __len_v0,\n    uint8_t* restrict __ptr_v0) {\n  Slice_u8 v0 = { __ptr_v0, __len_v0 };\n L0: ;\n  v1 = v0.len;\n  v2 = 0;\n  v3 = ((uint64_t)v1 > (uint64_t)v2);\n  if (__builtin_expect(!!(v3), 1)) goto L1; else goto L2;\n L1: ;\n  v4 = 0;\n  v5 = v0.data;\n  v6 = &v5[v4];\n  v7 = *v6;\n  return v7;\n L2: ;\n  v8 = 0;\n  return v8;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -7201,7 +7268,7 @@
        "id": "flat-namespace-and-c-names",
        "title": "Flat namespace and C names",
        "prose": [
-        "All the modules of a program share one namespace, so two modules may not declare the same name. `geom` declares `area`, and a second `area` in the importing module is rejected with E013. In the emitted C, a function's name is prefixed with its module's, and `area` becomes `geom_area`."
+        "All the modules of a program share one namespace, so two modules may not declare the same name. `geom` declares `area`, and a second `area` in the importing module is rejected with E013. In the emitted C every function is `static` and its name begins with `lain_f_`: `area` becomes `lain_f_area`, which no function of a C library is called."
        ],
        "specimens": [
         {
@@ -7219,7 +7286,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((pure))\n__attribute__((nonnull))\nint32_t geom_area(Rect* restrict v0) {\n L0: ;\n  v2 = &v0->w;\n  v3 = *v2;\n  v1 = geom_clampd(v3);\n  v4 = 0;\n  v5 = (v1 >= v4);\n  v6 = 1000;\n  v7 = (v1 <= v6);\n  if (!(v5 & v7)) __builtin_unreachable();\n  v9 = &v0->h;\n  v10 = *v9;\n  v8 = geom_clampd(v10);\n  v11 = 0;\n  v12 = (v8 >= v11);\n  v13 = 1000;\n  v14 = (v8 <= v13);\n  if (!(v12 & v14)) __builtin_unreachable();\n  v15 = ((int64_t)v1 * (int64_t)v8);\n  return v15;\n}",
+           "text": "static __attribute__((pure))\n__attribute__((nonnull))\nint32_t lain_f_area(Rect* restrict v0) {\n L0: ;\n  v2 = &v0->w;\n  v3 = *v2;\n  v1 = lain_f_clampd(v3);\n  v4 = 0;\n  v5 = (v1 >= v4);\n  v6 = 1000;\n  v7 = (v1 <= v6);\n  if (!(v5 & v7)) __builtin_unreachable();\n  v9 = &v0->h;\n  v10 = *v9;\n  v8 = lain_f_clampd(v10);\n  v11 = 0;\n  v12 = (v8 >= v11);\n  v13 = 1000;\n  v14 = (v8 <= v13);\n  if (!(v12 & v14)) __builtin_unreachable();\n  v15 = ((int64_t)v1 * (int64_t)v8);\n  return v15;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -7419,13 +7486,13 @@
         }
        ],
        "prose": [
-        "`extern type FILE` declares a type defined in C whose contents Lain does not know. It is used only through pointers, such as the `mov *FILE` that `fopen` returns. A variable of type `FILE` itself has no known size, and is rejected with E012."
+        "`extern type FILE` declares a type defined in C whose contents Lain does not know. It is used only through pointers, such as the `mov *FILE | none` that `fopen` returns: the file, or `none` when it cannot be opened. A variable of type `FILE` itself has no known size, and is rejected with E012."
        ],
        "specimens": [
         {
          "label": "`extern type FILE`",
          "file": "io_type.ln",
-         "source": "extern type FILE\nextern func fopen(name *u8, mode *u8) mov *FILE\n    effects io\nextern func fclose(f mov *FILE) i32\n    effects io\n\nfunc main() i32 effects io {\n    f = fopen(\"out.txt\", \"w\")\n    fclose(mov f)\n    return 0\n}",
+         "source": "extern type FILE\nextern func fopen(name *u8, mode *u8) mov *FILE | none\n    effects io\nextern func fclose(f mov *FILE) i32\n    effects io\n\nfunc main() i32 effects io {\n    f = fopen(\"out.txt\", \"w\") else return 1\n    fclose(mov f)\n    return 0\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
@@ -7438,7 +7505,7 @@
         {
          "label": "`x FILE = *f`",
          "file": "io_type_deref.ln",
-         "source": "extern type FILE\nextern func fopen(name *u8, mode *u8) mov *FILE\n    effects io\nextern func fclose(f mov *FILE) i32\n    effects io\n\nfunc main() i32 effects io {\n    f = fopen(\"out.txt\", \"w\")\n    x FILE = *f\n    fclose(mov f)\n    return 0\n}",
+         "source": "extern type FILE\nextern func fopen(name *u8, mode *u8) mov *FILE | none\n    effects io\nextern func fclose(f mov *FILE) i32\n    effects io\n\nfunc main() i32 effects io {\n    f = fopen(\"out.txt\", \"w\") else return 1\n    x FILE = *f\n    fclose(mov f)\n    return 0\n}",
          "expect": "E012",
          "verdict": {
           "rc": 1,
@@ -7508,7 +7575,7 @@
        "id": "type-mapping",
        "title": "Type mapping",
        "prose": [
-        "Each Lain type has a fixed C type: `i32` is `int32_t`, `u8` is `uint8_t`, `usize` is `uint64_t`, and both `*u8` and `*var u8` are `uint8_t*`. A slice is passed as two arguments, its length and then a pointer to its data, as the C tab shows. A slice has no single C type, so an `extern` function that takes one is rejected with E131."
+        "Each Lain type has a fixed C type: `i32` is `int32_t`, `u8` is `uint8_t`, `usize` is `uint64_t`, and both `*u8` and `*var u8` are `uint8_t*`. A slice is passed as two arguments, its length and then a pointer to its data, as the C tab shows. A slice has no single C type, so an `extern` function that takes one is rejected with E131. A `u8[:0]` is the exception: C receives its pointer without the length, as the call of `strlen` shows."
        ],
        "specimens": [
         {
@@ -7526,7 +7593,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "__attribute__((access(read_only, 7, 6)))\nvoid io_map_f(int32_t v0,\n    uint8_t v1,\n    uint64_t v2,\n    uint8_t* v3,\n    uint8_t* v4,\n    size_t __len_v5,\n    uint8_t* __ptr_v5) {\n  Slice_u8 v5 = { __ptr_v5, __len_v5 };\n L0: ;\n  return;\n}",
+           "text": "static __attribute__((access(read_only, 7, 6)))\nvoid lain_f_f(int32_t v0,\n    uint8_t v1,\n    uint64_t v2,\n    uint8_t* v3,\n    uint8_t* v4,\n    size_t __len_v5,\n    uint8_t* __ptr_v5) {\n  Slice_u8 v5 = { __ptr_v5, __len_v5 };\n L0: ;\n  return;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -7543,6 +7610,26 @@
           "line": 1
          },
          "modes": []
+        },
+        {
+         "label": "`extern func strlen(s u8[:0])`",
+         "file": "io_map_text.ln",
+         "source": "extern func strlen(s u8[:0]) usize effects io\n\nfunc main() i32 effects io {\n    name = \"Lain\"\n    if strlen(name) != 4 { return 1 }\n    return 0\n}",
+         "expect": "pass",
+         "verdict": {
+          "rc": 0,
+          "text": "",
+          "code": null,
+          "line": null
+         },
+         "modes": [
+          {
+           "id": "c",
+           "label": "C",
+           "text": "int main(void) {\n L0: ;\n  v0 = &slot0;\n  v1 = (uint8_t*)\"Lain\";\n  v2 = 4;\n  v3 = (Slice_u8){ v1, v2 };\n  *v0 = v3;\n  v5 = *v0;\n  v4 = strlen(v5.data);\n  v6 = 4;\n  v7 = (v4 != v6);\n  if (v7) goto L1; else goto L2;\n L1: ;\n  v8 = 1;\n  return v8;\n L2: ;\n  v9 = 0;\n  return v9;\n}",
+           "note": "emitted C, local declarations left out, the first line wrapped"
+          }
+         ]
         }
        ],
        "grammar": []
@@ -7940,7 +8027,7 @@
           {
            "id": "c",
            "label": "C",
-           "text": "uint64_t mem_nogc_work(uint64_t v0) {\n  void** v1;\n L0: ;\n  v1 = &slot1;\n  v3 = 64;\n  v2 = malloc(v3);\n  *v1 = v2;\n  v4 = 10;\n  v5 = ((uint64_t)v0 > (uint64_t)v4);\n  if (v5) goto L1; else goto L2;\n L1: ;\n  v6 = 10;\n  v7 = *v1;\n  free(v7);\n  v8 = 0;\n  return v6;\n L2: ;\n  v9 = *v1;\n  free(v9);\n  v10 = 0;\n  return v0;\n}",
+           "text": "static uint64_t lain_f_work(uint64_t v0) {\n  void** v1;\n L0: ;\n  v1 = &slot1;\n  v3 = 64;\n  v2 = malloc(v3);\n  *v1 = v2;\n  v4 = 10;\n  v5 = ((uint64_t)v0 > (uint64_t)v4);\n  if (v5) goto L1; else goto L2;\n L1: ;\n  v6 = 10;\n  v7 = *v1;\n  free(v7);\n  v8 = 0;\n  return v6;\n L2: ;\n  v9 = *v1;\n  free(v9);\n  v10 = 0;\n  return v0;\n}",
            "note": "emitted C, local declarations left out, the first line wrapped"
           }
          ]
@@ -8135,7 +8222,7 @@
         "`std.c` declares the C functions that the rest of the library uses, each with its effect row and, for `fopen` and `fclose`, the ownership of the `FILE` pointer.",
         {
          "excerpt": "std/c.ln",
-         "text": "extern type FILE\n\nextern func printf(fmt *u8, ...) i32 effects io\nextern func fopen(filename *u8, mode *u8) mov *FILE effects io, alloc\nextern func fclose(stream mov *FILE) i32 effects io\nextern func fputs(s *u8, stream *FILE) i32 effects io\nextern func fgets(s *var u8, n i32, stream *FILE) *var u8 effects io\n\nextern func libc_printf(fmt *u8, ...) i32 effects io\nextern func libc_puts(s *u8) i32 effects io",
+         "text": "extern type FILE\n\nextern func printf(fmt *u8, ...) i32 effects io\nextern func fopen(filename *u8, mode *u8) mov *FILE | none effects io, alloc\nextern func fclose(stream mov *FILE) i32 effects io\nextern func fputs(s *u8, stream *FILE) i32 effects io\nextern func fgets(s *var u8, n i32, stream *FILE) *var u8 | none effects io\n\nextern func libc_printf(fmt *u8, ...) i32 effects io\nextern func libc_puts(s *u8) i32 effects io",
          "lines": [
           [
            3,
@@ -8143,13 +8230,13 @@
           ]
          ]
         },
-        "The pointer returned by `fopen` must be passed to `fclose`, and a program that does not close it is rejected with E003."
+        "`fopen` returns `none` when the file cannot be opened. Otherwise the pointer it returns must be passed to `fclose`, and a program that does not close it is rejected with E003."
        ],
        "specimens": [
         {
          "label": "`fopen`, `fputs`, `fclose`",
          "file": "std_c.ln",
-         "source": "import std.c.{printf, fopen, fputs, fclose}\n\nfunc main() i32 effects io, alloc {\n    f = fopen(\"out.txt\", \"w\")\n    fputs(\"hello\\n\", f)\n    fclose(mov f)\n    printf(\"%s\\n\", \"written\")\n    return 0\n}",
+         "source": "import std.c.{printf, fopen, fputs, fclose}\n\nfunc main() i32 effects io, alloc {\n    f = fopen(\"out.txt\", \"w\") else return 1\n    fputs(\"hello\\n\", f)\n    fclose(mov f)\n    printf(\"%s\\n\", \"written\")\n    return 0\n}",
          "expect": "pass",
          "verdict": {
           "rc": 0,
@@ -8169,7 +8256,7 @@
         {
          "label": "No `fclose`",
          "file": "std_c_leak.ln",
-         "source": "import std.c.{printf, fopen, fputs, fclose}\n\nfunc main() i32 effects io, alloc {\n    f = fopen(\"out.txt\", \"w\")\n    fputs(\"hello\\n\", f)\n    printf(\"%s\\n\", \"written\")\n    return 0\n}",
+         "source": "import std.c.{printf, fopen, fputs, fclose}\n\nfunc main() i32 effects io, alloc {\n    f = fopen(\"out.txt\", \"w\") else return 1\n    fputs(\"hello\\n\", f)\n    printf(\"%s\\n\", \"written\")\n    return 0\n}",
          "expect": "E003",
          "verdict": {
           "rc": 1,
@@ -8190,23 +8277,23 @@
         "`std.fs` wraps a C `FILE` pointer in the linear type `File`. `open_file` stops the program with a panic if the file cannot be opened, so a `File` never holds a null pointer.",
         {
          "excerpt": "std/fs.ln",
-         "text": "type File {\n    mov handle *FILE\n}\n\nfunc open_file(path u8[:0], mode u8[:0]) mov File effects io, raises, alloc {\n    var raw = fopen(path.data, mode.data)\n    unsafe {\n        if raw == 0 { panic(\"open_file: could not open file\") }\n    }\n    return File(raw)\n}\n\nfunc close_file(mov {handle} File) effects io {\n    fclose(mov handle)\n}\n\nfunc write_file(f File, s u8[:0]) effects io {\n    fputs(s.data, f.handle)\n}",
+         "text": "type File {\n    mov handle *FILE\n}\n\nfunc open_file(path u8[:0], mode u8[:0]) mov File effects io, raises, alloc {\n    raw = fopen(path.data, mode.data) else panic(\"open_file: could not open file\")\n    return File(raw)\n}\n\nfunc close_file(mov {handle} File) effects io {\n    fclose(mov handle)\n}\n\nfunc write_file(f File, s u8[:0]) effects io {\n    fputs(s.data, f.handle)\n}",
          "lines": [
           [
            2,
            4
           ],
           [
-           12,
-           18
+           8,
+           11
           ],
           [
-           20,
-           22
+           13,
+           15
           ],
           [
-           24,
-           26
+           17,
+           19
           ]
          ]
         },

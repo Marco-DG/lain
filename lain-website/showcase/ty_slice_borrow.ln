@@ -1,0 +1,6 @@
+func main() i32 {
+    var arr = [1, 2, 3, 4, 5]
+    s = arr[1..4]
+    arr[1] = 9
+    return s[0]
+}

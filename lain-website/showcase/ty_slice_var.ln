@@ -1,0 +1,9 @@
+import std.c.{printf}
+
+func main() i32 effects io {
+    var arr = [1, 2, 3, 4, 5]
+    s = var arr[1..4]
+    s[0] = 9
+    printf("%d %d\n", arr[0], arr[1])
+    return 0
+}
