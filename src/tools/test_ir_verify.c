@@ -196,6 +196,66 @@ int main(void) {
             else printf("  ok   %s%s\n", C[c].what, C[c].one ? "" : ": TV-CONTRACT");
         }
     }
+    // ...and one VALUE given for two parameters (ck2b), `g(n, n, k)`: the caller's form names the first of them. What the function says
+    // of either is what the caller says of the value; what it says of the third, or says otherwise, is another statement.
+    {
+        IrType *u64 = ir_type_int(&A, 64, false);
+        static const struct { const char *what; int own, call, plus; IrCmp oc, cc; bool one; } C[] = {
+            {"r >= p1, one value for p0 and p1", 1, 1, 0, IR_CMP_UGE, IR_CMP_UGE, true},   {"r >= p0, one value for p0 and p1", 0, 0, 0, IR_CMP_UGE, IR_CMP_UGE, true},
+            {"r >= p2, called as r >= p1", 2, 1, 0, IR_CMP_UGE, IR_CMP_UGE, false},        {"r >= p1, called as r >= p2", 1, 2, 0, IR_CMP_UGE, IR_CMP_UGE, false},
+            {"r >= p1, called as r >= p1 + 1", 1, 1, 1, IR_CMP_UGE, IR_CMP_UGE, false},    {"r >= p1, called as r > p1", 1, 1, 0, IR_CMP_UGE, IR_CMP_UGT, false},
+            {"r >= p1, called as r <= p1", 1, 1, 0, IR_CMP_UGE, IR_CMP_ULE, false},
+        };
+        for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
+            IrFunc *g = ir_func_new(&A, nm("g3"), u64, IR_FUNC_PURE), *f = ir_func_new(&A, nm("caller3"), u64, IR_FUNC_PURE);
+            IrValue *p[3] = { ir_add_param(g, u64, nm("a")), ir_add_param(g, u64, nm("b")), ir_add_param(g, u64, nm("c")) };
+            IrValue *r = ir_binop(g, g->entry, IR_OR, p[0], p[1], u64);
+            ir_assert_coded(g, g->entry, ir_icmp(g, g->entry, C[c].oc, r, p[C[c].own]), 86);
+            g->entry->instrs_tail->ct = 3 << 24; ir_set_ret(g->entry, r); ir_finalize_cfg(g);
+            IrValue *n = ir_add_param(f, u64, nm("n")), *k = ir_add_param(f, u64, nm("k")), *q[3] = { n, n, k };
+            IrInstr *call = ir_instr(f, IR_CALL, u64, 3); call->aux.callee = nm("g3");
+            for (int i = 0; i < 3; i++) call->operands[i] = q[i];
+            ir_emit(f->entry, call);
+            IrValue *b = q[C[c].call];
+            if (C[c].plus) b = ir_binop(f, f->entry, IR_ADD, b, ir_const_int(f, f->entry, 1, u64), u64);
+            ir_assume(f, f->entry, ir_icmp(f, f->entry, C[c].cc, call->result, b));
+            f->entry->instrs_tail->ct = 3 << 24; f->entry->instrs_tail->ct_call = call;
+            ir_set_ret(f->entry, call->result); ir_finalize_cfg(f); f->next = g;
+            int bad = tv_contracts(f, true); cases++;
+            if (bad != !C[c].one) { fails++; printf("  FAIL %s: %d refused\n", C[c].what, bad); }
+            else printf("  ok   %s%s\n", C[c].what, C[c].one ? "" : ": TV-CONTRACT");
+        }
+    }
+    // ...and forms of any length and depth: a chain of `or` that differs in its innermost part only, and values of the two bodies
+    // that happen to have one number.
+    {
+        IrType *u64 = ir_type_int(&A, 64, false), *b1 = ir_type_bool(&A);
+        static const struct { const char *what; int n; bool differ, body, one; } C[] = {
+            {"8 parts", 8, false, false, true},      {"8 parts, the innermost another", 8, true, false, false},
+            {"30 parts", 30, false, false, true},    {"30 parts, the innermost another", 30, true, false, false},
+            {"500 parts", 500, false, false, true},  {"500 parts, the innermost another", 500, true, false, false},
+            {"a value of each body, numbered alike", 0, false, true, false},
+        };
+        for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
+            IrFunc *fn[2]; IrInstr *call = NULL;
+            for (int s = 0; s < 2; s++) {
+                IrFunc *f = fn[s] = ir_func_new(&A, nm(s ? "caller4" : "g4"), i32, IR_FUNC_PURE); IrBlock *e = f->entry;
+                IrValue *n = ir_add_param(f, u64, nm("n")), *k = ir_const_int(f, e, 77 + (s && C[c].differ), u64), *z = NULL;
+                if (C[c].body) { IrInstr *o = ir_instr(f, IR_CALL, u64, 0); o->aux.callee = nm("other"); ir_emit(e, o); k = o->result; }
+                if (s) { call = ir_instr(f, IR_CALL, i32, 1); call->aux.callee = nm("g4"); call->operands[0] = n; }
+                z = ir_icmp(f, e, IR_CMP_EQ, n, k);
+                for (int i = 1; i < C[c].n; i++) z = ir_binop(f, e, IR_OR, z, ir_icmp(f, e, IR_CMP_EQ, n, ir_const_int(f, e, i, u64)), b1);
+                if (s) ir_assert_coded(f, e, z, 87); else ir_assume(f, e, z);
+                e->instrs_tail->ct = 1 << 24; e->instrs_tail->ct_call = call;
+                if (s) ir_emit(e, call);
+                ir_set_ret(e, ir_const_int(f, e, 0, i32)); ir_finalize_cfg(f);
+            }
+            fn[1]->next = fn[0];
+            int bad = tv_contracts(fn[1], true); cases++;
+            if (bad != !C[c].one) { fails++; printf("  FAIL %s: %d refused\n", C[c].what, bad); }
+            else printf("  ok   %s%s\n", C[c].what, C[c].one ? "" : ": TV-CONTRACT");
+        }
+    }
     printf("%d of %d cases\n", cases - fails, cases);
     return fails ? 1 : 0;
 }

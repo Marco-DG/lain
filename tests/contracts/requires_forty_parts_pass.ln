@@ -1,0 +1,21 @@
+// A contract of any length is compared with its caller's. Exits 0.
+type C { src u8[], pos usize <= src.len }
+func skip(var c C)
+    requires c.pos < c.src.len
+    requires c.src[c.pos] == 32 or c.src[c.pos] == 9 or c.src[c.pos] == 10 or c.src[c.pos] == 13 or c.src[c.pos] == 11 or c.src[c.pos] == 12 or c.src[c.pos] == 44 or c.src[c.pos] == 59
+{ c.pos = c.pos + 1 }
+func one_of(b u8, k u8) u8
+    requires b == 32 or b == 9 or b == 10 or b == 13 or b == 11 or b == 12 or b == 44 or b == 59 or b == 65 or b == 66 or b == 67 or b == 68 or b == 69 or b == 70 or b == 71 or b == 72 or b == 73 or b == 74 or b == 75 or b == 76 or b == 77 or b == 78 or b == 79 or b == 80 or b == 81 or b == 82 or b == 83 or b == 84 or b == 85 or b == 86 or b == 87 or b == 88 or b == 89 or b == 90 or b == 91 or b == 92 or b == 93 or b == 94 or b == 95 or b == 96 or k == 0
+{ return b }
+func g(var c C) {
+    if c.pos < c.src.len {
+        if c.src[c.pos] == 32 or c.src[c.pos] == 9 or c.src[c.pos] == 10 or c.src[c.pos] == 13 or c.src[c.pos] == 11 or c.src[c.pos] == 12 or c.src[c.pos] == 44 or c.src[c.pos] == 59 { skip(var c) }
+    }
+}
+func main() i32 {
+    b u8[3] = [32, 9, 65]
+    var c = C(b[0..3], 0)
+    g(var c)
+    if c.pos != 1 or one_of(70, 1) != 70 or one_of(1, 0) != 1 { return 1 }
+    return 0
+}

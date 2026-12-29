@@ -372,6 +372,14 @@ ty=Slice_i32 scalar
 rc=0
 out=
 at=const 4
+### tests/contracts/one_value_two_parameters_pass.ln
+rc=0
+out=
+at=access 6
+at=const 12
+at=nonnull 4
+at=pure 4
+ty=Slice_u8 scalar
 ### tests/contracts/refinement_bound_subtracts_parameter_pass.ln
 rc=0
 out=
@@ -387,6 +395,13 @@ out=7 7
 at=nonnull 4
 at=pure 2
 ty=Cursor struct
+ty=Slice_u8 scalar
+### tests/contracts/requires_forty_parts_pass.ln
+rc=0
+out=
+at=const 2
+at=nonnull 4
+ty=C struct
 ty=Slice_u8 scalar
 ### tests/contracts/requires_index_guarded_pass.ln
 rc=0

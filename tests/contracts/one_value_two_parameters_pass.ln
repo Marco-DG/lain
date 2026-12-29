@@ -1,0 +1,17 @@
+// One value given for two parameters: the contract names the second, the call gives it the first's value too. Exits 0.
+func mx(a i32, b i32) i32 >= b {
+    if a > b { return a }
+    return b
+}
+func sum(a u32 < 1000, b u32 < 1000) u32 <= a + b { return a + b }
+func copy(a u8[], b u8[a.len]) usize { return b.len }
+func in_order(a i32, b i32 >= a) i32 { return b }
+func sq(n i32) i32 { return mx(n, n) }
+func twice(n u32 < 1000) u32 { return sum(n, n) }
+func self(s u8[]) usize { return copy(s, s) }
+func same(n i32) i32 { return in_order(n, n) }
+func main() i32 {
+    t u8[3] = [1, 2, 3]
+    if sq(4) != 4 or twice(4) != 8 or self(t[0..3]) != 3 or same(5) != 5 { return 1 }
+    return 0
+}
