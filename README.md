@@ -1192,6 +1192,9 @@ make                                                                 # build the
 gcc out.c -o my_program -Dlibc_printf=printf -fno-strict-aliasing -w # C     -> executable
 ```
 
+`make` builds with the system's `cc`, `make CC=clang` with clang. The compiler is tested built with
+gcc 13 and with clang 18, and gives the same answers either way.
+
 Run from the repository root if a program imports from `std/`, since module paths are resolved
 relative to the **working directory**, not to the source file. `lain sub/prog.ln` looks for
 `std/math.ln` under the directory you are standing in, not under `sub/`.

@@ -107,6 +107,17 @@ typedef struct {
     IrValue  *truth_val;
 } LowerCtx;
 
+// ★ C DOES NOT SAY WHICH ARGUMENT OF A CALL IS EVALUATED FIRST. In `ir_store(c->f, c->cur, p, ir_lower_expr(c, e))` the last
+// argument may open new blocks and move c->cur on: gcc evaluates it first and stores in the block where e ends, clang reads
+// c->cur first and stores before the branch, a value that does not exist there yet. `raw = fopen(..) else panic(..)` was
+// E003 in a compiler built with clang (eo1). These read c->cur in their own body, when every argument has been evaluated.
+// scripts/gates/eval_order_gate.sh finds an argument list that depends on the order.
+static void irc_store(LowerCtx *c, IrValue *addr, IrValue *val) { ir_store(c->f, c->cur, addr, val); }
+static void irc_br_cond(LowerCtx *c, IrValue *cond, IrBlock *t, IrBlock *e) { ir_set_br_cond(c->cur, cond, t, e); }
+static IrValue *irc_icmp(LowerCtx *c, IrCmp cc, IrValue *x, IrValue *y) { return ir_icmp(c->f, c->cur, cc, x, y); }
+static IrValue *irc_slice_len(LowerCtx *c, IrValue *slice) { return ir_slice_len(c->f, c->cur, slice); }
+static IrValue *irc_sum_tag(LowerCtx *c, IrValue *sum) { return ir_sum_tag(c->f, c->cur, sum); }
+
 // ── A FUNCTION'S IDENTITY IS MODULE-QUALIFIED, AND THE IR HAS TO CARRY IT (D-54) ─────────
 // Lain's modules share a flat namespace, but a QUALIFIED call is legal — so `lib/a.ln` and
 // `lib/b.ln` may both define `value`, both reach the IR, and both arrive under the bare name.
@@ -2887,7 +2898,7 @@ static IrValue *ir_cmp_value(LowerCtx *c, TokenKind op, IrValue *x, IrValue *y, 
 static void ir_cmp_br(LowerCtx *c, TokenKind op, IrValue *x, IrValue *y, bool xlit, bool ylit, bool sgn,
                       IrBlock *tb, IrBlock *fb) {
     if (ir_cmp_mixed(c, x, y, xlit, ylit) == 2) { ir_cmp_br_mixed(c, op, x, y, tb, fb); return; }
-    ir_set_br_cond(c->cur, ir_cmp_value(c, op, x, y, xlit, ylit, sgn), tb, fb);
+    irc_br_cond(c, ir_cmp_value(c, op, x, y, xlit, ylit, sgn), tb, fb);
 }
 
 // ★ A LENGTH BOUND IS THE SAME NUMBER ON BOTH SIDES OF A CALL: ONE LOWERING STATES IT. The function assumes
@@ -3089,7 +3100,10 @@ static IrValue *ir_eq_at(LowerCtx *c, IrValue *pa, IrValue *pb, IrType *t, int d
     }
     IrValue *va = ir_load(c->f, c->cur, pa, t), *vb = ir_load(c->f, c->cur, pb, t);
     if (t->kind == IRT_SUM)                           // a plain enum: its tag is its value
-        return ir_icmp(c->f, c->cur, IR_CMP_EQ, ir_sum_tag(c->f, c->cur, va), ir_sum_tag(c->f, c->cur, vb));
+    {
+        IrValue *kb = ir_sum_tag(c->f, c->cur, vb), *ka = ir_sum_tag(c->f, c->cur, va);
+        return ir_icmp(c->f, c->cur, IR_CMP_EQ, ka, kb);
+    }
     return ir_icmp(c->f, c->cur, IR_CMP_EQ, va, vb);
 }
 
@@ -3907,14 +3921,14 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                     } else if (pe->kind == EXPR_RANGE) {
                         Expr *loe=pe->as.range_expr.start, *hie=pe->as.range_expr.end;
                         IrBlock *hitest = ir_new_block(c->f);
-                        if (loe) ir_set_br_cond(c->cur, ir_icmp(c->f,c->cur,IR_CMP_SGE,v,ir_lower_expr(c,loe)), hitest, nxt);
+                        if (loe) irc_br_cond(c, irc_icmp(c,IR_CMP_SGE,v,ir_lower_expr(c,loe)), hitest, nxt);
                         else     ir_set_br(c->cur, hitest);
                         c->cur = hitest;
                         if (hie) { IrCmp cc2 = pe->as.range_expr.inclusive?IR_CMP_SLE:IR_CMP_SLT;
-                                   ir_set_br_cond(c->cur, ir_icmp(c->f,c->cur,cc2,v,ir_lower_expr(c,hie)), body, nxt); }
+                                   irc_br_cond(c, irc_icmp(c,cc2,v,ir_lower_expr(c,hie)), body, nxt); }
                         else     ir_set_br(c->cur, body);
                     } else {
-                        ir_set_br_cond(c->cur, ir_icmp(c->f,c->cur,IR_CMP_EQ,v,ir_lower_expr(c,pe)), body, nxt);
+                        irc_br_cond(c, irc_icmp(c,IR_CMP_EQ,v,ir_lower_expr(c,pe)), body, nxt);
                     }
                     c->cur = nxt;
                 }
@@ -4138,7 +4152,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                          el; el = el->next, k++) {
                         IrValue *idx = ir_const_int(c->f, c->cur, k, ir_type_int(c->a,64,false));
                         IrValue *p   = ir_elem_ptr(c->f, c->cur, agg, idx, ty->elem);
-                        ir_store(c->f, c->cur, p, ir_coerce_repr(c, ir_lower_expr(c, el->expr), p->type->elem, el->expr));
+                        irc_store(c, p, ir_coerce_repr(c, ir_lower_expr(c, el->expr), p->type->elem, el->expr));
                     }
                     c->const_depth--;
                     ir_init_fact(c->f, c->cur, agg);      // every element is written
@@ -4211,7 +4225,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 IrValue *len;
                 if (R->type && R->type->kind==TYPE_ARRAY && R->type->array_len>=0)
                     len = ir_const_int(c->f, c->cur, R->type->array_len, ir_type_int(c->a,64,false));
-                else len = ir_slice_len(c->f, c->cur, ir_lower_expr(c, R));
+                else len = irc_slice_len(c, ir_lower_expr(c, R));
                 return ir_icmp(c->f, c->cur, IR_CMP_ULT, a, len);
             }
             // `s == "hi"` on SLICES is a structural comparison, not an integer one — and
@@ -4223,7 +4237,8 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 IrType *rt = R ? ir_lower_type(c, R->type) : NULL;
                 if (lt && rt && lt->kind==IRT_SLICE && rt->kind==IRT_SLICE) {
                     IrType *bt = ir_type_bool(c->a);
-                    IrValue *eq = ir_seq_eq(c->f, c->cur, ir_lower_expr(c,L), ir_lower_expr(c,R), bt);
+                    IrValue *y = ir_lower_expr(c,R), *x = ir_lower_expr(c,L);      // one of them is a literal (E012): no order to keep
+                    IrValue *eq = ir_seq_eq(c->f, c->cur, x, y, bt);
                     if (e->as.binary_expr.op==TOKEN_BANG_EQUAL)
                         eq = ir_icmp(c->f, c->cur, IR_CMP_EQ, eq, ir_const_int(c->f,c->cur,0,bt));
                     return eq;
@@ -4288,7 +4303,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 IrBlock *evb=ir_new_block(c->f), *sk=ir_new_block(c->f), *jn=ir_new_block(c->f);
                 if (is_and) ir_set_br_cond(c->cur, xa, evb, sk);   // and: eval R only if L true
                 else        ir_set_br_cond(c->cur, xa, sk, evb);   // or:  eval R only if L false
-                c->cur = evb; ir_store(c->f, c->cur, rcell, ir_lower_expr(c, R)); ir_set_br(c->cur, jn);
+                c->cur = evb; irc_store(c, rcell, ir_lower_expr(c, R)); ir_set_br(c->cur, jn);
                 c->cur = sk;  ir_store(c->f, c->cur, rcell, ir_const_int(c->f,c->cur,is_and?0:1,bt)); ir_set_br(c->cur, jn);
                 c->cur = jn;  return ir_load(c->f, c->cur, rcell, bt);
             }
@@ -4337,8 +4352,8 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             // not an integer to the interpreter, and the tag is what the program wrote.
             if ((e->as.binary_expr.op == TOKEN_EQUAL_EQUAL || e->as.binary_expr.op == TOKEN_BANG_EQUAL) &&
                 lvt && lvt->kind == IRT_SUM && rvt && rvt->kind == IRT_SUM) {
-                IrValue *tx = ir_sum_tag(c->f, c->cur, ir_lower_expr(c, L));
-                IrValue *ty2 = ir_sum_tag(c->f, c->cur, ir_lower_expr(c, R));
+                IrValue *tx = irc_sum_tag(c, ir_lower_expr(c, L));
+                IrValue *ty2 = irc_sum_tag(c, ir_lower_expr(c, R));
                 return ir_icmp(c->f, c->cur, e->as.binary_expr.op == TOKEN_EQUAL_EQUAL ? IR_CMP_EQ : IR_CMP_NE, tx, ty2);
             }
             IrValue *x = (L->kind==EXPR_ARRAY_LITERAL && rvt && rvt->kind==IRT_VECTOR)
@@ -4544,7 +4559,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 for (ExprList *el = e->as.array_literal_expr.elements; el; el = el->next, k++) {
                     IrValue *idx = ir_const_int(c->f, c->cur, k, ir_type_int(c->a,64,false));
                     IrValue *p   = ir_elem_ptr(c->f, c->cur, agg, idx, ty->elem);
-                    ir_store(c->f, c->cur, p, ir_coerce_repr(c, ir_lower_expr(c, el->expr), p->type->elem, el->expr));
+                    irc_store(c, p, ir_coerce_repr(c, ir_lower_expr(c, el->expr), p->type->elem, el->expr));
                 }
                 ir_init_fact(c->f, c->cur, agg);
                 return agg;
@@ -5379,7 +5394,7 @@ static void ir_lower_cond_br(LowerCtx *c, Expr *cond, IrBlock *tb, IrBlock *fb) 
         ir_lower_cond_br(c, cond->as.binary_expr.right, tb, fb);
         return;
     }
-    ir_set_br_cond(c->cur, ir_lower_truth(c, cond), tb, fb);
+    irc_br_cond(c, ir_lower_truth(c, cond), tb, fb);
     ir_hint_br(c, c->cur);
 }
 
@@ -5618,7 +5633,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                     for (ExprList *el = init->as.array_literal_expr.elements; el; el = el->next, k++) {
                         IrValue *idx = ir_const_int(c->f, c->cur, k, ir_type_int(c->a,64,false));
                         IrValue *p   = ir_elem_ptr(c->f, c->cur, agg, idx, slot_ty->elem);
-                        ir_store(c->f, c->cur, p, ir_coerce_repr(c, ir_lower_expr(c, el->expr), p->type->elem, el->expr));
+                        irc_store(c, p, ir_coerce_repr(c, ir_lower_expr(c, el->expr), p->type->elem, el->expr));
                     }
                 } else if (init && init->kind == EXPR_ARRAY_COMPREHENSION && slot_ty->kind==IRT_ARRAY) {
                     // [ body for i in range ] ⇒ i=lo; while i<hi { agg[i]=body; i+=1 }
@@ -5626,7 +5641,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                     IrType *ity=ir_type_int(c->a,64,false);
                     bool isr = rng && rng->kind==EXPR_RANGE;
                     IrValue *icell=ir_alloca(c->f,c->cur,ity), *pcell=ir_alloca(c->f,c->cur,ity);
-                    ir_store(c->f,c->cur,icell, (isr&&rng->as.range_expr.start)?ir_lower_expr(c,rng->as.range_expr.start):ir_const_int(c->f,c->cur,0,ity));
+                    irc_store(c, icell, (isr&&rng->as.range_expr.start)?ir_lower_expr(c,rng->as.range_expr.start):ir_const_int(c->f,c->cur,0,ity));
                     ir_store(c->f,c->cur,pcell, ir_const_int(c->f,c->cur,0,ity));
                     ir_env_add(c, init->as.array_comprehension_expr.idx, icell, NULL);
                     IrBlock *head=ir_new_block(c->f),*bb=ir_new_block(c->f),*ex=ir_new_block(c->f);
@@ -5796,8 +5811,8 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 IrType *idxt = ir_type_int(c->a, 64, false);
                 for (int32_t k = 0; k <= n; k++) {         // includes the NUL sentinel
                     IrValue *ix = ir_const_int(c->f, c->cur, k, idxt);
-                    ir_store(c->f, c->cur, ir_elem_ptr(c->f, c->cur, buf, ix, u8t),
-                             ir_const_int(c->f, c->cur, k<n ? (unsigned char)bytes[k] : 0, u8t));
+                    IrValue *ch = ir_const_int(c->f, c->cur, k<n ? (unsigned char)bytes[k] : 0, u8t);
+                    ir_store(c->f, c->cur, ir_elem_ptr(c->f, c->cur, buf, ix, u8t), ch);
                 }
                 IrValue *ln = ir_const_int(c->f, c->cur, n, idxt);
                 IrValue *sl = ir_make_slice(c->f, c->cur, buf, ln, u8t);
@@ -5806,7 +5821,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             } else if (vinit) {
                 // `s u8[] = buf` — the DECLARED type's representation (see ir_coerce_repr). The
                 // array's base pointer was stored into the slice slot: C that gcc rejects.
-                ir_store(c->f, c->cur, slot, ir_coerce_repr(c, ir_lower_expr(c, vinit), slot_ty, vinit));
+                irc_store(c, slot, ir_coerce_repr(c, ir_lower_expr(c, vinit), slot_ty, vinit));
             }
             ir_env_add(c, s->as.var_stmt.name, slot, NULL);
             break;
@@ -6128,7 +6143,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 // `0..=p.n`. `i + 1` was a value of the refined type that nothing established (rf2c). `i < p.n` says the rest.
                 ity = ir_unrefined(c, ity);
                 IrValue *icell = ir_alloca(c->f, c->cur, ity);
-                ir_store(c->f, c->cur, icell, lo_e ? ir_lower_expr(c, lo_e) : ir_const_int(c->f,c->cur,0,ity));
+                irc_store(c, icell, lo_e ? ir_lower_expr(c, lo_e) : ir_const_int(c->f,c->cur,0,ity));
                 ir_env_add(c, vn, icell, NULL);                 // i reads/writes its cell
                 // `for i, val in 0..5` binds BOTH names to the counter — over a range the
                 // index and the value are the same quantity, which is what the old backend
@@ -6290,13 +6305,13 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                     if (pe->kind == EXPR_RANGE) {
                         Expr *loe=pe->as.range_expr.start, *hie=pe->as.range_expr.end;
                         IrBlock *hitest = ir_new_block(c->f);
-                        if (loe){ IrValue *ge=ir_icmp(c->f,c->cur,IR_CMP_SGE,v,ir_lower_expr(c,loe)); ir_set_br_cond(c->cur,ge,hitest,nxt); }
+                        if (loe){ IrValue *ge=irc_icmp(c,IR_CMP_SGE,v,ir_lower_expr(c,loe)); ir_set_br_cond(c->cur,ge,hitest,nxt); }
                         else ir_set_br(c->cur, hitest);
                         c->cur = hitest;
-                        if (hie){ IrCmp cc=pe->as.range_expr.inclusive?IR_CMP_SLE:IR_CMP_SLT; IrValue *le=ir_icmp(c->f,c->cur,cc,v,ir_lower_expr(c,hie)); ir_set_br_cond(c->cur,le,body,nxt); }
+                        if (hie){ IrCmp cc=pe->as.range_expr.inclusive?IR_CMP_SLE:IR_CMP_SLT; IrValue *le=irc_icmp(c,cc,v,ir_lower_expr(c,hie)); ir_set_br_cond(c->cur,le,body,nxt); }
                         else ir_set_br(c->cur, body);
                     } else {
-                        IrValue *eq=ir_icmp(c->f,c->cur,IR_CMP_EQ,v,ir_lower_expr(c,pe));
+                        IrValue *eq=irc_icmp(c,IR_CMP_EQ,v,ir_lower_expr(c,pe));
                         ir_set_br_cond(c->cur,eq,body,nxt);
                     }
                     c->cur = nxt;

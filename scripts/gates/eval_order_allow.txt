@@ -1,0 +1,43 @@
+# eval_order_allow.txt: orders of evaluation that C leaves open and that make no difference, for eval_order_gate.sh. One a line:
+#   FUNCTION LOCATION... # REASON          (* for any function; a location may end in *)
+# The tool knows a location by its type and field, not by its object. A line nobody needs any more fails the gate.
+
+* Arena.beg Arena.cur Arena.end Arena.total        # where a block of memory lies: nothing prints or compares an address
+
+# ── two objects of one type: what the call writes is an object it has just made ──
+bor_escape_pass BorSum.self_at                      # bor_addr_params and bor_kept_in fill the summaries of the functions called, S is this one's
+vra_analyze Vra.modwrap                             # a function analysed on the way has a Vra of its own
+ir_lower_type_impl IrType.fields                    # the field's type is made; the array of fields of the type around it is there already
+ir_lower_vec_literal IrType.elem                    # the lane is lowered; the vector's type is read
+ir_lower_slice_len_refinement IrType.*              # u64 is made beside the lowered length
+ir_len_at_call IrType.*                             # the same
+ir_eq_at IrType.elem                                # the pointer's type is made; t is read
+ir_lower_fixed_len_arg IrInstr.operands             # the slice's data is an instruction of its own; the call's operands stay
+ir_lower_expr_raw IrType.elem IrType.fields IrType.fields[] IrType.n_fields IrValue.type    # an element is lowered; the type of the place that takes it is read
+ir_lower_expr_raw Expr.kind ExprLiteral.value       # the bound is lowered; ir_nonneg_lit reads the program's own literal, which lowering leaves as it is
+ir_lower_stmt_body IrType.elem IrValue.type         # as in ir_lower_expr_raw
+ir_lower_ghost_measure IrValue.type                 # the constant 0 is made with x's type
+ir_lower_range_member ExprBinary.right              # the left side is lowered; the right one is the program's own node
+ir_lower_cond_br ExprBinary.right                   # the same
+sema_union_coerce Type.mode                         # a new type, with the mode of another
+mono_resolve_type_apps Type.mode                    # the same
+sema_inline_refine_fields DeclList.decl             # what the call makes are other declarations, not this field's
+sema_resolve_module DeclList.decl                   # the same
+mono_type_instance DeclList.decl                    # the same
+sema_join TypesSeen.*                               # each call of sema_type_is_linear has a list of its own
+
+# ── a memo: whoever asks first fills it, with the same answer ──
+common_integer_type Type.* InternedSimple.* Id.* global:g_interned_simple static:resolve_type_alias.f32_ty              # a type's width and sign, an interned name
+quotient_integer_type Type.* InternedSimple.* Id.* global:g_interned_simple static:resolve_type_alias.f32_ty            # the same
+can_widen_to Type.* InternedSimple.* Id.* global:g_interned_simple static:resolve_type_alias.f32_ty                     # the same
+reject_incompatible_conversion Type.* InternedSimple.* Id.* global:g_interned_simple static:resolve_type_alias.f32_ty   # the same
+
+# ── a flag that is only ever set, and numbers computed into locals of their own ──
+jb_state JB.fail JMem.cur                           # jb_val and jb_str: out of memory, whichever says it; where a string lies
+lmax_eval LSol.cap LSol.ovf                         # the number does not fit: both sides may say it, none takes it back
+lq_add LSol.cap LSol.ovf                            # the same
+lq_mul LSol.cap LSol.ovf                            # the same
+ls_dioph LSol.cap LSol.ovf                          # the same
+lq_add_w LSol.cap LSol.ovf JInt.*                   # the same, in wide numbers: each operation writes the number it returns
+lq_mul_w LSol.cap LSol.ovf JInt.*                   # the same
+ls_dioph_w JInt.*                                   # the same

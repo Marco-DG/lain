@@ -48,6 +48,7 @@ gates: $(BIN)
 	bash scripts/gates/certificate_gate.sh
 	bash scripts/gates/bench_gate.sh
 	bash scripts/gates/dead_code_gate.sh
+	bash scripts/gates/eval_order_gate.sh
 	bash scripts/gates/judge_gate.sh
 	bash scripts/gates/own_kernel_gate.sh
 	bash scripts/gates/determinism_gate.sh

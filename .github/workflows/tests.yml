@@ -48,7 +48,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The compiler built by another C compiler must give the same verdicts: one test in forty.
+  # The compiler built by another C compiler must give the same answers: every test again.
   build-clang:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -62,10 +62,12 @@ jobs:
           clang --version | grep -q 'version 18\.' || { echo "::error::clang is not 18: the image changed"; exit 1; }
       - name: Build
         run: make CC=clang
-      - name: One test in forty
+      - name: Every test
         run: |
-          find tests -name '*.ln' -type f | LC_ALL=C sort | awk 'NR % 40 == 1' > list.txt
+          for t in gcc readelf prlimit python3; do command -v "$t" || { echo "::error::no $t"; exit 1; }; done
+          { find tests -name '*.ln' -type f | LC_ALL=C sort; find tests -name '*.sh' -type f | LC_ALL=C sort; } > list.txt
           mapfile -t files < list.txt
+          [ "${#files[@]}" -ge 2000 ] || { echo "::error::only ${#files[@]} tests"; exit 1; }
           bash scripts/gates/run_tests.sh "${files[@]}" 2>&1 | tee out.txt
           grep -qE "^Results: ${#files[@]}/${#files[@]} passed" out.txt
 
@@ -177,6 +179,12 @@ jobs:
           - gate: dead_code_gate
             minutes: 10
             must: '^dead_code_gate: [1-9][0-9]{2,} static functions judged, [0-9]+ unreached and allowed, 0 unreached and not$'
+          - gate: eval_order_gate
+            minutes: 15
+            must: |
+              ^eval_order_gate: [1-9][0-9]* bad shapes seen
+              ^eval_order: [1-9][0-9]{3,} functions, 0 places depend on the order
+              ^eval_order_gate: PASSED$
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -185,6 +193,9 @@ jobs:
         with:
           name: lain-gcc
       - run: chmod +x lain && touch lain          # as in run-tests
+      - name: The C parser eval_order_gate reads src/ with
+        if: matrix.gate == 'eval_order_gate'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends python3-pycparser > /dev/null
       - name: ${{ matrix.gate }}
         env:
           GATE: ${{ matrix.gate }}
