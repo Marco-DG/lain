@@ -1,0 +1,349 @@
+// Exits 0. A call written once runs once, wherever it stands: one function for each position an expression can
+// have, each with a call that counts itself. The exit value is the number of the first position that is wrong.
+// A NEW KIND OF EXPRESSION OR PLACE IS A NEW FUNCTION HERE.
+type R = i32 >= 0 and <= 1
+type S { cap i32 >= 0 and <= 9, len i32 >= 0 and <= cap }
+type Few = i32 >= 0 and <= 9
+type D { len i32, data i32, k i32 }
+type V { s u8[], k i32 }
+type M { xs i32[2], n i32 }
+type O { A { v i32 }
+    B }
+func nx(var n i32) R {
+    old = n
+    n = n +% 1
+    if old == 0 { return 0 }
+    return 1
+}
+func one(var n i32) i32 {
+    n = n +% 1
+    return 1
+}
+func mk(var n i32) D {
+    n = n +% 1
+    return D(3, 4, 5)
+}
+func mks(var n i32) S {
+    n = n +% 1
+    return S(7, 6)
+}
+func mkv(var n i32, s u8[]) V {
+    n = n +% 1
+    return V(s, 1)
+}
+func mko(var n i32) O {
+    n = n +% 1
+    return O.A(6)
+}
+func opt(var n i32, k Few) Few | none {
+    n = n +% 1
+    if k > 0 { return k }
+    return none
+}
+func same(x i32, y i32) i32 requires x == 0 or y == 5 { return x }
+func bump(var x i32) i32 {
+    x = x +% 10
+    return 1
+}
+func inc(T type, var a T[2], var n i32) {
+    a[nx(var n)] ^= 1
+}
+func flip(var i R) i32 {
+    i = 1
+    return 1
+}
+func setto(var n i32) i32 {
+    n = 8
+    return 8
+}
+func pick(p *var i32, q *var i32, var n i32) *var i32 {
+    n = n +% 1
+    if n == 1 { return p }
+    return q
+}
+func f1(var a i32[2], var n i32) {
+    defer a[nx(var n)] |= 1
+    if n > 100 { return }
+}
+func p_elem() bool {
+    var n = 0
+    var a i32[2] = [10, 20]
+    a[nx(var n)] ^= 1
+    return a[0] == 11 and a[1] == 20 and n == 1
+}
+func p_both() bool {
+    var n = 0
+    var a i32[2] = [10, 20]
+    var m = 5
+    a[nx(var n)] ^= one(var m)
+    return a[0] == 11 and n == 1 and m == 6
+}
+func p_field() bool {
+    var n = 0
+    var q = [D(1, 1, 1), D(2, 2, 2)]
+    q[nx(var n)].k |= 6
+    return q[0].k == 7 and q[1].k == 2 and n == 1
+}
+func p_field_len() bool {
+    var n = 0
+    var q = [D(1, 1, 1), D(2, 2, 2)]
+    q[nx(var n)].len |= 6
+    return q[0].len == 7 and q[1].len == 2 and n == 1
+}
+func p_inner() bool {
+    var n = 0
+    var q = [M([1, 2], 0), M([3, 4], 0)]
+    var m = 1
+    q[nx(var n)].xs[nx(var m)] |= 8
+    return q[0].xs[1] == 10 and q[0].xs[0] == 1 and q[1].xs[1] == 4 and n == 1 and m == 2
+}
+func p_rel_write() bool {
+    var n = 0
+    var q = [S(9, 1), S(9, 5)]
+    q[nx(var n)].len &= 0
+    return q[0].len == 0 and q[1].len == 5 and n == 1
+}
+func p_rel_read() bool {
+    var n = 0
+    q = [S(1, 1), S(4, 3)]
+    x = q[nx(var n)].len
+    return x == 1 and n == 1
+}
+func p_mk_len() bool {
+    var n = 0
+    x = mk(var n).len
+    return x == 3 and n == 1
+}
+func p_mk_data() bool {
+    var n = 0
+    x = mk(var n).data
+    return x == 4 and n == 1
+}
+func p_mk_k() bool {
+    var n = 0
+    x = mk(var n).k
+    return x == 5 and n == 1
+}
+func p_mks_len() bool {
+    var n = 0
+    x = mks(var n).len
+    return x == 6 and n == 1
+}
+func p_slice_len() bool {
+    var n = 0
+    b u8[4] = [1, 2, 3, 4]
+    x = mkv(var n, b[0..3]).s.len
+    return x == 3 and n == 1
+}
+func p_slice_ends() bool {
+    var n = 0
+    b u8[4] = [1, 2, 3, 4]
+    s = b[nx(var n) as usize..(nx(var n) as usize) + 2]
+    return s.len == 3 and n == 2
+}
+func p_range_for() bool {
+    var n = 0
+    var t = 0
+    for i in nx(var n)..3 { t = t +% i }
+    return t == 3 and n == 1
+}
+func p_compr() bool {
+    var n = 0
+    var m = 0
+    c = [one(var n) for i in 0..4]
+    return n == 4 and c[3] == 1
+}
+func p_case_subj() bool {
+    var n = 0
+    x = case nx(var n) {
+        0: 5
+        else: 6
+    }
+    return x == 5 and n == 1
+}
+func p_case_adt() bool {
+    var n = 0
+    x = case mko(var n) {
+        A(v): v
+        B: 0
+    }
+    return x == 6 and n == 1
+}
+func p_else_val() bool {
+    var n = 0
+    x = opt(var n, 0) else one(var n)
+    return x == 1 and n == 2
+}
+func p_else_ok() bool {
+    var n = 0
+    x = opt(var n, 5) else one(var n)
+    return x == 5 and n == 1
+}
+func p_in_range() bool {
+    var n = 0
+    x = one(var n) in 0..2
+    return x and n == 1
+}
+func p_req() bool {
+    var n = 0
+    x = same(nx(var n), 5)
+    return x == 0 and n == 1
+}
+func p_eq_str() bool {
+    var n = 0
+    x = mkv(var n, "abc").s == "abc"
+    return x and n == 1
+}
+func p_checked() bool {
+    var n = 0
+    x = one(var n) +? 1 else 9
+    return x == 2 and n == 1
+}
+func p_sat() bool {
+    var n = 0
+    x = one(var n) +| 1
+    return x == 2 and n == 1
+}
+func p_ascast() bool {
+    var n = 0
+    x = one(var n) as? u8 else 9
+    return x == 1 and n == 1
+}
+func p_arr_in_struct() bool {
+    var n = 0
+    var q = [M([1, 2], 7), M([3, 4], 8)]
+    x = q[nx(var n)].xs[1]
+    return x == 2 and n == 1
+}
+func p_arrcopy() bool {
+    var n = 0
+    var q = [M([1, 2], 7), M([3, 4], 8)]
+    q[nx(var n)].xs = [5, 6]
+    return q[0].xs[0] == 5 and q[0].xs[1] == 6 and q[1].xs[0] == 3 and n == 1
+}
+func p_cond() bool {
+    var n = 0
+    var a i32[2] = [10, 20]
+    var t = 0
+    if a[nx(var n)] == 10 { t = 1 }
+    return t == 1 and n == 1
+}
+func p_whilec() bool {
+    var n = 0
+    var t = 0
+    for i in 0..3 { t ^= one(var n) & 1 }
+    return n == 3 and t == 1
+}
+func p_order_e_after_place() bool {
+    var n = 0
+    var a i32[2] = [10, 20]
+    a[nx(var n)] ^= bump(var a[1])
+    return a[0] == 11 and a[1] == 30 and n == 1
+}
+func p_order_read_after_e() bool {
+    var n = 0
+    var a i32[2] = [10, 20]
+    var i = 0
+    a[0] = 0
+    var y = 1
+    y ^= setto(var n)
+    return y == 9 and n == 8
+}
+func p_old_after_e() bool {
+    var a i32[2] = [10, 20]
+    a[0] ^= bump(var a[0])
+    return a[0] == 21
+}
+func p_ident_after_e() bool {
+    var n = 0
+    n = 4
+    n ^= bump(var n)
+    return n == 15
+}
+func p_a_i_f_i() bool {
+    var a i32[2] = [10, 20]
+    var i R = 0
+    a[i] ^= flip(var i)
+    return a[0] == 11 and a[1] == 20 and i == 1
+}
+func p_field_after_e() bool {
+    var n = 0
+    var q = M([1, 2], 4)
+    q.n ^= bump(var q.n)
+    return q.n == 15
+}
+func p_generic() bool {
+    var n = 0
+    var a i32[2] = [10, 20]
+    inc(i32, var a, var n)
+    return a[0] == 11 and a[1] == 20 and n == 1
+}
+func p_vec_lane() bool {
+    var n = 0
+    var v = @splat(Vec(4, i32), 1)
+    v[nx(var n)] |= 4
+    return v[0] == 5 and v[1] == 1 and n == 1
+}
+func p_deref() bool {
+    var n = 0
+    var a i32[2] = [10, 20]
+    unsafe {
+        *pick(&a[0], &a[1], var n) |= 1
+    }
+    return a[0] == 11 and a[1] == 20 and n == 1
+}
+func p_defer() bool {
+    var n = 0
+    var a i32[2] = [10, 20]
+    f1(var a, var n)
+    return a[0] == 11 and n == 1
+}
+func p_if_present() bool {
+    var n = 0
+    var t = 0
+    if opt(var n, 3) { t = 1 }
+    return t == 1 and n == 1
+}
+func main() i32 {
+    if !p_elem() { return 1 }
+    if !p_both() { return 2 }
+    if !p_field() { return 3 }
+    if !p_field_len() { return 4 }
+    if !p_inner() { return 5 }
+    if !p_rel_write() { return 6 }
+    if !p_rel_read() { return 7 }
+    if !p_mk_len() { return 8 }
+    if !p_mk_data() { return 9 }
+    if !p_mk_k() { return 10 }
+    if !p_mks_len() { return 11 }
+    if !p_slice_len() { return 12 }
+    if !p_slice_ends() { return 13 }
+    if !p_range_for() { return 14 }
+    if !p_compr() { return 15 }
+    if !p_case_subj() { return 16 }
+    if !p_case_adt() { return 17 }
+    if !p_else_val() { return 18 }
+    if !p_else_ok() { return 19 }
+    if !p_in_range() { return 20 }
+    if !p_req() { return 21 }
+    if !p_eq_str() { return 22 }
+    if !p_checked() { return 23 }
+    if !p_sat() { return 24 }
+    if !p_ascast() { return 25 }
+    if !p_arr_in_struct() { return 26 }
+    if !p_arrcopy() { return 27 }
+    if !p_cond() { return 28 }
+    if !p_whilec() { return 29 }
+    if !p_order_e_after_place() { return 30 }
+    if !p_order_read_after_e() { return 31 }
+    if !p_old_after_e() { return 32 }
+    if !p_ident_after_e() { return 33 }
+    if !p_a_i_f_i() { return 34 }
+    if !p_field_after_e() { return 35 }
+    if !p_generic() { return 36 }
+    if !p_vec_lane() { return 37 }
+    if !p_deref() { return 38 }
+    if !p_defer() { return 39 }
+    if !p_if_present() { return 40 }
+    return 0
+}

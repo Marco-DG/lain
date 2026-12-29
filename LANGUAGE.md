@@ -250,7 +250,7 @@ Each of `+ - * /` also has a wrapping (`+%`), a saturating (`+|`) and, except `/
 | `>>=` | Right shift and assign |
 
 > [!NOTE]
-> Compound assignments (`+=`, `-=`, etc.) are desugared by the parser into `x = x + expr` form.
+> `x += e` evaluates the place `x` once, so it is not always `x = x + e` (§7.5).
 
 **Other punctuation:**
 | Symbol | Description |
@@ -2930,7 +2930,8 @@ func main() i32 {
 
 ### 7.5 Compound Assignment
 
-All compound assignment operators are syntactic sugar:
+A compound assignment applies an operator to a place and a value, and writes the result to the
+place. On a variable:
 
 ```lain
 // SYNOPSIS
@@ -2944,7 +2945,33 @@ x |= flag  // Equivalent to: x = x | flag
 x ^= bits  // Equivalent to: x = x ^ bits
 ```
 
-Being sugar, a compound form carries exactly the obligation its expansion does — and the
+The place is evaluated first, and once. Then the value on the right is evaluated, and then the place
+is read and written. So a call inside the place runs once:
+
+```lain
+// VERIFY: exit 0
+type I = i32 >= 0 and <= 1
+
+func next(var i I) I {
+    old = i
+    i = 1
+    return old
+}
+
+func main() i32 {
+    var a i32[2] = [10, 20]
+    var i I = 0
+    a[next(var i)] += 1           // next runs once: this is a[0]
+    if a[0] != 11 or a[1] != 20 { return 1 }
+    return 0
+}
+```
+
+Written out, `a[next(var i)] = a[next(var i)] + 1` calls `next` twice and names two elements. The
+other difference is a value on the right that writes the place itself: `n |= f(var n)` reads `n`
+after the call, and `n = n | f(var n)` before it.
+
+A compound form carries exactly the obligation that `x = x op e` does for that place — and the
 comparison and logical operators from §7.2 and §7.3 are checked here too:
 
 ```lain

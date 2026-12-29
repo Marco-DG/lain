@@ -171,7 +171,8 @@ var buf u8[256]              // OK: type present; unassigned until written
 
 \pnum
 An assignment statement \lain{lvalue = expr} stores the value of
-\textit{expr} into the storage designated by \textit{lvalue}.
+\textit{expr} into the storage designated by \textit{lvalue}.  The place is evaluated first, then
+\textit{expr}, each once; a compound assignment is in \S\,\ref{sec:expr.compound-assign}.
 An assignment target without a type annotation is always a reassignment,
 never a declaration.
 

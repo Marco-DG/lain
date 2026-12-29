@@ -274,6 +274,10 @@ Stmt *clone_stmt(Arena *arena, Stmt *s) {
         case STMT_ASSIGN:
             new_s->as.assign_stmt.target = clone_expr(arena, s->as.assign_stmt.target);
             new_s->as.assign_stmt.expr   = clone_expr(arena, s->as.assign_stmt.expr);
+            // `x op= e` is `x = x op e` over ONE node x (parser/stmt.h), and lowering evaluates it once
+            if (s->as.assign_stmt.expr && s->as.assign_stmt.expr->kind == EXPR_BINARY &&
+                s->as.assign_stmt.expr->as.binary_expr.left == s->as.assign_stmt.target)
+                new_s->as.assign_stmt.expr->as.binary_expr.left = new_s->as.assign_stmt.target;
             break;
         case STMT_EXPR:
             new_s->as.expr_stmt.expr = clone_expr(arena, s->as.expr_stmt.expr);

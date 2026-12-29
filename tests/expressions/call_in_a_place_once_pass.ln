@@ -1,0 +1,32 @@
+// Exits 0. A call inside what a field is read from runs once: a field with a relation, whose fact is about the
+// element that was read, and fields named `len` and `data`, which are no slice's.
+type R = i32 >= 0 and <= 1
+type S { cap i32 >= 0 and <= 9, len i32 >= 0 and <= cap }
+type D { len i32, data i32, k i32 }
+func next(var n i32) R {
+    old = n
+    n = n +% 1
+    if old == 0 { return 0 }
+    return 1
+}
+func mk(var n i32) D {
+    n = n +% 1
+    return D(3, 4, 5)
+}
+func mks(var n i32) S {
+    n = n +% 1
+    return S(7, 6)
+}
+func main() i32 {
+    a = [S(1, 1), S(4, 3)]
+    var n = 0
+    x = a[next(var n)].len                    // read a[0] and believed a[1]'s bound: a crash at -O2
+    if x != 1 or n != 1 { return 1 }
+    n = 0
+    if mk(var n).len != 3 or n != 1 { return 2 }
+    if mk(var n).data != 4 or n != 2 { return 3 }
+    if mk(var n).k != 5 or n != 3 { return 4 }
+    n = 0
+    if mks(var n).len != 6 or n != 1 { return 5 }
+    return 0
+}

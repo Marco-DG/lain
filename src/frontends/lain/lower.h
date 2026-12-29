@@ -87,6 +87,10 @@ typedef struct {
     IrValue  *cse_val[32];
     int       cse_n;
     bool      cse_recording;   // only while lowering a `while` condition
+    // `x op= e` while its operation is lowered: x, the address it was found at (and the struct's, for a
+    // field), and e with its value where e had to run first. See STMT_ASSIGN.
+    Expr     *once_place, *once_rhs;
+    IrValue  *once_addr, *once_base, *once_val;
     // `ensures` (spec 12): each `old e` of this function's ensures, lowered at entry (ghost), so the
     // assert at every return reads the value e had as the function was entered.
     Expr    **ens_old_e;
@@ -2950,6 +2954,7 @@ static IrType *ir_struct_of(IrType *t) {
 }
 
 static IrValue *ir_lower_addr(LowerCtx *c, Expr *e);
+static IrInstr *ir_def_in_block(IrBlock *b, IrValue *v);
 // `a == b` on a struct or an array (eq1, sema_agg_eq decided it is defined). Each operand is
 // evaluated once, to an address (a place is addressed, any other value stored in a temporary),
 // then compared field by field: a struct's fields recursively, an array's elements as one
@@ -2990,6 +2995,7 @@ static IrValue *ir_eq_at(LowerCtx *c, IrValue *pa, IrValue *pb, IrType *t, int d
 }
 
 static IrValue *ir_lower_addr(LowerCtx *c, Expr *e) {
+    if (e == c->once_place) return c->once_addr;
     if (e->kind == EXPR_IDENTIFIER) {
         IrLocal *l = ir_env_find(c, e->as.identifier_expr.id);
         IrType  *rp = ir_ref_binding_ptr(l);
@@ -3386,7 +3392,47 @@ static bool ir_waivable(IrInstr **def, int nvar, const IrInstr *i) {
     }
 }
 
+// ★ AN EXPRESSION OF THE SOURCE IS EVALUATED ONCE (ev1). A site that lowers the same operand again repeats its
+// calls: `mk().len` called mk twice, and `x = a[next(var i)].len` read one element and assumed the relation
+// of another, a false fact and a crash. So a second lowering of one call is an internal error (exit 70),
+// never a program that calls twice. Not counted: ghost code, which restates contracts and never runs; a
+// deferred statement, one copy for each exit; and a module constant's initialiser, evaluated where it is used.
+static const void **ir_once_seen; static size_t ir_once_cap, ir_once_n; static IrFunc *ir_once_fn;
+static void ir_once(LowerCtx *c, Expr *e) {
+    if (ir_ghost_mode > 0 || c->in_defer || c->const_depth > 0) return;
+    if (ir_once_fn != c->f) { ir_once_fn = c->f; ir_once_n = 0; if (ir_once_seen) memset(ir_once_seen, 0, ir_once_cap * sizeof *ir_once_seen); }
+    if (2 * (ir_once_n + 1) > ir_once_cap) {
+        size_t oc = ir_once_cap, nc = oc ? 2 * oc : 256; const void **o = ir_once_seen, **t = calloc(nc, sizeof *t);
+        if (!t) { fprintf(stderr, "internal error: out of memory counting calls\n"); exit(70); }
+        for (size_t k = 0; k < oc; k++) if (o[k]) { size_t h = ((uintptr_t)o[k] >> 4) & (nc - 1); while (t[h]) h = (h + 1) & (nc - 1); t[h] = o[k]; }
+        free(o); ir_once_seen = t; ir_once_cap = nc;
+    }
+    size_t h = ((uintptr_t)e >> 4) & (ir_once_cap - 1);
+    for (; ir_once_seen[h]; h = (h + 1) & (ir_once_cap - 1))
+        if (ir_once_seen[h] == e) {
+            fprintf(stderr, "internal error: the call at Ln %li, Col %li is evaluated twice\n", (long)e->line, (long)e->col);
+            exit(70);
+        }
+    ir_once_seen[h] = e; ir_once_n++;
+}
+// May evaluating e do more than give a value (a call, a way out)? No for the shapes listed, yes for the rest.
+static bool ir_may_act(Expr *e) {
+    if (!e) return false;
+    switch (e->kind) {
+        case EXPR_LITERAL: case EXPR_FLOAT_LITERAL: case EXPR_CHAR: case EXPR_STRING: case EXPR_IDENTIFIER: return false;
+        case EXPR_UNARY:  return ir_may_act(e->as.unary_expr.right);
+        case EXPR_BINARY: return ir_may_act(e->as.binary_expr.left) || ir_may_act(e->as.binary_expr.right);
+        case EXPR_CAST:   return ir_may_act(e->as.cast_expr.expr);
+        case EXPR_MEMBER: return ir_may_act(e->as.member_expr.target);
+        case EXPR_INDEX:  return ir_may_act(e->as.index_expr.target) || ir_may_act(e->as.index_expr.index);
+        case EXPR_DEREF:  return ir_may_act(e->as.deref_expr.expr);
+        default: return true;
+    }
+}
 static IrValue *ir_lower_expr(LowerCtx *c, Expr *e) {
+    if (e && e == c->once_rhs) return c->once_val;
+    if (e && e->kind == EXPR_CALL && e->as.call_expr.callee &&
+        !(e->as.call_expr.callee->decl && e->as.call_expr.callee->decl->kind == DECL_STRUCT)) ir_once(c, e);
     if (c && c->cse_n > 0 && e && !c->cse_recording && !ir_expr_reads_volatile(e)) {
         for (int i = 0; i < c->cse_n; i++)
             if (ir_expr_same(c->cse_expr[i], e)) return c->cse_val[i];
@@ -4432,7 +4478,11 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             // `s.data` fell through to the struct-field path, failed to resolve (a slice is
             // not a struct) and became an OPAQUE unknown: `libc_printf("%s", greeting().data)`
             // printed "(null)". It is the idiom the whole C boundary is written in.
-            if (m && m->length==4 && strncmp(m->name,"data",4)==0) {
+            // ...and a struct's field NAMED `data` or `len` is a field. Its type says so before anything is
+            // lowered: asked of the lowered value, `mk().len` called mk to ask, and again to read.
+            IrType *own_ty = NULL;
+            bool a_field = tst && ir_field_index(ir_struct_of(ir_lower_type(c, tst)), m, &own_ty) >= 0;
+            if (!a_field && m && m->length==4 && strncmp(m->name,"data",4)==0) {
                 IrValue *sv = ir_lower_expr(c, tgt);
                 if (sv && sv->type && sv->type->kind==IRT_SLICE)
                     return ir_slice_data(c->f, c->cur, sv,
@@ -4440,7 +4490,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 if (sv && sv->type && sv->type->kind==IRT_ARRAY) return sv;   // already a base
                 // (fall through: a struct field literally named `data`)
             }
-            if (m && m->length==3 && strncmp(m->name,"len",3)==0) {
+            if (!a_field && m && m->length==3 && strncmp(m->name,"len",3)==0) {
                 Type *ust = sema_unwrap_type(tst);                    // an alias of an array type
                 if (ust && ust->kind==TYPE_ARRAY && ust->array_len>=0)
                     return ir_const_int(c->f, c->cur, ust->array_len, ty);   // fixed array .len = N
@@ -4501,6 +4551,9 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             int fidx = ir_field_index(sty, m, &fty);
             if (fidx >= 0) {
                 IrValue *addr = ir_lower_addr(c, e);
+                // The struct it was found in: lowering tgt again would name another place, if finding one acts.
+                IrInstr *fp = ir_def_in_block(c->cur, addr);
+                IrValue *own = e == c->once_place ? c->once_base : fp && fp->op == IR_FIELD_PTR ? fp->operands[0] : NULL;
                 // An ARRAY field READS as its decayed base, not as a load of the whole array —
                 // there is no array VALUE in this model, and indexing one produced C that
                 // subscripted a pointer read out of the array's own bytes.
@@ -4511,7 +4564,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 // ...and a RELATIONAL field invariant, consumed the same way.
                 { IrFieldRel rels[8];
                   int nr = (v->type && v->type->kind==IRT_INT) ? ir_field_relations(c, sty, fidx, rels, 8) : 0;
-                  IrValue *base = nr ? ir_lower_addr(c, tgt) : NULL;
+                  IrValue *base = nr ? own : NULL;
                   for (int q = 0; base && q < nr; q++) {
                       IrValue *rv = ir_field_rel_rhs_at(c, base, sty, &rels[q], v->type);
                       if (rv) ir_assume(c->f, c->cur, ir_icmp(c->f, c->cur, rels[q].cmp, v, rv));
@@ -4877,7 +4930,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 return ir_ptr_as(c, ir_lower_expr(c, e->as.addr_expr.expr), ty);
             return ir_lower_addr(c, e->as.addr_expr.expr);
         case EXPR_DEREF: {                              // *ptr
-            IrValue *p = ir_lower_expr(c, e->as.deref_expr.expr);
+            IrValue *p = e == c->once_place ? c->once_addr : ir_lower_expr(c, e->as.deref_expr.expr);
             if (ty && ty->kind == IRT_ARRAY && ty->elem && p && p->type && p->type->kind == IRT_PTR &&
                 p->type->elem && p->type->elem->kind == IRT_ARRAY) {       // the array: its first element's address
                 IrType *et = ir_type_new(c->a, IRT_PTR); *et = *p->type; et->elem = ty->elem;
@@ -5373,6 +5426,12 @@ static void ir_lower_flush_defers(LowerCtx *c) {
 // the buffer (ASan). Two ways to break it, both asserted below by the relational rules:
 //   · storing the constrained field itself: the new value must satisfy the relation;
 //   · storing the field it names (the container): every field related to it must still hold.
+static IrInstr *ir_def_in_block(IrBlock *b, IrValue *v);   // fwd
+static IrInstr *ir_def_in_func(LowerCtx *c, IrValue *v) {   // this block first; the address of `x op= e` may be older
+    IrInstr *i = ir_def_in_block(c->cur, v);
+    for (IrBlock *b = c->f->blocks; !i && v == c->once_addr && b; b = b->next) i = ir_def_in_block(b, v);
+    return i;
+}
 static IrInstr *ir_def_in_block(IrBlock *b, IrValue *v) {
     for (IrInstr *i = b ? b->instrs : NULL; i; i = i->next) if (i->result == v) return i;
     return NULL;
@@ -5646,6 +5705,23 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             break;
         }
         case STMT_ASSIGN: {   // (an `unsafe` store carries the same waiver — see below)
+            // ★ `x op= e` FINDS x ONCE: the place, then e, then the old value read there, then the write. It is
+            // `x = x op e` in the tree, over one node x; lowered as written, `a[next(var i)] += 1` called
+            // next twice, read one element and wrote another. e runs before the read only where the order can
+            // be seen (ir_may_act).
+            { Expr *px = s->as.assign_stmt.target, *op = s->as.assign_stmt.expr;
+              if (px && op && op->kind == EXPR_BINARY && op->as.binary_expr.left == px && !c->once_place) {
+                  IrValue *pa = ir_lower_addr(c, px);
+                  IrInstr *fp = ir_def_in_block(c->cur, pa);
+                  IrValue *rv = ir_may_act(op->as.binary_expr.right) ? ir_lower_expr(c, op->as.binary_expr.right) : NULL;
+                  if (ir_is_set_term(c->cur)) break;                     // e left the function
+                  c->once_place = px; c->once_addr = pa;
+                  c->once_base = fp && fp->op == IR_FIELD_PTR ? fp->operands[0] : NULL;
+                  c->once_rhs = rv ? op->as.binary_expr.right : NULL; c->once_val = rv;
+                  ir_lower_stmt(c, s);
+                  c->once_place = c->once_rhs = NULL; c->once_addr = c->once_base = c->once_val = NULL;
+                  break;
+              } }
             // A write to a volatile place: one call (ir_volatile_access), never a plain store.
             if (sema_place_volatile(s->as.assign_stmt.target)) {
                 Expr *tg = s->as.assign_stmt.target;
@@ -5696,7 +5772,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             // referent, not over the pointer in r's slot: ir_lower_addr already resolves r to
             // the address it holds (ir_ref_binding_ptr). Without that the owner never saw the
             // write — D-38, which the AST emitter fixed first and the IR then reproduced.
-            { IrInstr *tdef = (addr && c->cur) ? ir_def_in_block(c->cur, addr) : NULL;
+            { IrInstr *tdef = (addr && c->cur) ? ir_def_in_func(c, addr) : NULL;
               IrValue *rv0 = ir_lower_expr(c, s->as.assign_stmt.expr);
               // The target's representation, read from the address: sema does not always type
               // an assignment's LHS, and the slot or field the address names always has one.

@@ -890,7 +890,52 @@ the arguments are evaluated in the order written.  See \S\,\ref{sec:types.struct
 \index{compound assignment}
 
 \pnum
-Compound assignment \lain{x op= e} is syntactic sugar for
-\lain{x = x op e}.  The left-hand side shall be a mutable lvalue.
+Compound assignment \lain{x op= e} applies \lain{op} to the value of the place \lain{x} and the
+value of \lain{e}, and writes the result to \lain{x}.  It is evaluated in this order:
+\begin{enumerate}
+  \item the place \lain{x}, once: what an index or a call in it does is done once;
+  \item \lain{e};
+  \item the place is read, \lain{op} is applied, and the result is written to that place.
+\end{enumerate}
+The left-hand side shall be a mutable lvalue.  The type of the result, the refinement it shall
+satisfy and the obligations of \lain{op} are those of \lain{x = x op e} for that one place.
+
+\pnum
+The two forms differ in what they evaluate.  \lain{a[next(var i)] += 1} calls \lain{next} once, and
+\lain{a[next(var i)] = a[next(var i)] + 1} calls it twice and may name two elements.  Where \lain{e}
+writes the place, \lain{x op= e} reads what \lain{e} left there, and \lain{x = x op e} what was there
+before, since the left operand of \lain{op} is evaluated first.
+
+\begin{laincode}
+// VERIFY: exit 0
+type I = i32 >= 0 and <= 1
+
+func next(var i I) I {
+    old = i
+    i = 1
+    return old
+}
+
+func set8(var n i32) i32 {
+    n = 8
+    return 1
+}
+
+func main() i32 {
+    var a i32[2] = [10, 20]
+    var i I = 0
+    a[next(var i)] += 1          // next runs once: this is a[0]
+    if a[0] != 11 or a[1] != 20 { return 1 }
+    var n i32 = 2
+    n |= set8(var n)             // reads 8
+    if n != 9 { return 2 }
+    var m i32 = 2
+    m = m | set8(var m)          // reads 2
+    if m != 3 { return 3 }
+    return 0
+}
+\end{laincode}
+
+\pnum
 All compound forms of the arithmetic and bitwise operators are supported
 (see \S\,\ref{sec:lex.operators}).

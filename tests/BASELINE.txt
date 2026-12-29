@@ -143,6 +143,21 @@ ty=R struct
 rc=0
 out=
 at=pure 2
+### tests/codegen/evaluated_once_pass.ln
+rc=0
+out=
+at=access 2
+at=const 78
+at=nonnull 24
+at=pure 2
+at=vector_size 1
+ty=D struct
+ty=M struct
+ty=O struct
+ty=S struct
+ty=Slice_u8 scalar
+ty=__U_i32_r0_9_none scalar
+ty=V struct
 ### tests/codegen/fixed_array_param_to_slice_pass.ln
 rc=0
 out=4
@@ -811,6 +826,12 @@ out=12 | 10 = 14
 out=12 ^ 10 = 6
 out=~12 = -13
 ty=Slice_u8 scalar
+### tests/expressions/call_in_a_place_once_pass.ln
+rc=0
+out=
+at=nonnull 6
+ty=D struct
+ty=S struct
 ### tests/expressions/compound_assign_pass.ln
 rc=0
 out=10 += 5 = 15
@@ -2395,6 +2416,12 @@ at=nonnull 2
 at=pure 2
 ty=K scalar
 ty=Slice_u8 scalar
+### tests/statements/compound_place_once_pass.ln
+rc=0
+out=
+at=nonnull 10
+ty=D struct
+ty=M struct
 ### tests/statements/control_flow_pass.ln
 rc=0
 out=
