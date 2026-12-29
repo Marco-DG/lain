@@ -10,15 +10,6 @@
 # certificate of i != j that would let it accept (W5) is not built yet.
 tests/ownership/coarg_alias_element_disjoint_pass.ln kernel-only main   W5 not built: borrow.h proves i != j with the octagon, the kernel needs a judge certificate of it
 
-# In each of these, main lends `i` and a slice of `i` that a function returned, and one of the two is
-# written: they are one storage. With the byte itself returned in place of `a[byte]` the compiler
-# accepts each one, and it returns 200 at -O0 and 1 at -O2 (rs1 hole 1).
-tests/trust/view_beside_owner_fail.ln kernel-only main   R-COARG is right: i and a view of i, one written (rs1 hole 1); the compiler refuses only for E085
-tests/trust/view_element_lent_fail.ln kernel-only main   R-COARG is right: i and a view of i, one written (rs1 hole 1); the compiler refuses only for E085
-tests/trust/view_element_passed_on_fail.ln kernel-only main   R-COARG is right: i and a view of i, one written (rs1 hole 1); the compiler refuses only for E085
-tests/trust/view_passed_on_fail.ln kernel-only main   R-COARG is right: i and a view of i, one written (rs1 hole 1); the compiler refuses only for E085
-tests/trust/view_written_as_integer_fail.ln kernel-only main   R-COARG is right: i and a view of i, one written (rs1 hole 1); the compiler refuses only for E085
-tests/trust/view_written_by_callee_fail.ln kernel-only main   R-COARG is right: i and a view of i, one written (rs1 hole 1); the compiler refuses only for E085
 
 # ── a language rule that is not a safety rule ─────────────────────────────────────────────────
 # mw1: a field of a struct moved whole may not be written (`f.id = 3` after `mov f`), as the move
@@ -40,3 +31,10 @@ tests/borrow/slice_in_struct_disjoint_arrays_pass.ln kernel-only main   R-COARG 
 tests/borrow/slice_of_two_arrays_beside_a_third_pass.ln kernel-only main   R-COARG does not follow a slice variable to the arrays it was given
 # borrow.h compares every pair of a call's arguments; the kernel compares a fixed number and says so.
 tests/borrow/coargs_past_sixteen_disjoint_pass.ln kernel-only main   the kernel's limit: more reference arguments than it compares
+
+# ── the kernel does not follow what a slice views (sb1) ──────────────────────────────────────────
+# view.h knows which array a slice in a struct, or one a call returned, looks into. The kernel's
+# R-COARG takes such a slice to reach any storage. In both functions the slice and the place lent
+# `var` are different arrays; the programs run, and ASan and UBSan are clean.
+tests/borrow/slice_view_legal_pass.ln kernel-only t_lexer_kept   sb1: `put(var w, next(var l))`: the slice views the text, not w
+tests/borrow/slice_view_legal_pass.ln kernel-only t_coarg_apart   sb1: `two(var a[0..2], w.s)`: w.s views b, not a

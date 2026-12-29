@@ -497,6 +497,24 @@ static int ir_report_findings(IrFunc *f, IrFunc *mod, const char *file, bool num
                           : fi->code==87 ? "this array reaches two parameters of the same call"
                           : fi->code==8  ? "cannot move this value because it is also borrowed here"
                           :                "conflicting borrows of the same value";
+        char vmsg[400];
+        if (fi->view) {                                       // view.h: say which slice, and the way out
+            char own[80], hold[110], use[96];
+            if (fi->owner)  snprintf(own, sizeof own, "`%.*s`", (int)fi->owner->length, fi->owner->name);
+            else            snprintf(own, sizeof own, "this memory");
+            if (fi->holder) { snprintf(hold, sizeof hold, "`%.*s`, %s,", (int)fi->holder->length, fi->holder->name,
+                                       fi->holds ? "which holds a slice of it" : "a slice of it");
+                              snprintf(use, sizeof use, "end the use of `%.*s` first", (int)fi->holder->length, fi->holder->name); }
+            else            { snprintf(hold, sizeof hold, "a slice of it"); snprintf(use, sizeof use, "end the use of the slice first"); }
+            if (fi->self && fi->holds) {
+                snprintf(hold, sizeof hold, "it holds a slice of itself"); snprintf(use, sizeof use, "give that slice another value first");
+                snprintf(vmsg, sizeof vmsg, "this %s %s%s while %s: %s, or copy the value",
+                         fi->view == 1 ? "changes" : fi->view == 2 ? "lends" : "moves", own, fi->view == 2 ? " as `var`" : "", hold, use);
+            } else if (fi->view == 4) snprintf(vmsg, sizeof vmsg, "this makes the array again while %s is still used: %s, or copy the value", hold, use);
+            else snprintf(vmsg, sizeof vmsg, "this %s %s%s while %s is still used: %s, or copy the value",
+                          fi->view == 1 ? "changes" : fi->view == 2 ? "lends" : "moves", own, fi->view == 2 ? " as `var`" : "", hold, use);
+            bmsg = vmsg;
+        }
         ir_diag(file, fi->line, fi->col, bcode, bmsg);
         n++;
     }

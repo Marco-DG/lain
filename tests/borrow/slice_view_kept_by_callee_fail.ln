@@ -1,0 +1,17 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 15, Col 5: this changes `a` while `w`, which holds a slice of it, is still used: end the use of `w` first, or copy the value
+// spec: a slice is a borrow of what it views: a callee stores the slice in a struct. Was accepted.
+type W { s u8[], n i32 }
+func rd(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func put(var w W, a u8[]) { w.s = a }
+func main() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    var w = W("", 0)
+    put(var w, a[0..2])
+    a[0] = 9
+    return rd(w.s)
+}

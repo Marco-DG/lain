@@ -1,0 +1,27 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 24, Col 11: this moves `b` while `s`, a slice of it, is still used: end the use of `s` first, or copy the value
+// spec: a slice is a borrow of what it views: its buffer is freed, and the slice read the freed memory. Was accepted.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Blk { d u8[64] }
+type Buf { mov p *var Blk, n usize <= 64 }
+func mk(v u8) Buf effects io, alloc {
+    unsafe {
+        q = libc_malloc(64) as *var Blk
+        q.d[0] = v
+        return Buf(q as mov *var Blk, 8)
+    }
+}
+func view(b Buf) u8[] {
+    unsafe { return b.p.d[0..b.n] }
+}
+func close(mov b Buf) effects io {
+    unsafe { libc_free(mov b.p as *void) }
+}
+func main() i32 effects io, alloc {
+    b = mk(5)
+    s = view(b)
+    close(mov b)
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}

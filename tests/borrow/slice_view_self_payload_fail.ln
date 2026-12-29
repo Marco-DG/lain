@@ -1,0 +1,24 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 23, Col 12: this lends `p` as `var` while it holds a slice of itself: give that slice another value first, or copy the value
+// spec: a slice is a borrow of what it views: the same, in a payload. Was accepted.
+type V {
+    S { s u8[] }
+    N
+}
+type Pp { d u8[4], v V }
+func rd(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func workp(var p Pp) i32 {
+    p.d[0] = 9
+    case &p.v {
+        S(s): return rd(s)
+        N: return 0
+    }
+}
+func main() i32 {
+    var p = Pp([1, 2, 3, 4], V.N)
+    p.v = V.S(p.d[0..2])
+    return workp(var p)
+}

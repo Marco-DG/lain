@@ -1,0 +1,19 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 18, Col 12: this lends `n` as `var` while it holds a slice of itself: give that slice another value first, or copy the value
+// spec: a slice is a borrow of what it views: the same, in a nested struct. Was accepted.
+type Q { d u8[4], v u8[] }
+type W { s u8[], n i32 }
+type Nn { q Q, w W }
+func rd(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func workn(var n Nn) i32 {
+    n.q.d[0] = 9
+    return rd(n.w.s)
+}
+func main() i32 {
+    var n = Nn(Q([1, 2, 3, 4], ""), W("", 0))
+    n.w.s = n.q.d[0..2]
+    return workn(var n)
+}

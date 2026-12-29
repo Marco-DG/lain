@@ -1,0 +1,15 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 11, Col 9: this changes `z` while `s`, a slice of it, is still used: end the use of `s` first, or copy the value
+// spec: a slice is a borrow of what it views: a local of the loop, which each turn writes again. Was accepted.
+func rd(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func main() i32 {
+    var s u8[] = ""
+    for i in 0..2 {
+        var z u8[2] = [i as u8, 1]
+        if i == 0 { s = z[0..2] }
+    }
+    return rd(s)
+}

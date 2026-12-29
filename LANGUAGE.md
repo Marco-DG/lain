@@ -1398,6 +1398,34 @@ func main() i32 {
 }
 ```
 
+**Slices.** A slice is a borrow of what it views, for as long as it is used. Until then that memory may
+not be written, freed, moved, replaced or lent `var` (`E004`), wherever the slice is kept: in a
+variable, a struct, a payload or an array, or by the function it was passed to. A slice that a call
+returns is a borrow of the arguments the function can return it from.
+
+```lain
+type Line { text u8[8], len usize <= 8 }
+func words(l Line) u8[] { return l.text[0..l.len] }
+func clear(var l Line) { l.text[0] = 0 }
+
+func main() i32 {
+    var l = Line([7, 7, 7, 0, 0, 0, 0, 0], 3)
+    w = words(l)
+    clear(var l)             // E004: w is read on the next line
+    if w.len > 0 { return w[0] as i32 }
+    return 0
+}
+```
+
+```
+[E004] Error Ln 8, Col 5: this lends `l` as `var` while `w`, a slice of it, is still used: end the use of `w` first, or copy the value
+```
+
+Read `w` before `clear`, or copy what you need out of it. What the slice does not view stays free:
+another field, or a constant index outside its range. A struct that only holds a slice of somebody
+else's memory, as a lexer holds its source, does not own that memory, so it may change while a slice
+taken through it is still used.
+
 A whole array and a pointer variable cannot be bound yet (`E100`): `var r = var a[0..4]` lends the
 elements of an array.
 
@@ -4557,7 +4585,7 @@ and it is reconciled against the compiler's own strings by a gate.
 | `[E001]` | Use after move | Reading or passing a value whose linear state is consumed |
 | `[E002]` | Consumed twice | A second `mov` of an already-consumed value — including consuming a value from inside a loop it was declared outside of |
 | `[E003]` | Unconsumed linear value | A linear value goes out of scope without being consumed |
-| `[E004]` | Borrow conflict | A mutable borrow conflicts with an existing borrow |
+| `[E004]` | Borrow conflict | A mutable borrow conflicts with an existing borrow, or memory is changed while a slice of it is still used |
 | `[E005]` | Use of an uninitialised value | A read on a path that did not write it (definite initialisation) |
 | `[E007]` | Implicit move | A linear value transferred to a `mov` parameter without writing `mov` |
 | `[E008]` | Move of a borrowed value | Borrowing and moving the same value in one call, `f(x, mov x)`; a move while a held borrow is live is `[E004]` |

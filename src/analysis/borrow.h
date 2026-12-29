@@ -23,7 +23,10 @@
 #include <string.h>
 
 // code: 10 = dangling return (E010) ; 4 = conflicting co-argument borrows (E004-class)
-typedef struct { isize line, col; int code; } BorrowFinding;
+// view: 0, or 1 + what changed memory a slice still views (view.h): 1 a write, 2 a `var` loan, 3 a move,
+// 4 a temporary made again. `owner` and `holder` are the two names, where the program
+// gave them; `holds`: the holder is not the slice but a value that has it inside; `self`: it is the owner.
+typedef struct { isize line, col; int code; int view; bool holds, self; IrName *owner, *holder; } BorrowFinding;
 typedef struct { IrFunc *f; IrInstr **def; int nvar; BorrowFinding *finds; int nfinds, cap; } Borrow;
 
 static void bor_add(Borrow *B, isize line, isize col, int code) {
@@ -32,7 +35,7 @@ static void bor_add(Borrow *B, isize line, isize col, int code) {
         for (int k = 0; k < B->nfinds; k++)
             if (B->finds[k].code == 9 && B->finds[k].line == line && B->finds[k].col == col) return;
     if (B->nfinds==B->cap){ B->cap=B->cap?B->cap*2:4; B->finds=realloc(B->finds,B->cap*sizeof*B->finds); }
-    B->finds[B->nfinds++] = (BorrowFinding){line,col,code};
+    B->finds[B->nfinds++] = (BorrowFinding){ .line = line, .col = col, .code = code };
 }
 // ★ A CALL THROUGH A FUNCTION VALUE HAS A SIGNATURE (fm1): its type's. The checks below ask a callee which
 // arguments it borrows, moves and writes, and looked it up by NAME: with none they returned, so
@@ -1717,6 +1720,8 @@ static void bor_check_escapes(Borrow *B, IrFunc *f, IrFunc *mod) {
     bor_escape_pass(B, f, mod, &r, &k, &ws, &wd);
 }
 
+#include "view.h"         // a slice is a borrow of what it views
+
 static Borrow *borrow_analyze_mod(IrFunc *f, IrFunc *mod) {
     Borrow *B = calloc(1,sizeof *B); B->f=f;
     bor_prov_mod = mod;                                       // origins are followed through calls
@@ -1752,6 +1757,7 @@ static Borrow *borrow_analyze_mod(IrFunc *f, IrFunc *mod) {
                 }
         vra_disjoint_close(D);
         bor_loan_mod = NULL;
+        bor_check_views(B, mod, f);
     }
     bor_prov_mod = NULL;
     return B;

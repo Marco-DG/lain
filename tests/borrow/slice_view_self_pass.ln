@@ -1,0 +1,83 @@
+// spec: a struct may hold a slice of another array and be lent `var`, and one that holds a slice of itself may be read,
+// or lent `var` once that slice has another value.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Q { d u8[4], v u8[] }
+type W { s u8[], n i32 }
+type Nn { q Q, w W }
+type V {
+    S { s u8[] }
+    N
+}
+type Pp { d u8[4], v V }
+func rd(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func work(var q Q) i32 {
+    if q.v.len > 0 {
+        a = q.v[0]
+        q.d[0] = 9
+        return (q.v[0] as i32) -% (a as i32)
+    }
+    return 0
+}
+func workn(var n Nn) i32 {
+    n.q.d[0] = 9
+    return rd(n.w.s)
+}
+func workp(var p Pp) i32 {
+    p.d[0] = 9
+    case &p.v {
+        S(s): return rd(s)
+        N: return 0
+    }
+}
+func keep(var q Q, s u8[]) { q.v = s }
+func look(q Q) i32 { return rd(q.v) +% (q.d[0] as i32) }
+func t_direct() i32 {
+    var q = Q([1, 2, 3, 4], "")
+    b u8[4] = [5, 6, 7, 8]
+    q.v = b[0..2]
+    return work(var q)
+}
+func t_by_function() i32 {
+    var q = Q([1, 2, 3, 4], "")
+    b u8[4] = [5, 6, 7, 8]
+    keep(var q, b[0..2])
+    return work(var q)
+}
+func t_nested() i32 {
+    b u8[4] = [5, 6, 7, 8]
+    var n = Nn(Q([1, 2, 3, 4], ""), W("", 0))
+    n.w.s = b[0..2]
+    return workn(var n)
+}
+func t_payload() i32 {
+    b u8[4] = [5, 6, 7, 8]
+    var p = Pp([1, 2, 3, 4], V.N)
+    p.v = V.S(b[0..2])
+    return workp(var p)
+}
+func t_shared() i32 {
+    var q = Q([1, 2, 3, 4], "")
+    b u8[4] = [5, 6, 7, 8]
+    q.v = q.d[0..2]
+    return look(q)
+}
+func t_replaced() i32 {
+    var q = Q([1, 2, 3, 4], "")
+    b u8[4] = [5, 6, 7, 8]
+    q.v = q.d[0..2]
+    r = look(q)
+    q.v = b[0..2]
+    return r +% work(var q)
+}
+func main() i32 effects io {
+    libc_printf("direct %d\n", t_direct())
+    libc_printf("by_function %d\n", t_by_function())
+    libc_printf("nested %d\n", t_nested())
+    libc_printf("payload %d\n", t_payload())
+    libc_printf("shared %d\n", t_shared())
+    libc_printf("replaced %d\n", t_replaced())
+    return 0
+}

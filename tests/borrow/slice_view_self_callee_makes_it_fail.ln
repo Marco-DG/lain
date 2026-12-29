@@ -1,0 +1,19 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 18, Col 12: this lends `q` as `var` while it holds a slice of itself: give that slice another value first, or copy the value
+// spec: a slice is a borrow of what it views: the same, made by the callee. Was accepted.
+type Q { d u8[4], v u8[] }
+func work(var q Q) i32 {
+    if q.v.len > 0 {
+        a = q.v[0]
+        q.d[0] = 9
+        return (q.v[0] as i32) -% (a as i32)
+    }
+    return 0
+}
+func self(var q Q) { q.v = q.d[0..2] }
+func main() i32 {
+    var q = Q([1, 2, 3, 4], "")
+    b u8[4] = [5, 6, 7, 8]
+    self(var q)
+    return work(var q)
+}

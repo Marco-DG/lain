@@ -1,0 +1,224 @@
+// spec: a slice is a borrow of what it views only while it is used, and only of that: read before the change, taken
+// again, another field, another range, the owner of the slice rather than of the memory, and a write through the slice.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type W { s u8[], n i32 }
+type M { arr u8[8], count i32 }
+type L { src u8[], pos usize }
+func rd(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func put(var w W, a u8[]) { w.s = a }
+func touch(var w W) { w.n = w.n +% 1 }
+func bump(var m M) { m.arr[0] = 9 }
+func line(m M) u8[] { return m.arr[0..4] }
+func next(var l L) u8[] {
+    if l.pos < l.src.len {
+        s = l.src[l.pos..l.src.len]
+        l.pos = l.pos + 1
+        return s
+    }
+    return ""
+}
+func two(var d u8[], s u8[]) {
+    if d.len > 0 and s.len > 0 { d[0] = s[0] +% 1 }
+}
+type Q { d u8[4], v u8[] }
+func mkw(a u8[]) W { return W(a, 1) }
+func t_loop_read_first() i32 {
+    var m = M([1, 2, 3, 4, 5, 6, 7, 8], 0)
+    var last u8[] = ""
+    var r = 0
+    for i in 0..3 {
+        r = r +% rd(last)
+        bump(var m)
+        last = line(m)
+    }
+    return r
+}
+func t_read_before() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    s = a[0..2]
+    r = rd(s)
+    a[0] = 9
+    return r +% (a[0] as i32)
+}
+func t_disjoint() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    s = a[0..2]
+    a[3] = 9
+    return rd(s)
+}
+func t_other_field() i32 {
+    var m = M([1, 2, 3, 4, 5, 6, 7, 8], 0)
+    s = m.arr[0..4]
+    m.count = 3
+    return rd(s) +% m.count
+}
+func t_lexer() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    var l = L(a[0..4], 0)
+    x = next(var l)
+    y = next(var l)
+    return rd(x) +% rd(y)
+}
+func t_lexer_kept() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    var l = L(a[0..4], 0)
+    var w = W("", 0)
+    put(var w, next(var l))
+    z = next(var l)
+    return rd(w.s) +% rd(z)
+}
+func t_new_view_after() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    var s = a[0..2]
+    r = rd(s)
+    a[0] = 9
+    s = a[0..2]
+    return r +% rd(s)
+}
+func t_loop_fresh() i32 {
+    var m = M([1, 2, 3, 4, 5, 6, 7, 8], 0)
+    var r = 0
+    for i in 0..3 {
+        bump(var m)
+        s = line(m)
+        r = r +% rd(s)
+    }
+    return r
+}
+func t_loop_reassigned() i32 {
+    var m = M([1, 2, 3, 4, 5, 6, 7, 8], 0)
+    var r = 0
+    var s u8[] = ""
+    for i in 0..3 {
+        bump(var m)
+        s = line(m)
+        r = r +% rd(s)
+    }
+    return r
+}
+func t_write_through_itself() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    var t = a[0..4]
+    t[0] = 9
+    t[1] = t[0]
+    return rd(t)
+}
+func t_part_of_itself() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    var t = a[0..4]
+    var u = t[0..2]
+    u[0] = 9
+    return rd(t)
+}
+func t_other_n() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    w = W(a[0..2], 7)
+    r = rd(w.s)
+    a[0] = 9
+    return w.n +% r
+}
+func t_string() i32 {
+    var w = W("abc", 0)
+    s = w.s
+    w = W("de", 1)
+    return rd(s)
+}
+func t_swap_buffers() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    var cur = a[0..4]
+    x = b[0..2]
+    cur[0] = 9
+    return rd(x) +% rd(cur)
+}
+func t_advance() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    var t u8[] = a[0..4]
+    var r = 0
+    while t.len > 0 decreasing t.len {
+        r = r +% (t[0] as i32)
+        t = t[1..t.len]
+    }
+    a[0] = 9
+    return r
+}
+func t_holder_changed() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    var w = W(a[0..2], 0)
+    s = w.s
+    w = W(b[0..2], 1)
+    return rd(s) +% rd(w.s)
+}
+func t_holder_touch() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    var w = W(a[0..2], 0)
+    s = w.s
+    touch(var w)
+    return rd(s)
+}
+func t_copy_value() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    s = a[0..2]
+    v = rd(s)
+    a[0] = 9
+    return v
+}
+func t_fields_apart() i32 {
+    var q = Q([1, 2, 3, 4], "abc")
+    s = q.v
+    q.d[0] = 9
+    return rd(s)
+}
+func t_coarg_apart() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    w = mkw(b[0..4])
+    two(var a[0..2], w.s)
+    return a[0] as i32
+}
+func t_coarg_ranges() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    s = a[2..4]
+    two(var a[0..2], s)
+    return a[0] as i32
+}
+func main() i32 effects io {
+    libc_printf("loop_read_first %d\n", t_loop_read_first())
+    libc_printf("read_before %d\n", t_read_before())
+    libc_printf("disjoint %d\n", t_disjoint())
+    libc_printf("other_field %d\n", t_other_field())
+    libc_printf("lexer %d\n", t_lexer())
+    libc_printf("lexer_kept %d\n", t_lexer_kept())
+    libc_printf("new_view_after %d\n", t_new_view_after())
+    libc_printf("loop_fresh %d\n", t_loop_fresh())
+    libc_printf("loop_reassigned %d\n", t_loop_reassigned())
+    libc_printf("write_through_itself %d\n", t_write_through_itself())
+    libc_printf("part_of_itself %d\n", t_part_of_itself())
+    libc_printf("other_n %d\n", t_other_n())
+    libc_printf("string %d\n", t_string())
+    libc_printf("swap_buffers %d\n", t_swap_buffers())
+    libc_printf("advance %d\n", t_advance())
+    libc_printf("holder_changed %d\n", t_holder_changed())
+    libc_printf("holder_touch %d\n", t_holder_touch())
+    libc_printf("copy_value %d\n", t_copy_value())
+    libc_printf("fields_apart %d\n", t_fields_apart())
+    libc_printf("coarg_apart %d\n", t_coarg_apart())
+    libc_printf("coarg_ranges %d\n", t_coarg_ranges())
+    return 0
+}

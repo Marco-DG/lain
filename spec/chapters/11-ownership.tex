@@ -141,6 +141,19 @@ Uninit      & read or \lain{mov}            & \illformed{} \\
 \end{constraint}
 
 \begin{constraint}
+  A slice borrows the memory it views for as long as it is used, wherever it is held: in a variable,
+  in a struct, a payload or an array, or in storage a callee kept it in.  While it is, writing that
+  memory, moving or releasing its owner, assigning the owner, or lending the owner \lain{var} is
+  \illformed{}~(\diagcode{E004}).  A slice a call returned views the arguments the callee may
+  return it from.  An owner is the value whose storage, or whose pointer, the slice was taken
+  through; a value that only holds a slice does not own what that slice views, and changing it ends
+  no borrow.  A write through the slice itself, or through a slice taken from it, is a use of it.  A
+  write at a constant index outside a constant range is not a write to what the slice views; an
+  index not known to lie outside is taken to lie inside.  A slice made from a raw pointer of unknown
+  origin borrows nothing (\S\,\ref{sec:18-unsafe}).
+\end{constraint}
+
+\begin{constraint}
   Reading a variable, struct field, or array element before it has been
   initialized (use of an uninitialized value; the Uninit state) is
   \illformed{}~(\diagcode{E005}).  Definite-assignment analysis tracks

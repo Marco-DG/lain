@@ -1,0 +1,19 @@
+// EXPECT: [E139]
+// EXPECT-TEXT: Error Ln 17, Col 5: this array reaches two parameters of the same call
+// spec: a slice is a borrow of what it views: the same, the slice stored by a function that gets both.
+type Q { d u8[4], v u8[] }
+func work(var q Q) i32 {
+    if q.v.len > 0 {
+        a = q.v[0]
+        q.d[0] = 9
+        return (q.v[0] as i32) -% (a as i32)
+    }
+    return 0
+}
+func keep(var q Q, s u8[]) { q.v = s }
+func main() i32 {
+    var q = Q([1, 2, 3, 4], "")
+    b u8[4] = [5, 6, 7, 8]
+    keep(var q, q.d[0..2])
+    return work(var q)
+}

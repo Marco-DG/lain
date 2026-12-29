@@ -1,0 +1,22 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 18, Col 13: this changes `a` while `v`, which holds a slice of it, is still used: end the use of `v` first, or copy the value
+// spec: a slice is a borrow of what it views: the slice is a payload bound by `case`. Was accepted.
+type V {
+    S { s u8[] }
+    N
+}
+func rd(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func main() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    v = V.S(a[0..2])
+    case &v {
+        S(q):
+            a[0] = 9
+            return rd(q)
+        N: return 0
+    }
+}

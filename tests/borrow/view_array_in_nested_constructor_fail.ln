@@ -1,0 +1,37 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 35, Col 11: this moves `b` while `v`, which holds a slice of it, is still used: end the use of `v` first, or copy the value
+// Two arrays deep.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[8] }
+type Buf { mov p *var Blk, n usize <= 8 }
+func mk(v u8) Buf effects io, alloc {
+    unsafe {
+        q = malloc(8) as *var Blk
+        q.d = [v, v, v, v, v, v, v, v]
+        return Buf(q as mov *var Blk, 8)
+    }
+}
+func view(b Buf) u8[] {
+    unsafe { return b.p.d[0..b.n] }
+}
+func close(mov b Buf) effects io {
+    unsafe { free(mov b.p as mov *void) }
+}
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+type H { s u8[] }
+type A { h H[1] }
+type W { a A[1], k i32 }
+type U {
+    P { k i32, h H[1] }
+    None
+}
+func main() i32 effects io, alloc {
+    b = mk(5)
+    v = W([A([H(view(b))])], 1)
+    close(mov b)
+    return first(v.a[0].h[0].s)
+}

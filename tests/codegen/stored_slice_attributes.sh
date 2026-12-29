@@ -44,6 +44,12 @@ run() {
         [ "$5" = no ] || { echo "$1: $3 lost $4: $proto"; bad; }
     fi
 }
+# refused NAME CODE   (the program on stdin): one array lent twice, which the slice in the struct used to hide
+refused() {
+    cat > "$D/$1.ln"
+    ( cd "$D" && "$ROOT/lain" "$1.ln" -o "$1.c" > "$1.err" 2>&1 ) && { echo "$1: accepted, expected $2"; bad; return; }
+    grep -q "^\\[$2\\]" "$D/$1.err" || { echo "$1: expected $2, got: $(grep -m1 '^\[E' "$D/$1.err")"; bad; }
+}
 # the write in the function itself
 printf '%s\n' "$LX" 'func f(l var Lx, s u8[4]) i32 {' "$READ" '    if l.src.len > 0 { l.src[0] = 9 }' "$BACK" "$MAIN" | run direct 19 f restrict no
 # through a `var` binding of the field, a copy of the slice, a copy of the struct, a returned slice
@@ -100,7 +106,7 @@ printf '%s\n' "$LX" "$WR2" 'func main() i32 {
     var text u8[4] = [1, 2, 3, 4]
     var l = Lx(text[0..4], 0)
     return wr2(l.src, text)
-}' | run handed_local 19 wr2 restrict no
+}' | refused handed_local E139
 # `pure`: the callee writes what the function read out of the struct, and gcc deleted the call
 run deleted 9 f pure no <<'LN'
 type H { src u8[] }

@@ -1,0 +1,18 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 17, Col 27: conflicting borrows of the same value
+// spec: a slice is a borrow of what it views: the slice is an argument made before another one lends its owner `var`.
+type M { arr u8[8], count i32 }
+func rd(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func line(m M) u8[] { return m.arr[0..4] }
+func take(var m M) i32 { 
+    m.arr[0] = 9
+    return 1
+ }
+func rd2(s u8[], k i32) i32 { return rd(s) +% k }
+func main() i32 {
+    var m = M([1, 2, 3, 4, 5, 6, 7, 8], 0)
+    return rd(line(m)) +% rd2(line(m), take(var m))
+}

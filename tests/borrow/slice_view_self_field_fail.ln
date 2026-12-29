@@ -1,0 +1,14 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 12, Col 5: this changes `q` while it holds a slice of itself: give that slice another value first, or copy the value
+// spec: a slice is a borrow of what it views: a struct that holds a slice of itself. Was accepted.
+func rd(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+type Q { d u8[4], v u8[] }
+func main() i32 {
+    var q = Q([1, 2, 3, 4], "")
+    q.v = q.d[0..2]
+    q.d[0] = 9
+    return rd(q.v)
+}

@@ -1,0 +1,750 @@
+// analysis/view.h: A SLICE IS A BORROW OF WHAT IT VIEWS (sb1, hole 62).
+//
+//     s = view(b)            // a slice of b's buffer
+//     close(mov b)           // frees it
+//     return s[0]            // read a freed buffer, in safe code
+//
+// borrow.h made a loan for a `var` reference that outlives its statement, and none for a slice. The
+// rule: while a slice is still used, what it views may not be written, freed, moved, replaced or lent
+// `var`. Three questions answer it, for one function at a time:
+//
+//   1. WHAT DOES A VALUE VIEW? (vw_mem, vw_held) Memory is named by a place and how it is reached:
+//        SELF  the storage of the place itself                     a[0..4], b.d[0..2]
+//        PTR   memory a pointer (or an owned slice) held there reaches: the owner's own buffer   b.p.d[0..n]
+//        VIEW  memory a plain slice held there views: somebody else's                            l.src
+//      A call answers with its callee's summary: which of the three it may return for each parameter.
+//   2. WHAT CHANGES MEMORY? (vw_events) a store, a move, a `var` argument, and a temporary made again.
+//      Writing the place `b` ends views of SELF, not of what a pointer in it reaches; moving or lending
+//      it ends both; neither ends a view of what its slices view.
+//   3. WHAT KEEPS A VIEW ALIVE? A creation (a value made, a store into a slot, a callee that keeps an
+//      argument) reaches a change with no overwriting between, and something that can still yield the
+//      slice is read after it. A place behind a parameter is read by the caller at the exit.
+//
+// A raw pointer lends nothing (spec 11), so a slice made from one of unknown origin is no loan. The rest
+// fails closed: past the step budget a view is of anything.
+#ifndef LAIN_VIEW_H
+#define LAIN_VIEW_H
+
+typedef enum { VW_SELF, VW_PTR, VW_VIEW } VwKind;
+// `at`: the place (SELF) or where the pointer or slice is held. `in`: the projections inside that memory.
+// `loose`: somewhere inside, so nothing is appended. `deep`: seen by a slice stored in the viewed memory.
+typedef struct { VwKind kind; bool loose, deep; IrPlace at, in; } VwMem;
+typedef struct { VwMem *m; int n, cap; bool top; } VwMems;
+typedef struct { int d, k; unsigned bits; } VwKeep;            // the callee stores a view of k into d
+#define VW_B_MEM  1u                                           // the memory the argument itself points into
+#define VW_B_PTR  2u                                           // memory a pointer inside it reaches
+#define VW_B_HELD 4u                                           // what slices inside it view
+typedef struct { IrFunc *f; unsigned char ret[64]; VwKeep *keep; int nkeep, ckeep; bool top; } VwSum;
+
+typedef struct {
+    IrInstr *i; IrBlock *b;
+    VwMems to;                                                 // a store of slices: where to
+    VwMems rd;                                                 // memory holding slices that this reads
+    int8_t to_state;                                           // 0 not asked, 1 being asked, 2 known
+} VwIns;
+typedef struct {
+    IrFunc *f, *mod; IrInstr **def; IrValue **par; int nvar;
+    VwIns *ins; int n; int *first, *last; int nb;              // by block id: [first, last)
+    long steps; int asking;                                    // steps: of the question being answered
+} Vw;
+typedef struct VwPath { int id; const struct VwPath *up; } VwPath;
+#define VW_STEPS 60000
+#define VW_FIELDS 8
+#define VW_ANY (-1)
+#define VW_SUM_STEP(v, j) (1000 * ((v) + 1) + (j))
+
+static void *vw_grow(void *p, size_t n) {
+    p = realloc(p, n); if (!p) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    return p;
+}
+// Can a value of this type yield a plain slice? A pointer is not followed: what it reaches is its owner's.
+static bool vw_holds(const IrType *t, int depth) {
+    if (!t || depth > 16) return t != NULL;
+    switch (t->kind) {
+        case IRT_SLICE: return !t->linear || vw_holds(t->elem, depth + 1);
+        case IRT_ARRAY: return vw_holds(t->elem, depth + 1);
+        case IRT_STRUCT: case IRT_SUM:
+            for (int k = 0; k < t->n_fields; k++) if (t->fields && t->fields[k] && vw_holds(t->fields[k], depth + 1)) return true;
+            return false;
+        default: return false;
+    }
+}
+static bool vw_proj_eq(const IrPlace *a, const IrPlace *b) {
+    if (a->nproj != b->nproj) return false;
+    for (int i = 0; i < a->nproj; i++) {
+        const IrProj *x = &a->proj[i], *y = &b->proj[i];
+        if (x->kind != y->kind) return false;
+        if (x->kind == IRPJ_FIELD ? x->field != y->field
+            : !(x->index == y->index && x->ranged == y->ranged && x->span_known == y->span_known && (!x->span_known || x->span == y->span)))
+            return false;
+    }
+    return true;
+}
+static void vw_add(VwMems *o, const VwMem *m) {
+    for (int i = 0; i < o->n; i++) {
+        VwMem *x = &o->m[i];
+        if (x->kind == m->kind && x->at.base_id == m->at.base_id && x->deep == m->deep && x->loose == m->loose &&
+            x->at.truncated == m->at.truncated && vw_proj_eq(&x->at, &m->at) && vw_proj_eq(&x->in, &m->in)) return;
+    }
+    if (o->n == o->cap) { o->cap = o->cap ? 2 * o->cap : 4; o->m = vw_grow(o->m, sizeof *o->m * (size_t)o->cap); }
+    o->m[o->n++] = *m;
+}
+static void vw_free(VwMems *o) { free(o->m); memset(o, 0, sizeof *o); }
+static VwMem vw_of(VwKind k, const IrPlace *at) {
+    VwMem m; memset(&m, 0, sizeof m); m.kind = k; m.at = *at;
+    m.in.valid = true; m.in.base_kind = IRPB_LOCAL; m.in.base_id = -2;
+    return m;
+}
+static IrPlace vw_root(IrPlaceBaseKind k, int id) {
+    IrPlace p; memset(&p, 0, sizeof p); p.valid = true; p.base_kind = k; p.base_id = id; return p;
+}
+static void vw_append(IrPlace *p, const IrPlace *t, int from) {
+    for (int i = from; i < t->nproj; i++) {
+        if (p->nproj == IR_PLACE_MAX_PROJ) return;             // a prefix covers it
+        p->proj[p->nproj++] = t->proj[i];
+    }
+}
+// An index kept in memory may be another turn's: only constants survive.
+static void vw_steady(IrPlace *p) {
+    for (int i = 0; i < p->nproj; i++)
+        if (p->proj[i].kind == IRPJ_INDEX && !(p->proj[i].off_known && (!p->proj[i].ranged || p->proj[i].span_known))) { p->nproj = i; return; }
+}
+
+static void vw_mem(Vw *w, IrValue *v, const VwPath *path, VwMems *out);
+static void vw_held(Vw *w, IrValue *v, const int *rest, int nrest, const VwPath *path, VwMems *out);
+static void vw_held_at(Vw *w, IrValue *addr, const int *rest, int nrest, const VwPath *path, VwMems *out);
+static const VwSum *vw_summary(IrFunc *g, IrFunc *mod);
+
+static bool vw_in_path(const VwPath *p, int id) { for (; p; p = p->up) if (p->id == id) return true; return false; }
+static IrInstr *vw_def(Vw *w, IrValue *v) { return v && v->id >= 0 && v->id < w->nvar ? w->def[v->id] : NULL; }
+static bool vw_ptrish(const IrType *t) { return t && (t->kind == IRT_PTR || t->kind == IRT_SLICE || t->kind == IRT_ARRAY); }
+
+// Argument k of a call, as the callee's summary bits name it.
+static void vw_apply(Vw *w, IrValue *arg, unsigned bits, const VwPath *path, VwMems *out) {
+    if (!arg || !bits) return;
+    bool ref = vw_ptrish(arg->type);
+    if (ref && (bits & (VW_B_MEM | VW_B_PTR))) {
+        VwMems a = {0}; vw_mem(w, arg, path, &a);
+        if (a.top) out->top = true;
+        for (int i = 0; i < a.n; i++) {
+            VwMem m = a.m[i]; m.loose = true; vw_steady(&m.at); vw_steady(&m.in);
+            if (bits & VW_B_MEM) vw_add(out, &m);
+            if (bits & VW_B_PTR) { if (m.kind == VW_SELF) { VwMem q = vw_of(VW_PTR, &m.at); q.loose = true; m = q; } vw_add(out, &m); }
+        }
+        vw_free(&a);
+    }
+    if ((bits & VW_B_HELD) || (!ref && bits)) {
+        VwMems a = {0};
+        if (ref) vw_held_at(w, arg, NULL, 0, path, &a); else vw_held(w, arg, NULL, 0, path, &a);
+        if (a.top) out->top = true;
+        for (int i = 0; i < a.n; i++) { a.m[i].loose = true; vw_add(out, &a.m[i]); }
+        vw_free(&a);
+    }
+}
+static int vw_arg0(const IrInstr *c) { return c->aux.callee ? 0 : 1; }
+// What a call's result views.
+static void vw_call(Vw *w, IrInstr *c, const VwPath *path, VwMems *out) {
+    IrFunc *g = c->aux.callee ? bor_find_func(w->mod, c->aux.callee) : NULL;
+    const VwSum *s = g && !g->is_extern ? vw_summary(g, w->mod) : NULL;
+    const IrType *rt = c->result ? c->result->type : NULL;
+    bool ref = rt && rt->kind == IRT_PTR && rt->borrowed && !rt->is_raw;
+    uint64_t mask = g && ref ? bor_ret_borrow_mask(g) : 0;
+    for (int k = vw_arg0(c); k < c->n_operands; k++) {
+        int a = k - vw_arg0(c);
+        unsigned bits = s ? (a < 64 ? s->ret[a] : 7u) : 0;
+        if (s && s->top) bits = 7u;
+        if (ref && (a >= 64 || ((mask >> a) & 1u))) bits |= VW_B_MEM;
+        if (!g && (vw_holds(rt, 0) || ref)) bits = 7u;         // through a function value: any argument
+        const IrType *at = c->operands[k] ? c->operands[k]->type : NULL;
+        if (at && at->kind == IRT_PTR && at->is_raw && !s) bits = 0;
+        vw_apply(w, c->operands[k], bits, path, out);
+    }
+}
+
+// The memory a pointer, a slice or an array value lies in.
+static void vw_mem(Vw *w, IrValue *v, const VwPath *path, VwMems *out) {
+    if (!v || out->top) return;
+    if (++w->steps > VW_STEPS) { out->top = true; return; }
+    IrInstr *vd = vw_def(w, v); int64_t len;                   // `""` in a `var` slice is no elements of a hidden local
+    if (vd && vd->op == IR_MAKE_SLICE && vd->n_operands >= 2 && ir_place_const_of(w->def, w->nvar, vd->operands[1], &len) && len == 0) return;
+    IrPlace t = ir_place_of(w->def, w->nvar, v);
+    if (!t.valid) return;
+    if (t.truncated) { t.nproj = 0; t.truncated = false; w->steps++; }           // too deep to name: the whole root
+    if (t.base_kind == IRPB_LOCAL) { VwMem m = vw_of(VW_SELF, &t); vw_add(out, &m); return; }
+    if (t.base_kind == IRPB_PARAM) {
+        IrValue *pv = t.base_id >= 0 && t.base_id < w->nvar ? w->par[t.base_id] : NULL;
+        const IrType *pt = pv ? pv->type : NULL;
+        bool sl = pt && pt->kind == IRT_SLICE, raw = pt && pt->kind == IRT_PTR && (pt->is_raw || pt->linear);
+        if (!sl && !raw) { VwMem m = vw_of(VW_SELF, &t); vw_add(out, &m); return; }
+        IrPlace at = vw_root(IRPB_PARAM, t.base_id);
+        VwMem m = vw_of(sl && !pt->linear ? VW_VIEW : VW_PTR, &at); vw_append(&m.in, &t, 0); vw_add(out, &m);
+        return;
+    }
+    IrInstr *d = t.base_id >= 0 && t.base_id < w->nvar ? w->def[t.base_id] : NULL;
+    if (!d) return;
+    VwMems sub = {0}; IrValue *r = d->result; const IrType *rt = r ? r->type : NULL; VwPath here = { t.base_id, path };
+    switch (d->op) {
+        case IR_LOAD: {
+            if (rt && rt->kind == IRT_SLICE && !rt->linear) { vw_held_at(w, d->operands[0], NULL, 0, path, &sub); break; }
+            // a whole array read, as the one a `case` chose is: the memory it was read from, not an address found there
+            if (rt && rt->kind == IRT_ARRAY) { vw_mem(w, d->operands[0], path, &sub); break; }
+            bool ref = rt && rt->kind == IRT_PTR && rt->borrowed && !rt->is_raw && !rt->linear;
+            VwMems h = {0}; vw_mem(w, d->operands[0], path, &h);
+            if (h.top) sub.top = true;
+            for (int i = 0; i < h.n; i++) {
+                if (!ref) { VwMem m = vw_of(VW_PTR, &h.m[i].at); vw_steady(&m.at); vw_add(&sub, &m); }
+                if (h.m[i].kind != VW_SELF || h.m[i].at.base_kind != IRPB_LOCAL || vw_in_path(path, h.m[i].at.base_id)) continue;
+                VwPath sp = { h.m[i].at.base_id, path };       // a local pointer: also what it was given
+                for (int q = 0; q < w->n; q++) {
+                    IrInstr *s = w->ins[q].i;
+                    if (s->op != IR_STORE || s->n_operands < 2 || !s->operands[1] || !s->operands[1]->type || s->operands[1]->type->kind != IRT_PTR) continue;
+                    IrPlace sa = ir_place_of(w->def, w->nvar, s->operands[0]);
+                    if (sa.base_kind == IRPB_LOCAL && sa.base_id == h.m[i].at.base_id && ir_place_overlaps(&sa, &h.m[i].at)) {
+                        VwMems g = {0}; vw_mem(w, s->operands[1], &sp, &g); if (g.top) sub.top = true;
+                        for (int j = 0; j < g.n; j++) { vw_steady(&g.m[j].at); vw_steady(&g.m[j].in); vw_add(&sub, &g.m[j]); }
+                        vw_free(&g);
+                    }
+                }
+            }
+            vw_free(&h);
+            break;
+        }
+        case IR_CALL: vw_call(w, d, path, &sub); break;
+        case IR_SUM_PAYLOAD:
+            if (rt && rt->kind == IRT_ARRAY) { IrPlace tp = vw_root(IRPB_LOCAL, r->id); VwMem m = vw_of(VW_SELF, &tp); vw_add(&sub, &m); break; }
+            if (rt && rt->kind == IRT_SLICE && !rt->linear) { vw_held(w, r, NULL, 0, path, &sub); break; }
+            {
+                IrInstr *sd = vw_def(w, d->operands[0]);       // a pointer in a payload: held where the sum is
+                VwMems h = {0}; if (sd && sd->op == IR_LOAD) vw_mem(w, sd->operands[0], path, &h);
+                for (int i = 0; i < h.n; i++) { VwMem m = vw_of(VW_PTR, &h.m[i].at); vw_steady(&m.at); vw_add(&sub, &m); }
+                if (h.top) sub.top = true;
+                vw_free(&h);
+            }
+            break;
+        case IR_PHI:
+            if (vw_in_path(path, t.base_id)) break;
+            for (IrPhiArg *a = d->phi_args; a; a = a->next) vw_mem(w, a->value, &here, &sub);
+            break;
+        case IR_CAST: case IR_SUBSLICE: case IR_ADD: case IR_SUB:
+            for (int k = 0; k < d->n_operands; k++)
+                if (d->operands[k] && vw_ptrish(d->operands[k]->type)) vw_mem(w, d->operands[k], path, &sub);
+            for (int i = 0; i < sub.n; i++) sub.m[i].loose = true;
+            break;
+        case IR_CONST: case IR_STR_CONST: case IR_FUNC_REF: break;                    // outlives everything
+        default:
+            if (rt && (rt->kind == IRT_ARRAY || rt->kind == IRT_STRUCT || rt->kind == IRT_SUM)) {   // a temporary of this frame
+                IrPlace tp = vw_root(IRPB_LOCAL, r->id); VwMem m = vw_of(VW_SELF, &tp); vw_add(&sub, &m);
+            }
+            break;
+    }
+    if (sub.top) out->top = true;
+    for (int i = 0; i < sub.n; i++) {
+        VwMem m = sub.m[i];
+        if (!m.loose) vw_append(m.kind == VW_SELF ? &m.at : &m.in, &t, 0);
+        vw_add(out, &m);
+    }
+    vw_free(&sub);
+}
+
+static int vw_step(const IrProj *p) { return p->kind == IRPJ_FIELD ? p->field : VW_ANY; }
+static void vw_put(VwMems *out, VwMems *a) {
+    if (a->top) out->top = true;
+    for (int i = 0; i < a->n; i++) { vw_steady(&a->m[i].at); vw_steady(&a->m[i].in); vw_add(out, &a->m[i]); }
+    vw_free(a);
+}
+static const VwMems *vw_target(Vw *w, int q) {
+    VwIns *x = &w->ins[q];
+    if (x->to_state == 0) { x->to_state = 1; w->asking++; vw_mem(w, x->i->operands[0], NULL, &x->to); w->asking--; x->to_state = 2; }
+    return &x->to;
+}
+// The slices stored in the memory at `addr`, field `rest`.
+static void vw_held_at(Vw *w, IrValue *addr, const int *rest, int nrest, const VwPath *path, VwMems *out) {
+    VwMems a = {0}; vw_mem(w, addr, path, &a);
+    if (a.top) out->top = true;
+    for (int i = 0; i < a.n && !out->top; i++) {
+        const VwMem *m = &a.m[i]; int full[2 * VW_FIELDS + IR_PLACE_MAX_PROJ], nf = 0;
+        if (m->kind == VW_VIEW) { VwMem x = *m; x.loose = x.deep = true; vw_add(out, &x); continue; }
+        if (m->kind == VW_PTR || m->at.base_kind == IRPB_PARAM) {
+            VwMem x = vw_of(VW_VIEW, &m->at); x.loose = m->kind == VW_PTR || m->loose; x.deep = x.loose;
+            for (int q = 0; q < nrest && rest[q] >= 0 && rest[q] < 1000 && !x.loose && x.at.nproj < IR_PLACE_MAX_PROJ; q++) {
+                memset(&x.at.proj[x.at.nproj], 0, sizeof(IrProj)); x.at.proj[x.at.nproj].kind = IRPJ_FIELD; x.at.proj[x.at.nproj++].field = rest[q];
+            }
+            vw_steady(&x.at); vw_add(out, &x);
+        }
+        if (m->kind == VW_SELF) for (int q = 0; q < m->at.nproj; q++) full[nf++] = vw_step(&m->at.proj[q]);
+        for (int q = 0; q < nrest && q < VW_FIELDS && m->kind == VW_SELF && !m->loose; q++) full[nf++] = rest[q];
+        IrInstr *bd = m->at.base_kind == IRPB_LOCAL && m->at.base_id >= 0 && m->at.base_id < w->nvar ? w->def[m->at.base_id] : NULL;
+        if (bd && bd->op == IR_SUM_PAYLOAD && m->kind == VW_SELF) {           // an array payload: its sum's
+            int sf[2 * VW_FIELDS + IR_PLACE_MAX_PROJ + 1]; sf[0] = VW_SUM_STEP(bd->aux.sum.variant, bd->aux.sum.field);
+            for (int q = 0; q < nf; q++) sf[q + 1] = full[q];
+            vw_held(w, bd->operands[0], sf, nf + 1, path, out); continue;
+        }
+        if (vw_in_path(path, m->at.base_id)) continue;                         // an advance of itself: inside the others
+        VwPath here = { m->at.base_id, path };
+        for (int q = 0; q < w->n; q++) {
+            IrInstr *s = w->ins[q].i;
+            if (s->op == IR_STORE && s->n_operands >= 2 && s->operands[1] && vw_holds(s->operands[1]->type, 0)) {
+                if (w->ins[q].to_state == 1) continue;
+                const VwMems *to = vw_target(w, q);
+                if (to->top) { out->top = true; break; }
+                for (int j = 0; j < to->n; j++) {
+                    const VwMem *y = &to->m[j];
+                    if (y->at.base_id != m->at.base_id || y->kind != m->kind) continue;
+                    if (m->kind != VW_SELF) { VwMems g = {0}; vw_held(w, s->operands[1], NULL, 0, &here, &g); vw_put(out, &g); continue; }
+                    int k = 0; while (k < y->at.nproj && k < nf && (vw_step(&y->at.proj[k]) == full[k])) k++;
+                    if (k < y->at.nproj && k < nf) continue;                   // another field
+                    VwMems g = {0};
+                    if (k < y->at.nproj || y->loose) vw_held(w, s->operands[1], NULL, 0, &here, &g);
+                    else vw_held(w, s->operands[1], full + k, nf - k, &here, &g);
+                    vw_put(out, &g);
+                }
+            } else if (s->op == IR_CALL && s->aux.callee) {                    // a callee that keeps an argument in it
+                IrFunc *g = bor_find_func(w->mod, s->aux.callee);
+                const VwSum *S = g && !g->is_extern ? vw_summary(g, w->mod) : NULL;
+                for (int z = 0; S && z < S->nkeep; z++) {
+                    if (S->keep[z].d >= s->n_operands || S->keep[z].k >= s->n_operands) continue;
+                    VwMems dst = {0}; vw_mem(w, s->operands[S->keep[z].d], &here, &dst); bool hit = dst.top;
+                    for (int j = 0; j < dst.n && !hit; j++) hit = dst.m[j].at.base_id == m->at.base_id && ir_place_overlaps(&dst.m[j].at, &m->at);
+                    vw_free(&dst);
+                    if (hit) { VwMems h = {0}; vw_apply(w, s->operands[S->keep[z].k], S->keep[z].bits, &here, &h); vw_put(out, &h); }
+                }
+            }
+        }
+    }
+    vw_free(&a);
+}
+// What the slices inside `v`, field `rest`, view.
+static void vw_held(Vw *w, IrValue *v, const int *rest, int nrest, const VwPath *path, VwMems *out) {
+    if (!v || out->top || nrest > VW_FIELDS + IR_PLACE_MAX_PROJ) { if (v && nrest) out->top = true; return; }
+    if (++w->steps > VW_STEPS) { out->top = true; return; }
+    const IrType *t = v->type; IrInstr *d = vw_def(w, v);
+    if (t && t->kind == IRT_ARRAY) { vw_held_at(w, v, rest, nrest, path, out); return; }
+    if (t && t->kind == IRT_SLICE && !(d && d->op == IR_SUM_PAYLOAD)) {
+        if (nrest) vw_held_at(w, v, rest[0] == VW_ANY ? rest + 1 : rest, rest[0] == VW_ANY ? nrest - 1 : nrest, path, out);
+        else vw_mem(w, v, path, out);
+        return;
+    }
+    if (!vw_holds(t, 0) && !(t && t->kind == IRT_PTR)) return;
+    if (!d) {                                                  // an aggregate parameter taken by value
+        IrPlace p = vw_root(IRPB_PARAM, v->id); VwMem m = vw_of(VW_VIEW, &p); m.loose = m.deep = true; vw_add(out, &m);
+        return;
+    }
+    switch (d->op) {
+        case IR_STRUCT_NEW: case IR_SUM_NEW: case IR_ARRAY_NEW: {
+            int from = 0, to = d->n_operands;
+            if (nrest) {
+                if (d->op == IR_STRUCT_NEW && rest[0] >= 0) { from = rest[0]; to = from + 1; }
+                else if (d->op == IR_SUM_NEW && rest[0] >= 1000) {
+                    if (rest[0] / 1000 - 1 != d->aux.sum.variant) return;
+                    from = rest[0] % 1000; to = from + 1;
+                } else if (d->op != IR_ARRAY_NEW) nrest = 0;
+            }
+            // An array is handed over as its address, whose type is a pointer: what the field receives says so.
+            const IrType *in = d->op == IR_SUM_NEW && t && t->fields && d->aux.sum.variant >= 0 && d->aux.sum.variant < t->n_fields ? t->fields[d->aux.sum.variant] : t;
+            for (int k = from; k < to && k < d->n_operands; k++) {
+                if (!d->operands[k]) continue;
+                const IrType *ft = d->op == IR_ARRAY_NEW ? (t ? t->elem : NULL)
+                                 : in && in->kind == IRT_STRUCT ? (in->fields && k < in->n_fields ? in->fields[k] : NULL) : in;
+                const int *r2 = nrest ? rest + 1 : NULL; int n2 = nrest ? nrest - 1 : 0;
+                if (ft && ft->kind == IRT_ARRAY && vw_holds(ft, 0) && d->operands[k]->type && d->operands[k]->type->kind == IRT_PTR)
+                    vw_held_at(w, d->operands[k], r2, n2, path, out);
+                else if (vw_holds(d->operands[k]->type, 0)) vw_held(w, d->operands[k], r2, n2, path, out);
+            }
+            return;
+        }
+        case IR_LOAD: vw_held_at(w, d->operands[0], rest, nrest, path, out); return;
+        case IR_SUM_PAYLOAD: {
+            int full[VW_FIELDS + IR_PLACE_MAX_PROJ + 1]; full[0] = VW_SUM_STEP(d->aux.sum.variant, d->aux.sum.field);
+            for (int q = 0; q < nrest; q++) full[q + 1] = rest[q];
+            vw_held(w, d->operands[0], full, nrest + 1, path, out); return;
+        }
+        case IR_CALL: vw_call(w, d, path, out); return;
+        case IR_PHI: {
+            if (vw_in_path(path, v->id)) return;
+            VwPath here = { v->id, path };
+            for (IrPhiArg *a = d->phi_args; a; a = a->next) vw_held(w, a->value, rest, nrest, &here, out);
+            return;
+        }
+        default:
+            for (int k = 0; k < d->n_operands; k++)
+                if (d->operands[k] && vw_holds(d->operands[k]->type, 0)) vw_held(w, d->operands[k], NULL, 0, path, out);
+            return;
+    }
+}
+
+static void vw_ask_mem(Vw *w, IrValue *v, VwMems *out)  { w->steps = 0; w->asking++; vw_mem(w, v, NULL, out); w->asking--; }
+static void vw_ask_held(Vw *w, IrValue *v, VwMems *out) { w->steps = 0; w->asking++; vw_held(w, v, NULL, 0, NULL, out); w->asking--; }
+static void vw_ask_held_at(Vw *w, IrValue *a, VwMems *out) { w->steps = 0; w->asking++; vw_held_at(w, a, NULL, 0, NULL, out); w->asking--; }
+
+// ── the function laid out ────────────────────────────────────────────────────────────────────
+static void vw_open(Vw *w, IrFunc *f, IrFunc *mod) {
+    memset(w, 0, sizeof *w); w->f = f; w->mod = mod;
+    w->nvar = f->next_value_id > 0 ? f->next_value_id : 1; w->nb = f->next_block_id > 0 ? f->next_block_id : 1;
+    w->def = calloc((size_t)w->nvar, sizeof *w->def); w->par = calloc((size_t)w->nvar, sizeof *w->par);
+    w->first = calloc((size_t)w->nb, sizeof *w->first); w->last = calloc((size_t)w->nb, sizeof *w->last);
+    int n = 0;
+    for (IrBlock *b = f->blocks; b; b = b->next) { for (IrInstr *i = b->phis; i; i = i->next) n++; for (IrInstr *i = b->instrs; i; i = i->next) n++; }
+    w->ins = calloc((size_t)n + 1, sizeof *w->ins);
+    if (!w->def || !w->par || !w->first || !w->last || !w->ins) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    for (IrParam *p = f->params; p; p = p->next) if (p->value && p->value->id >= 0 && p->value->id < w->nvar) w->par[p->value->id] = p->value;
+    for (IrBlock *b = f->blocks; b; b = b->next) {
+        if (b->id >= 0 && b->id < w->nb) w->first[b->id] = w->n;
+        for (int ph = 0; ph < 2; ph++)
+            for (IrInstr *i = ph ? b->instrs : b->phis; i; i = i->next) {
+                w->ins[w->n].i = i; w->ins[w->n++].b = b;
+                if (i->result && i->result->id >= 0 && i->result->id < w->nvar) w->def[i->result->id] = i;
+            }
+        if (b->id >= 0 && b->id < w->nb) w->last[b->id] = w->n;
+    }
+}
+static void vw_close(Vw *w) {
+    for (int i = 0; i < w->n; i++) { vw_free(&w->ins[i].to); vw_free(&w->ins[i].rd); }
+    free(w->def); free(w->par); free(w->first); free(w->last); free(w->ins);
+}
+
+// ── summaries: a fixpoint over the module's functions that can carry a view ──────────────────
+static VwSum  *vw_sums; static int vw_nsums; static IrFunc *vw_sums_mod;
+static VwSum *vw_find_sum(IrFunc *g) { for (int i = 0; i < vw_nsums; i++) if (vw_sums[i].f == g) return &vw_sums[i]; return NULL; }
+static int vw_pidx(IrFunc *f, int id) { int k = 0; for (IrParam *p = f->params; p; p = p->next, k++) if (p->value && p->value->id == id) return k; return -1; }
+static unsigned vw_bits(Vw *w, const VwMem *m) {
+    IrValue *pv = m->at.base_id >= 0 && m->at.base_id < w->nvar ? w->par[m->at.base_id] : NULL;
+    bool own = pv && pv->type && (pv->type->kind == IRT_SLICE || (pv->type->kind == IRT_PTR && (pv->type->is_raw || pv->type->linear)));
+    if (m->kind == VW_SELF) return VW_B_MEM;
+    if (own && !m->at.nproj && !m->deep) return VW_B_MEM;      // the parameter is itself the pointer or slice
+    return m->kind == VW_PTR ? VW_B_PTR : VW_B_HELD;
+}
+static bool vw_sum_keep(VwSum *s, int d, int k, unsigned bits) {
+    for (int i = 0; i < s->nkeep; i++) if (s->keep[i].d == d && s->keep[i].k == k) {
+        if ((s->keep[i].bits | bits) == s->keep[i].bits) return false;
+        s->keep[i].bits |= bits; return true;
+    }
+    if (s->nkeep == s->ckeep) { s->ckeep = s->ckeep ? 2 * s->ckeep : 4; s->keep = vw_grow(s->keep, sizeof *s->keep * (size_t)s->ckeep); }
+    s->keep[s->nkeep++] = (VwKeep){ d, k, bits };
+    return true;
+}
+static bool vw_sum_pass(VwSum *s, IrFunc *mod) {
+    Vw w; vw_open(&w, s->f, mod); bool ch = false;
+    for (IrBlock *b = s->f->blocks; b; b = b->next) {
+        if (b->term.kind != IR_TERM_RET || !b->term.cond) continue;
+        VwMems m = {0}; IrValue *v = b->term.cond;
+        if (vw_holds(v->type, 0)) vw_ask_held(&w, v, &m);
+        else if (v->type && v->type->kind == IRT_PTR) vw_ask_mem(&w, v, &m);
+        if (m.top && !s->top) { s->top = true; ch = true; }
+        for (int i = 0; i < m.n; i++) {
+            int k = m.m[i].at.base_kind == IRPB_PARAM ? vw_pidx(s->f, m.m[i].at.base_id) : -1;
+            unsigned bits = vw_bits(&w, &m.m[i]);
+            if (k >= 0 && k < 64 && (s->ret[k] | bits) != s->ret[k]) { s->ret[k] |= (unsigned char)bits; ch = true; }
+        }
+        vw_free(&m);
+    }
+    for (int q = 0; q < w.n; q++) {
+        IrInstr *i = w.ins[q].i; VwMems src = {0};
+        if (i->op == IR_STORE && i->n_operands >= 2 && i->operands[1] && vw_holds(i->operands[1]->type, 0)) {
+            const VwMems *to = vw_target(&w, q); bool out = false;
+            for (int j = 0; j < to->n; j++) out |= to->m[j].at.base_kind == IRPB_PARAM;
+            if (!out) continue;
+            vw_ask_held(&w, i->operands[1], &src);
+            for (int j = 0; src.top && j < to->n; j++) {
+                int d = to->m[j].at.base_kind == IRPB_PARAM ? vw_pidx(s->f, to->m[j].at.base_id) : -1, k = 0;
+                for (IrParam *p = s->f->params; d >= 0 && p; p = p->next, k++) if (k != d) ch |= vw_sum_keep(s, d, k, 7u);
+            }
+            for (int j = 0; j < to->n; j++) {
+                int d = to->m[j].at.base_kind == IRPB_PARAM ? vw_pidx(s->f, to->m[j].at.base_id) : -1;
+                for (int x = 0; d >= 0 && x < src.n; x++) {
+                    int k = src.m[x].at.base_kind == IRPB_PARAM ? vw_pidx(s->f, src.m[x].at.base_id) : -1;
+                    if (k >= 0 && !(k == d && src.m[x].kind == VW_VIEW)) ch |= vw_sum_keep(s, d, k, vw_bits(&w, &src.m[x]));
+                }
+            }
+        } else if (i->op == IR_CALL && i->aux.callee) {
+            IrFunc *g = bor_find_func(mod, i->aux.callee); const VwSum *S = g && !g->is_extern ? vw_find_sum(g) : NULL;
+            for (int z = 0; S && z < S->nkeep; z++) {
+                if (S->keep[z].d >= i->n_operands || S->keep[z].k >= i->n_operands) continue;
+                VwMems dst = {0}, from = {0}; int kd = S->keep[z].d, kk = S->keep[z].k; unsigned kb = S->keep[z].bits;
+                vw_ask_mem(&w, i->operands[kd], &dst); vw_apply(&w, i->operands[kk], kb, NULL, &from);
+                for (int j = 0; j < dst.n; j++) {
+                    int d = dst.m[j].at.base_kind == IRPB_PARAM ? vw_pidx(s->f, dst.m[j].at.base_id) : -1;
+                    for (int x = 0; d >= 0 && x < from.n; x++) {
+                        int k = from.m[x].at.base_kind == IRPB_PARAM ? vw_pidx(s->f, from.m[x].at.base_id) : -1;
+                        if (k >= 0 && !(k == d && from.m[x].kind == VW_VIEW)) ch |= vw_sum_keep(s, d, k, vw_bits(&w, &from.m[x]));
+                    }
+                }
+                vw_free(&dst); vw_free(&from);
+            }
+        }
+        vw_free(&src);
+    }
+    vw_close(&w);
+    return ch;
+}
+static void vw_module(IrFunc *mod) {
+    if (vw_sums_mod == mod) return;
+    for (int i = 0; i < vw_nsums; i++) free(vw_sums[i].keep);
+    free(vw_sums); vw_sums = NULL; vw_nsums = 0; vw_sums_mod = mod;
+    int n = 0; for (IrFunc *f = mod; f; f = f->next) n++;
+    vw_sums = calloc((size_t)n + 1, sizeof *vw_sums); if (!vw_sums) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    for (IrFunc *f = mod; f; f = f->next) {
+        if (f->is_extern) continue;
+        bool rel = vw_holds(f->ret_type, 0) || (f->ret_type && f->ret_type->kind == IRT_PTR);
+        for (IrParam *p = f->params; p && !rel; p = p->next) {
+            const IrType *t = p->value ? p->value->type : NULL;
+            rel = t && (t->kind == IRT_PTR || t->kind == IRT_ARRAY || t->kind == IRT_SLICE) && vw_holds(t->elem, 0);
+            rel = rel || (t && t->kind == IRT_PTR && !t->is_raw && t->ptr_mut);
+        }
+        if (rel) vw_sums[vw_nsums++].f = f;
+    }
+    for (bool ch = true; ch; ) { ch = false; for (int i = 0; i < vw_nsums; i++) ch |= vw_sum_pass(&vw_sums[i], mod); }
+}
+static const VwSum *vw_summary(IrFunc *g, IrFunc *mod) { (void)mod; return vw_find_sum(g); }
+
+// ── events: what changes memory ──────────────────────────────────────────────────────────────
+typedef enum { VW_WRITE, VW_LEND, VW_MOVE, VW_AGAIN } VwAct;
+typedef struct { int q; VwAct act; VwMems m; bool strong, written; IrValue *via; } VwEvent;
+
+static bool vw_at_meets(const VwMem *a, const VwMem *b) {
+    return a->at.base_id == b->at.base_id && ir_place_overlaps(&a->at, &b->at);
+}
+static bool vw_conflict(const VwMem *x, const VwEvent *e) {
+    for (int i = 0; i < e->m.n; i++) {
+        const VwMem *y = &e->m.m[i];
+        if (!vw_at_meets(x, y)) continue;
+        bool same_in = x->loose || y->loose || !vw_proj_eq(&x->at, &y->at) || ir_place_overlaps(&x->in, &y->in);
+        switch (x->kind) {
+            case VW_SELF: if (y->kind == VW_SELF && (e->act != VW_LEND || e->written)) return true; break;
+            case VW_PTR:
+                if (e->act == VW_WRITE ? y->kind == VW_PTR && same_in
+                  : e->act == VW_LEND  ? e->strong && y->kind != VW_VIEW
+                  : e->act == VW_MOVE  ? y->kind == VW_SELF : false) return true;
+                break;
+            case VW_VIEW: if (y->kind == VW_VIEW && same_in && (e->act == VW_WRITE || (e->act == VW_LEND && e->written))) return true; break;
+        }
+    }
+    return false;
+}
+
+// ── what keeps a view alive ──────────────────────────────────────────────────────────────────
+typedef struct { IrValue *ssa; VwMem slot; bool exit_use; } VwCarrier;
+
+static bool vw_reads(const VwCarrier *c, const VwMems *rd) {
+    for (int i = 0; i < rd->n; i++) {
+        const VwMem *y = &rd->m[i];
+        if (y->kind == VW_VIEW || !vw_at_meets(&c->slot, y)) continue;
+        if (c->slot.kind == y->kind || y->at.nproj <= c->slot.at.nproj) return true;
+    }
+    return rd->top;
+}
+static bool vw_uses(Vw *w, int q, const VwCarrier *c) {
+    IrInstr *i = w->ins[q].i;
+    if (!c->ssa) return vw_reads(c, &w->ins[q].rd);
+    for (int o = 0; o < i->n_operands; o++) if (i->operands[o] == c->ssa) return true;
+    for (IrPhiArg *a = i->phi_args; a; a = a->next) if (a->value == c->ssa) return true;
+    return false;
+}
+static bool vw_kills(Vw *w, int q, const VwCarrier *c) {
+    IrInstr *i = w->ins[q].i;
+    if (c->ssa) return i->result == c->ssa;
+    if (i->op != IR_STORE || c->slot.kind != VW_SELF || i->n_operands < 2) return false;
+    IrPlace p = ir_place_of(w->def, w->nvar, i->operands[0]);
+    if (!p.valid || p.base_kind == IRPB_DEREF || p.truncated || p.base_id != c->slot.at.base_id || p.nproj > c->slot.at.nproj) return false;
+    for (int k = 0; k < p.nproj; k++) {
+        const IrProj *x = &p.proj[k], *y = &c->slot.at.proj[k];
+        if (x->kind != y->kind) return false;
+        if (x->kind == IRPJ_FIELD ? x->field != y->field : !(x->off_known && y->off_known && x->off == y->off && !x->ranged && !y->ranged)) return false;
+    }
+    return true;
+}
+// From just after instruction `q`: is `to` reached with the carrier not overwritten (to >= 0), or is the
+// carrier used before it is overwritten (to < 0)?
+static bool vw_walk(Vw *w, int q, int to, const VwCarrier *c) {
+    char *seen = calloc((size_t)w->nb, 1); IrBlock **st = malloc(sizeof *st * (size_t)(2 * w->nb + 2));
+    if (!seen || !st) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    int top = 0; IrBlock *b = w->ins[q].b; int from = q + 1; bool r = false;
+    for (;;) {
+        bool stop = false;
+        for (int k = from; k < w->last[b->id] && !stop; k++) {
+            if (to >= 0 ? k == to : vw_uses(w, k, c)) { r = true; goto done; }
+            if (vw_kills(w, k, c)) stop = true;
+        }
+        if (!stop) {
+            if (to < 0 && b->term.kind == IR_TERM_RET && (c->ssa ? b->term.cond == c->ssa : c->exit_use)) { r = true; goto done; }
+            IrBlock *sc[4]; int ns = bor_succs(b, sc);
+            for (int k = 0; k < ns; k++) if (sc[k] && sc[k]->id >= 0 && sc[k]->id < w->nb && !seen[sc[k]->id]) { seen[sc[k]->id] = 1; st[top++] = sc[k]; }
+        }
+        if (!top) break;
+        b = st[--top]; from = w->first[b->id];
+    }
+done:
+    free(seen); free(st);
+    return r;
+}
+// Does the access go through the carrier, or a slice taken from it? Then it is the view being used.
+static bool vw_through(Vw *w, IrValue *v, const VwCarrier *c, int depth) {
+    if (!v || depth > 24) return false;
+    if (c->ssa && v == c->ssa) return true;
+    IrInstr *d = vw_def(w, v);
+    if (!d) return false;
+    switch (d->op) {
+        case IR_ELEM_PTR: case IR_FIELD_PTR: case IR_SLICE_DATA: case IR_MAKE_SLICE: case IR_SUBSLICE: case IR_CAST:
+            return vw_through(w, d->operands[0], c, depth + 1);
+        case IR_LOAD: {
+            IrPlace p = ir_place_of(w->def, w->nvar, d->operands[0]);
+            if (!p.valid || p.base_kind == IRPB_DEREF) return false;
+            if (!c->ssa && c->slot.kind == VW_SELF && p.base_id == c->slot.at.base_id && ir_place_overlaps(&p, &c->slot.at)) return true;
+            if (p.base_kind != IRPB_LOCAL || p.nproj) return false;
+            int n = 0;                                         // a slice of it kept in another local
+            for (int q = 0; q < w->n; q++) {
+                IrInstr *s = w->ins[q].i;
+                if (s->op != IR_STORE || s->n_operands < 2) continue;
+                IrPlace a = ir_place_of(w->def, w->nvar, s->operands[0]);
+                if (a.base_kind != IRPB_LOCAL || a.base_id != p.base_id) continue;
+                if (a.nproj || !vw_through(w, s->operands[1], c, depth + 4)) return false;
+                n++;
+            }
+            return n > 0;
+        }
+        default: return false;
+    }
+}
+
+// The name of value `id`, or of the place it was read from; *at gets which.
+static IrName *vw_name(Vw *w, int id, int *at) {
+    IrValue *v = id >= 0 && id < w->nvar ? (w->def[id] ? w->def[id]->result : w->par[id]) : NULL;
+    *at = id;
+    if (v && v->src_name) return v->src_name;
+    IrInstr *d = v ? w->def[id] : NULL;                        // a value just read from a named slot
+    if (d && (d->op == IR_LOAD || d->op == IR_SUM_PAYLOAD) && d->n_operands) {
+        IrPlace p = ir_place_of(w->def, w->nvar, d->operands[0]);
+        if (p.valid && p.base_id != id) return vw_name(w, p.base_id, at);
+    }
+    return NULL;
+}
+static void vw_report(Borrow *B, Vw *w, const VwEvent *e, const VwCarrier *c, const VwMem *x) {
+    IrInstr *i = w->ins[e->q].i;
+    for (int k = 0; k < B->nfinds; k++) if (B->finds[k].line == i->line && (B->finds[k].code == 4 || B->finds[k].col == i->col)) return;
+    int n = B->nfinds; bor_add(B, i->line, i->col, 4);
+    if (B->nfinds == n) return;
+    BorrowFinding *f = &B->finds[B->nfinds - 1];
+    f->view = 1 + (int)e->act;
+    int h; f->owner = vw_name(w, x ? x->at.base_id : -1, &h);
+    f->holder = vw_name(w, c->ssa ? c->ssa->id : c->slot.at.base_id, &h);
+    f->self = x && x->at.base_id == h;
+    IrInstr *hd = h >= 0 && h < w->nvar ? w->def[h] : NULL;
+    const IrType *ht = hd && hd->op == IR_ALLOCA ? hd->aux.alloca_ty : c->ssa ? c->ssa->type : NULL;
+    f->holds = !(ht && ht->kind == IRT_SLICE);
+}
+
+// One creation at `q`: is what it views changed while its carrier is still used?
+static void vw_check_creation(Borrow *B, Vw *w, int q, const VwCarrier *c, const VwMems *src, const VwEvent *ev, int nev) {
+    if (!src->n && !src->top) return;
+    for (int k = 0; k < nev; k++) {
+        const VwEvent *e = &ev[k]; const VwMem *x = NULL;
+        for (int j = 0; j < src->n && !x; j++) if (vw_conflict(&src->m[j], e)) x = &src->m[j];
+        if (!x && !(src->top && e->act != VW_AGAIN && !c->ssa)) continue;
+        if (e->act == VW_WRITE && !c->ssa && vw_kills(w, e->q, c)) continue;   // the holder given a new view
+        if (!vw_walk(w, q, e->q, c)) continue;
+        // a call that changes the memory and is handed the slice too uses it: `work(var q)` after
+        // `q.v = q.d[0..2]` gave work one place as two fields, and its proofs take two fields for two places
+        bool handed = e->act == VW_LEND && !c->ssa && vw_uses(w, e->q, c);
+        if (!handed && !vw_walk(w, e->q, -1, c)) continue;
+        if (e->via && vw_through(w, e->via, c, 0)) continue;
+        vw_report(B, w, e, c, x);
+    }
+}
+
+// Two arguments of one call that reach one memory, one of them written, where bor_origins cannot name what
+// one of them views: a view in a payload, in a struct a call returned, or in a struct lent `var` before.
+// A slice INSIDE the other argument counts too, `g(var a, W(a[0..2]))`. One inside the written argument does
+// not: `f(var lexer, text)` writes the lexer, and is legal.
+static void vw_check_rivals(Borrow *B, Vw *w, int q, const VwEvent *ev, int from, int to) {
+    IrInstr *i = w->ins[q].i;
+    for (int e = from; e < to; e++) {
+        if (!ev[e].written) continue;
+        BorPlaces p = {0}; bool named = bor_origins_of(w->f, w->def, w->nvar, ev[e].via, false, &p); free(p.p);
+        for (int k = vw_arg0(i); k < i->n_operands; k++) {
+            IrValue *arg = i->operands[k]; bool other = false;
+            if (!arg || arg == ev[e].via || !arg->type || (arg->type->kind == IRT_PTR && arg->type->is_raw)) continue;
+            const IrType *at = arg->type; bool ref = vw_ptrish(at), inside = vw_holds(ref ? at->elem : at, 0);
+            if (named && ref) { BorPlaces o = {0}; other = bor_origins_of(w->f, w->def, w->nvar, arg, false, &o); free(o.p); }
+            VwMems m = {0};
+            if (ref && !(named && other)) vw_ask_mem(w, arg, &m);              // else compared (bor_check_call)
+            if (inside) { VwMems h = {0}; if (ref) vw_ask_held_at(w, arg, &h); else vw_ask_held(w, arg, &h); vw_put(&m, &h); }
+            bool hit = m.top;
+            for (int j = 0; j < m.n && !hit; j++) hit = vw_conflict(&m.m[j], &ev[e]);
+            vw_free(&m);
+            if (!hit) continue;
+            for (int z = 0; z < B->nfinds; z++) if (B->finds[z].line == i->line && B->finds[z].col == i->col) return;
+            const IrType *et = ev[e].via->type; if (et->kind == IRT_PTR && et->elem && et->elem->kind == IRT_ARRAY) et = et->elem;
+            bor_add(B, i->line, i->col, at->kind == IRT_PTR && et->kind == IRT_PTR ? 4 : 87);
+            return;
+        }
+    }
+}
+
+static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
+    vw_module(mod);
+    Vw w; vw_open(&w, f, mod);
+    VwEvent *ev = NULL; int nev = 0, cev = 0; bool any = false;
+#define VW_EV(Q, A) (nev == cev ? (void)(cev = cev ? 2 * cev : 16, ev = vw_grow(ev, sizeof *ev * (size_t)cev)) : (void)0, \
+                     memset(&ev[nev], 0, sizeof *ev), ev[nev].q = (Q), ev[nev].act = (A), &ev[nev++])
+    for (int q = 0; q < w.n; q++) {
+        IrInstr *i = w.ins[q].i;
+        if (i->result && vw_holds(i->result->type, 0)) any = true;
+        if (i->op == IR_LOAD && i->result && vw_holds(i->result->type, 0)) vw_ask_mem(&w, i->operands[0], &w.ins[q].rd);
+        if (i->op == IR_STORE && i->n_operands >= 1) {
+            VwEvent *e = VW_EV(q, VW_WRITE); e->via = i->operands[0]; vw_ask_mem(&w, i->operands[0], &e->m);
+        } else if (i->op == IR_CONSUME && i->n_operands >= 1) {
+            VwEvent *e = VW_EV(q, VW_MOVE); vw_ask_mem(&w, i->operands[0], &e->m);
+        } else if (i->op == IR_SUM_PAYLOAD && i->result && i->result->type && i->result->type->kind == IRT_ARRAY) {
+            VwEvent *e = VW_EV(q, VW_AGAIN); IrPlace p = vw_root(IRPB_LOCAL, i->result->id); VwMem m = vw_of(VW_SELF, &p); vw_add(&e->m, &m);
+        } else if (i->op == IR_CALL) {
+            IrFunc *g = bor_call_target(mod, i);               // through a function value: its type's signature
+            IrWriteFootprint wr = g ? ir_param_writes(g, mod) : ~(IrWriteFootprint)0;
+            IrParam *p = g ? g->params : NULL; int ev0 = nev;
+            for (int k = 0; k < i->n_operands; k++, p = p ? p->next : NULL) {
+                IrValue *arg = i->operands[k];
+                const IrType *pt = p ? (p->value ? p->value->type : NULL) : g || k < vw_arg0(i) ? NULL : arg ? arg->type : NULL;
+                if (!arg || !pt || !vw_ptrish(arg->type)) continue;
+                const IrType *el = arg->type->elem;
+                if (vw_holds(el, 0) || (el && (el->kind == IRT_STRUCT || el->kind == IRT_SUM))) vw_ask_mem(&w, arg, &w.ins[q].rd);
+                if (pt->kind == IRT_PTR && (pt->is_raw || pt->linear)) continue;       // lends nothing
+                bool strong = pt->kind == IRT_PTR && pt->ptr_mut, written = (k >= 64 || ((wr >> k) & 1u)) && (strong || pt->kind != IRT_PTR);
+                if (!strong && !written) continue;
+                VwEvent *e = VW_EV(q, VW_LEND); e->strong = strong; e->written = written; e->via = arg; vw_ask_mem(&w, arg, &e->m);
+            }
+            vw_check_rivals(B, &w, q, ev, ev0, nev);
+        }
+    }
+    for (int q = 0; q < w.n && any; q++) {                     // every creation
+        IrInstr *i = w.ins[q].i;
+        if (i->result && vw_holds(i->result->type, 0) && i->op != IR_ALLOCA) {
+            VwCarrier c; memset(&c, 0, sizeof c); c.ssa = i->result;
+            VwMems s = {0}; vw_ask_held(&w, i->result, &s);
+            vw_check_creation(B, &w, q, &c, &s, ev, nev); vw_free(&s);
+        }
+        if (i->op == IR_STORE && i->n_operands >= 2 && i->operands[1] && vw_holds(i->operands[1]->type, 0)) {
+            VwMems s = {0}; vw_ask_held(&w, i->operands[1], &s);
+            const VwMems *to = vw_target(&w, q);
+            for (int j = 0; (s.n || s.top) && j < to->n; j++) {
+                VwCarrier c; memset(&c, 0, sizeof c); c.slot = to->m[j]; c.exit_use = to->m[j].at.base_kind == IRPB_PARAM;
+                if (c.slot.kind != VW_VIEW) vw_check_creation(B, &w, q, &c, &s, ev, nev);
+            }
+            vw_free(&s);
+        }
+        if (i->op == IR_CALL && i->aux.callee) {
+            IrFunc *g = bor_find_func(mod, i->aux.callee); const VwSum *S = g && !g->is_extern ? vw_summary(g, mod) : NULL;
+            for (int z = 0; S && z < S->nkeep; z++) {
+                if (S->keep[z].d >= i->n_operands || S->keep[z].k >= i->n_operands) continue;
+                VwMems dst = {0}, s = {0}; vw_ask_mem(&w, i->operands[S->keep[z].d], &dst);
+                vw_apply(&w, i->operands[S->keep[z].k], S->keep[z].bits, NULL, &s);
+                for (int j = 0; j < dst.n; j++) {
+                    VwCarrier c; memset(&c, 0, sizeof c); c.slot = dst.m[j]; c.exit_use = dst.m[j].at.base_kind == IRPB_PARAM;
+                    if (c.slot.kind != VW_VIEW) vw_check_creation(B, &w, q, &c, &s, ev, nev);
+                }
+                vw_free(&dst); vw_free(&s);
+            }
+        }
+    }
+#undef VW_EV
+    for (int k = 0; k < nev; k++) vw_free(&ev[k].m);
+    free(ev); vw_close(&w);
+}
+#endif // LAIN_VIEW_H

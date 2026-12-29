@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `const` tells gcc a function reads no memory. A union passed by value can hold a slice, and an integer can be an address: two
-# equal calls with a write between them became one at -O2 (wo1). A function of plain values keeps the attribute.
+# equal calls with a write between them became one at -O2 (wo1). The slice is made from an address: it borrows nothing (sb1). A function of plain values keeps the attribute.
 cd "$(dirname "$0")/../.." || exit 2
 [ -x ./lain ] || { echo "no ./lain"; exit 2; }
 D="$(mktemp -d)"; trap 'rm -rf "$D"' EXIT
@@ -22,6 +22,13 @@ func at(n usize) i32 {
         return *p
     }
 }
+type Four { d u8[4] }
+func bytes(n usize) u8[] {
+    unsafe {
+        p = n as *Four
+        return p.d[0..4]
+    }
+}
 func plain(a i32, b i32) i32 {
     var c i32 = a
     c = c +% b
@@ -29,19 +36,20 @@ func plain(a i32, b i32) i32 {
 }
 func main() i32 {
     var t u8[4] = [1, 2, 3, 4]
-    o = O.A(t[0..4])
-    a = first(o)
-    t[0] = 9
-    b = first(o)
     var x i32 = 1
     p = &x
+    q = &t[0]
     unsafe {
+        o = O.A(bytes(q as usize))
+        a = first(o)
+        t[0] = 9
+        b = first(o)
+        if a != 1 or b != 9 { return 2 }
         c = at(p as usize)
         x = 9
         d = at(p as usize)
         if c == d { return 1 }
     }
-    if a != 1 or b != 9 { return 2 }
     return plain(3, 4) -% 7
 }
 LN

@@ -1,0 +1,46 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 35, Col 7: this moves `h` while `o`, which holds a slice of it, is still used: end the use of `o` first, or copy the value
+// spec: a slice is a borrow of what it views: the same, the slice in a payload and the owner a field. Was accepted.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Blk { d u8[8] }
+type Buf { mov p *var Blk, n usize <= 8 }
+func mk(v u8) Buf effects io, alloc {
+    unsafe {
+        q = libc_malloc(8) as *var Blk
+        q.d[0] = v
+        return Buf(q as mov *var Blk, 8)
+    }
+}
+func view(b Buf) u8[] {
+    unsafe { return b.p.d[0..b.n] }
+}
+func fill(b Buf) {
+    unsafe { b.p.d[0] = 9 }
+}
+func close(mov b Buf) effects io {
+    unsafe { libc_free(mov b.p as *void) }
+}
+type W { s u8[], n i32 }
+type O { Y { s u8[] }
+    N }
+type H { mov b Buf, n i32 }
+func view_w(b Buf) W { return W(view(b), 1) }
+func view_o(b Buf) O { return O.Y(view(b)) }
+func eat(mov b Buf) effects io, alloc { close(mov b) }
+func run(text u8[1], c bool) i32 effects io, alloc {
+var r = 0
+var h = H(mk(5), 1)
+o = O.Y(view(h.b))
+close(mov h.b)
+case &o {
+Y(s):
+if s.len > 0 { r = s[0] as i32 }
+N: r = 0
+}
+return r
+}
+func main() i32 effects io, alloc {
+var t u8[1] = [1]
+return run(t, true)
+}

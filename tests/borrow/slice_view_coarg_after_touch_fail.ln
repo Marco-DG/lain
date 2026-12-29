@@ -1,0 +1,16 @@
+// EXPECT: [E139]
+// EXPECT-TEXT: Error Ln 14, Col 5: this array reaches two parameters of the same call
+// spec: a slice is a borrow of what it views: two arguments: a slice in a struct lent `var` before. Was accepted.
+type W { s u8[], n i32 }
+func touch(var w W) { w.n = w.n +% 1 }
+func two(var d u8[], s u8[]) {
+    if d.len > 0 and s.len > 0 { d[0] = s[0] +% 1 }
+}
+func main() i32 {
+    var a u8[4] = [1, 2, 3, 4]
+    var b u8[4] = [5, 6, 7, 8]
+    var w = W(a[0..4], 0)
+    touch(var w)
+    two(var w.s, a[0..2])
+    return a[0] as i32
+}

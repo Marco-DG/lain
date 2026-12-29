@@ -79,7 +79,8 @@ Diagnostic codes are divided into the following ranges:
   & \S\,\ref{sec:own.diag}
   & \textit{cannot borrow '\texttt{x}' as mutable; it is already borrowed}
     --- Issued when a mutable borrow conflicts with an existing borrow
-    (reads or write).
+    (reads or write), and when memory is written, moved, released or lent
+    \lain{var} while a slice of it is still used.
     \\[4pt]
 
 \diagcode{E005}

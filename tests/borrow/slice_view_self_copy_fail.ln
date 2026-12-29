@@ -1,0 +1,16 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 14, Col 5: this changes `q` while `z`, which holds a slice of it, is still used: end the use of `z` first, or copy the value
+// spec: a slice is a borrow of what it views: a copy of the struct still views the original. Was accepted.
+type Q { d u8[4], v u8[] }
+func rd(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func main() i32 {
+    var q = Q([1, 2, 3, 4], "")
+    b u8[4] = [5, 6, 7, 8]
+    q.v = q.d[0..2]
+    z = q
+    q.d[0] = 9
+    return rd(z.v)
+}
