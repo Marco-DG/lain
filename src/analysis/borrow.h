@@ -25,7 +25,7 @@
 // code: 10 = dangling return (E010) ; 4 = conflicting co-argument borrows (E004-class)
 // view: 0, or 1 + what changed memory a slice still views (view.h): 1 a write, 2 a `var` loan, 3 a move,
 // 4 a temporary made again, 5 a call given both the holder and what it views (`field`: the holder's only slice, `loop`:
-// it was left there a turn before). `owner` and `holder` are the two names, where the program
+// it was left there a turn before), 6 an argument before this one (bor_check_earlier). `owner` and `holder` are the two names, where the program
 // gave them; `holds`: the holder is not the slice but a value that has it inside; `self`: it is the owner.
 typedef struct { isize line, col; int code; int view; bool holds, self, addr, loop; IrName *owner, *holder, *field; } BorrowFinding;
 typedef struct { IrFunc *f; IrInstr **def; int nvar; BorrowFinding *finds; int nfinds, cap; } Borrow;
@@ -866,7 +866,7 @@ static maybe_unused Borrow *borrow_analyze(IrFunc *f) { return borrow_analyze_mo
 static void bor_check_scoped(Borrow *B, IrFunc *mod, IrFunc *f) {
     for (IrBlock *sb=f->blocks; sb; sb=sb->next)
     for (IrInstr *si=sb->instrs; si; si=si->next) {
-        if (si->op != IR_BORROW || si->n_operands < 1) continue;
+        if (si->op != IR_BORROW || si->n_operands < 1 || si->until) continue;   // an argument's: bor_check_earlier
         IrValue *place = si->operands[0];
         IrPlace src = ir_place_of(B->def, B->nvar, place);
         if (!src.valid) continue;
@@ -1986,6 +1986,86 @@ static void bor_check_escapes(Borrow *B, IrFunc *f, IrFunc *mod) {
     bor_escape_pass(B, f, mod, &S);
 }
 
+// ── AN ARGUMENT LENT AS SHARED IS TAKEN BEFORE THE ONES AFTER IT ───────────────────────────
+// `two(b, bump(var b) +% 0)` hands `two` the address of b, and then bump changes b: `two` reads a value the
+// argument never had when it was written. bor_check_call sees it only where the later argument IS the call,
+// so the lowering states the loan (IR_BORROW, `until` the call) and no instruction from there to the call may
+// change what it lends. A `var` argument is only reserved: `v.push(v.pop() +% 1)` is legal. A scalar is a
+// copy, and is no loan. One path does not count: the one that leaves before the call (`try`).
+static bool bor_holds_instr(const IrBlock *b, const IrInstr *x) {
+    for (const IrInstr *i = b->instrs; i; i = i->next) if (i == x) return true;
+    return false;
+}
+// Does `o` change one of the places `src`? The place it changes, or NULL.
+static const IrPlace *bor_changes(Borrow *B, IrFunc *mod, IrInstr *o, const BorPlaces *src) {
+    if (o->ghost) return NULL;
+    if (o->op == IR_STORE && o->n_operands >= 1 && o->operands[0]) {
+        IrPlace t = ir_place_of(B->def, B->nvar, o->operands[0]);
+        for (int k = 0; k < src->n; k++) if (ir_place_overlaps(&src->p[k], &t)) return &src->p[k];
+    }
+    IrFunc *g = o->op == IR_CALL ? bor_call_target(mod, o) : NULL;
+    const IrPlace *hit = NULL;
+    for (int a = 0; g && a < o->n_operands && !hit; a++) {
+        BorPlaces p = {0}; bool m, arr, mv;
+        IrValue *arg = o->operands[a];                         // `read(0, &a[0] as *var u8, n)` names a's address too
+        for (IrInstr *d = arg && arg->id >= 0 && arg->id < B->nvar ? B->def[arg->id] : NULL;
+             d && d->op == IR_CAST && d->n_operands && d->operands[0]->type && d->operands[0]->type->kind == IRT_PTR;
+             d = arg->id >= 0 && arg->id < B->nvar ? B->def[arg->id] : NULL) arg = d->operands[0];
+        if (bor_arg_loans(B, o, g, a, arg, &p, &m, &arr, &mv) && m && !bor_extern_copies(B, g, a, arg))
+            for (int k = 0; k < src->n && !hit; k++) if (bor_places_overlap(&p, &src->p[k])) hit = &src->p[k];
+        free(p.p);
+    }
+    return hit;
+}
+static IrName *bor_base_name(Borrow *B, const IrPlace *p) {
+    if (p->base_id >= 0 && p->base_id < B->nvar && B->def[p->base_id]) return B->def[p->base_id]->result->src_name;
+    for (IrParam *q = B->f->params; q; q = q->next) if (q->value && q->value->id == p->base_id) return q->value->src_name;
+    return NULL;
+}
+static void bor_check_earlier(Borrow *B, IrFunc *mod, IrFunc *f, VraDisjoint *D) {
+    for (IrBlock *sb = f->blocks; sb; sb = sb->next)
+    for (IrInstr *si = sb->instrs; si; si = si->next) {
+        if (si->op != IR_BORROW || !si->until || si->ghost) continue;
+        IrInstr *call = si->until;
+        int told = -1;                                         // bor_check_call refused this call already: an
+        for (int k = 0; k < B->nfinds && told < 0; k++)        // E004 of its own gets the reason, E008 and E139 stay
+            if (B->finds[k].line == call->line && B->finds[k].col == call->col) told = k;
+        BorPlaces src = {0};
+        if ((told >= 0 && (B->finds[told].code != 4 || B->finds[told].view)) || !bor_arg_places(B, si->operands[0], &src)) { free(src.p); continue; }
+        // the blocks from which the call is still reached, this loan not taken again on the way
+        size_t nb = (size_t)(f->next_block_id > 0 ? f->next_block_id : 1);
+        bool *ends = calloc(nb, sizeof *ends), *seen = calloc(nb, sizeof *seen);
+        IrBlock **work = malloc(nb * sizeof *work), *s[3];
+        if (!ends || !seen || !work) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+        for (IrBlock *b = f->blocks; b; b = b->next) ends[b->id] = bor_holds_instr(b, call);
+        for (bool more = true; more; ) {
+            more = false;
+            for (IrBlock *b = f->blocks; b; b = b->next) {
+                if (ends[b->id] || b == sb) continue;
+                for (int n = bor_succs(b, s); n-- > 0; ) if (ends[s[n]->id]) ends[b->id] = more = true;
+            }
+        }
+        int nw = 0; bool done = false;
+        for (IrBlock *b = sb; b && !done; b = nw ? work[--nw] : NULL) {
+            bool ended = false;
+            for (IrInstr *o = b == sb ? si->next : b->instrs; o && !done && !ended; o = o->next) {
+                if (o == call) { ended = true; break; }
+                if (D) { D->blk = b; D->at = o; }
+                const IrPlace *p = bor_changes(B, mod, o, &src);
+                if (!p) continue;
+                if (told < 0) { bor_add(B, o->line, o->col, 4); told = B->nfinds - 1; }
+                BorrowFinding *fi = &B->finds[told];
+                fi->line = o->line; fi->col = o->col;
+                fi->view = 6; fi->owner = bor_base_name(B, p); done = true;
+            }
+            if (ended) continue;
+            for (int n = bor_succs(b, s); n-- > 0; )
+                if (ends[s[n]->id] && s[n] != sb && !seen[s[n]->id]) { seen[s[n]->id] = true; work[nw++] = s[n]; }
+        }
+        free(ends); free(seen); free(work); free(src.p);
+    }
+}
+
 #include "view.h"         // a slice is a borrow of what it views
 
 static Borrow *borrow_analyze_mod(IrFunc *f, IrFunc *mod) {
@@ -2021,6 +2101,7 @@ static Borrow *borrow_analyze_mod(IrFunc *f, IrFunc *mod) {
                     if (D) { D->blk = b; D->at = i; }
                     bor_check_call(B, mod, i);
                 }
+        bor_check_earlier(B, mod, f, D);
         vra_disjoint_close(D);
         bor_loan_mod = NULL;
         bor_check_views(B, mod, f);

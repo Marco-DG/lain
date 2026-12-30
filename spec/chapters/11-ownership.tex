@@ -418,6 +418,16 @@ takes \lain{x} as shared.  A place that such a call writes, or takes with
 the co-argument constraint applies to it~(\diagcode{E004}).  If the value it
 returns refers to \lain{x}, that value is an argument that reaches \lain{x}.
 
+\pnum
+A place that is an argument of a shared parameter, and is not copied, shall not
+be written, lent \lain{var} or moved by the evaluation of a later argument of
+the same call, at any depth in that argument~(\diagcode{E004}).  This covers the
+receiver of a method, a slice, which lends the place it views, and an array
+given to a constructor.  An
+evaluation that leaves before the call begins~(\lain{try}) is not constrained.
+An argument of a \lain{var} parameter is not constrained either:
+\lain{x.f(x.g() + 1)} is \wellformed{} when both take \lain{x} as \lain{var}.
+
 \begin{example}
 \begin{laincode}
 type Vec {

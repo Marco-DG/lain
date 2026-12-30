@@ -541,6 +541,10 @@ typedef struct IrInstr {
     // array, a module constant), handed to an array parameter, which the callee may write as an
     // output reference. Refused when the callee's write footprint includes k (ir_check_readonly_args).
     uint64_t ro_args;
+    // IR_BORROW of an ARGUMENT: the call (or constructor) that takes it, which ends the loan. NULL: the loan ends at the
+    // matching IR_BORROW_END (`case &x`). No instruction marks the end beside the call: linearity reads the
+    // one before it, and the regions of a returned reference the ones after it.
+    struct IrInstr *until;
     isize      line, col;   // for diagnostics
     struct IrInstr *next;   // intrusive list within a block
 } IrInstr;

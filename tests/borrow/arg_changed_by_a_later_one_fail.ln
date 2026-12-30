@@ -1,5 +1,5 @@
 // EXPECT: [E004]
-// EXPECT-TEXT: conflicting borrows of the same value
+// EXPECT-TEXT: this changes `b`, which an earlier argument of the same call lends
 // A struct argument travels as an address: `two` read b as bump left it, 202 for the 102 of a copy made first.
 extern func libc_malloc(size usize) mov *void effects io, alloc
 extern func libc_free(ptr *void) effects io

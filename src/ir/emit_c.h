@@ -1663,6 +1663,7 @@ static void ir_emit_func_body_c(IrFunc *f, IrFunc *mod, FILE *o, Arena *a) {
         ir_emit_blk = b;
         int hint[32], nh = 0;
         for (IrInstr *i=b->instrs; i; i=i->next) {
+            if (i->op == IR_BORROW && i->until) continue;      // no code, so no `#line` for it either
             if (i->op == IR_ASSUME) {
                 if (i->aux.imm == 0 && i->n_operands >= 1 && i->operands[0]) {
                     if (nh == 32) ir_emit_hints(hint, &nh, o);

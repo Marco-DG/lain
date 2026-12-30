@@ -1,0 +1,18 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 16, Col 19: this changes `a`, which an earlier argument of the same call lends
+// The first argument is an array this function was lent: `arr` read the value that `inc` left.
+func arr(a i32[4], n i32) i32 { return a[0] *% 100 +% n }
+func inc(var a i32[4]) i32 {
+    a[0] = a[0] +% 1
+    return a[0]
+}
+func first(a i32[4]) i32 { return a[0] }
+type A4 { a i32[4], k i32 }
+func bump(var k i32) i32 {
+    k = k +% 1
+    return k
+}
+func f(var a i32[4]) i32 {
+    return arr(a, inc(var a) +% 0)
+}
+func main() i32 { return 0 }

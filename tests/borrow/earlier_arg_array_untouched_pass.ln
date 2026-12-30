@@ -1,0 +1,26 @@
+// The later argument reads the same array, or changes another array or another field. Exits 0.
+func arr(a i32[4], n i32) i32 { return a[0] *% 100 +% n }
+func inc(var a i32[4]) i32 {
+    a[0] = a[0] +% 1
+    return a[0]
+}
+func first(a i32[4]) i32 { return a[0] }
+type A4 { a i32[4], k i32 }
+func bump(var k i32) i32 {
+    k = k +% 1
+    return k
+}
+func f(var a i32[4], var b i32[4]) i32 {
+    x = arr(a, first(a) +% 0)
+    y = arr(a, inc(var b) +% 0)
+    return x +% y
+}
+func g(var s A4) i32 { return arr(s.a, bump(var s.k) +% 0) }
+func main() i32 {
+    var a i32[4] = [1, 2, 3, 4]
+    var b i32[4] = [6, 2, 3, 4]
+    var s = A4([1, 2, 3, 4], 5)
+    if f(var a, var b) != 208 { return 1 }
+    if g(var s) != 106 { return 2 }
+    return 0
+}

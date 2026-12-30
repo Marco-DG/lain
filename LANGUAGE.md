@@ -1491,6 +1491,29 @@ slice of `v`, lends `v` twice (`[E004]`).
 A plain value is copied when its turn comes: in `pair(v.n, inc(var v))` the first argument is `v.n`
 before `inc` changes it.
 
+A struct, an array or a slice that a parameter takes without `var` is not copied, so no later argument
+may change it, wherever in that argument the change is written:
+
+```lain
+type Count { n i32 }
+func bump(var c Count) i32 {
+    c.n = c.n +% 100
+    return c.n
+}
+func add(c Count, x i32) i32 { return c.n +% x }
+
+func main() i32 {
+    var c = Count(1)
+    // add(c, bump(var c) +% 1)     // ERROR [E004]: `add` would read the changed c
+    x = bump(var c) +% 1            // OK: the change is made first, and is seen to be
+    return add(c, x)                // 203
+}
+```
+
+The same holds for an array given to a constructor: `W(a, fill(var a))` is `[E004]`. A raw pointer kept in a
+variable lends nothing (§11.3): with `p = &buf[0]`, `f(buf, read(0, p, n))` is accepted, and `f` sees what `read`
+wrote, because `buf` is lent when the call of `f` begins.
+
 #### Replacing What a `var` Place Owns
 
 A place lent `var` belongs to the caller, who expects to find it whole. In between, the function may move

@@ -236,6 +236,14 @@ void ir_consume(IrFunc *f, IrBlock *b, IrValue *slot) {
 void ir_borrow_begin(IrFunc *f, IrBlock *b, IrValue *place) {
     IrInstr *ins = ir_instr(f, IR_BORROW, NULL, 1); ins->operands[0] = place; ir_emit(b, ins);
 }
+// `arg` is lent from `after` (NULL: the start of b) until `call` takes it.
+void ir_borrow_arg(IrFunc *f, IrBlock *b, IrInstr *after, IrValue *arg, IrInstr *call) {
+    IrInstr *ins = ir_instr(f, IR_BORROW, NULL, 1);
+    ins->operands[0] = arg; ins->until = call; ins->line = call->line; ins->col = call->col;
+    ins->next = after ? after->next : b->instrs;
+    if (after) after->next = ins; else b->instrs = ins;
+    if (!ins->next) b->instrs_tail = ins;
+}
 void ir_borrow_end(IrFunc *f, IrBlock *b, IrValue *place) {
     IrInstr *ins = ir_instr(f, IR_BORROW_END, NULL, 1); ins->operands[0] = place; ir_emit(b, ins);
 }

@@ -581,6 +581,9 @@ static int ir_report_findings(IrFunc *f, IrFunc *mod, const char *file, bool num
             } else if (fi->view == 4) snprintf(vmsg, sizeof vmsg, "this makes the array again while %s is still used: %s, or copy the value", hold, use);
             else snprintf(vmsg, sizeof vmsg, "this %s %s%s while %s is still used: %s, or copy the value",
                           fi->view == 1 ? "changes" : fi->view == 2 ? "lends" : "moves", own, fi->view == 2 ? " as `var`" : "", hold, use);
+            if (fi->view == 6)
+                snprintf(vmsg, sizeof vmsg, "this changes %s, which an earlier argument of the same call lends: compute this "
+                         "argument first, into a local", own);
             bmsg = vmsg;
         }
         ir_diag(file, fi->line, fi->col, bcode, bmsg);

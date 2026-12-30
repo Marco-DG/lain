@@ -649,6 +649,25 @@ static IrType *ir_lower_borrow_binding_type(LowerCtx *c, Type *t) {
     return cp;
 }
 
+// Where the lowering stood before an argument, and whether that argument's parameter is a shared one.
+typedef struct { IrBlock *b; IrInstr *at; bool shared; } IrArgAt;
+// Was a call lowered since `p`? A new block counts: a `case` or an `else` in an argument, whose arms may hold one.
+static bool ir_called_since(const IrArgAt *p, const IrBlock *cur) {
+    if (p->b != cur) return true;
+    for (const IrInstr *i = p->at ? p->at->next : cur->instrs; i; i = i->next) if (i->op == IR_CALL) return true;
+    return false;
+}
+// `av`, operand k of n, was taken at at[k+1] by the call or constructor `made`: lent from there, when an operand
+// after it calls something. `end`: the block the operands ended in.
+static void ir_lend_operand(LowerCtx *c, const IrArgAt *at, int k, int n, IrValue *av, IrInstr *made, IrBlock *end) {
+    if (k + 1 >= n || ir_ghost_mode > 0 || !av || !av->type) return;
+    // an array is handed over by its address, whose type is a pointer for a local and the array's own for a
+    // parameter and a field
+    if (av->type->kind != IRT_SLICE && av->type->kind != IRT_ARRAY && (av->type->kind != IRT_PTR || av->type->is_raw)) return;
+    if (!ir_called_since(&at[k + 1], end)) return;
+    if (!made->line) { made->line = ir_cur_line; made->col = ir_cur_col; }
+    ir_borrow_arg(c->f, at[k + 1].b, at[k + 1].at, av, made);
+}
 // Does a SHARED borrow of this parameter travel as an ADDRESS?
 //
 // The mutable case (`ir_mut_by_address`) has always said yes for COPIED types, because writes
@@ -4822,15 +4841,20 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 // s.data = buf, s.len = 7, k = 0 — every later field shifted by one word, in
                 // an accepted program. The call path decays an array; this path passed the
                 // pointer through.
+                IrArgAt *at = arena_push_many_aligned(c->a, IrArgAt, n + 1);
                 if (nc_at) {
                     for (int w=0; w<n; w++) { int k = nc_k[w]; ExprList *a = nc_at[w];
+                        at[w] = (IrArgAt){ c->cur, c->cur->instrs_tail, false };
                         fs[k] = ir_coerce_repr(c, ir_lower_expr(c, a->expr),
                                                k < ty->n_fields ? ty->fields[k] : NULL, a->expr); }
                 } else {
-                int k=0; for (ExprList *a=e->as.call_expr.args; a; a=a->next,k++)
+                int k=0; for (ExprList *a=e->as.call_expr.args; a; a=a->next,k++) {
+                    at[k] = (IrArgAt){ c->cur, c->cur->instrs_tail, false };
                     fs[k] = ir_coerce_repr(c, ir_lower_expr(c, a->expr),
                                            k < ty->n_fields ? ty->fields[k] : NULL, a->expr);
                 }
+                }
+                IrBlock *aend = c->cur;
                 // ...and so is a slice field's length bound.
                 for (int fi=0; fi<n && fi<ty->n_fields; fi++) ir_field_len_bound_fact(c, ty, fi, fs[fi], true);
                 // A RELATIONAL field invariant is established here too, from the operands.
@@ -4844,7 +4868,9 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                         if (rv) ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur, rels[q].cmp, fs[fi], rv), 121);
                     }
                 }
-                return ir_struct_new(c->f, c->cur, ty, fs, n);
+                IrValue *made = ir_struct_new(c->f, c->cur, ty, fs, n);
+                for (int w=0; w<n; w++) ir_lend_operand(c, at, w, n, fs[nc_at ? nc_k[w] : w], c->cur->instrs_tail, aend);
+                return made;
             }
             // `Shape.Circle(10)` is VARIANT construction, not a call. The callee decl is the
             // ENUM (sema resolves the member to its owning type), so the variant comes from
@@ -4856,15 +4882,25 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                     // the variant's payload types: an IRT_STRUCT for a multi-field payload,
                     // the field type itself for a single one (see IRT_SUM's layout in ir.h)
                     IrType *pay = (k < ty->n_fields) ? ty->fields[k] : NULL;
-                    for (int w=0; w<n; w++) if (nc_at) fs[nc_k[w]] = ir_lower_expr(c, nc_at[w]->expr);  // as written
+                    IrArgAt *at = arena_push_many_aligned(c->a, IrArgAt, n + 1);
+                    for (int w=0; w<n; w++) if (nc_at) {
+                        at[w] = (IrArgAt){ c->cur, c->cur->instrs_tail, false };
+                        fs[nc_k[w]] = ir_lower_expr(c, nc_at[w]->expr);  // as written
+                    }
+                    IrBlock *aend = c->cur;
                     int j=0; for (ExprList *a=e->as.call_expr.args; a; a=a->next,j++) {
-                        if (!nc_at) fs[j] = ir_lower_expr(c, a->expr);
+                        if (!nc_at) {
+                            at[j] = (IrArgAt){ c->cur, c->cur->instrs_tail, false };
+                            fs[j] = ir_lower_expr(c, a->expr); aend = c->cur;
+                        }
                         IrType *want = NULL;
                         if (pay && pay->kind==IRT_STRUCT && j < pay->n_fields) want = pay->fields[j];
                         else if (pay && n==1) want = pay;
                         fs[j] = ir_coerce_repr(c, fs[j], want, a->expr);
                     }
-                    return ir_sum_new(c->f, c->cur, ty, k, fs, n);
+                    IrValue *made = ir_sum_new(c->f, c->cur, ty, k, fs, n);
+                    for (int w=0; w<n; w++) ir_lend_operand(c, at, w, n, fs[nc_at ? nc_k[w] : w], c->cur->instrs_tail, aend);
+                    return made;
                 }
             }
             IrValue *fnv = indirect ? ir_lower_expr(c, e->as.call_expr.callee) : NULL;
@@ -4915,7 +4951,9 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 ct = resolve_type_alias(ct);
                 if (ct && ct->kind == TYPE_FUNC) ap = ap0 = ct->func_params;
             }
+            IrArgAt *at = arena_push_many_aligned(c->a, IrArgAt, n + 2);
             for (ExprList *a=e->as.call_expr.args; a; a=a->next,i++) {
+                at[i] = (IrArgAt){ c->cur, c->cur->instrs_tail, false };
                 { int k = indirect ? i - 1 : i;          // which parameter this argument binds
                   if (a->expr && a->expr->ro_root && k >= 0 && k < 64) ins->ro_args |= (uint64_t)1 << k; }
                 // ── A SHARED BORROW OF AN AGGREGATE IS PASSED BY ADDRESS ────────────────
@@ -4932,6 +4970,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                           : pp->decl->kind==DECL_VARIABLE ? pp->decl->as.variable_decl.type
                           : pp->decl->kind==DECL_DESTRUCT ? pp->decl->as.destruct_decl.type : NULL;
                 if (ap) ap = ap->next;
+                at[i].shared = pdt && pdt->mode == MODE_SHARED;
                 if (pdt) {
                     IrType *plt = ir_lower_type(c, pdt);
                     // An EXTERN keeps C's convention: its parameter is the struct itself (its declaration is
@@ -4994,6 +5033,9 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 ins->operands[i] = av;
                 if (pp) pp = pp->next;
             }
+            // An argument lent as shared is TAKEN here, before the ones after it are evaluated: stated where one
+            // of those calls something, for the borrow check (`two(b, bump(var b) +% 0)` read the changed b).
+            for (int k = indirect ? 1 : 0; k + 1 < i; k++) if (at[k].shared) ir_lend_operand(c, at, k, i, ins->operands[k], ins, c->cur);
             ir_lower_call_requires(c, callee, ins);   // contracts: prove the callee's scalar preconditions
             ir_lower_call_slice_len_requires(c, callee, ins);  // …and its sized-slice length preconditions
             if (!indirect)                                     // …and its constant-length arrays

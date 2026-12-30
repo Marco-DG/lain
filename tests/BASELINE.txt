@@ -228,6 +228,26 @@ rc=0
 out=
 at=nonnull 2
 ty=Foo struct
+### tests/borrow/earlier_arg_array_untouched_pass.ln
+rc=0
+out=
+at=nonnull 12
+at=pure 4
+ty=A4 struct
+### tests/borrow/earlier_arg_untouched_pass.ln
+rc=0
+out=
+at=access 2
+at=const 4
+at=nonnull 24
+at=pure 10
+ty=B struct
+ty=H struct
+ty=O struct
+ty=Sh struct
+ty=Slice_u8 scalar
+ty=__U_i32_No_at_i32 struct
+ty=V struct
 ### tests/borrow/function_value_lends_immutable_pass.ln
 rc=0
 out=4 1 2
