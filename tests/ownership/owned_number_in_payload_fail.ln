@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 8, Col 9: cannot convert
+// ...in a payload,
+extern func acquire() mov i32 effects io
+extern func release(h mov i32) i32 effects io
+type U { A { n i32 }, B }
+func main() i32 effects io {
+    u = U.A(acquire())
+    case u {
+        A(n): return n
+        B: return 1
+    }
+}

@@ -2933,6 +2933,11 @@ at=nonnull 2
 rc=0
 out=
 ty=Res struct
+### tests/ownership/owned_number_read_and_closed_pass.ln
+rc=0
+out=
+at=const 8
+ty=Fd struct
 ### tests/ownership/owned_optional_field_from_call_pass.ln
 rc=0
 out=

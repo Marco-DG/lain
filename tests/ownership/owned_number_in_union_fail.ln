@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 7, Col 5: cannot convert
+// ...in a union,
+extern func acquire() mov i32 effects io
+extern func release(h mov i32) i32 effects io
+func main() i32 effects io {
+    x i32 | Bad(c i32) = acquire()
+    y = x else 0
+    return y
+}

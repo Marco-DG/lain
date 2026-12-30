@@ -1,0 +1,9 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 6, Col 5: cannot convert
+// A `mov bool` is a resource too.
+extern func lock() mov bool effects io
+func main() i32 effects io {
+    x bool = lock()
+    if x { return 0 }
+    return 1
+}

@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 9, Col 5: cannot convert
+// ...in a field,
+extern func acquire() mov i32 effects io
+extern func release(h mov i32) i32 effects io
+type P { n i32 }
+func main() i32 effects io {
+    var p = P(0)
+    p.n = acquire()
+    return p.n
+}

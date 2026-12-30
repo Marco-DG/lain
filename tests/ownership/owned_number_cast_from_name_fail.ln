@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 8, Col 5: cannot convert
+// A cast of a name takes it as well.
+extern func acquire() mov i32 effects io
+extern func release(h mov i32) i32 effects io
+func main() i32 effects io {
+    mov h = acquire()
+    k = h as i64
+    if k == 0 { return 0 }
+    return 1
+}

@@ -1,0 +1,19 @@
+// An owned number is read where it stays: compared, computed with, lent to a plain parameter, cast for one. Exits 0.
+type Fd { mov fd i32 }
+func acquire(n i32) mov i32 { return n }
+func release(mov h i32) i32 {
+    unsafe { return mov h as i32 }              // somebody else releases it
+}
+func show(n i32) i32 { return n & 7 }
+func wide(n i64) i32 {
+    if n == 3 { return 0 }
+    return 1
+}
+func main() i32 {
+    mov h = acquire(3)
+    if h < 0 { return release(mov h) }
+    k = (h & 7) + show(h) + wide(h as i64)
+    f = Fd(mov h)                               // a `mov` field takes it
+    if release(mov f.fd) != 3 { return 1 }
+    return k - 6
+}

@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 7, Col 5: cannot convert
+// ...and through a cast.
+extern func acquire() mov i32 effects io
+extern func release(h mov i32) i32 effects io
+func main() i32 effects io {
+    k = acquire() as i64
+    if k == 0 { return 0 }
+    return 1
+}

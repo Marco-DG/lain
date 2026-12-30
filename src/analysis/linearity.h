@@ -408,6 +408,41 @@ static bool lin_load_then_consume(Lin *L, IrValue *v) {
 static bool lin_value_is_linear(const IrValue *v) {
     return v && v->type && (v->type->linear || lin_has_release_obligation(v->type, 0));
 }
+// ★ A RESOURCE THAT LANDS WHERE NOTHING OWNS IT IS RELEASED BY NOBODY. A store and a constructor MOVE what they are
+// given, and the obligation moved into a place that has none: `x i32 = open()`, the same from a name (`x i32 = h`), into a
+// field, an element, a payload or a union, and through a cast, `x = h as i64`. A pointer and a slice are refused by the
+// front end, where the types are written; a number, a bool and an enum only here, where the inferred ones are known too.
+// Inside `unsafe` a cast says that somebody else releases it.
+static const IrType *lin_given_to(const IrInstr *i, int k) {         // the type that receives operand k, or NULL
+    const IrType *r = i->result ? i->result->type : NULL;
+    if (i->op == IR_STORE) return k == 1 && i->operands[0] && i->operands[0]->type && i->operands[0]->type->kind == IRT_PTR ? i->operands[0]->type->elem : NULL;
+    if (i->op == IR_SUM_NEW) r = r && r->kind == IRT_SUM && i->aux.sum.variant >= 0 && i->aux.sum.variant < r->n_fields ? r->fields[i->aux.sum.variant] : NULL;
+    else if (i->op != IR_STRUCT_NEW) return NULL;
+    return r && r->kind == IRT_STRUCT ? (k < r->n_fields ? r->fields[k] : NULL) : k == 0 ? r : NULL;
+}
+// Is the place at `a` its owner's: behind a borrow, or in a parameter this function does not own?
+static bool lin_not_ours(Lin *L, IrValue *a) {
+    if (lin_is_lent(L, a)) return false;
+    if (lin_through_borrow(L, a)) return true;
+    while (a && a->id >= 0 && a->id < L->nvar && L->def[a->id] && L->def[a->id]->n_operands &&
+           (L->def[a->id]->op == IR_FIELD_PTR || L->def[a->id]->op == IR_ELEM_PTR)) a = L->def[a->id]->operands[0];
+    return a && a->id >= 0 && a->id < L->nvar && !L->def[a->id] && !a->owns;
+}
+static void lin_check_dropped(Lin *L, const IrInstr *i) {
+    for (int k = i->op == IR_STORE ? 1 : 0; k < i->n_operands; k++) {
+        const IrType *to = lin_given_to(i, k);
+        if (!to || to->linear || lin_has_release_obligation(to, 0)) continue;
+        IrValue *v = i->operands[k]; bool cast = false;
+        while (v && v->id >= 0 && v->id < L->nvar && L->def[v->id] && L->def[v->id]->op == IR_CAST && L->def[v->id]->n_operands) {
+            v = L->def[v->id]->operands[0]; cast = true;
+        }
+        const IrType *t = v ? v->type : NULL;
+        bool scalar = t && (t->kind == IRT_INT || t->kind == IRT_BOOL || t->kind == IRT_FLOAT || t->kind == IRT_SUM);
+        const IrInstr *d = v && v->id >= 0 && v->id < L->nvar ? L->def[v->id] : NULL;
+        if (d && d->op == IR_LOAD && lin_not_ours(L, d->operands[0])) continue;             // E020 says so
+        if (scalar && t->linear && lin_has_release_obligation(t, 0) && !(cast && i->in_unsafe)) lin_add(L, v->id, i->line, i->col, 41);
+    }
+}
 
 // `dup` asks for a report when the place turns out to be gone ALREADY: an escape into a new
 // OWNER (a store, a constructor, an owned argument, a return). A destructure (`case b` escapes
@@ -493,6 +528,7 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
                 !lin_load_then_consume(L, ins->result))
                 lin_add(L, sl, ins->line, ins->col, 1);
         }
+        if (report && (ins->op==IR_STORE || ins->op==IR_STRUCT_NEW || ins->op==IR_SUM_NEW)) lin_check_dropped(L, ins);
         if (ins->op==IR_STORE) {                         // store re-initializes the target slot
             if (o0) {
                 IrValue *o1 = ins->n_operands>=2 ? ins->operands[1] : NULL;
@@ -1078,7 +1114,7 @@ static void lin_free(Lin *L){
 // reads the same whichever of the two found it.
 static void lin_finding_text(int c, const char **code, const char **msg) {
     *code = c==1 ? "E001" : c==2 ? "E002" : c==16 ? "E016" : (c==20 || c==24) ? "E020"
-          : (c==21 || c==22 || c==23) ? "E021" : c==40 ? "E140" : c==100 ? "E100" : "E003";
+          : (c==21 || c==22 || c==23) ? "E021" : c==40 ? "E140" : c==41 ? "E012" : c==100 ? "E100" : "E003";
     *msg  = c==1 ? "use of a value that was already moved"
           : c==2 ? "this value is moved twice"
           : c==20 ? "cannot move out of a borrow — this place is lent to the function, not owned by it; its owner still holds it"
@@ -1088,6 +1124,7 @@ static void lin_finding_text(int c, const char **code, const char **msg) {
           : c==24 ? "moved out of a place lent to this function and not put back: its owner still counts on it"
           : c==16 ? "consumed on some paths but not others"
           : c==40 ? "a value that must be released is returned as a plain one, which releases nothing: declare the return type `mov`, so the caller receives the obligation"
+          : c==41 ? "cannot convert a `mov` value to a plain one: nobody would release what it owns. Declare what takes it `mov`, or release it; inside `unsafe`, `mov x as T` says that somebody else releases it"
           : c==100 ? "this value holds more than 63 resources that must each be released, more than ownership tracking can follow (a limit of this implementation, not of the program), so none of them is tracked and it is refused: split the value"
           : "a linear value is not consumed before it goes out of scope";
 }

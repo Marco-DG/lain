@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 8, Col 5: cannot convert
+// ...to a variable,
+extern func acquire() mov i32 effects io
+extern func release(h mov i32) i32 effects io
+func main() i32 effects io {
+    var x i32 = 0
+    x = acquire()
+    return x
+}

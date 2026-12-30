@@ -1765,6 +1765,27 @@ func launder(mov p *i32) *i32 {
 Declared `func launder(mov p *i32) mov *i32 { return mov p }`, it compiles, and its caller must
 release what it receives.
 
+A resource may be a number, a file descriptor for example, and it does not become a plain number by
+itself either:
+
+```lain
+extern func open_port(n i32) mov i32 effects io
+extern func close_port(fd mov i32) i32 effects io
+
+func serve(n i32) i32 effects io {
+    fd i32 = open_port(n)     // ERROR [E012]
+    return fd
+}
+```
+
+```
+[E012] Error Ln 5, Col 5: cannot convert a `mov` value to a plain one: nobody would release what it owns. Declare what takes it `mov`, or release it; inside `unsafe`, `mov x as T` says that somebody else releases it
+```
+
+So it is in a field, an element, a payload and a union, and through a cast, `open_port(n) as i64`.
+Write `mov fd = open_port(n)`, and close it. A number that is owned can still be read where it stays:
+`fd < 0`, `fd + 1`, and as an argument, `show(fd)`, which lends it.
+
 **`return var` — return a mutable reference:**
 ```lain
 type Context { counter int }

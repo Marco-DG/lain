@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 8, Col 5: cannot convert
+// ...from a name, which the binding would take from its owner,
+extern func acquire() mov i32 effects io
+extern func release(h mov i32) i32 effects io
+func main() i32 effects io {
+    mov h = acquire()
+    x i32 = h
+    return x
+}

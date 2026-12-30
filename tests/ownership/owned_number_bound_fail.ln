@@ -1,0 +1,9 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 7, Col 5: cannot convert a `mov` value to a plain one: nobody would release what it owns. Declare what takes it `mov`, or release it
+// An owned number given to a plain binding is released by nobody. Each of these was accepted.
+extern func acquire() mov i32 effects io
+extern func release(h mov i32) i32 effects io
+func main() i32 effects io {
+    x i32 = acquire()
+    return x
+}

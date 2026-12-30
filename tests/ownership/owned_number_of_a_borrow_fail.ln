@@ -1,0 +1,9 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: Error Ln 6, Col 12: cannot move out of a borrow
+// A number in a place lent to the function stays its owner's: that is what the message says.
+type Fd { mov fd i32 }
+func num(f Fd) i32 {
+    return P(f.fd).n
+}
+type P { n i32 }
+func main() i32 { return 0 }

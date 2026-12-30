@@ -1552,6 +1552,14 @@ The ownership modes for pointer types are:
   elsewhere.
 \end{constraint}
 
+\begin{constraint}
+  Nor does an owned integer or \lain{bool}.  Given to a binding, an element, a constructor field, a
+  payload, a union or an assignment whose type does not own it, directly or through a cast, with
+  \lain{mov} or without, it is \illformed{}~(\diagcode{E012}).  Inside \lain{unsafe} the cast states
+  that the value is released elsewhere.  An operand of an operator and an argument to a parameter
+  that is not \lain{mov} read an owned number without taking it.
+\end{constraint}
+
 \section{Constrained types}
 \label{sec:types.constrained}
 \index{constrained type}
