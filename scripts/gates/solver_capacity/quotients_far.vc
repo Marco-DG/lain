@@ -1,0 +1,104 @@
+vc decompose.f d93fed34 bb0.45 narrow.lo 1
+  var %v40
+  var %s26@bb0.34
+  var %v39
+  var %v30
+  var %v37
+  var %v0
+  var %v29
+  var %v35
+  var rem.%v37
+  var %s16@bb0.28
+  var %v33
+  var %v25
+  var %s5@bb0.17
+  var %v24
+  var %v15
+  var %v22
+  var %v13
+  var rem.%v15
+  var %v20
+  var rem.%v22
+  var %v11
+  var %v12
+  var %v18
+  var %v9
+  var %v7
+  var rem.%v9
+  var %v6
+  var %v1
+  var %v3
+  hyp h1 type %v40 i39 : -1*%v40 <= 274877906944
+  hyp h2 type %v40 i39 : 1*%v40 <= 274877906943
+  hyp h3 def %v40 add : 1*%v40 + -1*%s26@bb0.34 + -1*%v39 = 0
+  hyp h4 type %s26 i37 : -1*%s26@bb0.34 <= 68719476736
+  hyp h5 type %s26 i37 : 1*%s26@bb0.34 <= 68719476735
+  hyp h6 store %s26@bb0.34 : 1*%s26@bb0.34 + -1*%v30 = 0
+  hyp h7 type %v39 i38 : -1*%v39 <= 137438953472
+  hyp h8 type %v39 i38 : 1*%v39 <= 137438953471
+  hyp h9 def %v39 mul : 1*%v39 + -8380417*%v37 = 0
+  hyp h10 type %v30 i37 : -1*%v30 <= 68719476736
+  hyp h11 type %v30 i37 : 1*%v30 <= 68719476735
+  hyp h12 def %v30 sub : 1*%v30 + -1*%v0 + 1*%v29 = 0
+  hyp h13 type %v37 i38 : -1*%v37 <= 137438953472
+  hyp h14 type %v37 i38 : 1*%v37 <= 137438953471
+  hyp h15 def %v37 ashr : -2147483648*%v37 + 1*%v35 + -1*rem.%v37 = 0
+  hyp h16 def %v37 ashr : -1*rem.%v37 <= 0
+  hyp h17 def %v37 ashr : 1*rem.%v37 <= 2147483647
+  hyp h18 type %v0 i32 : -1*%v0 <= 2147483648
+  hyp h19 type %v0 i32 : 1*%v0 <= 2147483647
+  hyp h20 type %v29 i36 : -1*%v29 <= 34359738368
+  hyp h21 type %v29 i36 : 1*%v29 <= 34359738367
+  hyp h22 def %v29 mul : 1*%v29 + -190464*%s16@bb0.28 = 0
+  hyp h23 type %v35 i38 : -1*%v35 <= 137438953472
+  hyp h24 type %v35 i38 : 1*%v35 <= 137438953471
+  hyp h25 def %v35 sub : 1*%s26@bb0.34 + 1*%v35 + -1*%v33 = 0
+  hyp h26 type %s16 i36 : -1*%s16@bb0.28 <= 34359738368
+  hyp h27 type %s16 i36 : 1*%s16@bb0.28 <= 34359738367
+  hyp h28 store %s16@bb0.28 : 1*%s16@bb0.28 + -1*%v25 = 0
+  hyp h29 def %v33 const : 1*%v33 = 4190208
+  hyp h30 type %v25 i36 : -1*%v25 <= 34359738368
+  hyp h31 type %v25 i36 : 1*%v25 <= 34359738367
+  hyp h32 def %v25 add : 1*%v25 + -1*%s5@bb0.17 + -1*%v24 = 0
+  hyp h33 type %s5 i34 : -1*%s5@bb0.17 <= 8589934592
+  hyp h34 type %s5 i34 : 1*%s5@bb0.17 <= 8589934591
+  hyp h35 store %s5@bb0.17 : 1*%s5@bb0.17 + -1*%v15 = 0
+  hyp h36 type %v24 i35 : -1*%v24 <= 17179869184
+  hyp h37 type %v24 i35 : 1*%v24 <= 17179869183
+  hyp h38 def %v24 mul : 1*%v24 + -44*%v22 = 0
+  hyp h39 type %v15 i34 : -1*%v15 <= 8589934592
+  hyp h40 type %v15 i34 : 1*%v15 <= 8589934591
+  hyp h41 def %v15 ashr : -16777216*%v15 + 1*%v13 + -1*rem.%v15 = 0
+  hyp h42 def %v15 ashr : -1*rem.%v15 <= 0
+  hyp h43 def %v15 ashr : 1*rem.%v15 <= 16777215
+  hyp h44 type %v22 i35 : -1*%v22 <= 17179869184
+  hyp h45 type %v22 i35 : 1*%v22 <= 17179869183
+  hyp h46 def %v22 ashr : -2147483648*%v22 + 1*%v20 + -1*rem.%v22 = 0
+  hyp h47 def %v22 ashr : -1*rem.%v22 <= 0
+  hyp h48 def %v22 ashr : 1*rem.%v22 <= 2147483647
+  hyp h49 type %v13 i34 : -1*%v13 <= 8589934592
+  hyp h50 type %v13 i34 : 1*%v13 <= 8589934591
+  hyp h51 def %v13 add : 1*%v13 + -1*%v11 + -1*%v12 = 0
+  hyp h52 type %v20 i35 : -1*%v20 <= 17179869184
+  hyp h53 type %v20 i35 : 1*%v20 <= 17179869183
+  hyp h54 def %v20 sub : 1*%s5@bb0.17 + 1*%v20 + -1*%v18 = 0
+  hyp h55 type %v11 i33 : -1*%v11 <= 4294967296
+  hyp h56 type %v11 i33 : 1*%v11 <= 4294967295
+  hyp h57 def %v11 mul : 1*%v11 + -11275*%v9 = 0
+  hyp h58 def %v12 const : 1*%v12 = 8388608
+  hyp h59 def %v18 const : 1*%v18 = 43
+  hyp h60 type %v9 i33 : -1*%v9 <= 4294967296
+  hyp h61 type %v9 i33 : 1*%v9 <= 4294967295
+  hyp h62 def %v9 ashr : -128*%v9 + 1*%v7 + -1*rem.%v9 = 0
+  hyp h63 def %v9 ashr : -1*rem.%v9 <= 0
+  hyp h64 def %v9 ashr : 1*rem.%v9 <= 127
+  hyp h65 type %v7 i33 : -1*%v7 <= 4294967296
+  hyp h66 type %v7 i33 : 1*%v7 <= 4294967295
+  hyp h67 def %v7 add : -1*%v0 + 1*%v7 + -1*%v6 = 0
+  hyp h68 def %v6 const : 1*%v6 = 127
+  hyp h69 assume bb0.2 : -1*%v0 + 1*%v1 <= 0
+  hyp h70 assume bb0.5 : 1*%v0 + -1*%v3 <= -1
+  hyp h71 def %v1 const : 1*%v1 = 0
+  hyp h72 def %v3 const : 1*%v3 = 8380417
+  goal -1*%v40 <= 95232
+end

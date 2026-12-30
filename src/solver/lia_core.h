@@ -577,6 +577,86 @@ static int CN(ls_dioph)(LSol *S, LSteps *L, const CN(LCon) *cons, int32_t ncons,
     return 0;
 }
 
+// ── the sum of quotients to split ───────────────────────────────
+// `x = 256p + r` and `x = 256q + s` give r - s = 256(q - p): between bytes, q - p is -1, 0 or 1, while p and q have each a
+// domain as large as x's / 256, and a search that splits on one of them does so for every value. So before a split the
+// equalities are eliminated on unit coefficients, as ls_dioph does, and of a row whose coefficients past +-1 are on two
+// variables or more, with gcd g > 1, the sum they make over g is the term to split, where it is not an integer at the
+// rational point in hand (`at`) and the bounds of the row's other variables leave it at most LS_QSUM_DOMAIN values, so
+// that these splits end. (Any such sum, of any domain, lost FIPS 204's Decompose its proof: 2.4 -> 27 s, each split one
+// of thousands.) d gets its coefficients and *fl its floor. At most LS_QSUM_SPLITS such splits on one branch, and only
+// where an equality has a coefficient past +-1. A branch on which LS_QSUM_LOOKS nodes looked and found none looks no
+// more: where there was one, it was there within three. 1: found; 0: none, or not tried; -1: capacity.
+#define LS_QSUM_SPLITS 8
+#define LS_QSUM_LOOKS 3
+#define LS_QSUM_DOMAIN 3
+static int CN(ls_qsum)(LSol *S, const CN(LCon) *cons, int32_t ncons, const CN(LTab) *t, N_T *d, N_T *fl) {
+    int32_t nv = S->nv, neq = 0;
+    bool wide = false;
+    for (int32_t k = 0; k < ncons; k++) {
+        if (!cons[k].eq) continue;
+        neq++;
+        for (int32_t v = 0; v < nv && !wide; v++) wide = N_SGN(cons[k].a[v]) != 0 && N_CMP(cons[k].a[v], N_I(1)) != 0 && N_CMP(cons[k].a[v], N_I(-1)) != 0;
+    }
+    if (!wide || neq < 2 || (int64_t)neq * nv > LS_DIOPH_CELLS) return 0;
+    char *mark = S->lo;
+    N_T *E = (N_T *)ls_scratch(S, sizeof(N_T), (int64_t)neq * nv), *b = (N_T *)ls_scratch(S, sizeof(N_T), neq);
+    if (!E || !b) return -1;
+    for (int32_t k = 0, e = 0; k < ncons; k++)
+        if (cons[k].eq) { b[e] = cons[k].b; memcpy(&E[(int64_t)e++ * nv], cons[k].a, sizeof(N_T) * (size_t)nv); }
+    uint64_t ops = 0; int found = 0;
+    for (int32_t e = 0; e < neq && !found; e++) {        // each row in order: the test, then a unit column out of the later ones
+        const N_T *re = &E[(int64_t)e * nv];
+        int32_t c = -1, nq = 0; bool met = false, boxed = true;
+        N_T most = b[e], least = b[e];                   // g * sum = b - (the others): from b less their greatest to b less their least
+        for (int32_t q = 0; q < nv; q++) {
+            if (N_SGN(re[q]) == 0) continue;
+            bool up = N_CMP(re[q], N_I(1)) == 0;
+            if (!up && N_CMP(re[q], N_I(-1)) != 0) { nq++; continue; }
+            boxed = boxed && t->hlo[q] && t->hhi[q];
+            if (boxed) {                                 // the bounds are integers (ls_tighten)
+                least = N_SUB(S, least, up ? t->hi[q].n : N_NEG(S, t->lo[q].n)); most = N_SUB(S, most, up ? t->lo[q].n : N_NEG(S, t->hi[q].n));
+            }
+            for (int32_t o = e + 1; o < neq && !met; o++)    // the first that a later row names too, so that the two meet; else the first
+                if (N_SGN(E[(int64_t)o * nv + q]) != 0) { met = true; c = q; }
+            if (c < 0) c = q;
+        }
+        if (nq >= 2 && boxed) {
+            N_T g = N_I(0);
+            for (int32_t q = 0; q < nv; q++) {
+                bool in = N_SGN(re[q]) != 0 && N_CMP(re[q], N_I(1)) != 0 && N_CMP(re[q], N_I(-1)) != 0;
+                d[q] = in ? re[q] : N_I(0);
+                if (in) g = N_GCD(S, g, re[q]);
+            }
+            // floor(most / g) - ceil(least / g) + 1 values
+            N_T hi = N_FLOORDIV(S, most, g), lo = N_NEG(S, N_FLOORDIV(S, N_NEG(S, least), g));
+            if (S->cap) return -1;
+            N_T span = N_CMP(g, N_I(1)) != 0 ? N_SUB(S, hi, lo) : N_I(LS_QSUM_DOMAIN);   // N_CMP names its operands twice
+            if (N_CMP(span, N_I(LS_QSUM_DOMAIN - 1)) <= 0) {
+                CN(LQ) s = CN(lq_int)(N_I(0));
+                for (int32_t q = 0; q < nv; q++) {
+                    if (N_SGN(d[q]) == 0) continue;
+                    d[q] = N_DIV(d[q], g);
+                    s = CN(lq_add)(S, s, CN(lq_mul)(S, CN(lq_int)(d[q]), t->val[q]));
+                }
+                if (S->cap) return -1;
+                if (N_CMP(s.d, N_I(1)) != 0) { *fl = N_FLOORDIV(S, s.n, s.d); found = 1; }
+            }
+        }
+        for (int32_t o = e + 1; o < neq && c >= 0 && !found; o++) {
+            N_T *ro = &E[(int64_t)o * nv];
+            if (N_SGN(ro[c]) == 0) continue;
+            N_T m = N_MUL(S, ro[c], re[c]);
+            for (int32_t q = 0; q < nv; q++) if (N_SGN(re[q]) != 0) { ro[q] = N_SUB(S, ro[q], N_MUL(S, m, re[q])); ops++; }
+            b[o] = N_SUB(S, b[o], N_MUL(S, m, b[e]));
+        }
+        if (S->cap) return -1;
+    }
+    if (ls_meter_on) { ls_meter_left = ops >= ls_meter_left ? 0 : ls_meter_left - ops; ls_meter_spent += ops; }
+    S->lo = mark;
+    return found;
+}
+
 // ── the search ────────────────────────────────────────────────────────────────────────────────
 static bool CN(ls_holds)(LSol *S, const JCons *c, const N_T *x) {
     N_T s = N_I(0);
@@ -636,34 +716,51 @@ static LRes CN(ls_node)(LSol *S, const JVc *vc, CN(LCon) *cons, int32_t ncons, i
         bool rs = S->residue && sv >= 0 && S->rsplit < LS_DIOPH_RSPLITS;
         int first = 0;
         if (rs) { first = CN(lq_cmp)(S, t.val[sv], CN(lq_int)(sfl)) > 0; j = sv; fl = sfl; }
+        // else a sum of quotients (ls_qsum), whose coefficients stand below the node's table
+        int qs = 0, qm = 0;                          // a sum found; looked for, and none
+        N_T *d = NULL;
+        if (!rs && S->qsum < LS_QSUM_SPLITS && S->qmiss < LS_QSUM_LOOKS) {
+            if (!(d = (N_T *)ls_scratch(S, sizeof(N_T), S->nv))) return LS_STOP;
+            qs = CN(ls_qsum)(S, cons, ncons, &t, d, &fl);
+            if (qs < 0 || S->cap) return LS_STOP;
+            qm = !qs;
+        }
+        int32_t nt = 1;
+        if (qs) { nt = 0; for (int32_t v = 0; v < S->nv; v++) nt += N_SGN(d[v]) != 0; }
+        JTerm *term = (JTerm *)ls_keep(S, sizeof(JTerm), nt);
+        if (!term) return LS_STOP;
+        if (qs) { for (int32_t v = 0, q = 0; v < S->nv; v++) if (N_SGN(d[v]) != 0) { term[q].var = v; N_TOJ(d[v], &term[q++].coef); } }
+        else { term->var = j; N_TOJ(N_I(1), &term->coef); }
         S->lo = tabmark;
         if (S->used.node >= S->limit.node) { S->out = true; return LS_STOP; }
         S->used.node++;
         int32_t sk = ++S->ns, si = ls_step(S, L);
-        JTerm *term = (JTerm *)ls_keep(S, sizeof(JTerm), 1);
         JSteps *br = (JSteps *)ls_keep(S, sizeof(JSteps), 2);
         CN(LCon) *c2 = (CN(LCon) *)ls_scratch(S, sizeof(CN(LCon)), (int64_t)ncons + 1);
-        if (si < 0 || !term || !br || !c2) return LS_STOP;
-        term->var = j; N_TOJ(N_I(1), &term->coef);
+        if (si < 0 || !br || !c2) return LS_STOP;
         JStep *sp = &L->s[si];
         sp->k = J_SPLIT; sp->s = sk; sp->br = br; sp->nbr = 2;
-        sp->split.t = term; sp->split.nt = 1; sp->split.op = J_LE; N_TOJ(fl, &sp->split.rhs);
+        sp->split.t = term; sp->split.nt = nt; sp->split.op = J_LE; N_TOJ(fl, &sp->split.rhs);
         memcpy(c2, cons, sizeof(CN(LCon)) * (size_t)ncons);
         if (!(c2[ncons].a = (N_T *)ls_scratch(S, sizeof(N_T), S->nv))) return LS_STOP;
         for (int32_t v = 0; v < S->nv; v++) c2[ncons].a[v] = N_I(0);
+        N_T *co = (N_T *)ls_scratch(S, sizeof(N_T), nt);
+        if (!co) return LS_STOP;
+        for (int32_t q = 0; q < nt; q++) co[q] = N_FROMJ(S, &term[q].coef);
         c2[ncons].ref = ls_ref(J_REF_S, sk, 0);
-        S->rsplit += rs;
-        for (int pass = 0; pass < 2; pass++) {         // le: x_j <= fl;  gt: −x_j <= −fl − 1
+        S->rsplit += rs; S->qsum += qs; S->qmiss += qm;
+        for (int pass = 0; pass < 2; pass++) {         // le: x_j <= fl;  gt: −x_j <= −fl − 1; or so of the sum
             int side = pass ^ first;
-            c2[ncons].a[j] = N_I(side ? -1 : 1);
+            for (int32_t v = 0; v < S->nv; v++) c2[ncons].a[v] = N_I(0);
+            for (int32_t q = 0; q < nt; q++) c2[ncons].a[term[q].var] = side ? N_NEG(S, co[q]) : co[q];
             c2[ncons].b = side ? N_SUB(S, N_NEG(S, fl), N_I(1)) : fl;
             c2[ncons].eq = false;
             LSteps sub; memset(&sub, 0, sizeof sub);
             LRes r = CN(ls_node)(S, vc, c2, ncons + 1, ncons, &sub, model);
-            if (r != LS_UNSAT) { S->rsplit -= rs; return r; }
+            if (r != LS_UNSAT) { S->rsplit -= rs; S->qsum -= qs; S->qmiss -= qm; return r; }
             br[side].s = sub.s; br[side].n = sub.n;
         }
-        S->rsplit -= rs;
+        S->rsplit -= rs; S->qsum -= qs; S->qmiss -= qm;
         S->lo = mark; return LS_UNSAT;
     }
     // An integer model of the conjunction. A disjunctive hypothesis it violates is split.

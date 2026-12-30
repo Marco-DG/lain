@@ -251,6 +251,35 @@ WORKED = [
                                                    ("path", ({0: -1, 2: 1}, "=", 2))], ({}, "<=", -1)),
 ]
 
+# Two conversions of one value (lia_core.h's ls_qsum): x = m*p + r and x = m*q + s, each residue in [lo, lo + m). p and q have
+# as many values as x / m, p - q three. A split on either quotient ended without an answer after 8000 pivots or more on each cert here.
+def wrap_case(name, kind, m, lo, X, more, goal):
+    # x r s c p q, as the judge orders a VC's variables: the values, then the quotients
+    box = lambda v, a, b: [("type", ({v: -1}, "<=", -a)), ("type", ({v: 1}, "<=", b))]
+    return (name, kind, ["x", "r", "s", "c", "p", "q"],
+            box(0, 0, X) + [("def", ({0: -1, 1: 1, 4: m}, "=", 0)), ("def", ({0: -1, 2: 1, 5: m}, "=", 0))] +
+            box(1, lo, lo + m - 1) + box(2, lo, lo + m - 1) + box(3, lo, lo + m - 1) + more, goal)
+WRAPS = [
+    # the two are equal: neither below the other, whatever the width and the sign
+    wrap_case("wrap_u8", "cert", 256, 0, 2**32 - 1, [("path", [[({1: 1, 2: -1}, "<=", -1)], [({1: -1, 2: 1}, "<=", -1)]])], ({}, "<=", -1)),
+    wrap_case("wrap_u16", "cert", 65536, 0, 2**32 - 1, [], ({1: 1, 2: -1}, "<=", 0)),
+    wrap_case("wrap_u32", "cert", 2**32, 0, 2**64 - 1, [], ({1: 1, 2: -1}, "<=", 0)),
+    wrap_case("wrap_i8", "cert", 256, -128, 2**32 - 1, [], ({1: 1, 2: -1}, "<=", 0)),
+    # through a third value, s <= c: r is at most c, and so at most c + 127
+    wrap_case("wrap_below", "cert", 256, 0, 2**32 - 1, [("path", ({2: 1, 3: -1}, "<=", 0))], ({1: 1, 3: -1}, "<=", 0)),
+    wrap_case("wrap_below_far", "cert", 256, 0, 2**32 - 1, [("path", ({2: 1, 3: -1}, "<=", 0))], ({1: 1, 3: -1}, "<=", 127)),
+    # the residues before x: x is what the two equalities have in common, and the first variable of neither
+    ("wrap_order", "cert", ["r", "s", "x", "p", "q"], [("def", ({0: 1, 2: -1, 3: 256}, "=", 0)), ("def", ({1: 1, 2: -1, 4: 256}, "=", 0)),
+        ("type", ({2: -1}, "<=", 0)), ("type", ({2: 1}, "<=", 2**32 - 1)), ("type", ({0: -1}, "<=", 0)), ("type", ({0: 1}, "<=", 255)),
+        ("type", ({1: -1}, "<=", 0)), ("type", ({1: 1}, "<=", 255))], ({0: 1, 1: -1}, "<=", 0)),
+    # not implied: r may be c, and with x one more in the second (s = r + 1 or 0) r may be below s and above it
+    wrap_case("wrap_sat", "model", 256, 0, 2**32 - 1, [("path", ({2: 1, 3: -1}, "<=", 0))], ({1: 1, 3: -1}, "<=", -1)),
+    ("wrap_next", "model", ["x", "r", "s", "p", "q"], [("type", ({0: -1}, "<=", 0)), ("type", ({0: 1}, "<=", 2**32 - 1)),
+        ("def", ({0: -1, 1: 1, 3: 256}, "=", 0)), ("def", ({0: -1, 2: 1, 4: 256}, "=", 1)), ("type", ({1: -1}, "<=", 0)), ("type", ({1: 1}, "<=", 255)),
+        ("type", ({2: -1}, "<=", 0)), ("type", ({2: 1}, "<=", 255))], ({1: 1, 2: -1}, "<=", 0)),
+]
+WRAP_LIMITS = ["200", "16", "16"]    # the most any of them needs is 18 pivots, 2 nodes, 2 leaves
+
 LIMITS = ["40000", "512", "512"]     # pivots, nodes, leaves; the seeds below need 6534, 155, 27
 # A run that does not finish is a FAILURE, not a slow pass: a mutant that splits the same point
 # forever spends its whole node budget on every VC, over ever-deeper tableaux, and only a clock
@@ -339,6 +368,9 @@ CAPACITY_CASES = [
     # pivots on this tableau), so lia_solve answers CAPACITY, never the model (checked below:
     # --wide, uncapped, does find it)
     ("wide_long.vc", ["capacity"]),
+    # FIPS 204's Decompose, a bound of its low part: its equalities share quotients of thousands of values, whose sum
+    # must not be split first (ls_qsum's LS_QSUM_DOMAIN); so split, it ended in CAPACITY after 30593 pivots
+    ("quotients_far.vc", ["cert"]),
 ]
 # Gothenburg-1's sample LP (s2's fallback): 110 samples, 182-bit numbers, through lia_cone
 CONE_CAPACITY_CASES = [("gothenburg1_samples.vc", ["model"])]
@@ -647,6 +679,9 @@ def main():
     vcs = [{"id": f"{n} 0 bb0.0 worked 0", "names": names, "hyps": hyps, "goal": goal} for n, _, names, hyps, goal in WORKED]
     print("worked examples:")
     rc |= run(exe, vcs, False, 4, [k for _, k, _, _, _ in WORKED])
+    print("two conversions of one value, within " + WRAP_LIMITS[0] + " pivots:")
+    rc |= run(exe, [{"id": f"{n} 0 bb0.0 worked 0", "names": names, "hyps": hyps, "goal": goal} for n, _, names, hyps, goal in WRAPS], False, 4,
+              [k for _, k, _, _, _ in WRAPS], WRAP_LIMITS)
     print("the sliced retry (solver_capacity/):")
     rc |= run_capacity(exe)
     print("lia_cone:")

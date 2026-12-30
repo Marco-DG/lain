@@ -15,7 +15,8 @@
 //     branch and bound (`split`) on the first variable whose value is not an integer. Before a
 //     split, the node's equalities are tested for an integer solution (lia_core.h's ls_dioph: the
 //     variables its bounds fix put at their values, unit pivots, then the gcd test on each
-//     combination); and a VC the search stops on its budget, if its equalities hold a residue
+//     combination), and of two equalities with one quotient each (`x = 256p + r`, `x = 256q + s`) the
+//     difference of the quotients is split, not either (ls_qsum); and a VC the search stops on its budget, if its equalities hold a residue
 //     (r in x = 2q + r), is searched again with residues split first (ls_solve).
 //   - A disjunctive hypothesis is split (`case`) only when the integer model in hand violates it.
 //
@@ -53,6 +54,7 @@ typedef struct {
     JWork used, limit;
     int32_t nf, ns;             // the f and s numbers given so far
     int32_t rsplit;             // residue splits on the branch searched (lia_core.h's ls_dioph)
+    int32_t qsum, qmiss;        // ...and splits on a sum of quotients (ls_qsum), and nodes that looked for one in vain
     bool residue;               // ...and whether to split residues first (ls_solve's second search)
     int32_t nv;                 // the VC's variables
     const uint8_t *on;          // the hypotheses in play, by index (NULL: all): the sliced retry's
