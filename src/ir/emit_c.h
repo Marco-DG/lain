@@ -612,6 +612,15 @@ static const IrValue *ir_c_eq_sign(const IrInstr *i) {
     const IrInstr *d = ir_wc_def(s, i);
     return d && d->op == IR_CONST && d->aux.imm >= 0 ? NULL : s;
 }
+// Does a value of this type need more than 16 bytes of alignment? Only a vector of more than 16 bytes does, and what holds one.
+static bool ir_c_over_16(const IrType *t, int d) {
+    if (!t || d > 64) return t != NULL;                        // types nest less deep than that (nesting.h)
+    if (t->kind == IRT_VECTOR) return (int64_t)t->array_len * (t->elem && t->elem->bits > 8 ? t->elem->bits : 8) / 8 > 16;
+    if (t->kind == IRT_ARRAY) return ir_c_over_16(t->elem, d + 1);
+    if (t->kind != IRT_STRUCT && t->kind != IRT_SUM) return false;
+    for (int k = 0; t->fields && k < t->n_fields; k++) if (ir_c_over_16(t->fields[k], d + 1)) return true;
+    return false;
+}
 static void ir_emit_instr_c(IrInstr *i, FILE *o) {
     switch (i->op) {
         case IR_CONST:
@@ -635,8 +644,12 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
             if (i->n_operands >= 1) {   // DYNAMIC: `count` elements, allocated in this frame
                 fprintf(o, "  v%d = (", i->result->id);
                 ir_ctype(i->aux.alloca_ty, o);
-                fprintf(o, "*)__builtin_alloca(v%d * sizeof(", i->operands[0]->id);
-                ir_ctype(i->aux.alloca_ty, o); fputs("));\n", o);
+                // clang's __builtin_alloca aligns to 16, gcc's to the largest alignment there is: `var a S[n]`, S with a u8x32, was
+                // a crash in every second run. The alignment is said where 16 do not suffice.
+                bool wide = ir_c_over_16(i->aux.alloca_ty, 0);
+                fprintf(o, "*)__builtin_alloca%s(v%d * sizeof(", wide ? "_with_align" : "", i->operands[0]->id);
+                ir_ctype(i->aux.alloca_ty, o); fputs(wide ? "), 8 * _Alignof(" : "));\n", o);
+                if (wide) { ir_ctype(i->aux.alloca_ty, o); fputs("));\n", o); }
                 // ★ STACK-CLASH PROBING (I.121). An allocation larger than the stack's guard gap
                 // could skip it, and the first write land in whatever lies below. Touch the new
                 // region page by page from its top (next to the old stack pointer) down, as gcc's
