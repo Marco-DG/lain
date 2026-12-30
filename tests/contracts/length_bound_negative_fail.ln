@@ -1,0 +1,8 @@
+// EXPECT: [E087]
+// No slice has at most -3 elements. The bound was read as 2^64 - 3, and the call accepted.
+func f(n i32, d u8[<= n]) usize { return d.len }
+func main() i32 {
+    m u8[4] = [1, 2, 3, 4]
+    if f(-3, m[0..4]) != 4 { return 1 }
+    return 0
+}

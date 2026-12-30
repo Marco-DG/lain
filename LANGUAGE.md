@@ -618,7 +618,8 @@ func main() i32 {
 ```
 
 The length is compared with a number, a module constant, a parameter, a parameter's `.len`, or a sum
-or difference of these. A result's may not name a `var` parameter, whose value can change before the
+or difference of these. A signed one may be negative, and is compared as the number it is: with
+`n i32` = -3, no slice is a `u8[<= n]` and every slice is a `u8[>= n]`. A result's may not name a `var` parameter, whose value can change before the
 return. A struct's field may state its length too, compared with a constant (§2.7).
 
 In any other place nothing would keep the length, so it is refused (`[E132]`): in a local, a module

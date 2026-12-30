@@ -1459,23 +1459,41 @@ static Expr *ir_len_folded(LowerCtx *c, Expr *e) {
     w->as.binary_expr.right = ir_len_folded(c, e->as.binary_expr.right);
     return w;
 }
+// ★ A LENGTH IS COMPARED WITH THE NUMBER ITS BOUND IS (hole 94). `d u8[<= a]` with `a i32` was an unsigned comparison,
+// where -3 is 2^64 - 3: `f(-3, m[0..16])` was accepted, and inside f no code could tell that the bound says nothing. A
+// bound whose type has negative values is compared as an exact integer, as a `requires` is, and the comparison is a
+// ghost. One that has none keeps the comparison of two integers. By the TYPE alone, which is the same on both sides
+// of a call: the two statements must be one (TV-CONTRACT).
+static IrValue *ir_ct_exact(LowerCtx *c, IrValue *x);
+static bool ir_len_may_be_negative(const IrValue *rv) {
+    __int128 lo, hi;                                   // the ends of a type have one reader (ir.h)
+    return ir_int_ends(rv->type, &lo, &hi) && lo < 0;
+}
+static IrValue *ir_len_icmp(LowerCtx *c, IrCmp cmp, IrValue *len, IrValue *rv) {
+    if (!ir_len_may_be_negative(rv)) return ir_icmp(c->f, c->cur, cmp, len, rv);
+    cmp = cmp == IR_CMP_ULT ? IR_CMP_SLT : cmp == IR_CMP_ULE ? IR_CMP_SLE : cmp == IR_CMP_UGT ? IR_CMP_SGT : cmp == IR_CMP_UGE ? IR_CMP_SGE : cmp;
+    IrValue *l = ir_ct_exact(c, len), *r = ir_ct_exact(c, rv);
+    return ir_icmp(c->f, c->cur, cmp, l, r);
+}
 static void ir_lower_slice_len_refinement(LowerCtx *c, IrValue *pv, Type *pty, int pk) {
     if (!pv || !pty || pty->kind!=TYPE_ARRAY || pty->array_len>=0 || !pty->size_expr) return;
     IrValue *L  = ir_slice_len(c->f, c->cur, pv);
     IrValue *rv = ir_lower_refinement_rhs(c, ir_len_folded(c, pty->size_expr), ir_type_int(c->a,64,false));
     if (!rv || !rv->type || rv->type->kind!=IRT_INT) return;
     int32_t mk = pk >= 0 && pk < 0xffff ? IR_CT_POS(IR_CT_LEN, pk) : 0;   // ck1: the caller's statement is this one
+    int gh = ir_len_may_be_negative(rv); ir_ghost_mode += gh;
     if (pty->size_relop == TOKEN_EQUAL_EQUAL) {           // len == expr
-        IrValue *le = ir_icmp(c->f, c->cur, IR_CMP_ULE, L, rv);
+        IrValue *le = ir_len_icmp(c, IR_CMP_ULE, L, rv);
         ir_ct_mark = mk ? mk | 0 : 0; ir_assume(c->f, c->cur, le); ir_ct_mark = 0;
-        IrValue *ge = ir_icmp(c->f, c->cur, IR_CMP_UGE, L, rv);
+        IrValue *ge = ir_len_icmp(c, IR_CMP_UGE, L, rv);
         ir_ct_mark = mk ? mk | 1 : 0; ir_assume(c->f, c->cur, ge); ir_ct_mark = 0;
     } else { IrCmp cmp;
         if (ir_tok_cmp(pty->size_relop, false, &cmp)) {   // len relop expr (len is usize)
-            IrValue *cv = ir_icmp(c->f, c->cur, cmp, L, rv);
+            IrValue *cv = ir_len_icmp(c, cmp, L, rv);
             ir_ct_mark = mk ? mk | 2 : 0; ir_assume(c->f, c->cur, cv); ir_ct_mark = 0;
         }
     }
+    ir_ghost_mode -= gh;
 }
 
 // S2: a dependent length that is a PRODUCT of runtime extents — `a i32[h * w]` — declares a
@@ -2427,6 +2445,12 @@ static Expr *ir_bind_const_parts(Expr *e, Decl *fn) {
     return e;
 }
 enum { IR_RES_LEN = 200 };   // the conjunct number of a result's length, past every written refinement of it
+static bool ir_contract_const(Expr *e, int64_t *v);
+static IrType *ir_ret_len_ty(LowerCtx *c, Expr *rhs) {
+    int64_t k; IrType *t = rhs && rhs->type ? ir_lower_type(c, rhs->type) : NULL;
+    bool neg = ir_contract_const(rhs, &k) && k < 0 && !(t && t->kind == IRT_INT && !t->is_signed);
+    return ir_type_int(c->a, 64, neg);
+}
 static Expr *ir_ret_len_rhs(Decl *fn) { return ir_bind_const_parts(fn->as.function_decl.return_type->size_expr, fn); }
 static bool ir_len_cmp(const Type *t, IrCmp *cmp) {
     if (t->size_relop == 0 || t->size_relop == TOKEN_EQUAL_EQUAL) { *cmp = IR_CMP_EQ; return true; }
@@ -2438,13 +2462,16 @@ static void ir_ret_len_learn(LowerCtx *c, Decl *callee, IrValue *v, IrInstr *cal
     const Type *t = callee->as.function_decl.return_type;
     IrCmp cmp;
     if (!ir_sized_slice(t) || !ir_len_cmp(t, &cmp)) return;
-    IrType *u = ir_type_int(c->a, 64, false);
-    IrValue *rv = ir_resolve_contract_rhs(c, callee, call, ir_ret_len_rhs(callee), u);
+    Expr *rhs = ir_ret_len_rhs(callee);
+    IrValue *rv = ir_resolve_contract_rhs(c, callee, call, rhs, ir_ret_len_ty(c, rhs));
     if (!rv || !rv->type || rv->type->kind != IRT_INT) return;
-    IrValue *cv = ir_icmp(c->f, c->cur, cmp, ir_slice_len(c->f, c->cur, v), rv);
+    IrValue *len = ir_slice_len(c->f, c->cur, v);
+    int gh = ir_len_may_be_negative(rv); ir_ghost_mode += gh;
+    IrValue *cv = ir_len_icmp(c, cmp, len, rv);
     ir_ct_mark = IR_CT_POS(IR_CT_RES, IR_RES_LEN); ir_ct_mark_call = call;
     if (callee->as.function_decl.body) ir_assume(c->f, c->cur, cv);
     else                               ir_assume_trusted(c->f, c->cur, cv);
+    ir_ghost_mode -= gh;
     ir_ct_mark = 0; ir_ct_mark_call = NULL;
 }
 static void ir_lower_return_ensures(LowerCtx *c, Decl *callee, IrValue *v, IrInstr *call) {
@@ -2525,13 +2552,17 @@ static void ir_ret_len_owe(LowerCtx *c, IrValue *v) {
     if (!ir_sized_slice(t)) return;
     IrLocal *live = c->locals;                                 // the bound names a parameter, whatever is bound here (hole 53)
     c->locals = c->params;
-    IrValue *rv = ir_contract_rhs_in_callee(c, ir_ret_len_rhs(fn), ir_type_int(c->a, 64, false));
+    Expr *rhs = ir_ret_len_rhs(fn);
+    IrValue *rv = ir_contract_rhs_in_callee(c, rhs, ir_ret_len_ty(c, rhs));
     c->locals = live;
     if (!rv || !rv->type || rv->type->kind != IRT_INT || !ir_len_cmp(t, &cmp))
         ir_refuse_len(t, "a result, by something other than constants and parameters that cannot change (no `var`),", fn->line, fn->col);
-    IrValue *cv = ir_icmp(c->f, c->cur, cmp, ir_slice_len(c->f, c->cur, v), rv);
+    IrValue *len = ir_slice_len(c->f, c->cur, v);
+    int gh = ir_len_may_be_negative(rv); ir_ghost_mode += gh;
+    IrValue *cv = ir_len_icmp(c, cmp, len, rv);
     ir_ct_mark = IR_CT_POS(IR_CT_RES, IR_RES_LEN); ir_ct_mark_call = NULL;
     ir_assert_coded(c->f, c->cur, cv, t->size_of_param ? 2086 : 1086);
+    ir_ghost_mode -= gh;
     ir_ct_mark = 0;
 }
 static void ir_lower_return_ensures_assert(LowerCtx *c, IrValue *v) {
@@ -3012,20 +3043,22 @@ static void ir_lower_call_slice_len_requires(LowerCtx *c, Decl *callee, IrInstr 
         // the callee's entry still assumed the length: an unlicensed assume (see ir_contract_const).
         if (!rv || !rv->type || rv->type->kind!=IRT_INT) { ir_assert_unresolvable(c); continue; }
         int32_t mk = idx < 0xffff ? IR_CT_POS(IR_CT_LEN, idx) : 0;   // ck1: the function's own statement
+        int gh = ir_len_may_be_negative(rv); ir_ghost_mode += gh;
         if (pty->size_relop == TOKEN_EQUAL_EQUAL) {                 // len == expr ⇒ both dirs
-            IrValue *ge = ir_icmp(c->f, c->cur, IR_CMP_UGE, L, rv);
+            IrValue *ge = ir_len_icmp(c, IR_CMP_UGE, L, rv);
             ir_ct_mark = mk ? mk | 1 : 0; ir_ct_mark_call = mk ? call : NULL;
             ir_assert_coded(c->f, c->cur, ge, pty->size_of_param ? 1087 : 87);
-            IrValue *le = ir_icmp(c->f, c->cur, IR_CMP_ULE, L, rv);
+            IrValue *le = ir_len_icmp(c, IR_CMP_ULE, L, rv);
             ir_ct_mark = mk ? mk | 0 : 0;
             ir_assert_coded(c->f, c->cur, le, pty->size_of_param ? 1087 : 87);
         } else { IrCmp cmp;
             if (ir_tok_cmp(pty->size_relop, false, &cmp)) {
-                IrValue *cv = ir_icmp(c->f, c->cur, cmp, L, rv);
+                IrValue *cv = ir_len_icmp(c, cmp, L, rv);
                 ir_ct_mark = mk ? mk | 2 : 0; ir_ct_mark_call = mk ? call : NULL;
                 ir_assert_coded(c->f, c->cur, cv, 87);
             }
         }
+        ir_ghost_mode -= gh;
         ir_ct_mark = 0; ir_ct_mark_call = NULL;
     }
 }

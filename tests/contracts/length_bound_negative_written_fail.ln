@@ -1,0 +1,8 @@
+// EXPECT: [E087]
+// A slice lent `var`, and a bound of a generic type.
+func f(T type, n T, var d u8[<= n]) { if d.len > 0 { d[0] = 9 } }
+func main() i32 {
+    var m u8[4] = [1, 2, 3, 4]
+    f(i64, -1, var m[0..4])
+    return 0
+}

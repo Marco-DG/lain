@@ -909,6 +909,12 @@ out=
 at=access 4
 at=pure 4
 ty=Slice_u8 scalar
+### tests/contracts/length_bound_signed_pass.ln
+rc=0
+out=
+at=access 18
+at=pure 18
+ty=Slice_u8 scalar
 ### tests/contracts/length_operators_pass.ln
 rc=0
 out=

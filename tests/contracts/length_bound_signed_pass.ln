@@ -1,0 +1,31 @@
+// A length bound of a signed type is compared as the number it is: a call shows that `<= n` holds of an n that is not
+// negative, `>= n` holds of every length when n is, and the function knows what the call showed. Returns 0.
+FLOOR i32 = -4
+func most(n i32, d u8[<= n]) i32 >= 0 { return n - (d.len as i32) }       // so n is not negative here
+func least(n i32, d u8[>= n]) u8 {
+    var s u8 = 0
+    for i in 0..n { s = s +% d[i] }
+    return s
+}
+func exact(n i8, d u8[n]) u8 {
+    if n > 3 { return d[3] }
+    return 0
+}
+func apart(a i32 >= 0 and <= 100, b i32 >= 0 and <= 100, d u8[<= a - b]) usize { return d.len }
+func any(d u8[>= FLOOR]) usize { return d.len }
+func same(T type, n T, d u8[<= n]) usize { return d.len }
+func none(n i32 <= 0, s u8[]) u8[>= n] { return s[0..0] }
+func start(n i32 >= 1 and <= 9, s u8[]) u8[<= n - 1] { return s[0..0] }
+func ask(n i32, s u8[]) i32 {
+    if n >= 0 and s.len <= n { return most(n, s) }
+    if s.len >= n { return least(n, s) as i32 }
+    return -1
+}
+func main() i32 {
+    m u8[4] = [1, 2, 3, 4]
+    if ask(6, m[0..4]) != 2 or ask(3, m[0..4]) != 6 or ask(-3, m[0..4]) != 0 { return 1 }
+    if exact(4, m[0..4]) != 4 { return 2 }
+    if apart(5, 3, m[0..2]) != 2 or any(m[0..0]) != 0 or same(i32, 4, m[0..4]) != 4 { return 3 }
+    if none(-3, m[0..4]).len != 0 or start(1, m[0..4]).len != 0 { return 4 }
+    return 0
+}

@@ -798,6 +798,10 @@ A \textit{size expression} (\textit{size\_expr}) may be any of:
         (e.g., \lain{a.len + b.len}, \lain{src.len - 1}).
 \end{itemize}
 
+\pnum
+The length is compared with the number the size expression is, which may be negative where its type
+is signed: no slice meets \lain{T[<= n]} with \lain{n} $= -3$, and every slice meets \lain{T[>= n]}.
+
 \begin{example}
 \begin{laincode}
 // Exact-length constraint: out must have length == a.len + b.len
