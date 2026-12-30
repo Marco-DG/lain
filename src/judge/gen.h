@@ -6888,10 +6888,10 @@ static bool jg_post_obligations(JG *g, JObls *L, const JClaim *c, const JGuardCl
     }
     return true;
 }
-static bool jg_claim_obligations(JG *g, JObls *L, int32_t only) {
+static bool jg_claim_obligations(JG *g, JObls *L, int32_t only, const uint8_t *assumed) {
     // a guarded return claim's `post`, ordinal (ncl + i) * 1000 (past every claim's), index ncl + i
     for (int32_t i = 0; i < g->ngc && only < 0; i++) {
-        if (g->gc[i].fn != g->f || g->gc[i].cut) continue;
+        if (g->gc[i].fn != g->f || g->gc[i].cut || (assumed && assumed[g->ncl + i])) continue;
         JClaim r = jg_guard_as_claim(&g->gc[i]);
         if (!jg_post_obligations(g, L, &r, &g->gc[i], (g->ncl + i) * 1000, g->ncl + i)) return false;
     }
@@ -6899,7 +6899,7 @@ static bool jg_claim_obligations(JG *g, JObls *L, int32_t only) {
     // `when` (about the versions the edge ends with, as the claim is) premises; the same ordinal
     for (int32_t i = 0; i < g->ngc; i++) {
         const JGuardClaim *c = &g->gc[i];
-        if (!c->cut || c->fn != g->f || only == JGEN_POST || (only >= 0 && c->blk != only)) continue;
+        if (!c->cut || c->fn != g->f || only == JGEN_POST || (only >= 0 && c->blk != only) || (assumed && assumed[g->ncl + i])) continue;
         IrBlock *H = g->blk[c->blk];
         for (IrEdge *e = H->preds; e; e = e->next) {
             IrBlock *P = e->block;
@@ -6932,6 +6932,7 @@ static bool jg_claim_obligations(JG *g, JObls *L, int32_t only) {
     }
     for (int32_t ci = 0; ci < g->ncl; ci++) {
         const JClaim *c = &g->cl[ci];
+        if (assumed && assumed[ci]) continue;
         if (c->blk == JCLAIM_RET) {
             if (c->fn == g->f && only < 0 && !jg_post_obligations(g, L, c, NULL, ci, ci)) return false;
             continue;
@@ -8246,9 +8247,12 @@ static bool jg_ids_unique(JG *g, const JObls *L) {
 // by the caller (NULL: the generator builds its own, a cost per function). `cl` are the module's claims (untrusted: see the header): f's cut points and
 // returns, and its same-module callees' returns. False with `err` on an IR the generator does not
 // read (a phi), a claim it cannot state and owe, or a region that is full.
-static bool jgen_func(JMem *m, IrFunc *f, IrFunc *mod, const JClaim *cl, int32_t ncl, const JGuardClaim *gc, int32_t ngc,
-                      const JRank *rk, int32_t nrk, const IrCallGraph *cg, int32_t only, JObl **out, int32_t *nout,
-                      char *err, size_t errcap) {
+// `assumed`: the claims that get no VC, for a PROPOSER's question about some claims under the others
+// (jgo_claim_vcs, its one caller). The judge calls jgen_func, below, which has no
+// such argument: a claim it assumes is one it is owed.
+static bool jgen_func_some(JMem *m, IrFunc *f, IrFunc *mod, const JClaim *cl, int32_t ncl, const JGuardClaim *gc, int32_t ngc,
+                           const JRank *rk, int32_t nrk, const IrCallGraph *cg, int32_t only, const uint8_t *assumed, JObl **out, int32_t *nout,
+                           char *err, size_t errcap) {
     JG g; memset(&g, 0, sizeof g);
     g.m = m; g.f = f; g.mod = mod; g.err = err; g.errcap = errcap; err[0] = 0;
     g.cl = cl; g.ncl = cl ? ncl : 0;
@@ -8260,7 +8264,7 @@ static bool jgen_func(JMem *m, IrFunc *f, IrFunc *mod, const JClaim *cl, int32_t
         if (rk[k].fn == f) for (int32_t t = 0; t < rk[k].nt; t++) if (rk[k].tk[t] == JTERM_GHOST) jg_ghost_name(&g, rk[k].blk);
     JObls L; memset(&L, 0, sizeof L);
     if (only == JGEN_ALL && !jg_obligations(&g, &L)) return false;
-    if (!jg_claim_obligations(&g, &L, only)) return false;
+    if (!jg_claim_obligations(&g, &L, only, assumed)) return false;
     if (only == JGEN_ALL && !jg_rank_obligations(&g, &L, rk, rk ? nrk : 0)) return false;
     if (only == JGEN_ALL) {                                    // a recursion's, on the module's call graph
         IrCallGraph own; memset(&own, 0, sizeof own);
@@ -8276,6 +8280,11 @@ static bool jgen_func(JMem *m, IrFunc *f, IrFunc *mod, const JClaim *cl, int32_t
         if (L.o[q].claim >= g.ncl + g.ngc) return jg_fail(&g, "an obligation naming a claim past the claims given");
     *out = L.o; *nout = L.n;
     return true;
+}
+static bool jgen_func(JMem *m, IrFunc *f, IrFunc *mod, const JClaim *cl, int32_t ncl, const JGuardClaim *gc, int32_t ngc,
+                      const JRank *rk, int32_t nrk, const IrCallGraph *cg, int32_t only, JObl **out, int32_t *nout,
+                      char *err, size_t errcap) {
+    return jgen_func_some(m, f, mod, cl, ncl, gc, ngc, rk, nrk, cg, only, NULL, out, nout, err, errcap);
 }
 
 // For whoever proposes claims (nothing here is trusted: every claim is checked and owed). The
@@ -8651,12 +8660,12 @@ static bool jgen_call_paths(JMem *m, IrFunc *f, IrFunc *mod, const JClaim *cl, i
 // gc: the guarded claims its paths state (`guarded`), the proposer's, none until it sets them.
 typedef struct { char *buf; size_t cap; IrFunc *mod; const JGuardClaim *gc; int32_t ngc; } JGenOffer;
 static bool jgo_claim_vcs(void *ctx, struct IrFunc *f, const JClaim *cl, int32_t ncl, const JGuardClaim *gc, int32_t ngc,
-                          int32_t only, JClaimVc **out, int32_t *nout, char *err, uint32_t errcap) {
+                          int32_t only, const uint8_t *assumed, JClaimVc **out, int32_t *nout, char *err, uint32_t errcap) {
     JGenOffer *x = ctx; JMem m = jmem_over(x->buf, x->cap);
     JObl *o; int32_t n;
     bool all = only == JGEN_CLAIMS_ALLREL;                  // g40: the claims' VCs as a second decision reads them
     if (all) { only = JGEN_CLAIMS; jg_force_allrel = true; }
-    bool ok = jgen_func(&m, f, x->mod, cl, ncl, gc, ngc, NULL, 0, NULL, only, &o, &n, err, errcap);
+    bool ok = jgen_func_some(&m, f, x->mod, cl, ncl, gc, ngc, NULL, 0, NULL, only, assumed, &o, &n, err, errcap);
     if (all) jg_force_allrel = false;
     if (!ok) return false;
     JClaimVc *v = JMEM_NEW(&m, JClaimVc, n ? n : 1);

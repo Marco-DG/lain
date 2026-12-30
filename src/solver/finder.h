@@ -48,6 +48,7 @@ typedef struct {
     bool flat_conj;                      // fd_loop_from keeps each path's conjunctive facts alone (f85)
     // during B1's last round: the guarded return claims every claim VC states at its calls (gc)
     const JGuardClaim *hgc; int32_t nhgc;
+    uint8_t *mask; int32_t nmask;        // fd_assume's
 } JFinder;
 // A SIDE question's budget: a sixteenth of the per-query one (F->lim). A side question is one a
 // stage asks to choose its candidate (is a path dead, does a case hold, can a trip move between
@@ -178,7 +179,7 @@ static bool same_form(const JClaim *a, const JClaim *b) {
 // and a true one dropped costs a proof, never soundness. Keeping the VCs themselves instead would
 // take 125 MB on simdlex.ln.
 typedef struct { uint64_t a, b; } FdPrint;
-typedef struct { FdPrint p; uint8_t tag, k; JInt b; } FdMemoE;   // tag 1: lia_solve; 2: lia_maximize
+typedef struct { FdPrint p; uint8_t tag, k; JInt b; uint64_t used; } FdMemoE;   // tag 1: lia_solve; 2: lia_maximize
 struct FdMemo { FdMemoE *e; size_t cap, n; };
 static uint64_t fd_mix(uint64_t x) {                     // splitmix64's finalizer
     x ^= x >> 30; x *= 0xbf58476d1ce4e5b9ull; x ^= x >> 27; x *= 0x94d049bb133111ebull; return x ^ (x >> 31);
@@ -242,15 +243,44 @@ static void fd_memo_put(JFinder *F, FdPrint p, uint8_t tag, uint8_t k, const JIn
     if (b) M->e[i].b = *b;
     M->n++;
 }
+// The hypotheses a certificate names, hypothesis h as bit (h - 1) mod 64: past 64 a bit stands for several.
+static uint64_t fd_cert_used(const JSteps *b) {
+    uint64_t u = 0;
+    for (int32_t i = 0; b && b->s && i < b->n; i++) {
+        const JStep *s = &b->s[i];
+        for (int32_t j = 0; s->k == J_LIN && j < s->nmul; j++) if (s->mul[j].r.k == J_REF_H) u |= 1ull << ((s->mul[j].r.a - 1) & 63);
+        if (s->k == J_CASE) u |= 1ull << ((s->hyp - 1) & 63);
+        for (int32_t k = 0; s->br && k < s->nbr; k++) u |= fd_cert_used(&s->br[k]);
+    }
+    return u;
+}
 // Whether v is implied (lia_solve answers a certificate) within `lim`, from the memo when v was
 // asked before. A budget answer is not kept: a larger budget may still decide v.
-static JAnswerKind fd_implied_kind(JFinder *F, const JVc *v, JWork lim) {   // ...and how it was decided
+// *used: where it is, the hypotheses the proof names (fd_cert_used).
+static JAnswerKind fd_implied_by(JFinder *F, const JVc *v, JWork lim, uint64_t *used) {
     FdPrint p = fd_print(v, 1);
     const FdMemoE *e = fd_memo_get(F, p, 1);
-    if (e) return (JAnswerKind)e->k;
-    JAnswerKind k = lia_solve(v, lim, F->work, F->worksz).k;
-    if (k == J_ANS_CERT || k == J_ANS_MODEL) fd_memo_put(F, p, 1, (uint8_t)k, NULL);
-    return k;
+    if (e) { if (used) *used = e->used; return (JAnswerKind)e->k; }
+    JAnswer a = lia_solve(v, lim, F->work, F->worksz);
+    uint64_t u = a.k == J_ANS_CERT ? fd_cert_used(&a.cert.body) : 0;
+    if (used) *used = u;
+    if (a.k == J_ANS_CERT || a.k == J_ANS_MODEL) {
+        fd_memo_put(F, p, 1, (uint8_t)a.k, NULL);
+        FdMemoE *n = u ? (FdMemoE *)fd_memo_get(F, p, 1) : NULL;
+        if (n) n->used = u;
+    }
+    return a.k;
+}
+static JAnswerKind fd_implied_kind(JFinder *F, const JVc *v, JWork lim) { return fd_implied_by(F, v, lim, NULL); }   // ...and how it was decided
+// claim_vcs' `assumed` for a question about the claims from index n on, of `total`. NULL (no memory): every one's.
+static const uint8_t *fd_assume(JFinder *F, int32_t n, int32_t total) {
+    if (total > F->nmask) {
+        uint8_t *x = realloc(F->mask, (size_t)total);
+        if (!x) return NULL;
+        F->mask = x; F->nmask = total;
+    }
+    for (int32_t i = 0; i < total; i++) F->mask[i] = i < n;
+    return F->mask;
 }
 static bool fd_implied_in(JFinder *F, const JVc *v, JWork lim) { return fd_implied_kind(F, v, lim) == J_ANS_CERT; }
 static bool fd_implied(JFinder *F, const JVc *v) { return fd_implied_in(F, v, F->lim); }
@@ -281,6 +311,13 @@ static LMax fd_max_goal(JFinder *F, const JVc *v) { return fd_max_goal_seed(F, v
 // dropped, it calls a function that lost one, or it calls through a pointer (any target may have).
 // Exact in the claims kept. simdlex.ln: Houdini was 32% of the judge's run, every iteration
 // solving every function's VCs again.
+// ★ WHAT STANDS. A proof names the hypotheses it uses, and while the claims among them are kept it
+// proves its claim still: that claim is ASSUMED (claim_vcs), its VCs neither built nor solved, until one
+// of them is dropped. So is a claim an earlier round verified (it was implied without the new ones, and
+// a VC only gains hypotheses). Once nothing is dropped, one last iteration (`full`) solves the VCs of
+// all that were assumed, so the set returned is implied whole, as it was: a claim inside a join's
+// disjunct has no name in the VC, one that is gone may have brought a fact with it, and a greater
+// VC may pass its budget. Where that iteration drops a claim, the search goes on.
 // `first`: the functions whose VCs can have changed (B1's last round: its candidates' functions),
 // in the module's order, or NULL for every function.
 // g40: may f's allrel VCs state a congruence its sliced ones lack? Two element loads of one base
@@ -321,6 +358,18 @@ static bool fd_congruent_pair(IrFunc *f) {
     free(def);
     return hit;
 }
+// Claim c's proof of v names the hypotheses `used`: the claims among them (gen.h names one `claim bb3 #7` or
+// `contract f #7`, by its index) are added to c's. No room for the sets: c does not stand.
+static void fd_houdini_uses(uint64_t *uses, size_t dw, const int32_t *id, int32_t nc, int32_t c, const JVc *v, uint64_t used, uint8_t *stand) {
+    if (!uses) { stand[c] = 0; return; }
+    for (int32_t h = 0; h < v->nhyps; h++) {
+        const char *o = v->hyps[h].origin;
+        if (!(used >> (h & 63) & 1) || !o || (strncmp(o, "claim ", 6) != 0 && strncmp(o, "contract ", 9) != 0) || strstr(o, " guarded #")) continue;
+        const char *x = strrchr(o, '#');
+        long k = x ? strtol(x + 1, NULL, 10) : -1;
+        if (k >= 0 && k < nc) uses[(size_t)id[c] * dw + (size_t)(id[k] / 64)] |= 1ull << (id[k] & 63);
+    }
+}
 static int32_t houdini_module(JFinder *F, JClaim *cl, int32_t nc, int32_t nold, const uint8_t *first) {
     char err[200];
     int32_t nfn = 0;
@@ -329,16 +378,35 @@ static int32_t houdini_module(JFinder *F, JClaim *cl, int32_t nc, int32_t nold, 
     uint8_t *congf = calloc((size_t)(nfn ? nfn : 1), 1);          // g40: fd_congruent_pair, 0 unasked
     if (!dirty || !lost || !congf) { free(dirty); free(lost); free(congf); return -1; }
     if (first) memcpy(dirty, first, (size_t)nfn); else memset(dirty, 1, (size_t)(nfn ? nfn : 1));
+    // by a claim's index at the start (id): the claims its proofs name. No memory: no new claim stands
+    const int32_t n0 = nc; const size_t dw = ((size_t)n0 + 63) / 64;
+    int32_t *id = malloc(sizeof *id * (size_t)(n0 ? n0 : 1));
+    uint8_t *stand = calloc((size_t)(n0 ? n0 : 1), 1), *mask = calloc((size_t)(n0 + F->nhgc + 1), 1), *later = calloc((size_t)(nfn ? nfn : 1), 1);
+    uint64_t *uses = n0 <= 16384 ? calloc((size_t)(n0 ? n0 : 1), dw * sizeof *uses) : NULL, *gone = calloc(dw ? dw : 1, sizeof *gone);
+    if (!id || !stand || !mask || !later || !gone) { free(id); free(stand); free(mask); free(later); free(uses); free(gone); free(dirty); free(lost); free(congf); return -1; }
+    for (int32_t k = 0; k < n0; k++) id[k] = k;
+    bool full = false;
     for (bool again = nc > 0; again; ) {
         again = false;
         uint8_t *bad = calloc((size_t)nc, 1);
-        if (!bad) { free(dirty); free(lost); free(congf); return -1; }
+        if (!bad) { free(id); free(stand); free(mask); free(later); free(uses); free(gone); free(dirty); free(lost); free(congf); return -1; }
         int32_t fk = -1;
         for (IrFunc *f = F->mod; f; f = f->next) {
             fk++;
             if (f->is_extern || !f->entry || !dirty[fk]) continue;
-            JClaimVc *o; int32_t n;
-            if (!F->gen->claim_vcs(F->gen->ctx, f, cl, nc, F->hgc, F->nhgc, JGEN_CLAIMS, &o, &n, err, sizeof err)) {
+            bool ask = false;
+            for (int32_t ci = 0; ci < nc; ci++) {
+                mask[ci] = !full && (ci < nold || stand[ci]);
+                if (cl[ci].fn != f) continue;
+                if (mask[ci]) { later[fk] = 1; continue; }
+                ask = true; stand[ci] = 1;                       // unless a VC of it names no proof below
+                if (uses) memset(&uses[(size_t)id[ci] * dw], 0, dw * sizeof *uses);
+            }
+            for (int32_t i = 0; i < F->nhgc; i++) mask[nc + i] = 1;
+            if (!ask) continue;
+            JClaimVc *o; int32_t n; uint64_t used;
+            if (!F->gen->claim_vcs(F->gen->ctx, f, cl, nc, F->hgc, F->nhgc, JGEN_CLAIMS, mask, &o, &n, err, sizeof err)) {
+                for (int32_t ci = 0; ci < nc; ci++) if (cl[ci].fn == f && !mask[ci]) stand[ci] = 0;
                 // ...and where the region ran out, only the new claims of the block that brought
                 // most (a header's) go, the rest tried again. termination-nla's dijkstra4 proposed
                 // 172 in round 0, its second loop 121 of them over a cubic in five versions; their
@@ -369,19 +437,29 @@ static int32_t houdini_module(JFinder *F, JClaim *cl, int32_t nc, int32_t nold, 
             if (!congf[fk]) congf[fk] = fd_congruent_pair(f) ? 1 : 2;     // once a Houdini run
             bool cong = congf[fk] == 1;
             for (int32_t q = 0; q < n; q++) {
-                if (o[q].claim >= nc || bad[o[q].claim] || fd_implied(F, &o[q].vc)) continue;
+                if (o[q].claim >= nc || bad[o[q].claim]) continue;
+                if (fd_implied_by(F, &o[q].vc, F->lim, &used) == J_ANS_CERT) { fd_houdini_uses(uses, dw, id, nc, o[q].claim, &o[q].vc, used, stand); continue; }
                 if (!cong || (!again1 && !(again1 = calloc((size_t)n, 1)))) { bad[o[q].claim] = 1; continue; }
                 again1[q] = 1; nre++;
             }
             if (nre) {
-                int32_t n1 = n, *cq = malloc(sizeof *cq * (size_t)n1);
+                int32_t n1 = n, n3 = 0, *cq = malloc(sizeof *cq * (size_t)n1);
                 for (int32_t q = 0; cq && q < n1; q++) cq[q] = o[q].claim;
+                // of the claims with one to decide again only, every VC of each
+                for (int32_t ci = 0; ci < nc; ci++) mask[ci] = 1;
+                for (int32_t q = 0; cq && q < n1; q++) if (again1[q]) mask[cq[q]] = 0;
+                for (int32_t q = 0; cq && q < n1; q++) n3 += cq[q] < nc && !mask[cq[q]];
                 JClaimVc *o2; int32_t n2;
-                bool ok2 = cq && F->gen->claim_vcs(F->gen->ctx, f, cl, nc, F->hgc, F->nhgc, JGEN_CLAIMS_ALLREL, &o2, &n2, err, sizeof err) && n2 == n1;
-                for (int32_t q = 0; q < n1; q++) {
-                    if (!again1[q]) continue;
+                bool ok2 = cq && F->gen->claim_vcs(F->gen->ctx, f, cl, nc, F->hgc, F->nhgc, JGEN_CLAIMS_ALLREL, mask, &o2, &n2, err, sizeof err) && n2 == n3;
+                for (int32_t ci = 0; !cq && ci < nc; ci++) if (cl[ci].fn == f) bad[ci] = 1;   // no memory: none is kept unproved
+                for (int32_t q1 = 0, q = -1; q1 < n1; q1++) {
+                    if (!cq || cq[q1] >= nc || mask[cq[q1]]) continue;
+                    q++;                                       // q1's in o2
+                    if (!again1[q1]) continue;
                     // the same obligation at the same position (one claim's VCs in one order), else gone
-                    if (!ok2 || o2[q].claim != cq[q] || !fd_implied(F, &o2[q].vc)) bad[cq[q]] = 1;
+                    if (!ok2) { bad[cq[q1]] = 1; continue; }
+                    if (o2[q].claim != cq[q1] || fd_implied_by(F, &o2[q].vc, F->lim, &used) != J_ANS_CERT) bad[cq[q1]] = 1;
+                    else fd_houdini_uses(uses, dw, id, nc, cq[q1], &o2[q].vc, used, stand);
                 }
                 free(cq);
             }
@@ -413,14 +491,22 @@ static int32_t houdini_module(JFinder *F, JClaim *cl, int32_t nc, int32_t nold, 
                 }
         }
         int32_t keep = 0, kold = 0;
+        memset(gone, 0, dw * sizeof *gone);
         for (int32_t ci = 0; ci < nc; ci++) {
-            if (bad[ci]) { F->dropped++; again = true; continue; }
+            if (bad[ci]) { F->dropped++; again = true; gone[id[ci] / 64] |= 1ull << (id[ci] & 63); continue; }
             if (ci < nold) kold++;
+            id[keep] = id[ci]; stand[keep] = stand[ci];
             cl[keep++] = cl[ci];
         }
+        for (int32_t ci = 0; again && ci < keep; ci++)
+            for (size_t w = 0; uses && stand[ci] && w < dw; w++) if (uses[(size_t)id[ci] * dw + w] & gone[w]) stand[ci] = 0;
         nc = keep; nold = kold;                              // the earlier rounds' still lead
         free(bad);
+        if (again) { full = false; continue; }
+        for (int32_t k = 0; k < nfn && !full; k++) again |= later[k];
+        if (again) { full = true; memcpy(dirty, later, (size_t)nfn); memset(later, 0, (size_t)nfn); }
     }
+    free(id); free(stand); free(mask); free(later); free(uses); free(gone);
     free(dirty); free(lost); free(congf);
     return nc;
 }
@@ -4518,7 +4604,7 @@ static bool fd_entry_max(JFinder *F, IrFunc *f, const JClaim *as, int32_t nv, co
     if (nv) memcpy(q, as, sizeof *q * (size_t)nv);
     q[nv] = *cand;
     JClaimVc *o; int32_t n;
-    bool ok = F->gen->claim_vcs(F->gen->ctx, f, q, nv + 1, F->hgc, F->nhgc, cand->blk, &o, &n, err, sizeof err);
+    bool ok = F->gen->claim_vcs(F->gen->ctx, f, q, nv + 1, F->hgc, F->nhgc, cand->blk, fd_assume(F, nv, nv + 1 + F->nhgc), &o, &n, err, sizeof err);
     free(q);
     if (!ok) return false;
     bool any = false; __int128 best = 0;
@@ -4638,7 +4724,7 @@ static bool fd_iter_bound(JFinder *F, IrFunc *f, const JClaim *as, int32_t nv, J
     for (int it = 0; it < 6 && !ok; it++) {
         cand->rhs = have ? B : -big; q[nv] = *cand;
         JClaimVc *o; int32_t n;
-        if (!F->gen->claim_vcs(F->gen->ctx, f, q, nv + 1, F->hgc, F->nhgc, cand->blk, &o, &n, err, sizeof err)) break;
+        if (!F->gen->claim_vcs(F->gen->ctx, f, q, nv + 1, F->hgc, F->nhgc, cand->blk, fd_assume(F, nv, nv + 1 + F->nhgc), &o, &n, err, sizeof err)) break;
         __int128 M = 0; bool any = false, unb = false;
         for (int32_t k = 0; k < n && !unb; k++) {
             if (o[k].claim != nv || !o[k].vc.id.kind) continue;
@@ -5742,7 +5828,7 @@ static bool fd_when_claims(JFinder *F, IrCallGraph *G, const JClaim *as, int32_t
             __int128 best[NG]; bool any[NG], bnd[NG];
             for (int32_t q = 0; q < ng; q++) { B[q].when = W[w]; any[q] = false; bnd[q] = true; best[q] = 0; }
             JClaimVc *o; int32_t n;
-            if (!F->gen->claim_vcs(F->gen->ctx, h, as, nv, B, ng, JGEN_POST, &o, &n, err, sizeof err)) break;
+            if (!F->gen->claim_vcs(F->gen->ctx, h, as, nv, B, ng, JGEN_POST, fd_assume(F, nv, nv + ng), &o, &n, err, sizeof err)) break;
             for (int32_t q = 0; q < n; q++) {
                 int32_t s = o[q].claim - nv;
                 if (s < 0 || s >= ng || !bnd[s]) continue;
@@ -5850,7 +5936,7 @@ static bool fd_gc_decides(JFinder *F, IrFunc *f, const JClaim *as, int32_t nv, c
     fd_meter_to(f, false);
     JClaimVc *o; int32_t n;
     bool useful = false;
-    if (!F->gen->claim_vcs(F->gen->ctx, f, as, nv, tmp, ngc + nadd, JGEN_ALL, &o, &n, err, sizeof err)) { free(tmp); return false; }
+    if (!F->gen->claim_vcs(F->gen->ctx, f, as, nv, tmp, ngc + nadd, JGEN_ALL, fd_assume(F, nv + ngc + nadd, nv + ngc + nadd), &o, &n, err, sizeof err)) { free(tmp); return false; }
     if (nadd == 0) {
         for (int32_t q = 0; q < n && !useful; q++) useful = o[q].claim == -1 && !fd_implied(F, &o[q].vc);
         free(tmp);
@@ -5866,7 +5952,7 @@ static bool fd_gc_decides(JFinder *F, IrFunc *f, const JClaim *as, int32_t nv, c
         if (fd_implied(F, &o[q].vc)) { yes[k] = 1; any = true; }
         k++;
     }
-    if (any && F->gen->claim_vcs(F->gen->ctx, f, as, nv, gc, ngc, JGEN_ALL, &o, &n, err, sizeof err)) {
+    if (any && F->gen->claim_vcs(F->gen->ctx, f, as, nv, gc, ngc, JGEN_ALL, fd_assume(F, nv + ngc, nv + ngc), &o, &n, err, sizeof err)) {
         int32_t nob2 = 0;
         for (int32_t q = 0; q < n; q++) nob2 += o[q].claim == -1;
         for (int32_t q = 0, k = 0; nob2 == nob && q < n && !useful; q++) {
@@ -5945,7 +6031,7 @@ static bool fd_param_when_claims(JFinder *F, IrCallGraph *G, const JClaim *as, i
         for (bool again = ncc > 0; again;) {
             again = false;
             JClaimVc *o; int32_t n;
-            if (!F->gen->claim_vcs(F->gen->ctx, h, as, nv, cc, ncc, JGEN_CLAIMS, &o, &n, err, sizeof err)) { ncc = 0; break; }
+            if (!F->gen->claim_vcs(F->gen->ctx, h, as, nv, cc, ncc, JGEN_CLAIMS, fd_assume(F, nv, nv + ncc), &o, &n, err, sizeof err)) { ncc = 0; break; }
             uint8_t bad[FD_PW_CELLS * (FD_PW_CELLS + 1) / 2 * 8]; memset(bad, 0, sizeof bad);
             if (ncc > (int32_t)sizeof bad) { ncc = 0; break; }
             for (int32_t q = 0; q < n; q++) {
@@ -5967,7 +6053,7 @@ static bool fd_param_when_claims(JFinder *F, IrCallGraph *G, const JClaim *as, i
         if (!okp) { free(cc); fd_meter_to(NULL, false); F->oom = true; return false; }
         JClaimVc *o; int32_t n;
         bool keep[2] = { false, false };
-        if (F->gen->claim_vcs(F->gen->ctx, h, as, nv, cc, ncc, JGEN_POST, &o, &n, err, sizeof err)) {
+        if (F->gen->claim_vcs(F->gen->ctx, h, as, nv, cc, ncc, JGEN_POST, fd_assume(F, nv, nv + ncc), &o, &n, err, sizeof err)) {
             __int128 best[2]; bool any[2] = { false, false }, bnd[2] = { true, true };
             for (int32_t q = 0; q < n; q++) {
                 int32_t s = o[q].claim - nv - base;
@@ -6199,7 +6285,7 @@ static bool fd_trip_claims(JFinder *F, const JClaim *as, int32_t nv, JGuardClaim
                         if (*ngcp) memcpy(tmp, *gcp, sizeof *tmp * (size_t)*ngcp);
                         memcpy(tmp + *ngcp, S, sizeof *tmp * (size_t)ns);
                         JClaimVc *o; int32_t n;
-                        bool got = F->gen->claim_vcs(F->gen->ctx, f, as, nv, tmp, *ngcp + ns, H->id, &o, &n, err, sizeof err);
+                        bool got = F->gen->claim_vcs(F->gen->ctx, f, as, nv, tmp, *ngcp + ns, H->id, fd_assume(F, nv + *ngcp + ns - 1, nv + *ngcp + ns), &o, &n, err, sizeof err);
                         free(tmp);
                         __int128 best = 0; bool any = false, bnd = got;
                         for (int32_t q = 0; got && q < n && bnd; q++) {
@@ -6269,7 +6355,7 @@ static bool fd_guarded_claims(JFinder *F, const JClaim *as, int32_t nv) {
                 JGuardClaim pair[2] = { c, c };
                 pair[1].coef[0] = -1;
                 JClaimVc *o; int32_t n;
-                if (!F->gen->claim_vcs(F->gen->ctx, h, as, nv, pair, 2, JGEN_POST, &o, &n, err, sizeof err)) continue;
+                if (!F->gen->claim_vcs(F->gen->ctx, h, as, nv, pair, 2, JGEN_POST, fd_assume(F, nv, nv + 2), &o, &n, err, sizeof err)) continue;
                 __int128 best[2]; bool any[2] = { false, false }, bounded = true;
                 for (int32_t q = 0; q < n && bounded; q++) {
                     int32_t s = o[q].claim - nv;
@@ -6307,7 +6393,7 @@ static bool fd_guarded_claims(JFinder *F, const JClaim *as, int32_t nv) {
             for (int32_t q = 0; q < ngc; q++) if (gc[q].fn == h) { mine = true; cut |= gc[q].cut; }
             if (!mine) continue;
             JClaimVc *o; int32_t n;
-            if (!F->gen->claim_vcs(F->gen->ctx, h, as, nv, gc, ngc, cut ? JGEN_CLAIMS : JGEN_POST, &o, &n, err, sizeof err)) {
+            if (!F->gen->claim_vcs(F->gen->ctx, h, as, nv, gc, ngc, cut ? JGEN_CLAIMS : JGEN_POST, fd_assume(F, nv, nv + ngc), &o, &n, err, sizeof err)) {
                 for (int32_t q = 0; q < ngc; q++) if (gc[q].fn == h) bad[q] = 1;
                 continue;
             }
@@ -6366,6 +6452,7 @@ static JClaim *finder_propose(JFinder *F, int32_t *ncl) {
     F->memo = &memo;
     JClaim *r = finder_propose_run(F, ncl);
     F->memo = NULL; free(memo.e);
+    free(F->mask); F->mask = NULL; F->nmask = 0;
     ls_meter_on = false;
     fd_acct_left[fd_acct_cur] = ls_meter_left;
     F->meter = ls_meter_spent; F->meter_out = false;
@@ -6467,7 +6554,7 @@ static bool fd_bound_chunks(JFinder *F, IrFunc *f, const JClaim *as, int32_t nv,
     if (nv) memcpy(q2, as, sizeof *q2 * (size_t)nv);
     for (int32_t c = 0; c < ncd; c++) { q2[nv + c] = cd[c].c; if (at_tb) q2[nv + c].rhs = cd[c].tb; }
     JClaimVc *o; int32_t n;
-    bool ok = F->gen->claim_vcs(F->gen->ctx, f, q2, nv + ncd, F->hgc, F->nhgc, only, &o, &n, err, sizeof err);
+    bool ok = F->gen->claim_vcs(F->gen->ctx, f, q2, nv + ncd, F->hgc, F->nhgc, only, fd_assume(F, nv, nv + ncd + F->nhgc), &o, &n, err, sizeof err);
     free(q2);
     if (ok) return bound_candidates(F, cd, ncd, o, n, nv, as, nv, cl, nc, ccl);
     if (ncd < 2 || !strstr(err, "out of memory")) { *gok = false; return true; }

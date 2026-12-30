@@ -247,8 +247,9 @@ enum { JGEN_ALL = -1, JGEN_CLAIMS = -2, JGEN_POST = -3, JGEN_CLAIMS_ALLREL = -4 
 // in the judge's region until the next call. False with `err` when the generator refuses.
 typedef struct {
     void *ctx;
+    // assumed[i]: claim i (a guarded one: ncl + its index) is a hypothesis only, no VC of its own; NULL: none is
     bool (*claim_vcs)(void *ctx, struct IrFunc *f, const JClaim *cl, int32_t ncl, const JGuardClaim *gc, int32_t ngc,
-                      int32_t only, JClaimVc **out, int32_t *nout, char *err, uint32_t errcap);
+                      int32_t only, const uint8_t *assumed, JClaimVc **out, int32_t *nout, char *err, uint32_t errcap);
     bool (*slots)(void *ctx, struct IrFunc *f, JSlot **out, int32_t *nout, char *err, uint32_t errcap);
     bool (*terms)(void *ctx, struct IrFunc *f, int32_t blk, JSlot **out, int32_t *nout, char *err, uint32_t errcap);
     // tk: each key's kind (JTERM_VALUE, JTERM_LEN), or NULL when every key is a value

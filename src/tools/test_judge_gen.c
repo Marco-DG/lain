@@ -6586,6 +6586,45 @@ int main(void) {
     }
     printf("  an array copied whole: each element is the source's at the copy, or fresh\n");
 
+    // 110. a proposer's question about claim 1 under claim 0 (claim 0 `assumed`): it gets no VC and is a hypothesis
+    // still, and claim 1's are those of the whole question. The judge's jgen_func owes both
+    {
+        IrFunc *f = ir_func_new(&A, nm("owed110"), u32t, IR_FUNC_PURE);
+        IrValue *n = ir_add_param(f, u32t, nm("n"));
+        IrBlock *b0 = f->entry, *b1 = ir_new_block(f), *b2 = ir_new_block(f), *b3 = ir_new_block(f);
+        IrValue *i = ir_alloca(f, b0, u32t);
+        ir_store(f, b0, i, ir_const_int(f, b0, 0, u32t)); ir_set_br(b0, b1);
+        ir_set_br_cond(b1, ir_icmp(f, b1, IR_CMP_ULT, ir_load(f, b1, i, u32t), n), b2, b3);
+        ir_store(f, b2, i, ir_binop(f, b2, IR_ADD, ir_load(f, b2, i, u32t), ir_const_int(f, b2, 1, u32t), u32t)); ir_set_br(b2, b1);
+        ir_set_ret(b3, ir_load(f, b3, i, u32t));
+        ir_finalize_cfg(f);
+        JClaim cl[2]; memset(cl, 0, sizeof cl);
+        for (int k = 0; k < 2; k++) { cl[k].blk = b1->id; cl[k].fn = f; cl[k].nt = 1; cl[k].key[0] = i->id; cl[k].tk[0] = JTERM_VALUE; cl[k].coef[0] = k ? -1 : 1; }
+        cl[0].rhs = 4294967295;                                        // i <= 2^32 - 1, and -i <= 0
+        JGenOffer x; memset(&x, 0, sizeof x); x.buf = region; x.cap = sizeof region; x.mod = f;
+        JudgeGen g = jgen_offer(&x);
+        const uint8_t first[2] = { 1, 0 };
+        int32_t of[2][2] = { { 0, 0 }, { 0, 0 } }, hyps[2] = { 0, 0 }, sees0 = 0; char err[200] = "";
+        for (int owed = 0; owed < 2; owed++) {
+            JClaimVc *v; int32_t m;
+            bool ok = g.claim_vcs(g.ctx, f, cl, 2, NULL, 0, JGEN_CLAIMS, owed ? first : NULL, &v, &m, err, sizeof err);
+            CHECK(ok, "110: the generator answers (%s)", err);
+            for (int32_t q = 0; ok && q < m; q++) {
+                of[owed][v[q].claim == 1]++;
+                if (v[q].claim != 1) continue;
+                hyps[owed] += v[q].vc.nhyps;
+                for (int32_t h = 0; owed && h < v[q].vc.nhyps; h++) sees0 += !!strstr(v[q].vc.hyps[h].origin, "#0");
+            }
+        }
+        CHECK(of[0][0] == 2 && of[0][1] == 2 && of[1][0] == 0 && of[1][1] == 2, "110: VCs of claims 0 and 1: %d %d asked for both, %d %d for the second", of[0][0], of[0][1], of[1][0], of[1][1]);
+        CHECK(sees0 > 0 && hyps[0] == hyps[1], "110: claim 0 is a hypothesis of claim 1's (%d), which have %d hypotheses, %d in the whole question", sees0, hyps[1], hyps[0]);
+        JMem mm = jmem_over(region, sizeof region); JObl *o; int32_t no = 0, own = 0;
+        bool ok = jgen_func(&mm, f, f, cl, 2, NULL, 0, NULL, 0, NULL, JGEN_CLAIMS, &o, &no, err, sizeof err);
+        for (int32_t q = 0; ok && q < no; q++) own += o[q].claim == 0;
+        CHECK(ok && own == 2, "110: the judge owes the first claim too (%d VCs)", own);
+    }
+    printf("  a question about some claims: the others are assumed there, and owed in the judge's own run\n");
+
     printf("%s\n", failures ? "test_judge_gen: FAILED" : "test_judge_gen: all passed");
     return failures ? 1 : 0;
 }
