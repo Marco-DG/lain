@@ -613,14 +613,25 @@ static LSi lmax_eval(LSol *S, const JTerm *t, int32_t nt, const JModel *m) {
 
 // `hyps` supplies the variables and hypotheses (its goal is not read). `obj` is a canonical sum
 // over its variables: ascending, each once, coefficients nonzero.
-static LMax lia_maximize_in(const JVc *hyps, const JTerm *obj, int32_t nt, JWork limit, void *mem, size_t size);
-static LMax lia_maximize(const JVc *hyps, const JTerm *obj, int32_t nt, JWork limit, void *mem, size_t size) {
+// A WINDOW (lia_maximize_seed; NULL: none): seed[0] a value the caller expects the maximum to be
+// just past, seed[1] one it expects the maximum not to pass, each asked once, in that order, after
+// the hypotheses' model. A model above a value moves the search there, a certificate makes it the
+// search's upper end; past both, the search halves what is left. The answer is the same either
+// way, only its cost differs: a maximum near 2^64 was reached by doubling from the first model's
+// value, ~64 queries (the finder's `-ret + a` over a u64 parameter, each ~12e3 pivots, ran out of
+// budget at the 12th), and from a seed alone by doubling again, ~2*log2 of the window. Where the
+// maximum is below the window its certificate is one query more: the caller's to weigh.
+static LMax lia_maximize_in(const JVc *hyps, const JTerm *obj, int32_t nt, JWork limit, void *mem, size_t size, const JInt *seed);
+static LMax lia_maximize_seed(const JVc *hyps, const JTerm *obj, int32_t nt, JWork limit, void *mem, size_t size, const JInt *seed) {
     uint64_t wide0 = ls_wide_shared;
-    LMax R = lia_maximize_in(hyps, obj, nt, limit, mem, size);
+    LMax R = lia_maximize_in(hyps, obj, nt, limit, mem, size, seed);
     ls_wide_shared = wide0;
     return R;
 }
-static LMax lia_maximize_in(const JVc *hyps, const JTerm *obj, int32_t nt, JWork limit, void *mem, size_t size) {
+static LMax lia_maximize(const JVc *hyps, const JTerm *obj, int32_t nt, JWork limit, void *mem, size_t size) {
+    return lia_maximize_seed(hyps, obj, nt, limit, mem, size, NULL);
+}
+static LMax lia_maximize_in(const JVc *hyps, const JTerm *obj, int32_t nt, JWork limit, void *mem, size_t size, const JInt *seed) {
     LMax R; memset(&R, 0, sizeof R);
     LSol N; memset(&N, 0, sizeof N);                        // checked arithmetic only
     int32_t nv = hyps->nvars;
@@ -657,9 +668,15 @@ static LMax lia_maximize_in(const JVc *hyps, const JTerm *obj, int32_t nt, JWork
     bool have_hi = false;
     const LSi lim = (LSi)1 << 120;
     q.goal.t = (JTerm *)obj; q.goal.nt = nt;
+    int seeded = seed ? 0 : 2;                               // the window's values asked so far
     while (!N.cap) {
         LSi ask;
-        if (!have_hi) {                                      // doubling steps above the best model
+        if (seeded < 2) {                                    // the caller's values first, once each
+            LSi sv = ls_from_j(&N, &seed[seeded++]);
+            if (N.cap) break;
+            if (sv <= lo || (have_hi && sv >= hi)) continue;
+            ask = sv;
+        } else if (!have_hi) {                                      // doubling steps above the best model
             if (lo > lim - step) { R.k = LIA_MAX_NONE; R.model = bm; return R; }
             ask = lo + step - 1;                             // `obj <= lo + step - 1`
             step = step < lim ? step * 2 : step;
@@ -678,6 +695,7 @@ static LMax lia_maximize_in(const JVc *hyps, const JTerm *obj, int32_t nt, JWork
             LSi v = lmax_eval(&N, obj, nt, &A.model);
             if (v <= ask) { N.cap = true; break; }           // a model must violate the goal
             memcpy(best, A.model.val, sizeof(JInt) * (size_t)nv);
+            if (!have_hi && ask > lo + step) step = 1;       // past a seed: doubling starts again from there
             lo = v;
             if (have_hi && lo > hi) { N.cap = true; break; }
         } else { R.k = LIA_MAX_STOP; R.stop = A.k; return R; }

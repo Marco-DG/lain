@@ -127,7 +127,8 @@ static __int128 fd_int128(const JInt *x) {             // the generator's consta
 // under the claims the previous round verified only (a candidate not yet verified may contradict
 // another, and a bound computed under it would be vacuous): round 1 under none, then until a
 // round verifies nothing new, three at most. A round's verified set contains the last one's.
-typedef struct { JClaim c; __int128 tb; bool fixed; } JCand;
+// lo/hi: each term's type range (cand_push; rng false elsewhere), for bound_candidates' seed
+typedef struct { JClaim c; __int128 tb; bool fixed; bool rng; __int128 lo[2], hi[2]; } JCand;
 static bool cand_push(JCand **cd, int32_t *n, int32_t *cap, int32_t blk, int32_t k0, int c0, int32_t k1, int c1,
                       const IrType *t0, const IrType *t1) {
     FdRange r0, r1;
@@ -142,6 +143,8 @@ static bool cand_push(JCand **cd, int32_t *n, int32_t *cap, int32_t blk, int32_t
     c->c.blk = blk; c->c.nt = k1 >= 0 ? 2 : 1;
     c->c.key[0] = k0; c->c.coef[0] = c0; c->tb = c0 > 0 ? r0.hi : -r0.lo;
     if (k1 >= 0) { c->c.key[1] = k1; c->c.coef[1] = c1; c->tb += c1 > 0 ? r1.hi : -r1.lo; }
+    c->rng = true; c->lo[0] = r0.lo; c->hi[0] = r0.hi;
+    if (k1 >= 0) { c->lo[1] = r1.lo; c->hi[1] = r1.hi; }
     return true;
 }
 // The slice whose length VRA's variable `vid` is (an IR_SLICE_LEN's result), its id; -1 otherwise.
@@ -248,26 +251,28 @@ static void fd_memo_put(JFinder *F, FdPrint p, uint8_t tag, uint8_t k, const JIn
 }
 // Whether v is implied (lia_solve answers a certificate) within `lim`, from the memo when v was
 // asked before. A budget answer is not kept: a larger budget may still decide v.
-static bool fd_implied_in(JFinder *F, const JVc *v, JWork lim) {
+static JAnswerKind fd_implied_kind(JFinder *F, const JVc *v, JWork lim) {   // ...and how it was decided
     FdPrint p = fd_print(v, 1);
     const FdMemoE *e = fd_memo_get(F, p, 1);
-    if (e) return e->k == J_ANS_CERT;
+    if (e) return (JAnswerKind)e->k;
     JAnswerKind k = lia_solve(v, lim, F->work, F->worksz).k;
     if (k == J_ANS_CERT || k == J_ANS_MODEL) fd_memo_put(F, p, 1, (uint8_t)k, NULL);
-    return k == J_ANS_CERT;
+    return k;
 }
+static bool fd_implied_in(JFinder *F, const JVc *v, JWork lim) { return fd_implied_kind(F, v, lim) == J_ANS_CERT; }
 static bool fd_implied(JFinder *F, const JVc *v) { return fd_implied_in(F, v, F->lim); }
 // lia_maximize of v's goal sum over its hypotheses: the kind and the bound only (no certificate,
 // no model: a caller reads x.k and x.b), from the memo when v was asked before.
-static LMax fd_max_goal(JFinder *F, const JVc *v) {
+static LMax fd_max_goal_seed(JFinder *F, const JVc *v, const JInt *seed) {   // seed: lia_maximize_seed's
     FdPrint p = fd_print(v, 2);
     const FdMemoE *e = fd_memo_get(F, p, 2);
     LMax x;
     if (e) { memset(&x, 0, sizeof x); x.k = (LMaxKind)e->k; x.b = e->b; return x; }
-    x = lia_maximize(v, v->goal.t, v->goal.nt, F->lim, F->work, F->worksz);
+    x = lia_maximize_seed(v, v->goal.t, v->goal.nt, F->lim, F->work, F->worksz, seed);
     if (x.k != LIA_MAX_STOP) fd_memo_put(F, p, 2, (uint8_t)x.k, &x.b);
     return x;
 }
+static LMax fd_max_goal(JFinder *F, const JVc *v) { return fd_max_goal_seed(F, v, NULL); }
 // Houdini over the module's claims cl[0..nc): each function's claim VCs (its cut points' and its
 // returns'), solved; a claim one of them is not implied by is dropped, and the rest solved again,
 // until none is. The claims left, in order. A function the generator refuses has none of its own,
@@ -3769,26 +3774,71 @@ static bool bound_candidates(JFinder *F, const JCand *cd, int32_t ncd, const JCl
     // four such (its loop's inv.keep at the `bad` counter, 55 to 84 hypotheses), 110e6 operations
     // each, 450e6 of the 590e6 its search spent before its account ran out. Under a sixteenth of the
     // budget, as the finder's other side questions (a dead path's refutation, fd_loop_from).
+    // ★ A pair's SEED: the bound of `c0*x + c1*y` lies between the larger of its terms' separate
+    // bounds plus the other's least value and the sum of the two bounds, a window as wide as the
+    // narrower term's range. Each term's bound is the one this call found for it alone (a slot's
+    // own candidates come before its pairs: cand_push's order), else its type's: so only for a
+    // RETURN pair, the other term a parameter, whose type's bound its callers may pass (a loop's
+    // cell rarely reaches its type's, and the window's certificate was one costly query more: +12%
+    // on four sequential loops). The window's two ends are asked first (lia_maximize_seed): the `ret + a`, `-ret + a` over a u64 `a`
+    // beside ret in [0, 15] were found by doubling from the first model's value, 20e6 operations
+    // each, and one ran out of budget: two of four `if` tests' 100e6. ...and a pair is not tried
+    // where one of a term's own candidates here ran out of budget (its side question's or its
+    // maximization's): its VCs are past what the budget settles about the term alone, and the
+    // pairs' maximizations ran out there too (six tests: a pass whose `ret <= 2^31 - 2` took more
+    // than fd_side_lim, four pairs, 107e6 of 174e6, none bounded; six `a != k` tests: `-ret`'s
+    // maximization, then three pairs, 15e6 each). The next round asks them again, under what this
+    // one verified (there: every pair bounded, at 1e6 all told).
     JWork tlim = fd_side_lim(F);
+    __int128 *sb = calloc((size_t)(ncd ? ncd : 1), sizeof *sb);
+    uint8_t *sok = calloc((size_t)(ncd ? ncd : 1), 1);       // 1 bounded, 2 a budget ran out
     for (int32_t c = 0; c < ncd; c++) {
         JClaim got = cd[c].c;
         if (!cd[c].fixed) {
             __int128 best = 0;
             bool ok = true, any = false;
+            JInt seed[2]; bool hs = false;
+            if (sb && sok && cd[c].rng && got.nt == 2) {
+                __int128 up[2], w[2]; bool fin = true, hard = false;
+                for (int i = 0; i < 2; i++) {
+                    int sg = got.coef[i] > 0 ? 1 : -1, nb = 0;
+                    __int128 bu = sg > 0 ? cd[c].hi[i] : -cd[c].lo[i], bd = sg > 0 ? -cd[c].lo[i] : cd[c].hi[i];
+                    for (int32_t c2 = 0; c2 < c; c2++) {             // this slot's own bounds, both sides
+                        if (!sok[c2] || cd[c2].c.nt != 1 || cd[c2].c.blk != got.blk || cd[c2].c.key[0] != got.key[i] ||
+                            cd[c2].c.tk[0] != got.tk[i] || cd[c2].c.fld[0] != got.fld[i]) continue;
+                        if (sok[c2] == 2) { nb++; continue; }
+                        if ((cd[c2].c.coef[0] > 0) == (sg > 0)) bu = sb[c2]; else bd = sb[c2];
+                    }
+                    up[i] = bu; w[i] = bu + bd;                     // the term's least value is -bd
+                    fin &= w[i] >= 0;
+                    hard |= nb > 0;
+                }
+                if (hard) continue;
+                __int128 wn = w[0] < w[1] ? w[0] : w[1];
+                if (fin && wn < ((__int128)1 << 20) && got.blk == JCLAIM_RET) { fd_jint(&seed[0], up[0] + up[1] - wn - 1); fd_jint(&seed[1], up[0] + up[1]); hs = true; }
+            }
             for (int32_t q = 0; q < n && ok; q++) {
                 if (o[q].claim != base + c) continue;
                 JVc v = o[q].vc;
                 fd_jint(&v.goal.rhs, cd[c].tb - 1);
-                if (!fd_implied_in(F, &v, tlim)) { ok = false; break; }
-                LMax x = fd_max_goal(F, &o[q].vc);
+                JAnswerKind tk = fd_implied_kind(F, &v, tlim);
+                if (tk != J_ANS_CERT) {
+                    if (sok && got.nt == 1 && tk != J_ANS_MODEL) sok[c] = 2;
+                    ok = false; break;
+                }
+                LMax x = fd_max_goal_seed(F, &o[q].vc, hs ? seed : NULL);
                 if (x.k == LIA_MAX_EMPTY) continue;
-                if (x.k != LIA_MAX_BOUND) { ok = false; break; }
+                if (x.k != LIA_MAX_BOUND) {
+                    if (sok && got.nt == 1 && x.k == LIA_MAX_STOP && (x.stop == J_ANS_BUDGET || x.stop == J_ANS_CAPACITY)) sok[c] = 2;
+                    ok = false; break;
+                }
                 __int128 bb = fd_int128(&x.b);
                 if (!any || bb > best) best = bb;
                 any = true;
             }
             if (!ok || !any) continue;
             got.rhs = best;
+            if (sb && sok && got.nt == 1) { sb[c] = best; sok[c] = 1; }
         }
         if (!fd_claim_shape_ok(&got)) continue;
         // already verified as tight, or this very candidate already proposed (a tighter one not
@@ -3800,12 +3850,13 @@ static bool bound_candidates(JFinder *F, const JCand *cd, int32_t ncd, const JCl
         if (*nc == *ccl) {
             int32_t nn = *ccl ? *ccl * 2 : 64;
             JClaim *x = realloc(*cl, sizeof *x * (size_t)nn);
-            if (!x) return false;
+            if (!x) { free(sb); free(sok); return false; }
             *cl = x; *ccl = nn;
         }
         (*cl)[(*nc)++] = got;
         F->proposed++;
     }
+    free(sb); free(sok);
     return true;
 }
 // Whether a function of the module that `f`'s claims reach (its own, I.181) calls f.
