@@ -1,0 +1,4 @@
+// EXPECT: [E086]
+// A result is held to it as well.
+func f(a i32) u16 < a { return 2 }
+func main() i32 { return f(-1) }

@@ -94,8 +94,8 @@ Expr* comptime_evaluate_expr(Arena* arena, Expr* expr) {
             
             // Integer literal comparison (for @os == 1, etc.)
             if (left && right && left->kind == EXPR_LITERAL && right->kind == EXPR_LITERAL) {
-                int lv = left->as.literal_expr.value;
-                int rv = right->as.literal_expr.value;
+                int64_t lv = left->as.literal_expr.value;
+                int64_t rv = right->as.literal_expr.value;
                 bool res = false;
                 switch (expr->as.binary_expr.op) {
                     case TOKEN_EQUAL_EQUAL:              res = (lv == rv); break;

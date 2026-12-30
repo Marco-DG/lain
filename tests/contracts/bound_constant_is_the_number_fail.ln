@@ -1,0 +1,5 @@
+// EXPECT: [E012]
+// No usize is -1. The call gave 2^64 - 1 to a bound that was read as 2^64 - 1 there and as -1 in the function, which so
+// assumed what cannot be, and `t[b]` in it was proved.
+func f(b usize == -1, t i32[4]) i32 { return t[b] }
+func main() i32 { return f(0xffffffffffffffff, [1, 2, 3, 4]) }

@@ -266,6 +266,11 @@ return type declares an invariant that the VRA shall enforce:
         VRA shall prove that the return expression satisfies the constraint.
 \end{itemize}
 
+\pnum
+A constraint compares the exact values of its two sides, whatever their types, as a comparison
+does~(\S\,\ref{sec:expr.compare}): with \lain{a i32} $= -1$ no \lain{n u16} satisfies \lain{n < a}, and
+every \lain{b u8} satisfies \lain{b < 300}.  The same holds between two fields~(\S\,\ref{sec:types.struct.invariants}).
+
 \begin{constraint}
   A function call where the argument range cannot be proven to satisfy
   a parameter constraint is \illformed{}~(\diagcode{E012}).

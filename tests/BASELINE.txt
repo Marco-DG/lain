@@ -890,6 +890,13 @@ out=
 at=const 8
 at=nonnull 2
 ty=Counter struct
+### tests/contracts/bound_compares_numbers_pass.ln
+rc=0
+out=
+at=const 10
+at=nonnull 2
+at=pure 2
+ty=Span struct
 ### tests/contracts/bound_sum_of_refined_pass.ln
 rc=0
 out=

@@ -3859,7 +3859,8 @@ func main() i32 {
 
 A bound is a number, an integer module constant (folded to its value), another parameter, or a sum
 or difference of these. A name that is none of these is refused: `[E106]` when nothing has that
-name, `[E100]` when it names something else.
+name, `[E100]` when it names something else. A bound compares the numbers, whatever the types on its
+two sides: with `a i32` = -1 no `n u16` is `< a`, and every `u8` is `< 300`.
 
 ```lain
 // VERIFY: exit 0

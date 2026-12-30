@@ -1,0 +1,28 @@
+// A bound compares the numbers, whatever the types on its two sides, and a constant in it is the number that is written: here
+// every answer rests on that. Returns 0.
+NONE i64 = -1
+type Span { from i32, to u32 > from }                            // -1 is below every `to`
+func at(a i32 <= 4, n u16 < a, t i32[4]) i32 { return t[n] }     // n is below 4, because a is no large number
+func above(a i32, b u64 > a) i32 {
+    if b > 100 { return 7 }
+    return 1
+}
+func below(b u32, a i8 <= b) i32 {
+    if a < 0 { return 7 }
+    return 1
+}
+func up(a i32 <= -1) u8 > a { return 255 }
+func small(b u8 < 300) i32 { return b as i32 }                   // says nothing of a u8, and is no error
+func any(b usize > NONE) bool { return b == 3 }
+func main() i32 {
+    if at(3, 2, [1, 2, 3, 4]) != 3 { return 1 }
+    if above(-1, 0xffffffffffffffff) != 7 or above(-1, 3) != 1 { return 2 }
+    if below(4294967295, -1) != 7 { return 3 }
+    if up(-1) != 255 or small(100) != 100 or !any(3) { return 4 }
+    var s = Span(-1, 4294967295)
+    s.to = 5
+    if s.to != 5 { return 5 }
+    comptime if 4294967295 < 0 { return 6 } else { s.to = 7 }
+    if s.to != 7 { return 8 }
+    return 0
+}

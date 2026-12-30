@@ -1,0 +1,7 @@
+// EXPECT: [E121]
+// The same between two fields.
+type R { a i32, n u16 < a }
+func main() i32 {
+    r = R(-1, 2)
+    return r.a
+}

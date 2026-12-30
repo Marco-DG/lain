@@ -1441,7 +1441,8 @@ static int ir_field_relations(LowerCtx *c, IrType *sty, int fidx, IrFieldRel **o
             if (qn && qn->length == gn->length && strncmp(qn->name, gn->name, (size_t)gn->length) == 0) { oj = q; break; }
         }
         IrCmp cmp;
-        if (oj < 0 || oj == fidx || !ir_tok_cmp(con->as.binary_expr.op, sgn, &cmp)) continue;
+        const IrType *ot = oj >= 0 && !is_len ? sty->fields[oj] : NULL;      // signed where either is (ir_bound_cmp)
+        if (oj < 0 || oj == fidx || !ir_tok_cmp(con->as.binary_expr.op, sgn || (ot && ot->kind == IRT_INT && ot->is_signed), &cmp)) continue;
         (*out)[n].cmp = cmp; (*out)[n].other = oj; (*out)[n].is_len = is_len; (*out)[n].con = con; n++;
     }
     return n;
@@ -1611,6 +1612,13 @@ static IrValue *ir_len_icmp(LowerCtx *c, IrCmp cmp, IrValue *len, IrValue *rv) {
     cmp = cmp == IR_CMP_ULT ? IR_CMP_SLT : cmp == IR_CMP_ULE ? IR_CMP_SLE : cmp == IR_CMP_UGT ? IR_CMP_SGT : cmp == IR_CMP_UGE ? IR_CMP_SGE : cmp;
     IrValue *l = ir_ct_exact(c, len), *r = ir_ct_exact(c, rv);
     return ir_icmp(c->f, c->cur, cmp, l, r);
+}
+// ★ A BOUND COMPARES THE NUMBERS. `f(a i32, n u16 < a)` took the sign of its order from n alone: an unsigned `<`, where -1 is
+// large, so `f(-1, 2)` was accepted, and `f(a i32 <= 4, n u16 < a)` could not say that n is below 4. An order is signed where
+// either side is: a signed one compares exact values for the judge, the interpreter and the C (emit_c.h asks the sign first).
+static IrCmp ir_bound_cmp(IrCmp c, const IrValue *x, const IrValue *y) {
+    if (!x->type->is_signed && !y->type->is_signed) return c;
+    return c == IR_CMP_ULT ? IR_CMP_SLT : c == IR_CMP_ULE ? IR_CMP_SLE : c == IR_CMP_UGT ? IR_CMP_SGT : c == IR_CMP_UGE ? IR_CMP_SGE : c;
 }
 static void ir_lower_slice_len_refinement(LowerCtx *c, IrValue *pv, Type *pty, int pk) {
     if (!pv || !pty || pty->kind!=TYPE_ARRAY || pty->array_len>=0 || !pty->size_expr) return;
@@ -2626,7 +2634,7 @@ static void ir_lower_return_ensures(LowerCtx *c, Decl *callee, IrValue *v, IrIns
         if (rv && ir_tok_cmp(con->as.binary_expr.op, v->type->is_signed, &cmp)) {
             // A Lain callee PROVES its return refinement (E086 at each return); an extern's is
             // believed, so the fact is the programmer's word, not the compiler's.
-            IrValue *cv = ir_icmp(c->f, c->cur, cmp, v, rv);
+            IrValue *cv = ir_icmp(c->f, c->cur, ir_bound_cmp(cmp, v, rv), v, rv);
             ir_ct_mark = IR_CT_POS(IR_CT_RES, rci); ir_ct_mark_call = call;
             if (callee->as.function_decl.body) ir_assume(c->f, c->cur, cv);
             else                               ir_assume_trusted(c->f, c->cur, cv);
@@ -2642,9 +2650,16 @@ static void ir_lower_return_ensures(LowerCtx *c, Decl *callee, IrValue *v, IrIns
 // asserted. (The first cut lowered `a.len - 1` as an untyped expression here, its values came out
 // `void`, the assert was silently dropped, and the caller still assumed it.)
 static IrType *ir_unrefined(LowerCtx *c, IrType *t);
+// ★ A BOUND'S CONSTANT IS THE NUMBER THAT IS WRITTEN. Typed as what it bounds, the -1 of `b u64 == -1` was 2^64 - 1 at a call and
+// -1 in the function: `f(0xffffffffffffffff)` was accepted, the function assumed what no b is, and `t[b]` in it was proved. Below
+// 64 bits the same stopped the compiler, as `b u8 < 300` did. A constant its type cannot hold is an i64, and ir_bound_cmp compares.
+static IrValue *ir_bound_const(LowerCtx *c, int64_t k, IrType *ty) {
+    bool holds = ty && ty->kind == IRT_INT && ir_int_const_fits(k, ty) && (k >= 0 || ty->is_signed);
+    return ir_const_int(c->f, c->cur, k, holds || !ty || ty->kind != IRT_INT ? ty : ir_type_int(c->a, 64, true));
+}
 static IrValue *ir_contract_rhs_in_callee(LowerCtx *c, Expr *rhs, IrType *ty) {
     if (!rhs) return NULL;
-    { int64_t kv; if (ir_contract_const(rhs, &kv)) return ir_const_int(c->f, c->cur, kv, ty); }   // as the call site
+    { int64_t kv; if (ir_contract_const(rhs, &kv)) return ir_bound_const(c, kv, ty); }   // as the call site
     if (rhs->kind==EXPR_LITERAL) return ir_const_int(c->f, c->cur, rhs->as.literal_expr.value, ty);
     if (rhs->kind==EXPR_BINARY &&
         (rhs->as.binary_expr.op==TOKEN_PLUS || rhs->as.binary_expr.op==TOKEN_MINUS)) {
@@ -2727,7 +2742,7 @@ static void ir_lower_return_ensures_assert(LowerCtx *c, IrValue *v) {
         else if (con->as.binary_expr.op == TOKEN_BANG_EQUAL) cmp = IR_CMP_NE;
         else if (!ir_tok_cmp(con->as.binary_expr.op, rt->is_signed, &cmp)) continue;
         if (rv && rv->type && rv->type->kind==IRT_INT) {
-            IrValue *cv = ir_icmp(c->f, c->cur, cmp, v, rv);
+            IrValue *cv = ir_icmp(c->f, c->cur, ir_bound_cmp(cmp, v, rv), v, rv);
             ir_ct_mark = IR_CT_POS(IR_CT_RES, rci); ir_ct_mark_call = NULL;
             ir_assert_coded(c->f, c->cur, cv, 86);                                   // return refinement
             ir_ct_mark = 0;
@@ -2746,7 +2761,7 @@ static void ir_lower_return_ensures_assert(LowerCtx *c, IrValue *v) {
 // slice_len(arg for a).
 static IrValue *ir_resolve_contract_rhs(LowerCtx *c, Decl *callee, IrInstr *call, Expr *rhs, IrType *ty) {
     if (!rhs) return NULL;
-    { int64_t kv; if (ir_contract_const(rhs, &kv)) return ir_const_int(c->f, c->cur, kv, ty); }   // as the callee
+    { int64_t kv; if (ir_contract_const(rhs, &kv)) return ir_bound_const(c, kv, ty); }   // as the callee
     // ── C6, THE CALL-SITE HALF — and it is the half that keeps this sound ────────────────
     // An additive bound (`n <= cap - 1`) is rebuilt here out of the CALLER's argument values,
     // so the assert the caller must discharge is the same statement as the assume the callee
@@ -2847,7 +2862,7 @@ static void ir_lower_call_requires(LowerCtx *c, Decl *callee, IrInstr *call) {
             else if (!ir_tok_cmp(con->as.binary_expr.op, arg->type->is_signed, &cmp)) continue;
             IrValue *rv = ir_resolve_contract_rhs(c, callee, call, con->as.binary_expr.right, arg->type);
             if (rv && rv->type && rv->type->kind==IRT_INT) {
-                IrValue *cv = ir_icmp(c->f, c->cur, cmp, arg, rv);
+                IrValue *cv = ir_icmp(c->f, c->cur, ir_bound_cmp(cmp, arg, rv), arg, rv);
                 if (idx < 256 && cj < 256) { ir_ct_mark = IR_CT_POS(IR_CT_REF, (idx << 8) | cj); ir_ct_mark_call = call; }
                 ir_assert(c->f, c->cur, cv);
                 ir_ct_mark = 0; ir_ct_mark_call = NULL;
@@ -6895,7 +6910,7 @@ static void ir_lower_param_refinements(LowerCtx *c, IrValue *pv, Type *pty, Decl
         if (!ir_tok_cmp(con->as.binary_expr.op, sgn, &cmp)) continue;
         IrValue *rv = ir_lower_refinement_rhs(c, rhs, pv->type);   // literal / a.len / param
         if (rv && rv->type && rv->type->kind==IRT_INT)
-            { IrValue *cv = ir_icmp(c->f, c->cur, cmp, pv, rv);
+            { IrValue *cv = ir_icmp(c->f, c->cur, ir_bound_cmp(cmp, pv, rv), pv, rv);
               ir_ct_mark = mk; ir_assume(c->f, c->cur, cv); ir_ct_mark = 0; }
     }
 }
