@@ -1,0 +1,20 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 18, Col 5: this changes `b` while `l`, which holds a slice of it, is still used: end the use of `l` first, or copy the value
+// spec: 11.3 (E004): the loop leaves the slice there itself.
+type Line { s u8[], n i32 }
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func put(var l Line[3], v u8[]) { l[1].s = v }
+func main() i32 {
+    var zero u8[4] = [0, 0, 0, 0]
+    var b u8[4] = [5, 6, 7, 8]
+    var l Line[3] = [Line(zero[0..4], 0), Line(zero[0..4], 0), Line(zero[0..4], 0)]
+    for i in 0..3 {
+        l[i] = Line(zero[0..4], 0)
+        put(var l, b[0..4])
+    }
+    b[0] = 3
+    return first(l[1].s)
+}

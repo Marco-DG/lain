@@ -1,0 +1,69 @@
+// spec: 11.3 (E004): what an array held is gone when every element was replaced: by a loop over all of them, over their
+// only field that holds a slice, in both branches, counted by hand, and for an array that is a field or was lent as a slice.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Line { s u8[], n i32 }
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func put(var l Line[3], v u8[]) { l[1].s = v }
+type Bag { l Line[3], n i32 }
+func puts(var l Line[], v u8[]) {
+    if l.len > 1 { l[1].s = v }
+}
+func putb(var g Bag, v u8[]) { g.l[1].s = v }
+func elements() i32 {
+    var zero u8[4] = [1, 0, 0, 0]
+    var b u8[4] = [5, 6, 7, 8]
+    var l Line[3] = [Line(zero[0..4], 0), Line(zero[0..4], 0), Line(zero[0..4], 0)]
+    var t = 0
+    for j in 0..2 {                                  // each turn leaves a slice of b, and takes it away again
+        put(var l, b[0..4])
+        t = t +% first(l[1].s)
+        for i in 0..l.len { l[i] = Line(zero[0..4], 0) }
+        b[0] = 3
+        t = t +% first(l[1].s)
+    }
+    return t
+}
+func fields(c bool) i32 {
+    var zero u8[4] = [2, 0, 0, 0]
+    var b u8[4] = [5, 6, 7, 8]
+    var l Line[3] = [Line(zero[0..4], 0), Line(zero[0..4], 0), Line(zero[0..4], 0)]
+    put(var l, b[0..4])
+    for i in 0..3 {
+        if c { l[i].s = zero[0..4] } else { l[i] = Line(zero[0..2], 1) }
+        l[i].n = 4
+    }
+    b[0] = 3
+    return first(l[1].s)
+}
+func by_hand() i32 {
+    var zero u8[4] = [3, 0, 0, 0]
+    var b u8[4] = [5, 6, 7, 8]
+    var l Line[3] = [Line(zero[0..4], 0), Line(zero[0..4], 0), Line(zero[0..4], 0)]
+    puts(var l[0..3], b[0..4])                       // all of l, lent as a slice
+    var i = 0 as usize
+    while i < 3 {
+        l[i] = Line(zero[0..4], 0)
+        i = i + 1
+    }
+    b[0] = 3
+    return first(l[1].s)
+}
+func in_a_struct() i32 {
+    var zero u8[4] = [4, 0, 0, 0]
+    var b u8[4] = [5, 6, 7, 8]
+    var g = Bag([Line(zero[0..4], 0), Line(zero[0..4], 0), Line(zero[0..4], 0)], 0)
+    putb(var g, b[0..4])
+    for i in 0..3 { g.l[i] = Line(zero[0..4], 0) }
+    b[0] = 3
+    put(var g.l, b[0..4])
+    g.l = [Line(zero[0..4], 0), Line(zero[0..4], 0), Line(zero[0..4], 0)]
+    b[0] = 9
+    return first(g.l[1].s)
+}
+func main() i32 effects io {
+    libc_printf("%d %d %d %d %d\n", elements(), fields(true), fields(false), by_hand(), in_a_struct())
+    return 0
+}

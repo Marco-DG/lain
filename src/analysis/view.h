@@ -467,28 +467,107 @@ static bool vw_covers(const IrType *t, const IrPlace *p, int from) {
     }
     return true;
 }
-// `l = [a, b]` stores the elements one by one. Is instruction k, of block b, the last of them, with all the others before
-// it and nothing between that could put a slice back?
-static bool vw_ends_array(Vw *w, int k, int base, const IrType *t) {
+// The type of the place that p's first m steps name in a local, or NULL.
+static const IrType *vw_type_at(const Vw *w, const IrPlace *p, int m) {
+    const IrInstr *d = p->base_kind == IRPB_LOCAL && p->base_id >= 0 && p->base_id < w->nvar ? w->def[p->base_id] : NULL;
+    const IrType *t = d && d->op == IR_ALLOCA ? d->aux.alloca_ty : NULL;
+    for (int k = 0; t && k < m; k++) {
+        const IrProj *x = &p->proj[k];
+        if (x->kind == IRPJ_FIELD) t = t->kind == IRT_STRUCT && t->fields && x->field >= 0 && x->field < t->n_fields ? t->fields[x->field] : NULL;
+        else t = x->kind == IRPJ_INDEX && t->kind == IRT_ARRAY && !x->ranged ? t->elem : NULL;
+    }
+    return t;
+}
+static bool vw_same_steps(const IrPlace *a, const IrPlace *b, int m) {
+    if (a->nproj < m || b->nproj < m) return false;
+    for (int k = 0; k < m; k++) {
+        const IrProj *x = &a->proj[k], *y = &b->proj[k];
+        if (x->kind != y->kind || x->kind == IRPJ_DEREF) return false;
+        if (x->kind == IRPJ_FIELD ? x->field != y->field : !(x->off_known && y->off_known && x->off == y->off && !x->ranged && !y->ranged)) return false;
+    }
+    return true;
+}
+// `l[0..2]` of a `Line[2]` is l.
+static void vw_whole(const Vw *w, IrPlace *p) {
+    while (p->nproj && !p->truncated) {
+        const IrProj *x = &p->proj[p->nproj - 1]; const IrType *t = vw_type_at(w, p, p->nproj - 1);
+        if (!t || t->kind != IRT_ARRAY || x->kind != IRPJ_INDEX || !x->ranged || !x->off_known || x->off != 0 || !x->span_known || x->span != t->array_len) return;
+        p->nproj--;
+    }
+}
+// The part of p that holds all its slices: `g.l` for g, a struct whose other fields hold none.
+static void vw_only(const Vw *w, IrPlace *p) {
+    for (const IrType *t; !p->truncated && p->nproj < IR_PLACE_MAX_PROJ && (t = vw_type_at(w, p, p->nproj)) && t->kind == IRT_STRUCT && t->fields; ) {
+        int only = -1, many = 0;
+        for (int k = 0; k < t->n_fields; k++) if (vw_holds(t->fields[k])) { only = k; many++; }
+        if (many != 1) return;
+        memset(&p->proj[p->nproj], 0, sizeof(IrProj)); p->proj[p->nproj].kind = IRPJ_FIELD; p->proj[p->nproj++].field = only;
+    }
+}
+// Could instruction s put a slice into the local `base`, one that was there before too?
+static bool vw_refills(const Vw *w, const IrInstr *s, int base) {
+    if (s->op == IR_OPAQUE) return true;
+    for (int o = 0; s->op == IR_CALL && o < s->n_operands; o++) {
+        const IrType *ot = s->operands[o] ? s->operands[o]->type : NULL;
+        IrPlace p = ir_place_of(w->def, w->nvar, s->operands[o]);
+        if (ot && ot->kind == IRT_SLICE && !bor_holds_ref(ot->elem, 0)) continue;         // no slice is reached through it
+        if (vw_ptrish(ot) ? !p.valid || p.base_kind != IRPB_LOCAL || p.base_id == base : bor_holds_ref(ot, 0)) return true;
+    }
+    if (s->op != IR_STORE || s->n_operands < 2) return false;
+    IrPlace p = ir_place_of(w->def, w->nvar, s->operands[0]);
+    return !p.valid || p.base_kind == IRPB_DEREF || (p.base_kind == IRPB_LOCAL && p.base_id == base);
+}
+// `l = [a, b]` stores the elements one by one, and so may a program. Is instruction k, of block b, the last of them, with
+// all the others before it and nothing between that could put a slice back? The array is `at`, or all in it that holds any.
+// `from`: what this instruction left there is asked for, so it may not be one of them itself; -1 where it cannot be.
+static bool vw_ends_array(Vw *w, int k, const IrPlace *at, int from) {
     IrInstr *i = w->ins[k].i;
+    IrPlace pl = *at; vw_only(w, &pl); at = &pl;
+    int m = at->nproj; const IrType *t = vw_type_at(w, at, m);
     if (!t || t->kind != IRT_ARRAY || t->array_len < 1 || t->array_len > 256 || i->op != IR_STORE) return false;
     int64_t want = t->array_len - 1;
     for (int q = k; q >= 0 && w->ins[q].b == w->ins[k].b; q--) {
         IrInstr *s = w->ins[q].i;
-        if (s->op == IR_OPAQUE) return false;
-        for (int o = 0; s->op == IR_CALL && o < s->n_operands; o++) {
-            const IrType *ot = s->operands[o] ? s->operands[o]->type : NULL;
-            IrPlace p = ir_place_of(w->def, w->nvar, s->operands[o]);
-            if (vw_ptrish(ot) ? !p.valid || p.base_kind != IRPB_LOCAL || p.base_id == base : bor_holds_ref(ot, 0)) return false;
-        }
-        if (s->op != IR_STORE || s->n_operands < 2) continue;
+        if (q == from) return false;
+        if (!vw_refills(w, s, at->base_id)) { if (q == k) return false; continue; }
+        if (s->op != IR_STORE || s->n_operands < 2) return false;
         IrPlace p = ir_place_of(w->def, w->nvar, s->operands[0]);
-        if (!p.valid || p.base_kind == IRPB_DEREF) return false;
-        if (p.base_kind != IRPB_LOCAL || p.base_id != base) { if (q == k) return false; continue; }
-        if (p.truncated || p.nproj != 1 || p.proj[0].kind != IRPJ_INDEX || !p.proj[0].off_known || p.proj[0].ranged || p.proj[0].off != want) return false;
+        if (!p.valid || p.base_kind != IRPB_LOCAL || p.base_id != at->base_id || !vw_same_steps(at, &p, m) || p.nproj <= m) return false;
+        const IrProj *x = &p.proj[m];
+        if (p.truncated || x->kind != IRPJ_INDEX || !x->off_known || x->ranged || x->off != want || !vw_covers(t->elem, &p, m + 1)) return false;
         if (want-- == 0) return true;
     }
     return false;
+}
+// `for i in 0..2 { l[i] = Line("", 0) }`: is b the header of a loop that stores over every element of an array that holds
+// the place `at`, and `to` where it goes when it is over? What instruction `made` left there before the loop is gone then
+// (cover.h). What is left there by the loop itself is not: it may be the last turn's.
+static bool vw_loop_ends(Vw *w, IrBlock *b, IrBlock *to, const IrPlace *at, int made) {
+    if (b->term.kind != IR_TERM_BR_COND || b->term.b != to || at->base_kind != IRPB_LOCAL || at->truncated) return false;
+    IrPlace pl = *at; vw_only(w, &pl); at = &pl;
+    int m = 0; const IrType *t = NULL;
+    for (; m <= at->nproj; m++) { t = vw_type_at(w, at, m); if (!t || t->kind == IRT_ARRAY) break; }
+    if (!t || m > at->nproj) return false;
+    CvLoop l; if (!cv_counts(w->f, w->def, w->nvar, w->nb, b, &l)) return false;
+    char *each_in = calloc((size_t)w->nb + 1, 1); if (!each_in) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    bool r = false, back = false; IrBlock *mb = made >= 0 && made < w->n ? w->ins[made].b : NULL;
+    for (; m <= at->nproj && !r && mb && mb != b && !l.in[mb->id]; m++) {
+        t = vw_type_at(w, at, m);
+        if (!t || t->kind != IRT_ARRAY || t->array_len > l.n || (m && !vw_same_steps(at, at, m))) continue;
+        memset(each_in, 0, (size_t)w->nb + 1);
+        for (int q = 0; q < w->n; q++) {
+            IrInstr *s = w->ins[q].i;
+            if (!l.in[w->ins[q].b->id] || !vw_refills(w, s, at->base_id)) continue;
+            IrPlace p = s->op == IR_STORE ? ir_place_of(w->def, w->nvar, s->operands[0]) : (IrPlace){ 0 };
+            const IrProj *x = p.valid && !p.truncated && p.nproj > m ? &p.proj[m] : NULL;
+            bool each = x && p.base_kind == IRPB_LOCAL && p.base_id == at->base_id && vw_same_steps(at, &p, m) && x->kind == IRPJ_INDEX && !x->ranged &&
+                        !x->off_known && cv_index(w->f, &l, w->def, w->nvar, x->index) && vw_covers(t->elem, &p, m + 1);
+            if (each) each_in[w->ins[q].b->id] = 1; else if (s->op != IR_STORE || !p.valid || p.base_kind == IRPB_DEREF || vw_holds(s->operands[1]->type)) back = true;
+        }
+        r = cv_always(w->f, &l, each_in);
+    }
+    free(each_in); cv_free(&l);
+    return r && !back;
 }
 // Is there a way from `from` to `to` on which what the local at `at` holds is not stored over?
 static bool vw_lasts(Vw *w, int from, int to, const IrPlace *at) {
@@ -496,6 +575,7 @@ static bool vw_lasts(Vw *w, int from, int to, const IrPlace *at) {
     if (!seen || !st) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
     IrInstr *ld = at->base_kind == IRPB_LOCAL && at->base_id >= 0 && at->base_id < w->nvar ? w->def[at->base_id] : NULL;
     const IrType *whole = ld && ld->op == IR_ALLOCA ? ld->aux.alloca_ty : NULL;
+    IrPlace all = *at; all.nproj = 0;
     int top = 0, k = from + 1; IrBlock *b = w->ins[from].b; bool r = !whole;
     while (!r) {
         bool stop = false;
@@ -504,10 +584,13 @@ static bool vw_lasts(Vw *w, int from, int to, const IrPlace *at) {
             if (k == to) { r = true; break; }
             if (s->op != IR_STORE || s->n_operands < 2) continue;
             IrPlace p = ir_place_of(w->def, w->nvar, s->operands[0]);
-            stop = p.valid && p.base_kind == IRPB_LOCAL && p.base_id == at->base_id && (vw_covers(whole, &p, 0) || vw_ends_array(w, k, at->base_id, whole));
+            stop = p.valid && p.base_kind == IRPB_LOCAL && p.base_id == at->base_id && (vw_covers(whole, &p, 0) || vw_ends_array(w, k, &all, from) || vw_ends_array(w, k, at, from));
         }
         IrBlock *sc[4]; int ns = stop ? 0 : bor_succs(b, sc);
-        for (int j = 0; j < ns; j++) if (sc[j] && sc[j]->id >= 0 && sc[j]->id < w->nb && !seen[sc[j]->id]) { seen[sc[j]->id] = 1; st[top++] = sc[j]; }
+        for (int j = 0; j < ns; j++) {
+            if (!sc[j] || sc[j]->id < 0 || sc[j]->id >= w->nb || seen[sc[j]->id] || vw_loop_ends(w, b, sc[j], at, from)) continue;
+            seen[sc[j]->id] = 1; st[top++] = sc[j];
+        }
         if (r || !top) break;
         b = st[--top]; k = w->first[b->id];
     }
@@ -961,7 +1044,7 @@ static bool vw_kills(Vw *w, int q, const VwCarrier *c) {
     if (p.nproj > c->slot.at.nproj) {                          // a part of the place: is it all that holds slices there?
         for (int k = 0; k < c->slot.at.nproj && t; k++)
             t = t->kind == IRT_ARRAY ? t->elem : t->kind == IRT_STRUCT && t->fields && c->slot.at.proj[k].kind == IRPJ_FIELD && c->slot.at.proj[k].field < t->n_fields ? t->fields[c->slot.at.proj[k].field] : NULL;
-        if (c->slot.at.nproj == 0 && vw_ends_array(w, q, p.base_id, t)) return true;
+        if (vw_ends_array(w, q, &c->slot.at, -1)) return true;
         if (!t || !vw_covers(t, &p, c->slot.at.nproj)) return false;
     }
     for (int k = 0; k < p.nproj && k < c->slot.at.nproj; k++) {
@@ -972,8 +1055,8 @@ static bool vw_kills(Vw *w, int q, const VwCarrier *c) {
     return true;
 }
 // From just after instruction `q`: is `to` reached with the carrier not overwritten (to >= 0), or is the
-// carrier used before it is overwritten (to < 0)?
-static bool vw_walk(Vw *w, int q, int to, const VwCarrier *c) {
+// carrier used before it is overwritten (to < 0)? `made`: the instruction that left the slice there.
+static bool vw_walk(Vw *w, int q, int to, const VwCarrier *c, int made) {
     char *seen = calloc((size_t)w->nb, 1); IrBlock **st = malloc(sizeof *st * (size_t)(2 * w->nb + 2));
     if (!seen || !st) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
     int top = 0; IrBlock *b = w->ins[q].b; int from = q + 1; bool r = false;
@@ -986,7 +1069,11 @@ static bool vw_walk(Vw *w, int q, int to, const VwCarrier *c) {
         if (!stop) {
             if (to < 0 && b->term.kind == IR_TERM_RET && (c->ssa ? b->term.cond == c->ssa : c->exit_use)) { r = true; goto done; }
             IrBlock *sc[4]; int ns = bor_succs(b, sc);
-            for (int k = 0; k < ns; k++) if (sc[k] && sc[k]->id >= 0 && sc[k]->id < w->nb && !seen[sc[k]->id]) { seen[sc[k]->id] = 1; st[top++] = sc[k]; }
+            for (int k = 0; k < ns; k++) {
+                if (!sc[k] || sc[k]->id < 0 || sc[k]->id >= w->nb || seen[sc[k]->id]) continue;
+                if (!c->ssa && !c->addr && c->slot.kind == VW_SELF && vw_loop_ends(w, b, sc[k], &c->slot.at, made)) continue;
+                seen[sc[k]->id] = 1; st[top++] = sc[k];
+            }
         }
         if (!top) break;
         b = st[--top]; from = w->first[b->id];
@@ -1113,12 +1200,12 @@ static void vw_check_creation(Borrow *B, Vw *w, int q, const VwCarrier *c, const
         // The change makes the carrier again: `d = part(var b)` in a loop. The uses that follow are of the new d; the
         // one of the turn before is gone, unless it was kept, and what keeps it is a carrier with a creation of its own.
         if (c->ssa && !e->bare && vw_kills(w, e->q, c)) continue;
-        if (!(e->bare && e->q == q) && !vw_walk(w, q, e->q, c)) continue;     // a bare move: what was loaded holds what q held
+        if (!(e->bare && e->q == q) && !vw_walk(w, q, e->q, c, q)) continue;     // a bare move: what was loaded holds what q held
         // a call that changes the memory and is handed the slice too uses it: `work(var q)` after
         // `q.v = q.d[0..2]` gave work one place as two fields, and its proofs take two fields for two places
         // `f(mov o, s)`, s a slice of what o owns: f may release it, and then read s
         bool handed = ((e->act == VW_LEND && !c->ssa) || e->taken) && vw_uses(w, e->q, c);
-        if (!handed && !vw_walk(w, e->q, -1, c)) continue;
+        if (!handed && !vw_walk(w, e->q, -1, c, q)) continue;
         if (e->via && vw_through(w, e->via, c, 0)) continue;
         vw_report(B, w, e, c, x);
     }
@@ -1150,7 +1237,8 @@ static void vw_say_held(Vw *w, BorrowFinding *f, IrValue *arg, IrValue *via, boo
     IrName *hn = vw_name(w, a.base_id, &h), *on = vw_name(w, b.base_id, &o);
     if (!hn || !on || h == o) return;
     f->view = 5; f->holder = hn; f->owner = on; f->loop = turn;
-    const IrType *t = a.nproj ? NULL : arg->type->elem; int only = -1, many = 0;
+    const IrType *t = a.nproj ? NULL : arg->type->elem, *lt = vw_type_at(w, &a, 0); int only = -1, many = 0;
+    if (lt && lt->kind == IRT_ARRAY) t = NULL;                 // `l`, a `Line[2]`, has no `l.s`
     for (int k = 0; t && t->kind == IRT_STRUCT && t->fields && k < t->n_fields; k++) if (vw_holds(t->fields[k])) { only = k; many++; }
     if (many == 1 && t->fields[only]->kind == IRT_SLICE && t->field_names) f->field = t->field_names[only];
 }
@@ -1346,7 +1434,7 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
             const VwMems *to = vw_target(&w, q);
             if (to->top || vw_in_param(to)) { if (vw_of_frame(&w, &s)) vw_leaves(B, i->line, i->col); }
             for (int j = 0; (s.n || s.top) && j < to->n; j++) {
-                VwCarrier c; memset(&c, 0, sizeof c); c.slot = to->m[j]; c.exit_use = to->m[j].at.base_kind == IRPB_PARAM;
+                VwCarrier c; memset(&c, 0, sizeof c); c.slot = to->m[j]; vw_whole(&w, &c.slot.at); c.exit_use = to->m[j].at.base_kind == IRPB_PARAM;
                 vw_check_creation(B, &w, q, &c, &s, ev, nev);
             }
             if (to->top) { VwCarrier c; memset(&c, 0, sizeof c); c.lost = c.exit_use = true; c.slot.at.base_id = -1; vw_check_creation(B, &w, q, &c, &s, ev, nev); }
@@ -1358,7 +1446,7 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
                 vw_apply(&w, i->operands[z.k], z.bits, NULL, &s);
                 if ((dst.top || vw_in_param(&dst)) && vw_of_frame(&w, &s)) vw_leaves(B, i->line, i->col);
                 for (int j = 0; j < dst.n; j++) {
-                    VwCarrier c; memset(&c, 0, sizeof c); c.slot = dst.m[j]; c.exit_use = dst.m[j].at.base_kind == IRPB_PARAM;
+                    VwCarrier c; memset(&c, 0, sizeof c); c.slot = dst.m[j]; vw_whole(&w, &c.slot.at); c.exit_use = dst.m[j].at.base_kind == IRPB_PARAM;
                     vw_check_creation(B, &w, q, &c, &s, ev, nev);
                 }
                 if (dst.top) { VwCarrier c; memset(&c, 0, sizeof c); c.lost = c.exit_use = true; c.slot.at.base_id = -1; vw_check_creation(B, &w, q, &c, &s, ev, nev); }

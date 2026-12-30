@@ -135,6 +135,16 @@ ty=Slice_u8 scalar
 ty=U struct
 ty=V struct
 ty=W struct
+### tests/borrow/array_replaced_in_a_loop_pass.ln
+rc=0
+out=10 2 2 3 4
+at=access 10
+at=nonnull 4
+at=pure 4
+ty=Bag struct
+ty=Line struct
+ty=Slice_Line scalar
+ty=Slice_u8 scalar
 ### tests/borrow/buffer_address_legal_pass.ln
 rc=0
 out=value_then_grow 4

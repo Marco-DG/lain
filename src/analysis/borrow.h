@@ -2122,6 +2122,7 @@ static void bor_check_earlier(Borrow *B, IrFunc *mod, IrFunc *f, VraDisjoint *D)
     }
 }
 
+#include "cover.h"        // a loop that passes every index
 #include "view.h"         // a slice is a borrow of what it views
 
 static Borrow *borrow_analyze_mod(IrFunc *f, IrFunc *mod) {
