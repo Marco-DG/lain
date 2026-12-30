@@ -484,6 +484,8 @@ void ir_set_ret(IrBlock *b, IrValue *v /*NULL for unit*/) {
     b->term.line = ir_cur_line; b->term.col = ir_cur_col;
 }
 void ir_set_unreachable(IrBlock *b) { b->term.kind = IR_TERM_UNREACHABLE; }
+// No arm of an exhaustive `case` matched: unreachable, unless C may have made the value (ir_settle_strays).
+void ir_set_no_arm(IrBlock *b, IrBlock *last, const IrType *ty) { ir_set_unreachable(b); b->stray = last; b->stray_ty = ty; }
 
 // ── functions ────────────────────────────────────────────────────────────────
 IrFunc *ir_func_new(Arena *a, IrName *name, IrType *ret, IrFuncKind kind) {

@@ -1,0 +1,4 @@
+// An extern that nobody calls is declared in the C, so the type of its result is too. Exits 0.
+type P { n i32, m u8 }
+extern func make_p() P effects io
+func main() i32 { return 0 }

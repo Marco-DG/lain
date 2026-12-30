@@ -556,6 +556,10 @@ ty=S struct
 ty=Slice_u8 scalar
 ty=__U_i32_r0_9_none scalar
 ty=V struct
+### tests/codegen/extern_struct_result_uncalled_pass.ln
+rc=0
+out=
+ty=P struct
 ### tests/codegen/fixed_array_param_to_slice_pass.ln
 rc=0
 out=4
@@ -2114,6 +2118,12 @@ at=access 2
 at=nonnull 2
 at=pure 2
 ty=Slice_u8 scalar
+### tests/match/case_every_arm_releases_pass.ln
+rc=0
+out=
+at=const 4
+ty=J struct
+ty=K scalar
 ### tests/match/case_expr_payload_moved_pass.ln
 rc=0
 out=

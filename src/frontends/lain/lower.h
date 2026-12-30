@@ -3929,9 +3929,10 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             IrBlock *join = ir_new_block(c->f);
             ExprMatchCase *elsec = NULL;
             uint64_t matched = 0;          // which variants the arms selected (for `else`)
+            IrBlock *last = NULL;          // the body of the last arm with a pattern
             for (ExprMatchCase *cs = e->as.match_expr.cases; cs; cs = cs->next) {
                 if (!cs->patterns) { elsec = cs; continue; }
-                IrBlock *body = ir_new_block(c->f);
+                IrBlock *body = last = ir_new_block(c->f);
                 int bound_k = -1; Expr *bound_pat = NULL;
                 for (ExprList *p = cs->patterns; p; p = p->next) {
                     Expr *pe = p->expr;
@@ -4016,8 +4017,8 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 // reaches the load with the cell unwritten, and definite-assignment was right
                 // to call it a read of an uninitialised value (10 false positives). Inventing
                 // a default here would be worse — it would make an unreachable path look
-                // defined instead of saying it does not exist.
-                ir_set_unreachable(c->cur);
+                // defined instead of saying it does not exist. Unless C may have made the value.
+                ir_set_no_arm(c->cur, last, sumty);
             }
             c->cur = join;
             return ir_load(c->f, c->cur, cell, rty);
@@ -6381,9 +6382,10 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             IrBlock *join = ir_new_block(c->f);
             StmtMatchCase *elsec = NULL;
             uint64_t matched = 0;          // which variants the arms selected (for `else`)
+            IrBlock *last = NULL;          // the body of the last arm with a pattern
             for (StmtMatchCase *cs = s->as.match_stmt.cases; cs; cs = cs->next) {
                 if (!cs->patterns) { elsec = cs; continue; }
-                IrBlock *body = ir_new_block(c->f);
+                IrBlock *body = last = ir_new_block(c->f);
                 int bound_k = -1; Expr *bound_pat = NULL;
                 for (ExprList *p = cs->patterns; p; p = p->next) {   // OR of this case's patterns
                     Expr *pe = p->expr;
@@ -6474,6 +6476,9 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 else ir_lower_stmts(c, elsec->body);
                 c->locals = esaved;
             }
+            // Without an `else` the arms cover every value (E014), so there is no path past them. There was one: a
+            // pointer released in every arm was "consumed on some paths but not others" (E016).
+            else if (last && !ir_is_set_term(c->cur)) ir_set_no_arm(c->cur, last, sumty);
             if (!ir_is_set_term(c->cur)) ir_set_br(c->cur, join);
             c->cur = join;
             if (mborrow) ir_borrow_end(c->f, c->cur, mborrow);   // the scoped loan ends here
@@ -7029,6 +7034,62 @@ static bool ir_sa_has_layout(const IrSAExpr *x) {
     if (x->kind == IR_SA_SIZEOF || x->kind == IR_SA_ALIGNOF) return true;
     return ir_sa_has_layout(x->l) || ir_sa_has_layout(x->r);
 }
+// ★ A VALUE OF AN ENUM THAT C MADE MAY BE NO VARIANT: `extern func pick() K` may return 7. Past the last arm of a
+// `case` used as a value stood an `unreachable`, and safe code ran into it: a smashed stack. Where C may have
+// made the value, the last arm takes it without a test, as an `else:` does; nothing is undefined, and a
+// comparison goes. Where only Lain can have (no cast reaches an enum), the value is a variant for certain, and
+// `unreachable` says so to the analyses and to gcc.
+// The answer has to be YES whenever it is not certain. A type is C's if an extern's signature reaches it
+// (ir_iface_mark), and also if any raw pointer, any pointer cast or any argument of an extern does: through
+// those C holds an address of it that no signature names (`&k as *void`). The set is the layout's only while it is asked here.
+static bool ir_c_may_make(const IrType *t, int d) {
+    if (!t) return false;
+    if (d > 24) return true;
+    if (t->kind == IRT_SUM && (!t->sname || ir_layout_iface(t))) return true;
+    if (t->kind == IRT_ARRAY) return ir_c_may_make(t->elem, d + 1);
+    if (t->kind != IRT_SUM && t->kind != IRT_STRUCT) return false;
+    for (int k = 0; k < t->n_fields; k++) if (ir_c_may_make(t->fields[k], d + 1)) return true;
+    return false;
+}
+static void ir_mark_pointee(const IrType *t) {
+    if (t && (t->kind == IRT_PTR || t->kind == IRT_SLICE || t->kind == IRT_FUNC)) ir_iface_mark((IrType *)t, 0);
+}
+static void ir_settle_strays(IrFunc *funcs) {
+    bool any = false;
+    for (IrFunc *f = funcs; f && !any; f = f->next) for (IrBlock *b = f->blocks; b && !any; b = b->next) any = b->stray != NULL;
+    if (!any) return;
+    IrName *keep[IR_IFACE_MAX]; int nkeep = ir_iface_n;
+    memcpy(keep, ir_iface_name, sizeof keep);
+    ir_iface_collect(funcs);
+    for (IrFunc *f = funcs; f; f = f->next) for (IrBlock *b = f->blocks; b; b = b->next) for (IrInstr *i = b->instrs; i; i = i->next) {
+        const IrFunc *g = NULL;
+        if (i->op == IR_CALL && i->aux.callee)
+            for (g = funcs; g && !(g->name && g->name->length == i->aux.callee->length &&
+                                   !memcmp(g->name->name, i->aux.callee->name, (size_t)g->name->length)); g = g->next) ;
+        bool c = i->op == IR_CAST || (i->op == IR_CALL && (!g || g->is_extern));
+        if (i->result && i->result->type && (c || (i->result->type->kind == IRT_PTR && i->result->type->is_raw))) ir_mark_pointee(i->result->type);
+        for (int k = 0; k < i->n_operands; k++) { const IrType *t = i->operands[k] ? i->operands[k]->type : NULL;
+            if (t && (c || (t->kind == IRT_PTR && t->is_raw))) ir_mark_pointee(t); }
+    }
+    for (IrFunc *f = funcs; f; f = f->next) {
+        bool moved = false;
+        for (IrBlock *b = f->blocks; b; b = b->next) if (b->stray) {
+            if (ir_c_may_make(b->stray_ty, 0)) {
+                moved = true;
+                ir_set_br(b, b->stray);
+                // the test that leads here, or to the same body, decides nothing
+                for (IrBlock *p = f->blocks; p && !b->instrs; p = p->next)
+                    if (p->term.kind == IR_TERM_BR_COND && p->term.a == b->stray && p->term.b == b) ir_set_br(p, b->stray);
+            }
+            b->stray = NULL; b->stray_ty = NULL;
+        }
+        if (!moved) continue;
+        for (IrBlock *b = f->blocks; b; b = b->next) { b->preds = NULL; b->is_loop_header = false; }
+        ir_finalize_cfg(f);
+    }
+    ir_iface_n = nkeep; memcpy(ir_iface_name, keep, sizeof keep);
+}
+
 static IrFunc *ir_lower_module(DeclList *program, Arena *a) {
     IrFunc *head=NULL, *tail=NULL;
     // DECIDE-O: the module-scope asserts, in source order, for the emitter. Reset first: the
@@ -7121,6 +7182,7 @@ static IrFunc *ir_lower_module(DeclList *program, Arena *a) {
         }
         if (f) { if (!head) head=tail=f; else { tail->next=f; tail=f; } }
     }
+    ir_settle_strays(head);
     for (IrFunc *f = head; f; f = f->next) ir_volatile_backstop(f);
     for (int i = 0; i < ir_vol_n; i++) {               // the intrinsics the bodies call
         ir_vol_fn[i]->next = NULL;

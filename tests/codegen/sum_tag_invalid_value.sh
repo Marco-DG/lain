@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A tagged sum's tag must be one of its variants (spec 19). Lain makes no other, and `unsafe` can:
 # `*(&s as *var u8) = 9` writes the tag of a three-variant S. That is undefined, and the C shows
-# it (`case` takes no arm). The interpreter is the oracle that names it, at the load of an S
+# it (`case` takes its last arm). The interpreter is the oracle that names it, at the load of an S
 # holding 9; it had answered "not modelled" and skipped the program. A raw write of a VALID tag
 # (2, C) over payload bytes the interpreter does not model stays "not modelled", never a report.
 # The interpreter does not know the write's width: `*(&s as *var u32) = 257` is reported though a

@@ -283,6 +283,10 @@ String literals are null-terminated (\S\,\ref{sec:lex.literals.string}),
 so \lain{literal.data} is a valid \texttt{const char*} for C functions
 that expect a C string.
 
+\pnum
+C may pass a value of an enumeration or a sum that is none of its variants.  What a \lain{case} does
+with it is in \S\,\ref{sec:match.exhaustiveness}.
+
 \section{Opaque C types}
 \label{sec:interop.opaque}
 \index{opaque type}

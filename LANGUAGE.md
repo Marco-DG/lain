@@ -2966,6 +2966,25 @@ func rank(s Status) i32 {
 [E014] Error Ln 4, Col 5: this `case` on 'Status' has no arm for Status.Done. Add one, or an `else:`.
 ```
 
+Lain makes no other value of `Status`, but C can: a function declared `extern func poll() Status` may
+return 7. A `case` without an `else` gives such a value to its last arm, here `Done`. To tell it apart,
+name every variant and add an `else`:
+
+```lain
+type Status { Ready, Running, Done }
+
+extern func poll() Status effects io
+
+func rank() i32 effects io {
+    case poll() {
+        Ready:   return 1
+        Running: return 2
+        Done:    return 3
+        else:    return -1       // C returned something else
+    }
+}
+```
+
 ### 6.7 Defer Statement
 
 `defer` schedules **one statement** to run as the current scope is left. It is the primary

@@ -1974,41 +1974,6 @@ static void ir_emit_one_sum_body(IrType *st, FILE *o) {
     }
     fputs("};\n", o);
 }
-// DECIDE-U: the structs C sees. A struct reachable from an extern's signature — by value,
-// through a pointer, an array, a slice, a vector or a function pointer, or as a field of one
-// that is — has the layout the C side was written against, which is its declaration. Marked by
-// NAME: lowering may build more than one IrType for the same struct.
-static void ir_iface_mark(IrType *t, int depth) {
-    if (!t) return;
-    if (depth > 64) { ir_iface_n = -1; return; }   // past the cap every struct keeps its order
-    switch (t->kind) {
-        case IRT_PTR: case IRT_ARRAY: case IRT_SLICE: case IRT_VECTOR:
-            ir_iface_mark(t->elem, depth + 1); return;
-        case IRT_FUNC:
-            ir_iface_mark(t->elem, depth + 1);
-            for (int k = 0; k < t->n_fields; k++) ir_iface_mark(t->fields[k], depth + 1);
-            return;
-        case IRT_STRUCT:
-            if (!t->sname || ir_iface_has(t->sname)) return;
-            // Past the table, every struct keeps its declaration: refusing to reorder is safe.
-            if (ir_iface_n >= IR_IFACE_MAX) { ir_iface_n = -1; return; }
-            ir_iface_name[ir_iface_n++] = t->sname;
-            for (int k = 0; k < t->n_fields; k++) ir_iface_mark(t->fields[k], depth + 1);
-            return;
-        case IRT_SUM:
-            // The sum by its own name: its payloads keep their declaration order. A payload is
-            // named after its variant, which a struct may share, so it is not marked itself.
-            if (t->sname) {
-                if (ir_iface_has(t->sname)) return;
-                if (ir_iface_n >= IR_IFACE_MAX) { ir_iface_n = -1; return; }
-                ir_iface_name[ir_iface_n++] = t->sname;
-            }
-            for (int k = 0; k < t->n_fields; k++) if (t->fields[k])
-                for (int j = 0; j < t->fields[k]->n_fields; j++) ir_iface_mark(t->fields[k]->fields[j], depth + 1);
-            return;
-        default: return;
-    }
-}
 static void ir_emit_one_struct_body(IrType *st, FILE *o) {
     if (st->kind == IRT_SUM) { ir_emit_one_sum_body(st, o); return; }
     IrName *nm = st->sname;
@@ -2093,16 +2058,6 @@ static void ir_sa_visit_types(IrTypeSet *ts, IrSAExpr *x) {
 // @sizeof or a module-scope assert measures. The emitter declares exactly these, so a question
 // about how a type is REPRESENTED (ir_emit_layout_report) asks it of this same set.
 static void ir_collect_types(IrFunc *funcs, IrTypeSet *ts, Arena *a);
-// DECIDE-U: the structs an extern's signature reaches keep their declaration order, because C
-// on the other side reads them in that order. Asked by the emitter and by the byte-view check.
-static void ir_iface_collect(IrFunc *funcs) {
-    ir_iface_n = 0;
-    for (IrFunc *f=funcs; f; f=f->next) {
-        if (!f->is_extern) continue;
-        ir_iface_mark(f->ret_type, 0);
-        for (IrParam *p=f->params; p; p=p->next) if (p->value) ir_iface_mark(p->value->type, 0);
-    }
-}
 static void ir_emit_type_decls(IrFunc *funcs, FILE *o, Arena *a) {
     IrTypeSet ts = {0};
     ir_iface_collect(funcs);
@@ -2154,6 +2109,7 @@ static void ir_collect_types(IrFunc *funcs, IrTypeSet *ts, Arena *a) {
         //
         // The guard is the count, not the extern-ness: a body-less function is one way to have
         // no values and there is no reason to enumerate the others.
+        if (f->is_extern && f->ret_type) ir_ts_visit(ts, f->ret_type);     // its prototype names it, called or not
         if (f->next_value_id <= 0) continue;
         IrValTab vt = { arena_push_many_aligned(a, IrValue*, f->next_value_id), f->next_value_id };
         for (int k=0;k<vt.n;k++) vt.v[k]=NULL;

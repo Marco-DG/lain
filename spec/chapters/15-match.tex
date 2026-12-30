@@ -159,6 +159,12 @@ covers every value of its field, and a variant's name that variant only.  With
   \illformed{}~(\diagcode{E014}).
 \end{constraint}
 
+\pnum
+Every value that a program makes of an enumeration or of a sum is one of its variants.  A C function
+may hand over one that is not, by its result, through an argument, or as the argument of a callback.
+A \lain{case} without an \lain{else} gives such a value to its last arm.  With an \lain{else}, the
+\lain{else} takes it.
+
 \begin{example}
 \begin{laincode}
 type Color {

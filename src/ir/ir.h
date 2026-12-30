@@ -602,6 +602,10 @@ typedef struct IrBlock {
     // The engine proved such a loop by a measure it found itself and never read this one, so
     // `while i < n decreasing i` with `i` rising was accepted: a written claim nothing checked.
     struct IrValue *measure_val;
+    // Set by the lowering where NO ARM of an exhaustive `case` on the sum `stray_ty` matched: the body of the last arm.
+    // ir_settle_strays decides what the block is once the module is lowered, and clears it.
+    struct IrBlock *stray;
+    const IrType   *stray_ty;
     struct IrBlock *next;   // list within the function
 } IrBlock;
 

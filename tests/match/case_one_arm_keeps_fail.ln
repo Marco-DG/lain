@@ -1,0 +1,16 @@
+// EXPECT: [E016]
+// One arm does not release: the `case` covers every value, and on one of them p is still held.
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+type K { A, B, C }
+func main() i32 effects io, alloc {
+    k = K.B
+    var n = 0
+    p = malloc(8)
+    case k {
+        A: free(mov p)
+        B: n = 1
+        C: free(mov p)
+    }
+    return n
+}

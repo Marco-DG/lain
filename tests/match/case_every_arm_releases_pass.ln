@@ -1,0 +1,64 @@
+// A `case` without an `else` covers every value, so what every arm does is done after it: a pointer released in every arm
+// is released, a variable set in every arm is set, an index bounded in every arm is bounded. There was a path past the last
+// arm, on which none had run: "consumed on some paths but not others" (E016), E005 and E085. Exits 0.
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+type K { A, B, C }
+type J {
+    Read { n i32 }
+    Idle
+}
+func freed(mov p *void, n i32) i32 effects io {
+    free(mov p)
+    return n
+}
+func by_enum(k K) effects io, alloc {
+    p = malloc(8)
+    case k {
+        A: free(mov p)
+        B: free(mov p)
+        C: free(mov p)
+    }
+}
+func by_bool(b bool) effects io, alloc {
+    p = malloc(8)
+    case b {
+        true: free(mov p)
+        false: free(mov p)
+    }
+}
+func by_sum(j J) i32 effects io, alloc {
+    p = malloc(8)
+    var r = 0
+    case j {
+        Read(n): r = freed(mov p, n)
+        Idle: free(mov p)
+    }
+    return r
+}
+func set(k K) i32 {
+    var r i32
+    case k {
+        A: r = 1
+        B: r = 2
+        C: r = 3
+    }
+    return r
+}
+func index(k K) i32 {
+    t = [5, 6, 7]
+    var i = 9
+    case k {
+        A: i = 0
+        B: i = 1
+        C: i = 2
+    }
+    return t[i]
+}
+func main() i32 effects io, alloc {
+    by_enum(K.B)
+    by_bool(false)
+    n = by_sum(J.Read(4)) +% by_sum(J.Idle)
+    if n != 4 or set(K.C) != 3 or index(K.C) != 7 { return 1 }
+    return 0
+}
