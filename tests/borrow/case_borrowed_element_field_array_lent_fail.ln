@@ -1,0 +1,21 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 13, Col 13: conflicting borrows of the same value
+// spec: 11.10, 15. The array is a field, and the match looks at an element of it.
+type Num {
+    One { n i32 }
+    None
+}
+type Row { a Num[2], k i32 }
+func clear(var a Num[2]) { a[0] = Num.None }
+func g(var r Row) i32 {
+    case &r.a[0] {
+        One(n):
+            clear(var r.a)
+            return n
+        None: return 0
+    }
+}
+func main() i32 {
+    var r = Row([Num.One(5), Num.None], 1)
+    return g(var r)
+}

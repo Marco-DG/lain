@@ -3082,7 +3082,8 @@ func main() i32 effects io, alloc {
 
 What an arm names is lent with the scrutinee. It may be read, passed to a function that reads it, or
 ignored; moving it out is `[E020]`, because `s` still owns it. The loan is on the place that was looked
-at, so it is the same for a field (`case &p.s`) and an element (`case &a[i]`), and a slice taken from the
+at, so it is the same for a field (`case &p.s`) and an element (`case &a[i]`). In an arm of `case &a[0]` a call
+may change `a[1]`, and one that writes to `a`, or to a slice of it with `a[0]` in it, is `[E004]`. A slice taken from the
 payload in an arm keeps `s` lent for as long as the slice is used.
 
 Without the `&`, a `case` on something the function does not own takes nothing out of it either: a `var`

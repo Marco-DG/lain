@@ -206,6 +206,13 @@ at=nonnull 2
 at=pure 2
 at=returns_nonnull 2
 ty=S struct
+### tests/borrow/case_borrowed_element_other_part_pass.ln
+rc=0
+out=5 6 5
+at=nonnull 12
+at=pure 4
+ty=Num struct
+ty=Slice_u8 scalar
 ### tests/borrow/coarg_slice_bound_pass.ln
 rc=0
 out=

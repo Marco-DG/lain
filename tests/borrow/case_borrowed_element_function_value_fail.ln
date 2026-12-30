@@ -1,0 +1,20 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 12, Col 13: conflicting borrows of the same value
+// spec: 11.10, 15. `f` writes the array too: `clear` is what it may be.
+type Num {
+    One { n i32 }
+    None
+}
+func clear(var a Num[2]) { a[0] = Num.None }
+func g(var a Num[2], f *func(var Num[2])) i32 {
+    case &a[0] {
+        One(n):
+            f(var a)
+            return n
+        None: return 0
+    }
+}
+func main() i32 {
+    var a Num[2] = [Num.One(5), Num.None]
+    return g(var a, clear)
+}

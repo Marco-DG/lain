@@ -1026,7 +1026,7 @@ static bool vw_conflict(const Vw *w, const VwMem *x, const VwEvent *e) {
 }
 
 // ── what keeps a view alive ──────────────────────────────────────────────────────────────────
-typedef struct { IrValue *ssa; VwMem slot; bool exit_use, addr, lost, pay; } VwCarrier;   // addr: an address, not a slice (ea1); pay: a payload left in its sum, or made from one (vw_left_there); lost: it is not known where the slice was stored, so anything may read it
+typedef struct { IrValue *ssa; VwMem slot; bool exit_use, addr, lost, pay; IrValue *until; } VwCarrier;   // addr: an address, not a slice (ea1); pay: a payload left in its sum, or made from one (vw_left_there); until: the loan of a `case &`, to its end lost: it is not known where the slice was stored, so anything may read it
 
 static bool vw_reads(const VwCarrier *c, const VwMems *rd) {
     for (int i = 0; i < rd->n; i++) {
@@ -1061,6 +1061,7 @@ static bool vw_uses(Vw *w, int q, const VwCarrier *c) {
 }
 static bool vw_kills(Vw *w, int q, const VwCarrier *c) {
     IrInstr *i = w->ins[q].i;
+    if (c->until) return i->op == IR_BORROW_END && i->n_operands >= 1 && i->operands[0] == c->until;
     if (c->ssa) return i->result == c->ssa;
     if (c->lost) return false;
     if (i->op != IR_STORE || c->slot.kind != VW_SELF || i->n_operands < 2) return false;
@@ -1436,6 +1437,31 @@ static void vw_check_payload(Borrow *B, Vw *w, int q, IrValue *v, const VwMems *
     for (int j = 0; j < n; j++) vw_check_creation(B, w, g[j].q, &g[j].c, src, ev, nev);
     free(g);
 }
+// ★ `case &a[0]`, AND THE WHOLE ARRAY LENT (hole 130). Until its end the place is lent, and a call in an arm may not change it. bor_check_scoped asks
+// that of the parameter's TYPE, where a pointer says that it is written through; an array and a slice say nothing, and `cha(var a)`
+// passed. The answer is the one a kept slice gets: what the call is lent (VW_LEND), and whether that and the place are one memory.
+// Not known what it is lent: any memory that its type can reach.
+static void vw_check_lent(Borrow *B, Vw *w, const VwEvent *ev, int nev) {
+    for (int q = 0; q < w->n; q++) {
+        IrInstr *i = w->ins[q].i;
+        if (i->op != IR_BORROW || i->n_operands < 1 || i->until || !i->operands[0]) continue;    // until: an argument's loan
+        VwMems at = {0}; vw_ask_mem(w, i->operands[0], &at);
+        const IrType *t = i->operands[0]->type; if (t && t->kind == IRT_PTR) t = t->elem;
+        VwCarrier c; memset(&c, 0, sizeof c); c.until = i->operands[0];
+        for (int k = 0; k < nev; k++) {
+            const VwEvent *e = &ev[k]; IrInstr *o = w->ins[e->q].i; bool hit = false, said = false;
+            if (e->act != VW_LEND) continue;
+            if (at.top || e->m.top) hit = vw_may_view(e->via->type, t);
+            for (int x = 0; x < at.n && !hit; x++) for (int y = 0; y < e->m.n && !hit; y++) {
+                const VwMem *a = &at.m[x], *b = &e->m.m[y];
+                hit = a->kind == b->kind && vw_at_meets(a, b) && (a->kind != VW_VIEW || a->loose || b->loose || ir_place_overlaps(&a->in, &b->in));
+            }
+            for (int z = 0; z < B->nfinds; z++) said |= B->finds[z].line == o->line && B->finds[z].col == o->col;
+            if (hit && !said && vw_walk(w, q, e->q, &c, q)) bor_add(B, o->line, o->col, 4);
+        }
+        vw_free(&at);
+    }
+}
 static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
     vw_module(mod);
     Vw w; vw_open(&w, f, mod);
@@ -1528,6 +1554,7 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
         }
     }
 #undef VW_EV
+    vw_check_lent(B, &w, ev, nev);                             // after the payloads, which say more
     for (int k = 0; k < nev; k++) vw_free(&ev[k].m);
     for (IrBlock *b = f->blocks; b; b = b->next) {
         IrValue *v = b->term.kind == IR_TERM_RET ? b->term.cond : NULL; if (!v || !vw_holds(v->type)) continue;

@@ -1,0 +1,49 @@
+// spec: 11.10, 15. Another element may be written, the array read, and all of it written after the match.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Num {
+    One { n i32 }
+    None
+}
+func clear(var a Num[2]) { a[0] = Num.None }
+func clear_one(var s Num) { s = Num.None }
+func full(a Num[2]) i32 {
+    var n i32 = 0
+    for i in 0..2 {
+        case &a[i] {
+            One(_): n = n +% 1
+            None: n = n
+        }
+    }
+    return n
+}
+func other(var a Num[2]) i32 {
+    case &a[0] {
+        One(n):
+            clear_one(var a[1])
+            return n
+        None: return 0
+    }
+}
+func reads(var a Num[2]) i32 {
+    case &a[0] {
+        One(n): return n +% full(a)
+        None: return 0
+    }
+}
+func after(var a Num[2]) i32 {
+    var n i32 = 0
+    case &a[0] {
+        One(k): n = k
+        None: n = 0
+    }
+    clear(var a)
+    return n +% full(a)
+}
+
+func main() i32 effects io {
+    var a Num[2] = [Num.One(5), Num.One(6)]
+    libc_printf("%d ", other(var a))
+    libc_printf("%d ", reads(var a))
+    libc_printf("%d\n", after(var a))
+    return 0
+}

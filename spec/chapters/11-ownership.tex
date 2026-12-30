@@ -503,7 +503,9 @@ that it is a part of, as \lain{var} while that borrow lasts is
 \begin{constraint}
   Inside a \lain{case \&expr} body, the scrutinee shall not be mutated
   or moved.  Attempting to do so violates the active shared
-  borrow~(\diagcode{E004}).
+  borrow~(\diagcode{E004}).  A call that writes to an array or a slice that the
+  scrutinee is an element of mutates it, unless the part it is lent is proven not to
+  contain that element.
 \end{constraint}
 
 \section{Loop and ownership}
