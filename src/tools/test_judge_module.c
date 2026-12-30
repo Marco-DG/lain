@@ -2213,6 +2213,29 @@ int main(void) {
     f->next = NULL;
     CHECK(!run(f, &s, true, 64, err) && strstr(err, "full"), "a region too small: err, not an abort (\"%s\")", err);
 
+    printf("── what a callee does is asked once a run, and again in the next ──\n");
+    // g(p, n): if *p != 0 { set(p, n); return 100 / *p }: proved while set does nothing. Then set's body, the
+    // same function at the same address, stores 0: (0) through p, (1) through n made an address
+    for (int c = 0; c < 2; c++) {
+        IrType *pt = ir_type_new(&A, IRT_PTR), *raw = ir_type_new(&A, IRT_PTR), *u64t = ir_type_int(&A, 64, false);
+        pt->elem = u32t; pt->ptr_mut = true; pt->borrowed = true; raw->elem = u32t; raw->ptr_mut = true;
+        IrFunc *g = ir_func_new(&A, nm("g_foot"), u32t, IR_FUNC_PURE), *st = ir_func_new(&A, nm("set_foot"), u32t, IR_FUNC_PURE);
+        IrValue *q = ir_add_param(st, pt, nm("q")), *m = ir_add_param(st, u64t, nm("m"));
+        ir_set_ret(st->entry, ir_const_int(st, st->entry, 0, u32t)); ir_finalize_cfg(st);
+        IrValue *gp = ir_add_param(g, pt, nm("p")), *gn = ir_add_param(g, u64t, nm("n"));
+        IrBlock *g0 = g->entry, *g1 = ir_new_block(g), *g2 = ir_new_block(g);
+        ir_set_br_cond(g0, ir_icmp(g, g0, IR_CMP_NE, ir_load(g, g0, gp, u32t), ir_const_int(g, g0, 0, u32t)), g1, g2);
+        IrInstr *cl = ir_instr(g, IR_CALL, u32t, 2); cl->aux.callee = nm("set_foot"); cl->operands[0] = gp; cl->operands[1] = gn; ir_emit(g1, cl);
+        ir_set_ret(g1, ir_binop(g, g1, IR_UDIV, ir_const_int(g, g1, 100, u32t), ir_load(g, g1, gp, u32t), u32t));
+        ir_set_ret(g2, ir_const_int(g, g2, 0, u32t)); ir_finalize_cfg(g); g->next = st;
+        memset(&s, 0, sizeof s);
+        CHECK(run(g, &s, true, sizeof region, err) && nrec[JREC_PROVED] == 1 && nrec[JREC_NOT_IMPLIED] == 0, "%d: set does nothing: proved:\n%s", c, recs);
+        IrValue *to = q;
+        if (c) { IrInstr *k = ir_instr(st, IR_CAST, raw, 1); k->operands[0] = m; k->unchecked = true; ir_emit(st->entry, k); to = k->result; }
+        ir_store(st, st->entry, to, ir_const_int(st, st->entry, 0, u32t));
+        CHECK(run(g, &s, true, sizeof region, err) && nrec[JREC_PROVED] == 0 && nrec[JREC_NOT_IMPLIED] == 1, "%d: set stores 0: no longer:\n%s", c, recs);
+    }
+
     printf("%s\n", failures ? "test_judge_module: FAILED" : "test_judge_module: all passed");
     return failures ? 1 : 0;
 }

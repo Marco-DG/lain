@@ -1058,7 +1058,7 @@ int main(int argc, char **argv) {
         JudgeLimits lim; lim.lim = F.lim;
         JMem jm = jmem_over(buf, cap);
         char err[200];
-        if (!judge_module(irmod, &lim, &calls, jrec_print, NULL, &jm, err, sizeof err)) { fprintf(stderr, "judge_module: %s\n", err); return 1; }
+        if (!judge_module(irmod, &lim, &calls, jrec_print, NULL, &jm, err, sizeof err)) { fprintf(stderr, "judge_module: %s\n", err); return 2; }   // no record: the gate must not take it for a report
         printf("# judge proved=%lld not-implied=%lld outside=%lld budget=%lld capacity=%lld solver-bug=%lld uncertified=%lld refused=%lld no-claims=%lld\n",
                jrec_n[0], jrec_n[1], jrec_n[2], jrec_n[3], jrec_n[4], jrec_n[5], jrec_n[6], jrec_n[7], jrec_n[8]);
         for (int32_t k = 0; fd_track_stages && F.rkstage && k < F.nrk; k++) {

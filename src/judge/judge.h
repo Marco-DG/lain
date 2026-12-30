@@ -211,9 +211,19 @@ static JRecordKind jj_decide(const JudgeCalls *calls, const JudgeLimits *lim, co
     return JREC_SOLVER_BUG;
 }
 
+static bool judge_module_in(IrFunc *mod, const JudgeLimits *lim, const JudgeCalls *calls,
+                            JudgeSink sink, void *sink_ctx, JMem *region, char *err, size_t errcap);
 // The module's records, to `sink`. False with `err` when it cannot run at all (its region is full).
 static bool judge_module(IrFunc *mod, const JudgeLimits *lim, const JudgeCalls *calls,
                          JudgeSink sink, void *sink_ctx, JMem *region, char *err, size_t errcap) {
+    jgen_foot_open(mod);                                      // what each callee does, once per run (gen.h)
+    bool ok = judge_module_in(mod, lim, calls, sink, sink_ctx, region, err, errcap);
+    if (ok && jg_foot.differs) { if (err && errcap) snprintf(err, errcap, "%s", jg_foot.differs); ok = false; }   // JGEN_CHECK_MEMO
+    jgen_foot_close();
+    return ok;
+}
+static bool judge_module_in(IrFunc *mod, const JudgeLimits *lim, const JudgeCalls *calls,
+                            JudgeSink sink, void *sink_ctx, JMem *region, char *err, size_t errcap) {
     if (err && errcap) err[0] = 0;
     // the region: the claims and the records' VCs at its start, then two scratch halves (the
     // generator's and the kernel's) carved once

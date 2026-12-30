@@ -777,12 +777,88 @@ static int32_t jg_copy_cell(JG *g, IrInstr *st, const char *rest, int32_t c) {
             return jg_is_int(g->cty[c2]) && jg_is_int(g->cty[c]) && jg_lands_exact(g->cty[c2], g->cty[c]) ? c2 : -1;
     return -1;
 }
+// WHAT A CALLEE DOES, asked once per judge run. Five answers: where it writes below parameter k
+// (jg_field_writes), whether it may keep it (jg_keeps with an empty stack) or write through a view it
+// carries (jfw_through), whether it makes an address of what is none (jfw_makes_view), and the module's
+// marks (jty_module). Each is a function of the module's IR, the callee and k ALONE, and nothing changes
+// the IR while the judge runs; every generation of every caller asked them again, each time walking the
+// callee's whole call tree. judge_module opens the table for its module and closes it when it returns; a
+// generation outside a run, or of another module, finds it closed and computes. Built with
+// JGEN_CHECK_MEMO, each reused answer is computed again, and at a difference judge_module fails.
+typedef struct { const IrFunc *f; int32_t k; uint8_t has, yes; JFieldWrites w; } JgFoot;   // has, yes: a bit per question
+enum { JGF_WRITES = 1, JGF_KEEPS = 2, JGF_THROUGH = 4, JGF_MAKES = 8 };
+static struct { const IrFunc *mod; JgFoot *e; int32_t n, cap; bool has_typed; JTyped typed; const char *differs; } jg_foot;
+static void jgen_foot_close(void) { free(jg_foot.e); memset(&jg_foot, 0, sizeof jg_foot); }
+static void jgen_foot_open(const IrFunc *mod) { jgen_foot_close(); jg_foot.mod = mod; }
+static JgFoot *jg_foot_at(const JG *g, const IrFunc *f, int k) {   // NULL: not in a run over g's module, or no memory
+    if (!g->mod || jg_foot.mod != g->mod || !f) return NULL;
+    if (2 * (jg_foot.n + 1) > jg_foot.cap) {                 // open addressing, at most half full
+        int32_t nc = jg_foot.cap ? 2 * jg_foot.cap : 64;
+        JgFoot *ne = calloc((size_t)nc, sizeof *ne);
+        if (!ne) return NULL;
+        for (int32_t i = 0; i < jg_foot.cap; i++) {
+            if (!jg_foot.e[i].f) continue;
+            size_t j = ((uintptr_t)jg_foot.e[i].f / 16 * 31 + (size_t)jg_foot.e[i].k) & (size_t)(nc - 1);
+            while (ne[j].f) j = (j + 1) & (size_t)(nc - 1);
+            ne[j] = jg_foot.e[i];
+        }
+        free(jg_foot.e); jg_foot.e = ne; jg_foot.cap = nc;
+    }
+    size_t j = ((uintptr_t)f / 16 * 31 + (size_t)k) & (size_t)(jg_foot.cap - 1);
+    while (jg_foot.e[j].f && (jg_foot.e[j].f != f || jg_foot.e[j].k != k)) j = (j + 1) & (size_t)(jg_foot.cap - 1);
+    if (!jg_foot.e[j].f) { jg_foot.e[j].f = f; jg_foot.e[j].k = k; jg_foot.n++; }
+    return &jg_foot.e[j];
+}
+static bool jg_foot_ask(JG *g, IrFunc *f, int k, uint8_t q) {
+    return q == JGF_KEEPS ? jg_keeps(g, f, k, NULL, NULL, 0) : q == JGF_THROUGH ? jfw_through(f, g->mod, k, NULL, NULL, 0) : jfw_makes_view(f, g->mod);
+}
+static bool jg_foot_is(JG *g, IrFunc *f, int k, uint8_t q) {
+    JgFoot *e = jg_foot_at(g, f, k);
+    if (e && (e->has & q)) {
+        bool kept = (e->yes & q) != 0;
+#ifdef JGEN_CHECK_MEMO
+        if (kept != jg_foot_ask(g, f, k, q)) jg_foot.differs = "what a callee keeps, writes through or makes: a reused answer differs";
+#endif
+        return kept;
+    }
+    bool r = jg_foot_ask(g, f, k, q);
+    if ((e = jg_foot_at(g, f, k))) { e->has |= q; if (r) e->yes |= q; }   // looked up again: a question may have grown the table
+    return r;
+}
+static bool jg_keeps_at(JG *g, IrFunc *f, int k) { return jg_foot_is(g, f, k, JGF_KEEPS); }
+static bool jg_makes_view(JG *g, IrFunc *f) { return jg_foot_is(g, f, 0, JGF_MAKES); }
+static bool jg_field_writes_at(JG *g, IrFunc *f, int k, JFieldWrites *w) {
+    JgFoot *e = jg_foot_at(g, f, k);
+    if (e && (e->has & JGF_WRITES)) {
+        *w = e->w;
+#ifdef JGEN_CHECK_MEMO
+        JFieldWrites c;
+        bool same = jg_field_writes(f, g->mod, k, &c) && c.n == w->n;
+        for (int q = 0; same && q < c.n; q++) same = !strcmp(c.p[q], w->p[q]);
+        if (!same) jg_foot.differs = "where a callee writes: a reused answer differs";
+#endif
+        return true;
+    }
+    if (!jg_field_writes(f, g->mod, k, w)) return false;
+    if ((e = jg_foot_at(g, f, k))) { e->w = *w; e->has |= JGF_WRITES; }
+    return true;
+}
+static void jg_typed_at(JG *g, JTyped *t) {
+    bool in = g->mod && jg_foot.mod == g->mod;
+    if (!in || !jg_foot.has_typed) jty_module(g->mod, t);
+    if (!in) return;
+#ifdef JGEN_CHECK_MEMO
+    if (jg_foot.has_typed) { jty_module(g->mod, t); if (t->all != jg_foot.typed.all || memcmp(t->w, jg_foot.typed.w, sizeof t->w)) jg_foot.differs = "the module's marks: a reused answer differs"; }
+#endif
+    if (!jg_foot.has_typed) { jg_foot.typed = *t; jg_foot.has_typed = true; }
+    *t = jg_foot.typed;
+}
 // What a call to cf writes below an argument at (r, under), its parameter j: the cells on cf's
 // per-field footprint (jg_field_writes; the whole place where cf is unknown or the place
 // holds a max cell, which every element's write reaches)
 static void jg_havoc_arg(JG *g, IrFunc *cf, int j, int32_t r, const char *under) {
     JFieldWrites w;
-    bool fw = cf && g->mod && jg_field_writes(cf, g->mod, j, &w);
+    bool fw = cf && g->mod && jg_field_writes_at(g, cf, j, &w);
     for (int32_t c = 0; fw && c < g->ncells; c++)
         if (g->croot[c] == r && jg_inside(g->cpath[c], under) && g->csyn[c] && g->coff[c] <= JCOFF_MAXU) fw = false;
     if (!fw) { jg_havoc_root(g, r, under); return; }
@@ -794,7 +870,7 @@ static void jg_havoc_arg(JG *g, IrFunc *cf, int j, int32_t r, const char *under)
         if (hit) jg_eff(g, c, NULL);
     }
 }
-static bool jg_through(JG *g, IrFunc *cf, int j) { return jfw_through(cf, g->mod, j, NULL, NULL, 0); }
+static bool jg_through(JG *g, IrFunc *cf, int j) { return jg_foot_is(g, cf, j, JGF_THROUGH); }
 // The cells instruction `i` may change, into g->eff_*: each with the value a store makes it, or
 // NULL for a fresh version (P2.2's frame rule, as above).
 static void jg_changes(JG *g, IrInstr *i) {
@@ -843,13 +919,13 @@ static void jg_changes(JG *g, IrInstr *i) {
         if (readonly) continue;
         if (!views && ref && g->aroot[o->id] < 0 && g->iroot[o->id] < 0) {
             JFieldWrites w;
-            views = !cf || !g->mod || !jg_field_writes(cf, g->mod, k - first, &w) || w.n > 0;
+            views = !cf || !g->mod || !jg_field_writes_at(g, cf, k - first, &w) || w.n > 0;
         }
         if (g->aroot[o->id] >= 0) jg_havoc_arg(g, cf, k - first, g->aroot[o->id], g->apath[o->id]);
         else if (g->iroot[o->id] >= 0) jg_havoc_root(g, g->iroot[o->id], g->iunsafe[o->id] ? "" : g->ipath[o->id]);
     }
     if (!cf || (cf->effects & IR_EFFECT_UNMODELLED_WRITE)) jg_havoc_class(g, JR_BORROWED);
-    if (!raw) raw = !cf || jfw_makes_view(cf, g->mod);         // handed an address as an integer: it writes where a raw one may;
+    if (!raw) raw = !cf || jg_makes_view(g, cf);         // handed an address as an integer: it writes where a raw one may;
                                                              // a function called by value may be such a one
     jg_havoc_class(g, JR_LEAKED);
     if (raw || views) jg_havoc_rawable(g);
@@ -1062,7 +1138,7 @@ static bool jg_cells(JG *g) {
                     IrFunc *cf = jg_callee(g, i);
                     int first = i->aux.callee ? 0 : 1;
                     if (cf && !(cf->is_extern && i->result && jfw_carries_view(i->result->type, 0)) &&
-                        !jg_keeps(g, cf, k - first, NULL, NULL, 0)) {
+                        !jg_keeps_at(g, cf, k - first)) {
                         if (g->rclass[r] < JR_BORROWED) g->rclass[r] = JR_BORROWED;
                         continue;
                     }
@@ -2098,7 +2174,7 @@ static bool jg_store_misses(JG *g, const IrInstr *st, const IrInstr *ld) {
     const IrType *ts = ps && ps->kind == IRT_PTR ? ps->elem : NULL;   // the bytes written: the address's type, whatever the value's
     if (ts && tl && ts->kind == IRT_INT && tl->kind == IRT_INT && !jg_same_int_type(ts, tl) &&
         pl && pl->kind == IRT_PTR && jg_same_int_type(pl->elem, tl)) {
-        if (!g->typed && (g->typed = JG_NEW(g, JTyped, 1))) jty_module(g->mod, g->typed);
+        if (!g->typed && (g->typed = JG_NEW(g, JTyped, 1))) jg_typed_at(g, g->typed);
         if (g->typed && jty_unmarked(g->typed, ts) && jty_unmarked(g->typed, tl)) return true;
     }
     int32_t rs = g->aroot[a] >= 0 ? g->aroot[a] : g->iroot[a];
@@ -2120,7 +2196,7 @@ static bool jg_fn_call(JG *g, IrInstr *i) {
     if (row & (IR_EFFECT_IO | IR_EFFECT_ALLOC)) return false;
     if (cf->effects & (IR_EFFECT_UNMODELLED_WRITE | IR_EFFECT_IO | IR_EFFECT_ALLOC)) return false;
     for (int k = 0; k < i->n_operands; k++) if (!i->operands[k] || !jg_is_int(i->operands[k]->type)) return false;
-    return !jfw_makes_view(cf, g->mod);
+    return !jg_makes_view(g, cf);
 }
 // A call load `ld` cannot read the writes of: a function call (above), the load's address rooted
 // below LEAKED, or an element of a slice PARAMETER's data (a parameter's pointee is written by a

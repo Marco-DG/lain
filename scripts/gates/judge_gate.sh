@@ -118,7 +118,9 @@ MUST_REFUSE="tests/vra/overflow/field_assign_overflow_fail.ln:narrow tests/vra/o
 REFUSED_FLOOR=150        # programs the prover refuses that ran and reached an obligation; 197 when the floor was set
 BITS_FLOOR=85000                      # the bitwise matrix: 92760 events in 352 programs (2026-12-27)
 T=$(mktemp -d); trap 'rm -rf "${T:?}"' EXIT
-if ! gcc -std=c99 -O2 -w -o "$T/jvc" src/tools/judge_vc_driver.c -I src 2> "$T/build.err" ||
+# JGEN_CHECK_MEMO: every answer about a callee that the judge reuses is computed again, and a difference
+# ends the program's --judge run with an error (gen.h, WHAT A CALLEE DOES). The compiler is built without it.
+if ! gcc -std=c99 -O2 -w -DJGEN_CHECK_MEMO -o "$T/jvc" src/tools/judge_vc_driver.c -I src 2> "$T/build.err" ||
    ! gcc -std=c99 -O2 -w -o "$T/judge_check" src/tools/judge_check.c -I src 2>> "$T/build.err"; then
     echo "judge_gate: the driver or the solver does not build:"; head -5 "$T/build.err"; exit 1
 fi
