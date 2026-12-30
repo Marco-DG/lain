@@ -697,6 +697,10 @@ at=nonnull 2
 at=pure 4
 ty=Slice_i32 scalar
 ty=Slice_u8 scalar
+### tests/codegen/module_assert_array_size_pass.ln
+rc=0
+out=
+ty=P struct
 ### tests/codegen/ownership_abi.ln
 rc=0
 out=

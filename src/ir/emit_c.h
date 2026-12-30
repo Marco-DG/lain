@@ -2371,10 +2371,15 @@ static void ir_emit_sa_expr(IrSAExpr *x, FILE *o) {
             if (x->value == INT64_MIN) fputs("(-9223372036854775807LL - 1)", o);
             else fprintf(o, "%lldLL", (long long)x->value);
             break;
-        case IR_SA_SIZEOF: case IR_SA_ALIGNOF:
-            fputs(x->kind == IR_SA_SIZEOF ? "((long long)sizeof(" : "((long long)_Alignof(", o);
-            ir_ctype(x->type, o); fputs("))", o);
+        case IR_SA_SIZEOF: case IR_SA_ALIGNOF: {
+            // An array type has no C name: ir_ctype prints its element's POINTER, and `@sizeof(u32[3]) == 8`
+            // held (hole 65). N elements and no padding, as IR_SIZEOF counts them.
+            const IrType *qt = x->type; long long n = 1;
+            while (qt && qt->kind == IRT_ARRAY) { n *= qt->array_len > 0 ? qt->array_len : 0; qt = qt->elem; }
+            if (x->kind == IR_SA_SIZEOF) fprintf(o, "(%lldLL * (long long)sizeof(", n); else fputs("((long long)_Alignof(", o);
+            ir_ctype((IrType *)qt, o); fputs("))", o);
             break;
+        }
         case IR_SA_UNARY:  fprintf(o, "(%s", x->op); ir_emit_sa_expr(x->l, o); fputc(')', o); break;
         case IR_SA_BINARY: fputc('(', o); ir_emit_sa_expr(x->l, o); fprintf(o, " %s ", x->op);
                            ir_emit_sa_expr(x->r, o); fputc(')', o); break;

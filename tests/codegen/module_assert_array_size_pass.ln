@@ -1,0 +1,15 @@
+// Exits 0. The size of an array type in a module assertion is its elements' size, as it is in a function.
+type P { a i32, b u8 }
+type Four = i32[4]
+assert @sizeof(u32[3]) == 12
+assert @sizeof(u8[3]) == 3
+assert @sizeof(P[64]) == 512
+assert @sizeof(Four) == 16
+assert @alignof(u32[3]) == 4
+assert @alignof(u8[3]) == 1
+assert @sizeof(u32) == 4 and @sizeof(P) == 8
+
+func main() i32 {
+    if @sizeof(u32[3]) != 12 or @sizeof(P[64]) != 512 { return 1 }
+    return 0
+}
