@@ -281,6 +281,9 @@ typedef struct {
     int32_t *mckey; __int128 *mcv; uint8_t *mcd; int32_t nmc; bool mcdone;   // products' cuts (jg_mc_cuts)
     int8_t wraps;                  // s5: f has a wrapping ADD or SUB of two or three cases, or an AND whose hull is two
                                    // cases (s16), (2), none (1), not asked yet (0)
+    // The maps of the ONE builder being filled (jb_begin): its variable of each value, version and length. One set
+    // a function: a set a goal, 8 bytes a value and 8 a version, ended the memory of a function of 1,000 goals.
+    int32_t *bval, *blen, *bver, *blenv, bserial, bnver;   // bnver: the versions they have room for
 } JG;
 
 // A call to a function with a guarded claim that has PRE or POST terms (s21), and the caller's
@@ -1441,6 +1444,7 @@ typedef struct {
     int32_t *gst;                            // per guarded claim: the call it is stated at VC-wide, or -2
     const int32_t *wid, *wk; int32_t nw;     // the current disjunct's path: each wrapping op's case k (s5)
     bool fail;
+    int32_t serial;                          // the maps are this builder's while g->bserial is its own (jb_finish)
 } JB;
 
 static char *jb_str(JB *B, const char *fmt, long long a, long long b2, long long c3) {
@@ -5569,8 +5573,12 @@ static void jb_facts(JB *B) {
 static JB jb_begin(JG *g, int32_t blk, int32_t idx, int32_t self) {
     JB B; memset(&B, 0, sizeof B);
     B.g = g; B.blk = blk; B.idx = idx; B.self = self; B.narrowv = -1; B.jS = -1; B.to = -1;
-    B.vval = JG_NEW(g, int32_t, g->nv); B.vlen = JG_NEW(g, int32_t, g->nv); B.vver = JG_NEW(g, int32_t, g->nver ? g->nver : 1);
-    B.vlenv = JG_NEW(g, int32_t, g->nver ? g->nver : 1);
+    if (!g->blenv) {
+        g->bval = JG_NEW(g, int32_t, g->nv); g->blen = JG_NEW(g, int32_t, g->nv); g->bver = JG_NEW(g, int32_t, g->nver ? g->nver : 1);
+        g->blenv = JG_NEW(g, int32_t, g->nver ? g->nver : 1); g->bnver = g->nver;
+    }
+    if (g->nver > g->bnver) { B.fail = true; return B; }          // every version is made before the first goal
+    B.vval = g->bval; B.vlen = g->blen; B.vver = g->bver; B.vlenv = g->blenv; B.serial = ++g->bserial;
     B.cst = JG_NEW(g, int32_t, g->ncl ? g->ncl : 1); B.gst = JG_NEW(g, int32_t, g->ngc ? g->ngc : 1);
     if (!B.vval || !B.vlen || !B.vver || !B.vlenv || !B.cst || !B.gst) { B.fail = true; return B; }
     for (int32_t i = 0; i < g->nv; i++) B.vval[i] = B.vlen[i] = -1;
@@ -5672,6 +5680,7 @@ static void jb_read_congruence(JB *B) {
         }
 }
 static bool jb_finish(JB *B, IrInstr *at, const char *kind, int ordinal, JCons *goal, JObl *o) {
+    if (B->serial != B->g->bserial) return false;              // another was begun since: the maps are not its own
     // a goal of no variable holds only where its point is never reached (`return 5 /% 0` past a
     // test the path cannot pass): every dominating fact and join is about it, not only those that
     // name its variables. A true one (a path's 0 <= 0) needs none

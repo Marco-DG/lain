@@ -2236,6 +2236,18 @@ int main(void) {
         CHECK(run(g, &s, true, sizeof region, err) && nrec[JREC_PROVED] == 0 && nrec[JREC_NOT_IMPLIED] == 1, "%d: set stores 0: no longer:\n%s", c, recs);
     }
 
+    printf("── the memory of many goals in one function ──\n");
+    // 600 divisions of parameters: 600 goals over 1,800 values. A builder's maps are the function's, made once,
+    // so 14 MB hold them (12 do); with a set of its own for each goal 16 did not
+    {
+        IrFunc *g = ir_func_new(&A, nm("many"), u32t, IR_FUNC_PURE);
+        IrValue *a = ir_add_param(g, u32t, nm("a")), *d = ir_add_param(g, u32t, nm("d")), *v = a;
+        for (int k = 0; k < 600; k++) v = ir_binop(g, g->entry, IR_UDIV, ir_binop(g, g->entry, IR_UDIV, v, ir_const_int(g, g->entry, 3, u32t), u32t), d, u32t);
+        ir_set_ret(g->entry, v); ir_finalize_cfg(g);
+        memset(&s, 0, sizeof s); s.mode = S_BUDGET;              // the solver's own work is not the matter
+        CHECK(run(g, &s, true, 14u << 20, err) && nrec[JREC_REFUSED] == 0 && nrec[JREC_BUDGET] == 1200, "1200 goals in 14 MB: %d judged, %d refused: %s\n%.200s", nrec[JREC_BUDGET], nrec[JREC_REFUSED], err, recs);
+    }
+
     printf("%s\n", failures ? "test_judge_module: FAILED" : "test_judge_module: all passed");
     return failures ? 1 : 0;
 }
