@@ -837,6 +837,7 @@ int main(int argc, char **argv) {
     // ranking whose fixed edges hold owes nothing more there: its hypotheses are facts all the same
     bool ranks = false, ranks_free = false, witness = false;
     unsigned long long meter_cap = 0;                       // --finder-work=N: the finder's work cap (tests)
+    unsigned long long judge_region = 0;                   // --judge-region=N: judge_module's region, bytes (tests)
     unsigned long long region0 = 0;                         // --finder-region=N: a loop's first region, bytes (tests)
     for (int k = 2; k < argc; k++) {
         if (!strcmp(argv[k], "--no-claims")) claims = false;
@@ -859,6 +860,7 @@ int main(int argc, char **argv) {
         if (!strcmp(argv[k], "--rank-stages")) fd_track_stages = true;
         if (!strncmp(argv[k], "--finder-work=", 14)) meter_cap = strtoull(argv[k] + 14, NULL, 10);   // tests: the meter's cap
         if (!strncmp(argv[k], "--finder-region=", 16)) region0 = strtoull(argv[k] + 16, NULL, 10);   // tests: fd_loop_region's first
+        if (!strncmp(argv[k], "--judge-region=", 15)) judge_region = strtoull(argv[k] + 15, NULL, 10);   // tests: a quarter is the generator's
     }
     Arena aa = arena_new(memory_alloc, MEMORY_PAGE_MINIMUM_SIZE*4096);
     Arena sa = arena_new(memory_alloc, MEMORY_PAGE_MINIMUM_SIZE*4096);
@@ -888,7 +890,8 @@ int main(int argc, char **argv) {
     static IrCallGraph drv_cg;                                 // the module's call graph, built once (recursion)
     if (!ir_cg_build(&drv_cg, irmod)) { fprintf(stderr, "out of memory building the call graph\n"); return 1; }
     vra_mod = irmod;
-    size_t cap = (size_t)1 << 28, hcap = (size_t)1 << 26;
+    size_t cap = judge_region ? (size_t)judge_region : (size_t)1 << 28, hcap = (size_t)1 << 26;
+    if (judge_region) printf("# judge region=%llu\n", (unsigned long long)cap);
     char *buf = malloc(cap), *hbuf = malloc(hcap);
     size_t wcap = (size_t)1 << 26;
     char *work = malloc(wcap);

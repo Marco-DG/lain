@@ -6415,6 +6415,32 @@ static bool fd_max_open(JFinder *F, IrFunc *f, const JClaim *as, int32_t nv) {
                   i->result && fd_max_read(f, i->result);
     return big && fd_gc_decides(F, f, as, nv, F->hgc, F->nhgc, NULL, 0);
 }
+// A block's candidates cd[0..ncd) bounded over their claim VCs (bound_candidates), the VCs built
+// under the verified claims as[0..nv), each candidate's goal at its trial bound when `at_tb`.
+// ★ When the generator runs out of room for them all ("out of memory building a VC" or "a
+// claim": its region holds so many), each HALF is asked alone, down to one candidate: a header
+// whose candidates did not fit got NONE, its plain bounds included, and every obligation that
+// needed them was refused. Keccak-f[1600] (25 constant-index stores into `b` in its rounds' loop)
+// lost its first loop's, `var b u64[25] = [0 for i in 0..25]`, whose candidates past 21 such
+// stores (661) passed the region (607 fit at 20): `b[i] = 0` was E085 and `i + 1` E086 on the
+// comprehension, and the port was refused after 89 s. `*gok`: every candidate's VCs were built
+// (a chunk of one that still does not fit is dropped). False only when the finder runs out.
+static bool fd_bound_chunks(JFinder *F, IrFunc *f, const JClaim *as, int32_t nv, JCand *cd, int32_t ncd, int32_t only,
+                            bool at_tb, bool *gok, JClaim **cl, int32_t *nc, int32_t *ccl) {
+    char err[200];
+    JClaim *q2 = malloc(sizeof *q2 * (size_t)(nv + ncd + 1));
+    if (!q2) return false;
+    if (nv) memcpy(q2, as, sizeof *q2 * (size_t)nv);
+    for (int32_t c = 0; c < ncd; c++) { q2[nv + c] = cd[c].c; if (at_tb) q2[nv + c].rhs = cd[c].tb; }
+    JClaimVc *o; int32_t n;
+    bool ok = F->gen->claim_vcs(F->gen->ctx, f, q2, nv + ncd, F->hgc, F->nhgc, only, &o, &n, err, sizeof err);
+    free(q2);
+    if (ok) return bound_candidates(F, cd, ncd, o, n, nv, as, nv, cl, nc, ccl);
+    if (ncd < 2 || !strstr(err, "out of memory")) { *gok = false; return true; }
+    int32_t h = ncd / 2;
+    return fd_bound_chunks(F, f, as, nv, cd, h, only, at_tb, gok, cl, nc, ccl) &&
+           fd_bound_chunks(F, f, as, nv, cd + h, ncd - h, only, at_tb, gok, cl, nc, ccl);
+}
 static bool fd_fn_candidates(JFinder *F, IrFunc *f, FdNest *N, const JClaim *as, int32_t nv, int round,
                              JCand **cd, int32_t *ncd, int32_t *ccd, JClaim **cl, int32_t *nc, int32_t *ccl) {
     char err[200];
@@ -6446,14 +6472,8 @@ static bool fd_fn_candidates(JFinder *F, IrFunc *f, FdNest *N, const JClaim *as,
             only = JGEN_POST;
         }
         if (*ncd == 0) continue;
-        JClaim *q2 = malloc(sizeof *q2 * (size_t)(nv + *ncd + 1));
-        if (!q2) { free(sl); return false; }
-        if (nv) memcpy(q2, as, sizeof *q2 * (size_t)nv);
-        for (int32_t c = 0; c < *ncd; c++) q2[nv + c] = (*cd)[c].c;
-        JClaimVc *o; int32_t n;
-        bool gok = F->gen->claim_vcs(F->gen->ctx, f, q2, nv + *ncd, F->hgc, F->nhgc, only, &o, &n, err, sizeof err);
-        free(q2);
-        if (gok && !bound_candidates(F, *cd, *ncd, o, n, nv, as, nv, cl, nc, ccl)) { free(sl); return false; }
+        bool gok = true;                                     // in halves where they do not fit (kc1)
+        if (!fd_bound_chunks(F, f, as, nv, *cd, *ncd, only, false, &gok, cl, nc, ccl)) { free(sl); return false; }
         // a header's back edge from ANY previous trip: each side of each header version
         // alone, under the verified claims only (at their placeholders the header's
         // comparisons, give or take one, contradict each other, and the back edge bounds
@@ -6461,14 +6481,7 @@ static bool fd_fn_candidates(JFinder *F, IrFunc *f, FdNest *N, const JClaim *as,
         if (gok && i < ns && sl[i].head) {
             int32_t n1 = 0;
             for (int32_t c = 0; c < *ncd; c++) if (!(*cd)[c].fixed && (*cd)[c].c.nt == 1) (*cd)[n1++] = (*cd)[c];
-            if (n1 > 0) {
-                if (!(q2 = malloc(sizeof *q2 * (size_t)(nv + n1)))) { free(sl); return false; }
-                if (nv) memcpy(q2, as, sizeof *q2 * (size_t)nv);
-                for (int32_t c = 0; c < n1; c++) { q2[nv + c] = (*cd)[c].c; q2[nv + c].rhs = (*cd)[c].tb; }
-                gok = F->gen->claim_vcs(F->gen->ctx, f, q2, nv + n1, F->hgc, F->nhgc, only, &o, &n, err, sizeof err);
-                free(q2);
-                if (gok && !bound_candidates(F, *cd, n1, o, n, nv, as, nv, cl, nc, ccl)) { free(sl); return false; }
-            }
+            if (n1 > 0 && !fd_bound_chunks(F, f, as, nv, *cd, n1, only, true, &gok, cl, nc, ccl)) { free(sl); return false; }
         }
     }
     free(sl);
