@@ -1,0 +1,54 @@
+// EXPECT: [E002]
+// EXPECT-TEXT: Error Ln 50, Col 18: this value is moved twice
+// spec: §4.4 — the same payload released twice in one call, `free2(mov p, mov p)`. Scrutinee:
+// a field of a local, `case h.o`. Linearity missed it: one block freed twice.
+// Found 2026-12-21 porting Austral's linearity tests (010-forget-case, 011-consume-twice-case);
+// the Lain program is written from scratch.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type OptP {
+    Some { mov p *void }
+    None
+}
+type Holder { mov o OptP }
+type Res { mov h *void, v i64 }
+type OptR {
+    Some { mov value Res }
+    None
+}
+type Option(T type) {
+    Some { val T }
+    None
+}
+func noop() {
+    var z = 0
+}
+func mk_opt() OptP effects io, alloc {
+    return OptP.Some(libc_malloc(16))
+}
+func mk(v i64) Res effects io, alloc {
+    return Res(libc_malloc(16), v)
+}
+func free2(mov a *void, mov b *void) effects io {
+    libc_free(mov a)
+    libc_free(mov b)
+}
+func rel(mov {h, v} Res) effects io {
+    libc_free(mov h)
+}
+func rel2(mov a Res, mov b Res) effects io {
+    rel(mov a)
+    rel(mov b)
+}
+func free2_one(mov a *void, mov b *void) i32 effects io {
+    free2(mov a, mov b)
+    return 1
+}
+func main() i32 effects io, alloc {
+    var h = Holder(mk_opt())
+    case h.o {
+        Some(p): free2(mov p, mov p)
+        None: noop()
+    }
+    return 0
+}

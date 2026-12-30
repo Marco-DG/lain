@@ -1,0 +1,26 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: Error Ln 19, Col 9: cannot move out of a borrow
+// spec: §4.4 — and with a computed index, `mov a[i]`.
+// Found 2026-12-21 porting AdaCore/spark2014 ownership tests (GPL-3.0); the Lain program is written from scratch.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+func mk() Box effects io, alloc {
+    return Box(libc_malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+func relall(mov a Box[2]) effects io {
+    rel(mov a[0])
+    rel(mov a[1])
+}
+func f(var a Box[2], i usize < 2) effects io {
+    rel(mov a[i])
+}
+func main() i32 effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    f(var a, 1)
+    relall(mov a)
+    return 0
+}

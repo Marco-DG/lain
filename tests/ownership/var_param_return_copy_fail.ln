@@ -1,0 +1,26 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: Error Ln 18, Col 5: moved out of `b`, which is lent to this function, and not put back
+// spec: §4.4 — regression: returning a `var` parameter's linear value copies it out of a borrow.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+type W { mov b Box }
+func mk() Box effects io, alloc {
+    return Box(libc_malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+func relw(mov {b} W) effects io {
+    rel(mov b)
+}
+func f(var b Box) mov Box {
+    return b
+}
+func main() i32 effects io, alloc {
+    var b = mk()
+    c = f(var b)
+    rel(mov c)
+    rel(mov b)
+    return 0
+}

@@ -1,0 +1,25 @@
+// EXPECT: [E003]
+// EXPECT-TEXT: Error Ln 24, Col 5: a linear value is not consumed before it goes out of scope
+// spec: §4.4, §6 — a pattern that leaves a field without a name, `Both(a, _)` on
+// `Both { mov a *void, mov b *void }`: the unnamed linear field can never be released, so it is
+// charged to the arm as a destructure's unnamed field is (E003); linearity missed it.
+// Found porting rustc and Swift ownership tests; the Lain program is written from scratch.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Two {
+    Both { mov a *void, mov b *void }
+    One { mov c *void }
+    Neither
+}
+func noop() {
+    var z = 0
+}
+func main() i32 effects io, alloc {
+    var o = Two.Both(libc_malloc(8), libc_malloc(8))
+    case o {
+        Both(a, _): libc_free(mov a)
+        One(c): libc_free(mov c)
+        Neither: noop()
+    }
+    return 0
+}

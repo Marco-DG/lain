@@ -1,0 +1,36 @@
+// spec: §4.4, §6 — an owned payload with two linear fields, both released in the arm, and a
+// pattern that leaves a NON-linear field unnamed (`Mixed(a, _)` on `Mixed { mov a *void, n i32 }`):
+// only an unnamed LINEAR field must be released, so both are accepted.
+// Found porting rustc and Swift ownership tests; the Lain program is written from scratch.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Two {
+    Both { mov a *void, mov b *void }
+    Mixed { mov a *void, n i32 }
+    Neither
+}
+func noop() {
+    var z = 0
+}
+func drop2(mov o Two) effects io {
+    case o {
+        Both(a, b): if true {
+            free(mov a)
+            free(mov b)
+            libc_printf("both\n")
+        }
+        Mixed(a, _): if true {
+            free(mov a)
+            libc_printf("mixed\n")
+        }
+        Neither: noop()
+    }
+}
+func main() i32 effects io, alloc {
+    var o = Two.Both(malloc(8), malloc(8))
+    drop2(mov o)
+    drop2(Two.Mixed(malloc(8), 3))
+    drop2(Two.Neither)
+    return 0
+}

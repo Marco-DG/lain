@@ -1,0 +1,38 @@
+// spec: §4.4 — a lent slice lent on as a subslice (`g(var a[0..1])`) is still a borrow; the caller
+// releases each element once afterwards. On a plain array the call `f(var a)` was a false E001 at
+// the caller's first release: lending the array as a slice marked it moved.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Box { mov p *void }
+type W { mov b Box }
+func mk() Box effects io, alloc {
+    return Box(malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    free(mov p)
+    libc_printf("freed\n")
+}
+func relw(mov {b} W) effects io {
+    rel(mov b)
+}
+func g(a var Box[]) i32 {
+    if a.len == 1 {
+        return 1
+    }
+    return 0
+}
+func f(a var Box[]) i32 {
+    if a.len < 2 {
+        return 0
+    }
+    return g(var a[0..1])
+}
+func main() i32 effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    n = f(var a)
+    rel(mov a[0])
+    rel(mov a[1])
+    libc_printf("%d\n", n)
+    return 0
+}

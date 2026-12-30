@@ -1,0 +1,48 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: Error Ln 34, Col 22: cannot move out of a borrow
+// spec: §4.4, §6 — a payload of a payload of a lent sum is lent too.
+// Found 2026-12-21 porting AdaCore/spark2014 ownership tests (GPL-3.0); the Lain program is written from scratch.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Opt {
+    Full {
+        mov p *void
+    }
+    Empty
+}
+func noop() {
+    var z = 0
+}
+func mk() Opt effects io, alloc {
+    return Opt.Full(libc_malloc(16))
+}
+func rel(mov o Opt) effects io {
+    case o {
+        Full(p): libc_free(mov p)
+        Empty: noop()
+    }
+}
+type Out {
+    Has {
+        mov o Opt
+    }
+    None
+}
+func f(var w Out) effects io {
+    case w {
+        Has(o): case o {
+            Full(p): libc_free(mov p)
+            Empty: noop()
+        }
+        None: noop()
+    }
+}
+func main() i32 effects io, alloc {
+    var w = Out.Has(mk())
+    f(var w)
+    case w {
+        Has(o): rel(mov o)
+        None: noop()
+    }
+    return 0
+}

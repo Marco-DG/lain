@@ -1,0 +1,24 @@
+// EXPECT: [E001]
+// EXPECT-TEXT: Error Ln 19, Col 17: use of a value that was already moved
+// spec: §4.4, §6 — a payload released twice in one turn of a loop.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(p mov *void) effects io
+type Opt {
+    Some { mov p *void }
+    None
+}
+func mk() Opt effects io, alloc {
+    return Opt.Some(libc_malloc(8))
+}
+func noop() { }
+func main() i32 effects io, alloc {
+    for i in 0..3 {
+        case mk() {
+            Some(p):
+                libc_free(mov p)
+                libc_free(mov p)
+            None: noop()
+        }
+    }
+    return 0
+}

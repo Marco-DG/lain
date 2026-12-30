@@ -3646,6 +3646,21 @@ static void ir_fit_tests(LowerCtx *c, IrValue *sv, const IrType *t, IrBlock *bad
     }
 }
 
+// ★ AN ARM THAT NAMES ITS VARIANT AND BINDS NONE OF ITS PAYLOAD STILL RECEIVES IT. `Some: noop()`
+// on an owned `OptP` projected nothing, so linearity had no payload to charge: the `case` consumed
+// the scrutinee, and the resource in it was released by no one (accepted, a leak, on a `mov`
+// parameter as on a local). The arm's one variant is known, so each linear payload field is
+// projected here, bound to no name, and charged as a named one is (E003). So is each linear field
+// past the names a pattern gives: `Both(a): libc_free(mov a)` on a two-field variant released a
+// and dropped b, which no name could ever release (as lm1 charges a destructure's unnamed field).
+// An arm of several variants (`A | B:`) and `else` over several cannot know which payload it holds.
+static void ir_project_unbound_payload(LowerCtx *c, IrType *sumty, IrValue *v, int k, int from) {
+    IrType *pl = (sumty && k >= 0 && k < sumty->n_fields) ? sumty->fields[k] : NULL;
+    if (!pl || !v || pl->kind != IRT_STRUCT) return;
+    for (int j = from < 0 ? 0 : from; j < pl->n_fields; j++)
+        if (pl->fields[j] && pl->fields[j]->linear) (void)ir_sum_payload(c->f, c->cur, v, k, j, pl->fields[j]);
+}
+
 static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
     if (e && e->line) { ir_cur_line = e->line; ir_cur_col = e->col; }
     if (!e) return ir_const_int(c->f, c->cur, 0, ir_type_int(c->a,32,true));
@@ -3933,7 +3948,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             for (ExprMatchCase *cs = e->as.match_expr.cases; cs; cs = cs->next) {
                 if (!cs->patterns) { elsec = cs; continue; }
                 IrBlock *body = last = ir_new_block(c->f);
-                int bound_k = -1; Expr *bound_pat = NULL;
+                int bound_k = -1, bare_k = -1; Expr *bound_pat = NULL;
                 for (ExprList *p = cs->patterns; p; p = p->next) {
                     Expr *pe = p->expr;
                     IrBlock *nxt = ir_new_block(c->f);
@@ -3947,7 +3962,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                             if (pe->line) { ir_cur_line = pe->line; ir_cur_col = pe->col; }
                             ir_incomplete(c, "a pattern that names no variant of the scrutinee"); ir_set_br(c->cur, body); c->cur = nxt; continue;
                         }
-                        if (pe->kind==EXPR_CALL && !cs->patterns->next) { bound_k = k; bound_pat = pe; }
+                        if (pe->kind==EXPR_CALL && !cs->patterns->next) { bound_k = k; bound_pat = pe; } else bare_k = k;
                         Variant *vk = ed->as.enum_decl.variants; for (int q = 0; vk && q < k; q++) vk = vk->next;
                         int na; ExprList **arms = case_arms_of_expr(e->as.match_expr.cases, &na);
                         if (k < 64 && vk && case_variant_covered(vk, arms, na, NULL, NULL)) matched |= (uint64_t)1 << k;   // all of it, not a part (hole 112)
@@ -3974,6 +3989,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 IrBlock *ftblk = c->cur;
                 c->cur = body;
                 IrLocal *saved = c->locals;
+                if (sumty && bare_k >= 0 && !cs->patterns->next) ir_project_unbound_payload(c, sumty, v, bare_k, 0);
                 if (bound_k >= 0 && bound_pat) {
                     IrType *pl = (bound_k < sumty->n_fields) ? sumty->fields[bound_k] : NULL;
                     int j=0;
@@ -3986,6 +4002,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                         if (ir_nested_variant_index(c, pl->fields[j], a->expr) >= 0) continue;
                         ir_env_add(c, bn, NULL, ir_sum_payload(c->f, c->cur, v, bound_k, j, pl->fields[j]));
                     }
+                    if (!cs->patterns->next) ir_project_unbound_payload(c, sumty, v, bound_k, j);
                 }
                 if (cs->body) { IrValue *av = ir_arm_value(c, cs->body, rty);
                                 if (av) ir_store(c->f, c->cur, cell, av); }
@@ -6386,7 +6403,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             for (StmtMatchCase *cs = s->as.match_stmt.cases; cs; cs = cs->next) {
                 if (!cs->patterns) { elsec = cs; continue; }
                 IrBlock *body = last = ir_new_block(c->f);
-                int bound_k = -1; Expr *bound_pat = NULL;
+                int bound_k = -1, bare_k = -1; Expr *bound_pat = NULL;
                 for (ExprList *p = cs->patterns; p; p = p->next) {   // OR of this case's patterns
                     Expr *pe = p->expr;
                     IrBlock *nxt = ir_new_block(c->f);
@@ -6406,7 +6423,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                         Variant *vk = ed->as.enum_decl.variants; for (int q = 0; vk && q < k; q++) vk = vk->next;
                         int na; ExprList **arms = case_arms_of_stmt(s->as.match_stmt.cases, &na);
                         if (k < 64 && vk && case_variant_covered(vk, arms, na, NULL, NULL)) matched |= (uint64_t)1 << k;   // all of it, not a part (hole 112)
-                        if (pe->kind==EXPR_CALL && !cs->patterns->next) { bound_k = k; bound_pat = pe; }
+                        if (pe->kind==EXPR_CALL && !cs->patterns->next) { bound_k = k; bound_pat = pe; } else bare_k = k;
                         IrValue *kc = ir_const_int(c->f, c->cur, k, ir_type_int(c->a,32,true));
                         IrValue *eq = ir_icmp(c->f, c->cur, IR_CMP_EQ, tagv, kc);
                         ir_match_branch(c, sumty, k, pe, v, eq, body, nxt);
@@ -6436,6 +6453,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 IrBlock *ftblk = c->cur;   // where control lands if no pattern matched
                 c->cur = body;
                 IrLocal *saved = c->locals;             // arm-local payload bindings
+                if (sumty && bare_k >= 0 && !cs->patterns->next) ir_project_unbound_payload(c, sumty, v, bare_k, 0);
                 if (bound_k >= 0 && bound_pat) {
                     IrType *pl = (bound_k < sumty->n_fields) ? sumty->fields[bound_k] : NULL;
                     int j=0;
@@ -6449,6 +6467,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                         IrValue *pvv = ir_sum_payload(c->f, c->cur, v, bound_k, j, pl->fields[j]);
                         ir_env_add(c, bn, NULL, pvv);   // a read-only binding, not a slot
                     }
+                    if (!cs->patterns->next) ir_project_unbound_payload(c, sumty, v, bound_k, j);
                 }
                 ir_lower_stmts(c, cs->body);
                 c->locals = saved;

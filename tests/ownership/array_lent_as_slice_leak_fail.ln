@@ -1,0 +1,26 @@
+// EXPECT: [E003]
+// EXPECT-TEXT: Error Ln 25, Col 5: a linear value is not consumed before it goes out of scope
+// spec: §4.4 — lending a linear array as a `var` slice is a borrow, not a move: the array still
+// holds both blocks, and releasing neither is a leak. Linearity missed it: building the slice
+// marked the whole array moved.
+// Found 2026-12-21 porting AdaCore/spark2014 ownership tests (GPL-3.0); the Lain program is written from scratch.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+func mk() Box effects io, alloc {
+    return Box(libc_malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+func g(a var Box[]) i32 {
+    if a.len == 2 {
+        return 0
+    }
+    return 1
+}
+func main() i32 effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    n = g(var a)
+    return n
+}

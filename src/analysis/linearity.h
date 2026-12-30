@@ -372,19 +372,108 @@ static void lin_lend(Lin *L, IrValue *v) {
     L->slot_ty[v->id] = t->elem;
     L->movesl[v->id] = L->lent[v->id] = true;
 }
+// ★ AN ARRAY OR SLICE PARAMETER THAT DOES NOT OWN IS LENT, though no pointer says so. Lowering
+// passes it as itself ("it already shares its data"), so no `borrowed` pointer type marks it, and
+// the walk below ended at the parameter with "not a borrow": `rel(mov a[0])` in
+// `f(var a Box[2])`, and the caller's own `rel(mov a[0])` after it, freed one block twice (-O0: a
+// glibc double-free abort), and so did a shared `f(a Box[2])`, `return mov a[1]` and `mov a[i]`
+// (a hole found porting SPARK's ownership tests, 2026-12-21). The parameter's `owns` is the fact.
+static bool lin_lent_seq_param(Lin *L, IrValue *v) {
+    if (!v || v->owns || !v->type || (v->type->kind != IRT_ARRAY && v->type->kind != IRT_SLICE))
+        return false;
+    if (v->id >= 0 && v->id < L->nvar && L->def[v->id]) return false;
+    for (IrParam *q = L->f ? L->f->params : NULL; q; q = q->next) if (q->value == v) return true;
+    return false;
+}
 static bool lin_through_borrow(Lin *L, IrValue *addr) {
     if (lin_is_lent(L, addr)) return false;
     for (int g = 0; addr && g < 32; g++) {
         IrType *t = addr->type;
         if (t && t->kind == IRT_PTR && t->borrowed) return true;
+        if (lin_lent_seq_param(L, addr)) return true;
         IrInstr *d = (addr->id >= 0 && addr->id < L->nvar) ? L->def[addr->id] : NULL;
         if (!d) return false;
-        if ((d->op == IR_FIELD_PTR || d->op == IR_ELEM_PTR || d->op == IR_CAST) && d->n_operands >= 1) {
+        // a slice's data and a subslice name the same elements as the slice
+        if ((d->op == IR_FIELD_PTR || d->op == IR_ELEM_PTR || d->op == IR_CAST ||
+             d->op == IR_SLICE_DATA || d->op == IR_SUBSLICE) && d->n_operands >= 1) {
             addr = d->operands[0]; continue;
         }
         return false;
     }
     return false;
+}
+// ★ WHAT A `case` TAKES APART IS OWNED OR LENT BY ITS SCRUTINEE'S ROOT, never by the instruction
+// that made the scrutinee (holes 13 and 16, one bug from two sides). The payload was an obligation
+// only when the scrutinee value itself OWNED, which only a `mov` parameter used directly does: a
+// local is read by a load, and a load owns nothing. So `var o = OptP.Some(libc_malloc(16))` then
+// `case o { Some(p): noop() }` leaked, and `Some(p): free2(mov p, mov p)` freed one block twice,
+// accepted in safe code; and so for `case mk_opt()`, `case a[0]`, `case mov o`, a local moved from
+// a parameter, and `Option(Res)` (Austral's 010-forget-case and 011-consume-twice-case, 2026-12-21).
+// LENT: a parameter that does not own, a load through a borrow or through any pointer loaded from
+// memory, a load from a borrowed binding's slot. OWNED: everything else, which this function made
+// or was given: a call's result, a constructor, an owning parameter, a load from an owning slot
+// (a local, an owning parameter's home, an element or field of one). One rule decides both that
+// an owned scrutinee's payload must be released (lin_analyze) and that a lent one's may not be
+// moved (E020, lin_escape).
+static bool lin_place_lent(Lin *L, IrValue *addr) {
+    if (lin_through_borrow(L, addr)) return true;
+    for (int g = 0; addr && g < 32; g++) {
+        if (addr->id < 0 || addr->id >= L->nvar) return false;
+        IrInstr *d = L->def[addr->id];
+        if (!d) {                                   // a parameter: an array or a slice by value
+            if (addr->owns) return false;
+            for (IrParam *q = L->f ? L->f->params : NULL; q; q = q->next) if (q->value == addr) return true;
+            return false;
+        }
+        if (d->op == IR_ALLOCA) return !addr->owns;                 // a borrowed binding's home
+        if ((d->op == IR_FIELD_PTR || d->op == IR_ELEM_PTR || d->op == IR_CAST || d->op == IR_SLICE_DATA ||
+             d->op == IR_SUBSLICE || d->op == IR_MAKE_SLICE) && d->n_operands >= 1) { addr = d->operands[0]; continue; }
+        if (d->op == IR_LOAD && d->n_operands >= 1) {
+            // an array or a slice read out of a binding is that binding's; a pointer read out of
+            // memory is a reference (or a raw pointer): what it reaches is not this function's
+            IrType *lt = addr->type;
+            if (lt && (lt->kind == IRT_ARRAY || lt->kind == IRT_SLICE)) { addr = d->operands[0]; continue; }
+            return true;
+        }
+        return true;                                // a pointer a call returned, or any other
+    }
+    return false;
+}
+static bool lin_value_lent(Lin *L, IrValue *v) {
+    for (int g = 0; v && g < 32; g++) {
+        if (v->id < 0 || v->id >= L->nvar) return false;
+        IrInstr *d = L->def[v->id];
+        if (!d) {
+            if (v->owns) return false;
+            for (IrParam *q = L->f ? L->f->params : NULL; q; q = q->next) if (q->value == v) return true;
+            return false;
+        }
+        if (d->op == IR_LOAD && d->n_operands >= 1) return lin_place_lent(L, d->operands[0]);
+        if ((d->op == IR_SUM_PAYLOAD || d->op == IR_CAST) && d->n_operands >= 1) { v = d->operands[0]; continue; }
+        return false;                               // made here: a call's result, a constructor
+    }
+    return false;
+}
+
+// Is every use of the slice `mk` builds an argument of a direct call, for a parameter that does not
+// own? (Uses are looked for in its own block, where the call that lends it sits.)
+static bool lin_slice_only_lent(IrBlock *b, IrInstr *mk) {
+    IrValue *s = mk ? mk->result : NULL;
+    if (!s) return false;
+    int uses = 0;
+    if (b->term.cond == s) return false;
+    for (IrInstr *i = mk->next; i; i = i->next) {
+        for (int k = 0; k < i->n_operands; k++) {
+            if (i->operands[k] != s) continue;
+            if (i->op != IR_CALL || !i->aux.callee) return false;
+            IrFunc *callee = lin_find_func(i->aux.callee);
+            IrParam *p = callee ? callee->params : NULL;
+            for (int j = 0; p && j < k; j++) p = p->next;
+            if (!p || !p->value || p->value->owns) return false;
+            uses++;
+        }
+    }
+    return uses > 0;
 }
 
 // Is `v` the value of the `mov` lowering — a LOAD immediately followed by a CONSUME of the same
@@ -444,10 +533,45 @@ static void lin_check_dropped(Lin *L, const IrInstr *i) {
     }
 }
 
+// ★ ONE VALUE HANDED OVER TWICE BY ONE INSTRUCTION. A payload binding and a parameter with no
+// home slot are tracked as the value itself: `mov p` on one emits no CONSUME, so in
+// `free2(mov p, mov p)` (or `Two(p, p)`) both operands are the same value, nothing marked it gone
+// between them, and the second escape found the first's mark and was dropped as the `mov`
+// lowering's own: hole 16's double free survived its fix in this shape. Is operand k the same
+// tracked value as an earlier operand the instruction also hands over? (`owned_at(j)` says which
+// operands it hands over: every operand of a constructor, a call's owning parameters.)
+static bool lin_handed_twice(Lin *L, IrInstr *ins, int k, IrFunc *callee) {
+    IrValue *a = ins->operands[k];
+    if (!a || a->id < 0 || a->id >= L->nvar || !L->movesl[a->id] || (L->def[a->id] && L->def[a->id]->op == IR_LOAD))
+        return false;
+    IrParam *p = callee ? callee->params : NULL;
+    for (int j = 0; j < k; j++, p = p ? p->next : NULL) {
+        bool owned = ins->op != IR_CALL || (callee ? (p && p->value && p->value->owns) : true);
+        if (owned && ins->operands[j] == a) return true;
+    }
+    return false;
+}
+
 // `dup` asks for a report when the place turns out to be gone ALREADY: an escape into a new
 // OWNER (a store, a constructor, an owned argument, a return). A destructure (`case b` escapes
 // its scrutinee for the tag and again for the payload) is one move, and passes false.
 static void lin_escape(Lin *L, IrValue *v, uint64_t *st, bool dup, bool report, isize line, isize col) {
+    // ★ A MOVE OUT OF A LENT VALUE IS E020, whatever the route. Two routes no address walk sees:
+    // the WHOLE of a parameter that travels by value and does not own (`relall(mov a)` in
+    // `f(var a Box[2])`, `c = o` in `f(o Opt)`: an array, a slice or a sum), and a PAYLOAD bound
+    // by a `case` on a lent sum (`case o { Full(p):
+    // libc_free(mov p) }` in `f(var o Opt)`: the caller's `rel(mov o)` then freed p again, in
+    // safe code). The payload of an OWNED scrutinee is a resource of its own (lin_analyze); a lent
+    // one stays the owner's. `dup` is false only for the destructure itself, which moves nothing.
+    if (dup && report && v && lin_value_is_linear(v)) {
+        IrInstr *pd = (v->id >= 0 && v->id < L->nvar) ? L->def[v->id] : NULL;
+        if ((!pd && lin_value_lent(L, v)) ||
+            (pd && pd->op == IR_SUM_PAYLOAD && pd->n_operands >= 1 &&
+             lin_value_lent(L, pd->operands[0]))) {
+            lin_add(L, -1, line, col, 20);
+            return;
+        }
+    }
     // A whole LINEAR value copied out of a borrowed place into a new owner is a move out of the
     // borrow (`var y = r`, `Two(x, ..)` with x a `var` parameter). The `mov` form reports at its
     // CONSUME, so its own load is skipped here.
@@ -648,7 +772,15 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
         // ESCAPES (see lin_escape). An aggregate takes ownership of every operand it is built
         // from; a call takes ownership only of the arguments its callee OWNS.
         if (ins->op==IR_STRUCT_NEW || ins->op==IR_SUM_NEW || ins->op==IR_MAKE_SLICE) {
-            for (int k=0;k<ins->n_operands;k++) lin_escape(L, ins->operands[k], st, true, report, ins->line, ins->col);
+            // ★ A SLICE MADE ONLY TO BE LENT IS A BORROW. `g(var a)` with `g(a var Box[])` builds a
+            // slice of the array and passes it to a parameter that does not own: the array was
+            // marked MOVED, so `rel(mov a[0])` after it was a false E001, and releasing nothing
+            // was accepted (both blocks leaked). Any other slice of a linear array still moves it.
+            if (ins->op==IR_MAKE_SLICE && lin_slice_only_lent(b, ins)) continue;
+            for (int k=0;k<ins->n_operands;k++) {
+                if (lin_handed_twice(L, ins, k, NULL)) { if (report) lin_add(L, ins->operands[k]->id, ins->line, ins->col, 2); continue; }
+                lin_escape(L, ins->operands[k], st, true, report, ins->line, ins->col);
+            }
         } else if (ins->op==IR_SUM_TAG || ins->op==IR_SUM_PAYLOAD) {
             // DESTRUCTURING an owned sum moves the resource OUT of it: after `case b`, `b` no
             // longer owns anything — each arm's payload binding does, and carries its own
@@ -662,6 +794,14 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
             IrInstr *ld = (sv && sv->id >= 0 && sv->id < L->nvar) ? L->def[sv->id] : NULL;
             if (!(ld && ld->op == IR_LOAD && ld->n_operands >= 1 && lin_is_lent(L, ld->operands[0])))
                 lin_escape(L, sv, st, false, report, ins->line, ins->col);
+            // A payload projected again, in a loop, is a new resource: it starts unmoved, as a slot does
+            // at the store that fills it. Its mark is by value id, so `for .. { case mk() { Some(p):
+            // free(mov p) } }` found the last turn's (a false E001). A payload the last turn left owed
+            // is reported at the projection (the reporting sweep), since this forgets it.
+            if (ins->op==IR_SUM_PAYLOAD && ins->result && ins->result->id>=0 && ins->result->id<L->nvar) {
+                st[ins->result->id] = 0;
+                if (L->hold) L->hold[ins->result->id] = 0;
+            }
         } else if (ins->op==IR_CALL) {
             IrFunc *callee = lin_find_func(ins->aux.callee);
             IrParam *p = callee ? callee->params : NULL;
@@ -671,7 +811,9 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
                 // move) and the permissive side for leaks, which is the right trade when the
                 // callee cannot be seen at all.
                 bool owned = p ? (p->value && p->value->owns) : true;
-                if (owned) lin_escape(L, ins->operands[k], st, true, report, ins->line, ins->col);
+                if (owned && lin_handed_twice(L, ins, k, callee)) {
+                    if (report) lin_add(L, ins->operands[k]->id, ins->line, ins->col, 2);
+                } else if (owned) lin_escape(L, ins->operands[k], st, true, report, ins->line, ins->col);
                 if (p) p = p->next;
             }
         }
@@ -684,6 +826,16 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
         if (report && b->term.cond->type && lin_has_release_obligation(b->term.cond->type, 0) &&
             !(L->f->ret_type && lin_has_release_obligation(L->f->ret_type, 0)))
             lin_add(L, b->term.cond->id, b->term.line ? b->term.line : b->term.cond->line, b->term.line ? b->term.col : b->term.cond->col, 40);
+        // A value tracked as itself (a payload binding, a parameter with no home slot) reaches the
+        // `ret` with no load and no CONSUME, and no instruction's operand rule sees a terminator:
+        // `libc_free(mov p); return mov p` handed the caller a freed block, its escape dropped as
+        // the `mov` lowering's own (hole 18's p4). Gone already, it is a second move.
+        IrValue *rv = b->term.cond;
+        if (rv->id >= 0 && rv->id < L->nvar && L->movesl[rv->id] && st[rv->id] &&
+            !(L->def[rv->id] && L->def[rv->id]->op == IR_LOAD)) {
+            if (report) lin_add(L, rv->id, b->term.line ? b->term.line : rv->line, b->term.line ? b->term.col : rv->col, 2);
+            return;
+        }
         // A loaded value has no position of its own; the `ret` has the return's (df1: returning
         // what a `defer` releases, `defer close_f(mov f); return f`, was an E002 with no line).
         lin_escape(L, b->term.cond, st, true, report,
@@ -810,22 +962,6 @@ static Lin *lin_analyze(IrFunc *f) {
         for (IrInstr *ins=b->instrs; ins; ins=ins->next) {
             if (ins->result && ins->result->id>=0 && ins->result->id<L->nvar)
                 L->def[ins->result->id] = ins;
-            // A payload PROJECTED OUT of an owned sum is itself an owned resource: the
-            // `case` arm that binds it is the only place it can be released. Tracking it here
-            // — rather than consuming the scrutinee wholesale, which is unsound (it discharges
-            // the obligation with nobody releasing anything) — is what makes
-            // `Full(ptr): noop()` a leak and `Full(ptr): free(mov ptr)` clean. The arm is a
-            // distinct CFG path, so the created-liveness pass below gives the Empty arm, where
-            // no payload exists, no obligation at all.
-            if (ins->op==IR_SUM_PAYLOAD && ins->result && ins->result->id>=0
-                && ins->result->id<L->nvar && ins->result->type
-                && lin_has_release_obligation(ins->result->type,0)
-                && ins->n_operands>=1 && ins->operands[0] && ins->operands[0]->owns) {
-                L->movesl[ins->result->id] = true;
-                L->linsl [ins->result->id] = true;
-                L->slot_ty[ins->result->id] = ins->result->type;
-                lin_build_leaves(L, ins->result->id, ins->result->type);
-            }
             if (ins->op==IR_ALLOCA && ins->result && ins->aux.alloca_ty && ins->aux.alloca_ty->linear) {
                 L->movesl[ins->result->id] = true;
                 L->slot_ty[ins->result->id] = ins->aux.alloca_ty;
@@ -834,6 +970,24 @@ static Lin *lin_analyze(IrFunc *f) {
                     L->linsl[ins->result->id] = true;
             }
         }
+    // A payload PROJECTED OUT of an owned sum is itself an owned resource: the `case` arm that
+    // binds it is the only place it can be released. Tracking it here — rather than consuming the
+    // scrutinee wholesale, which is unsound (it discharges the obligation with nobody releasing
+    // anything) — is what makes `Full(ptr): noop()` a leak and `Full(ptr): free(mov ptr)` clean.
+    // The arm is a distinct CFG path, so the created-liveness pass below gives the Empty arm, where
+    // no payload exists, no obligation at all. Owned or lent is the scrutinee's ROOT
+    // (lin_value_lent), read once every definition is known.
+    for (IrBlock *b=f->blocks; b; b=b->next)
+        for (IrInstr *ins=b->instrs; ins; ins=ins->next)
+            if (ins->op==IR_SUM_PAYLOAD && ins->result && ins->result->id>=0
+                && ins->result->id<L->nvar && ins->result->type
+                && lin_has_release_obligation(ins->result->type,0)
+                && ins->n_operands>=1 && ins->operands[0] && !lin_value_lent(L, ins->operands[0])) {
+                L->movesl[ins->result->id] = true;
+                L->linsl [ins->result->id] = true;
+                L->slot_ty[ins->result->id] = ins->result->type;
+                lin_build_leaves(L, ins->result->id, ins->result->type);
+            }
     // An OWNED parameter (`mov r R`) is a resource the callee must consume before returning.
     // Track it only when it has NO HOME SLOT: a struct param is materialised as
     // `%s = alloca; store %s, %p`, and `mov r` consumes the SLOT, not the incoming value —
@@ -1057,6 +1211,13 @@ static Lin *lin_analyze(IrFunc *f) {
             if (L->linsl[s] && !lin_discharged(L,s,L->in[b->id][s])) lin_add(L, s, ins->line, ins->col, 3);
             else if (L->movesl[s] && seen[b->id] && crtm[b->id][s] && !lin_discharged(L,s,inmust[b->id][s]))
                 lin_add(L, s, ins->line, ins->col, 16);
+        }
+        // A payload projected while the last turn's is still owed: that one is lost here (E003). Nothing
+        // before the projection can name it (it is defined there), so the block's in-state is its own.
+        for (IrInstr *ins=b->instrs; ins; ins=ins->next) {
+            int s = ins->op==IR_SUM_PAYLOAD && ins->result ? ins->result->id : -1;
+            if (s>=0 && s<L->nvar && L->linsl[s] && crt[b->id][s] && !lin_discharged(L,s,L->in[b->id][s]))
+                lin_add(L, s, ins->line, ins->col, 3);
         }
         if (b->term.kind==IR_TERM_RET) {
             memcpy(must, inmust[b->id], L->nvar*sizeof(uint64_t));

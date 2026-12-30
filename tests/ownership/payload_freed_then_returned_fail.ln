@@ -1,0 +1,30 @@
+// EXPECT: [E002]
+// EXPECT-TEXT: Error Ln 18, Col 13: this value is moved twice
+// spec: §4.4 — the same for a `case` payload, which is tracked as the value itself: released, then
+// returned on the same path.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type OptP {
+    Some { mov p *void }
+    None
+}
+func noop() {
+    var z = 0
+}
+func take(mov o OptP, c bool) mov *void effects io, alloc {
+    case o {
+        Some(p): if c {
+            libc_free(mov p)
+            return mov p
+        } else {
+            return mov p
+        }
+        None: noop()
+    }
+    return libc_malloc(4)
+}
+func main() i32 effects io, alloc {
+    q = take(OptP.Some(libc_malloc(16)), true)
+    libc_free(mov q)
+    return 0
+}

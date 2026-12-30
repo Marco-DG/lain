@@ -362,8 +362,10 @@ pointer type \lain{*var T} is not a mode: it says that the pointer may write.
 A borrow --- a reference binding, or a \lain{var} or shared parameter --- lends a place; it
 does not own it.  A linear value shall not be moved out through one, by \lain{mov} or by a
 whole-value copy [E020], and a linear place reached through one shall not be assigned [E021]:
-the resource there is the owner's, and it would be lost.  The same assignment to a place the
-function owns is refused while the place may still hold a resource [E021].
+the resource there is the owner's, and it would be lost.  A field or element of a borrowed
+place, and a payload that a \lain{case} on it binds, are reached through the borrow.  The same
+assignment to a place the function owns is refused while the place may still hold a resource
+[E021].
 
 \pnum
 \label{par:own.refill}

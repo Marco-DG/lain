@@ -1,0 +1,62 @@
+// spec: §4.4, §6 — a `case` on a lent sum may READ its payload (here: pass it to a parameter that
+// does not own it); only moving it out is refused. Nested destructuring of an OWNED sum releases
+// the inner payload in its arm.
+// Found 2026-12-21 porting AdaCore/spark2014 ownership tests (GPL-3.0); the Lain program is written from scratch.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Opt {
+    Full {
+        mov p *void
+    }
+    Empty
+}
+extern func libc_printf(fmt *u8, ...) i32 effects io
+func noop() {
+    var z = 0
+}
+func mk() Opt effects io, alloc {
+    return Opt.Full(malloc(16))
+}
+func rel(mov o Opt) effects io {
+    case o {
+        Full(p): free(mov p)
+        Empty: noop()
+    }
+}
+type Out {
+    Has {
+        mov o Opt
+    }
+    None
+}
+func peek(p *void) i32 {
+    return 1
+}
+func f(o Opt) i32 {
+    case o {
+        Full(p): return peek(p)
+        Empty: return 0
+    }
+}
+func h(var o Opt) i32 {
+    case o {
+        Full(p): return peek(p) + 1
+        Empty: return 0
+    }
+}
+func g(mov w Out) effects io {
+    case w {
+        Has(o): case o {
+            Full(p): free(mov p)
+            Empty: noop()
+        }
+        None: noop()
+    }
+}
+func main() i32 effects io, alloc {
+    var o = mk()
+    libc_printf("%d %d\n", f(o), h(var o))
+    rel(mov o)
+    g(Out.Has(mk()))
+    return 0
+}

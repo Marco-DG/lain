@@ -1,0 +1,28 @@
+// spec: §4.4 — after lending a linear array as a `var` slice (`g(var a)`), the caller still owns
+// it and releases each element once. `rel(mov a[0])` after the call was a false E001 ("use of a
+// value that was already moved"): building the slice had marked the whole array moved.
+// Found 2026-12-21 porting AdaCore/spark2014 ownership tests (GPL-3.0); the Lain program is written from scratch.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Box { mov p *void }
+func mk() Box effects io, alloc {
+    return Box(malloc(16))
+}
+extern func libc_printf(fmt *u8, ...) i32 effects io
+func rel(mov {p} Box) effects io {
+    free(mov p)
+    libc_printf("freed\n")
+}
+func g(a var Box[]) i32 {
+    if a.len == 2 {
+        return 0
+    }
+    return 1
+}
+func main() i32 effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    n = g(var a)
+    rel(mov a[0])
+    rel(mov a[1])
+    return n
+}

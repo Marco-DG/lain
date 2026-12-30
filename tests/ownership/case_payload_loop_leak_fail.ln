@@ -1,0 +1,33 @@
+// EXPECT: [E003]
+// EXPECT-TEXT: Error Ln 18, Col 9: a linear value is not consumed before it goes out of scope
+// spec: §4.4, §6 — a payload still owed when the loop projects the next one is lost there, though the
+// turn that returns releases its own.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(p mov *void) effects io
+type Opt {
+    Some { mov p *void }
+    None
+}
+func mk() Opt effects io, alloc {
+    return Opt.Some(libc_malloc(8))
+}
+func noop() { }
+func f(n i32) i32 effects io, alloc, raises, diverge {
+    var i i32 = 0
+    while true {
+        case mk() {
+            Some(p):
+                if i < n {
+                    i = i +% 1
+                } else {
+                    libc_free(mov p)
+                    return i
+                }
+            None: panic("none")
+        }
+    }
+    return 0
+}
+func main() i32 effects io, alloc, raises, diverge {
+    return f(2)
+}

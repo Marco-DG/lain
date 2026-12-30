@@ -1,0 +1,36 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: Error Ln 27, Col 18: cannot move out of a borrow
+// spec: §4.4, §6 — the same on a SHARED sum parameter, `f(o Opt)`.
+// Found 2026-12-21 porting AdaCore/spark2014 ownership tests (GPL-3.0); the Lain program is written from scratch.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Opt {
+    Full {
+        mov p *void
+    }
+    Empty
+}
+func noop() {
+    var z = 0
+}
+func mk() Opt effects io, alloc {
+    return Opt.Full(libc_malloc(16))
+}
+func rel(mov o Opt) effects io {
+    case o {
+        Full(p): libc_free(mov p)
+        Empty: noop()
+    }
+}
+func f(o Opt) effects io {
+    case o {
+        Full(p): libc_free(mov p)
+        Empty: noop()
+    }
+}
+func main() i32 effects io, alloc {
+    var o = mk()
+    f(o)
+    rel(mov o)
+    return 0
+}

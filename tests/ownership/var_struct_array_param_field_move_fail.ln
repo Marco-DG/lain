@@ -1,0 +1,27 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: Error Ln 19, Col 9: cannot move out of a borrow
+// spec: §4.4 — the same for a linear FIELD of an element (`mov x[0].b`, S { mov b Box, n i32 }).
+// Found 2026-12-21 porting AdaCore/spark2014 ownership tests (GPL-3.0); the Lain program is written from scratch.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+func mk() Box effects io, alloc {
+    return Box(libc_malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+type S { mov b Box, n i32 }
+func rels(mov {b, n} S) effects io {
+    rel(mov b)
+}
+func f(var x S[2]) effects io, alloc {
+    rel(mov x[0].b)
+}
+func main() i32 effects io, alloc {
+    var x S[2] = [S(mk(), 1), S(mk(), 2)]
+    f(var x)
+    rels(mov x[0])
+    rels(mov x[1])
+    return 0
+}

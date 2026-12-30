@@ -1,0 +1,25 @@
+// EXPECT: [E021]
+// EXPECT-TEXT: Error Ln 17, Col 5: this assignment overwrites a linear value through a borrow
+// spec: §4.4 — overwriting a linear element of a `var` array parameter loses the resource there:
+// `x[0] = mk()` left the caller's old x[0] block unfreed. A `var` struct's array field and a
+// local array were already E021.
+// Found 2026-12-21 porting AdaCore/spark2014 ownership tests (GPL-3.0); the Lain program is written from scratch.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+func mk() Box effects io, alloc {
+    return Box(libc_malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+func f(var x Box[2]) effects io, alloc {
+    x[0] = mk()
+}
+func main() i32 effects io, alloc {
+    var x Box[2] = [mk(), mk()]
+    f(var x)
+    rel(mov x[0])
+    rel(mov x[1])
+    return 0
+}

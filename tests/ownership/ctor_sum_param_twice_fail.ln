@@ -1,0 +1,54 @@
+// EXPECT: [E002]
+// EXPECT-TEXT: Error Ln 48, Col 12: this value is moved twice
+// spec: §4.4 — one owned parameter handed over twice by ONE constructor, `OO(mov o, mov o)` with o a `mov` sum parameter: the
+// caller released both fields (-O0 abort). A home-less parameter is tracked as its own value, and
+// the second escape of it in the same instruction was dropped.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+type Two { mov a *void, mov b *void }
+type OptP {
+    Some { mov p *void }
+    None
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+func rel2(mov {a, b} Two) effects io {
+    libc_free(mov a)
+    libc_free(mov b)
+}
+func mk() Box effects io, alloc {
+    return Box(libc_malloc(8))
+}
+func noop() {
+    var z = 0
+}
+func free2(mov a *void, mov b *void) effects io {
+    libc_free(mov a)
+    libc_free(mov b)
+}
+type BB { mov x Box, mov y Box }
+func relbb(mov {x, y} BB) effects io {
+    rel(mov x)
+    rel(mov y)
+}
+type OO { mov x OptP, mov y OptP }
+func relo(mov o OptP) effects io {
+    case o {
+        Some(p): libc_free(mov p)
+        None: noop()
+    }
+}
+func reloo(mov {x, y} OO) effects io {
+    relo(mov x)
+    relo(mov y)
+}
+func f(mov o OptP) OO {
+    return OO(mov o, mov o)
+}
+func main() i32 effects io, alloc {
+    var t = f(OptP.Some(libc_malloc(8)))
+    reloo(mov t)
+    return 0
+}

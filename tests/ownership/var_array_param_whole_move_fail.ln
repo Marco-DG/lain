@@ -1,0 +1,27 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: Error Ln 20, Col 5: cannot move out of a borrow
+// spec: §4.4 — the WHOLE `var` array parameter handed to a new owner (`relall(mov a)` in f) is a
+// move out of the borrow too; the caller's own `relall(mov a)` freed both blocks again.
+// Found 2026-12-21 porting AdaCore/spark2014 ownership tests (GPL-3.0); the Lain program is written from scratch.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+func mk() Box effects io, alloc {
+    return Box(libc_malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+func relall(mov a Box[2]) effects io {
+    rel(mov a[0])
+    rel(mov a[1])
+}
+func f(var a Box[2]) effects io {
+    relall(mov a)
+}
+func main() i32 effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    f(var a)
+    relall(mov a)
+    return 0
+}

@@ -1,0 +1,25 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: Error Ln 16, Col 12: cannot move out of a borrow
+// spec: §4.4 — `return mov a[1]` out of a `var` array parameter handed the caller a second owner
+// of a[1].
+// Found 2026-12-21 porting AdaCore/spark2014 ownership tests (GPL-3.0); the Lain program is written from scratch.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+func mk() Box effects io, alloc {
+    return Box(libc_malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+func take(var a Box[2]) Box {
+    return mov a[1]
+}
+func main() i32 effects io, alloc {
+    var a Box[2] = [mk(), mk()]
+    b = take(var a)
+    rel(mov b)
+    rel(mov a[0])
+    rel(mov a[1])
+    return 0
+}

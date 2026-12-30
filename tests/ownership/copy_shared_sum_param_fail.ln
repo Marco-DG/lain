@@ -1,0 +1,37 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: Error Ln 29, Col 5: cannot move out of a borrow
+// spec: §4.4 — a whole-value copy of a linear value out of a borrow is a move out of it: `c = o`
+// on a SHARED sum parameter, then `rel(mov c)`, freed the caller's block, which the caller's
+// `rel(mov o)` freed again (-O0 and -O2: glibc abort). A shared sum travels by value, so no
+// borrowed pointer marked it.
+// Found 2026-12-21 porting AdaCore/spark2014 ownership tests (GPL-3.0); the Lain program is written from scratch.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Opt {
+    Full {
+        mov p *void
+    }
+    Empty
+}
+func noop() {
+    var z = 0
+}
+func mk() Opt effects io, alloc {
+    return Opt.Full(libc_malloc(16))
+}
+func rel(mov o Opt) effects io {
+    case o {
+        Full(p): libc_free(mov p)
+        Empty: noop()
+    }
+}
+func f(o Opt) effects io {
+    c = o
+    rel(mov c)
+}
+func main() i32 effects io, alloc {
+    var o = mk()
+    f(o)
+    rel(mov o)
+    return 0
+}

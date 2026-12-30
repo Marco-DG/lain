@@ -2541,6 +2541,16 @@ rc=0
 out=
 ty=H struct
 ty=R struct
+### tests/ownership/array_lent_as_slice_pass.ln
+rc=0
+out=freed
+out=freed
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Box struct
+ty=Slice_Box scalar
+ty=Slice_u8 scalar
 ### tests/ownership/array_whole_move_pass.ln
 rc=0
 out=
@@ -2618,6 +2628,43 @@ at=nonnull 4
 at=pure 2
 at=returns_nonnull 2
 ty=Ctx struct
+### tests/ownership/case_lent_payload_read_pass.ln
+rc=0
+out=1 2
+at=const 2
+at=nonnull 2
+at=pure 4
+ty=Opt scalar
+ty=Out scalar
+ty=Slice_u8 scalar
+### tests/ownership/case_payload_loop_pass.ln
+rc=0
+out=5
+ty=Opt scalar
+ty=Slice_u8 scalar
+### tests/ownership/case_payload_owned_released_once_pass.ln
+rc=0
+out=freed
+out=freed
+out=freed
+out=freed
+out=freed
+out=freed
+out=freed
+out=freed
+out=none
+ty=Holder struct
+ty=Option_Res struct
+ty=OptP scalar
+ty=OptR struct
+ty=Res struct
+ty=Slice_u8 scalar
+### tests/ownership/case_two_field_payload_pass.ln
+rc=0
+out=both
+out=mixed
+ty=Slice_u8 scalar
+ty=Two struct
 ### tests/ownership/coarg_alias_disjoint_offset_pass.ln
 rc=34
 out=
@@ -2772,6 +2819,18 @@ at=access 2
 at=nonnull 4
 ty=Slice_Sm scalar
 ty=Sm scalar
+### tests/ownership/lent_subslice_lend_pass.ln
+rc=0
+out=freed
+out=freed
+out=1
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=Box struct
+ty=Slice_Box scalar
+ty=Slice_u8 scalar
+ty=W struct
 ### tests/ownership/lent_sum_filled_pass.ln
 rc=0
 out=
@@ -3093,7 +3152,14 @@ at=const 2
 at=nonnull 6
 ty=Slice_i32 scalar
 ### tests/ownership/scalar_resource_lent_pass.ln
-refused=1
+rc=0
+out=
+at=access 4
+at=const 4
+at=nonnull 12
+at=pure 2
+ty=Fd struct
+ty=Slice_i32 scalar
 ### tests/ownership/scalar_var_shared_pass.ln
 rc=6
 out=

@@ -1,0 +1,35 @@
+// EXPECT: [E002]
+// EXPECT-TEXT: Error Ln 29, Col 12: this value is moved twice
+// spec: §4.4 — one owned parameter handed over twice by ONE constructor, `Two(mov x, mov x)` with x a `mov *void` parameter: the
+// caller released both fields (-O0 abort). A home-less parameter is tracked as its own value, and
+// the second escape of it in the same instruction was dropped.
+// ported from rust-lang/rust tests/ui/moves/moves-based-on-type-tuple.rs at 361f5fb (MIT/Apache-2.0); the Lain twin is ours. rustc: E0382
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+type Two { mov a *void, mov b *void }
+type OptP {
+    Some { mov p *void }
+    None
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+func rel2(mov {a, b} Two) effects io {
+    libc_free(mov a)
+    libc_free(mov b)
+}
+func mk() Box effects io, alloc {
+    return Box(libc_malloc(8))
+}
+func noop() {
+    var z = 0
+}
+func dup(mov x *void) Two {
+    return Two(mov x, mov x)
+}
+func main() i32 effects io, alloc {
+    var t = dup(libc_malloc(8))
+    rel2(mov t)
+    return 0
+}

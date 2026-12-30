@@ -1,0 +1,37 @@
+// EXPECT: [E002]
+// EXPECT-TEXT: Error Ln 31, Col 5: this value is moved twice
+// spec: §4.4 — a `mov` parameter released and then returned, `libc_free(mov p); return mov p`: the
+// caller received a freed block (-O0 abort). The `ret` is no instruction operand, and its escape of
+// the home-less parameter was dropped.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+type OptP {
+    Some { mov p *void }
+    None
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+func noop() {
+    var z = 0
+}
+func relo(mov o OptP) effects io {
+    case o {
+        Some(p): libc_free(mov p)
+        None: noop()
+    }
+}
+func rela(mov a Box[2]) effects io {
+    rel(mov a[0])
+    rel(mov a[1])
+}
+func f(mov p *void) mov *void effects io {
+    libc_free(mov p)
+    return mov p
+}
+func main() i32 effects io, alloc {
+    var q = f(libc_malloc(8))
+    libc_free(mov q)
+    return 0
+}

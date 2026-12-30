@@ -1,0 +1,35 @@
+// spec: §4.4, §6 — a `case` in a loop projects its payload anew each turn: one release per turn is
+// the whole of it. The mark of the last turn's release stayed on the payload, a false E001.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+type Opt {
+    Some { mov p *void }
+    None
+}
+func mk() Opt effects io, alloc {
+    return Opt.Some(malloc(8))
+}
+func noop() { }
+func main() i32 effects io, alloc {
+    var n i32 = 0
+    for i in 0..3 {
+        case mk() {
+            Some(p):
+                free(mov p)
+                n = n +% 1
+            None: noop()
+        }
+    }
+    for j in 0..2 {
+        o = mk()
+        case o {
+            Some(p):
+                free(mov p)
+                n = n +% 1
+            None: noop()
+        }
+    }
+    libc_printf("%d\n", n)
+    return 0
+}

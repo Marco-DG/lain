@@ -1,0 +1,32 @@
+// EXPECT: [E002]
+// EXPECT-TEXT: Error Ln 26, Col 12: this value is moved twice
+// spec: §4.4 — the same through a generic: `mov x T` at T = a linear sum is home-less, and
+// `Pair(T, mov x, mov x)` handed it over twice.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type OptP {
+    Some { mov p *void }
+    None
+}
+type Pair(T type) { mov a T, mov b T }
+func noop() {
+    var z = 0
+}
+func relo(mov o OptP) effects io {
+    case o {
+        Some(p): libc_free(mov p)
+        None: noop()
+    }
+}
+func relp(mov {a, b} Pair(OptP)) effects io {
+    relo(mov a)
+    relo(mov b)
+}
+func dup(T type, mov x T) Pair(T) {
+    return Pair(T, mov x, mov x)
+}
+func main() i32 effects io, alloc {
+    var p = dup(OptP, OptP.Some(libc_malloc(8)))
+    relp(mov p)
+    return 0
+}

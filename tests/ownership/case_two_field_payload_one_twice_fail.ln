@@ -1,0 +1,26 @@
+// EXPECT: [E003]
+// EXPECT-TEXT: Error Ln 25, Col 5: a linear value is not consumed before it goes out of scope
+// spec: §4.4, §6 — `Both(a, b)` releasing a twice and b never: a double free and a leak.
+// Found porting rustc and Swift ownership tests; the Lain program is written from scratch.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Two {
+    Both { mov a *void, mov b *void }
+    One { mov c *void }
+    Neither
+}
+func noop() {
+    var z = 0
+}
+func main() i32 effects io, alloc {
+    var o = Two.Both(libc_malloc(8), libc_malloc(8))
+    case o {
+        Both(a, b): if true {
+            libc_free(mov a)
+            libc_free(mov a)
+        }
+        One(c): libc_free(mov c)
+        Neither: noop()
+    }
+    return 0
+}
