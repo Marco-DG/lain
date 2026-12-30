@@ -32,7 +32,7 @@ static Expr *parse_refine_bound(Arena *arena, Parser *parser) {
         parser_advance();
         t = expr_literal(arena, neg ? -v : v);
     } else if (!neg && parser_match(TOKEN_IDENTIFIER)) {
-        t = expr_identifier(arena, id(arena, parser->token.length, parser->token.start));
+        t = expr_identifier(arena, name_id(arena, parser->token.length, parser->token.start));
         parser_advance();
         if (parser_match(TOKEN_DOT)) {
             parser_advance();
@@ -596,7 +596,7 @@ DeclList* parse_type_fields(Arena *arena, struct Parser *parser, bool *is_enum, 
                         parser_advance();
                         rhs = expr_literal(arena, neg ? -value : value);
                     } else if (!neg && parser_match(TOKEN_IDENTIFIER)) {
-                        Id *rid = id(arena, parser->token.length, parser->token.start);
+                        Id *rid = name_id(arena, parser->token.length, parser->token.start);
                         isize r_line = parser->line, r_col = parser->column;
                         parser_advance();
                         rhs = expr_identifier(arena, rid);
@@ -778,6 +778,7 @@ DeclList* parse_type_fields(Arena *arena, struct Parser *parser, bool *is_enum, 
         return struct_fields;
     }
 
+    names_fields(arena, struct_fields);
     return struct_fields;
 }
 
@@ -813,7 +814,7 @@ Decl* parse_type_decl(Arena* arena, Parser* parser) {
     (void)end;
 
     isize len = (end.start + end.length) - start.start;
-    Id* name = id(arena, len, start.start);
+    Id* name = name_id(arena, len, start.start);
 
     // Optional generic parameter header: `type Vec(T type) { … }`, `type Buf(N usize) { … }`.
     // Each entry is an ordinary `name Type` parameter (a type param has type `type`).
@@ -824,9 +825,10 @@ Decl* parse_type_decl(Arena* arena, Parser* parser) {
         if (!parser_match(TOKEN_R_PAREN)) {
             for (;;) {
                 parser_expect(TOKEN_IDENTIFIER, "Expected parameter name in type header");
-                Id *pn = id(arena, parser->token.length, parser->token.start);
+                Id *pn = name_id(arena, parser->token.length, parser->token.start);
                 parser_advance();
                 Type *pt = parse_type(arena, parser);
+                names_note_param(pn, pt);
                 Decl *pd = decl_variable(arena, pn, pt);
                 pd->as.variable_decl.is_parameter = true;
                 DeclList *node = decl_list(arena, pd);
@@ -877,7 +879,7 @@ Decl* parse_type_decl(Arena* arena, Parser* parser) {
             parser_advance();
             if (is_comparison_op(parser->token.kind)) {
                 // Refinement type alias!
-                Id *base_id = id(arena, base_tok.length, base_tok.start);
+                Id *base_id = name_id(arena, base_tok.length, base_tok.start);
                 base_type_expr = expr_identifier(arena, base_id);
                 ExprList **ctail = &type_alias_constraints;
                 do {
@@ -897,7 +899,7 @@ Decl* parse_type_decl(Arena* arena, Parser* parser) {
                         parser_advance();
                         rhs = expr_literal(arena, neg ? -v : v);
                     } else if (!neg && parser_match(TOKEN_IDENTIFIER)) {
-                        Id *rhs_id = id(arena, parser->token.length, parser->token.start);
+                        Id *rhs_id = name_id(arena, parser->token.length, parser->token.start);
                         isize r_line = parser->line, r_col = parser->column;
                         parser_advance();
                         rhs = expr_identifier(arena, rhs_id);
@@ -1020,7 +1022,7 @@ Decl *parse_var_decl(Arena* arena, Parser* parser)
     isize col = parser->column;
     
     parser_expect(TOKEN_IDENTIFIER, "Expected variable name");
-    Id *var_name = id(arena, parser->token.length, parser->token.start);
+    Id *var_name = name_id(arena, parser->token.length, parser->token.start);
     parser_advance();
 
     // The type is OPTIONAL: `NAME = expr` infers it from the initializer, exactly
@@ -1210,7 +1212,7 @@ static Expr *parse_return_constraint_term(Arena *arena, Parser *parser) {
     }
     if (!parser_match(TOKEN_IDENTIFIER))
         parser_error("Expected a number, a parameter or `param.len` in a return constraint");
-    Expr *t = expr_identifier(arena, id(arena, parser->token.length, parser->token.start));
+    Expr *t = expr_identifier(arena, name_id(arena, parser->token.length, parser->token.start));
     t->line = parser->line; t->col = parser->column;
     parser_advance();
     if (parser_match(TOKEN_DOT)) {
@@ -1227,6 +1229,7 @@ static Expr *parse_return_constraint_term(Arena *arena, Parser *parser) {
 }
 
 Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
+    names.nown = 0;
     // function name
     parser_expect(TOKEN_IDENTIFIER, "Expected function/procedure name");
     // ★ A FUNCTION DECL CARRIED NO POSITION, and nothing noticed until the effect row became
@@ -1236,7 +1239,7 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
     // In a file with forty functions the message named the function and left finding it to the
     // reader. The name token is the right anchor: it is what the message quotes.
     long decl_line = parser->line, decl_col = parser->column;
-    Id *func_name = id(arena, parser->token.length, parser->token.start);
+    Id *func_name = name_id(arena, parser->token.length, parser->token.start);
     parser_advance();
 
     // parameter list
@@ -1289,6 +1292,7 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
                     Id* field_name = id(arena, parser->token.length, parser->token.start);
                     parser_advance();
 
+                    names_take_apart(field_name);
                     *names_tail = id_list(arena, field_name);
                     names_tail = &(*names_tail)->next;
 
@@ -1318,11 +1322,12 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
                 isize param_col = parser->column;
                 
                 parser_expect(TOKEN_IDENTIFIER, "Expected parameter name");
-                Id *pname = id(arena, parser->token.length, parser->token.start);
+                Id *pname = name_id(arena, parser->token.length, parser->token.start);
                 parser_advance();
 
                 // parameter type
                 Type *ptype = is_mut || is_move ? parse_type(arena, parser) : parse_moded_type(arena, parser);
+                names_note_param(pname, ptype);
                 
                 if (is_mut) ptype = type_mut(arena, ptype);
                 if (is_move) ptype = type_prefix_move(arena, ptype);
@@ -1356,7 +1361,7 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
                             parser_advance();
                             rhs = expr_literal(arena, pneg ? -value : value);
                         } else if (!pneg && parser_match(TOKEN_IDENTIFIER)) {
-                            Id *rhs_id = id(arena, parser->token.length, parser->token.start);
+                            Id *rhs_id = name_id(arena, parser->token.length, parser->token.start);
                             // A refinement's names carry their position: an error about one
                             // (`end usize <= h.zz`) said Ln 0 while the same expression in the
                             // body was placed (M13).
@@ -1411,7 +1416,7 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
                                 parser_advance();
                                 term = expr_literal(arena, v);
                             } else if (parser_match(TOKEN_IDENTIFIER)) {
-                                Id *tid = id(arena, parser->token.length, parser->token.start);
+                                Id *tid = name_id(arena, parser->token.length, parser->token.start);
                                 isize t_line = parser->line, t_col = parser->column;
                                 parser_advance();
                                 term = expr_identifier(arena, tid);
@@ -1488,7 +1493,7 @@ Decl *parse_func_decl_impl(Arena* arena, Parser* parser) {
     } else if (ret_type && parser_match(TOKEN_KEYWORD_IN)) {
         parser_advance();
         parser_expect(TOKEN_IDENTIFIER, "Expected a parameter name after `in`");
-        ret_borrow_of = id(arena, parser->token.length, parser->token.start);
+        ret_borrow_of = name_id(arena, parser->token.length, parser->token.start);
         parser_advance();
     }
 
@@ -1589,7 +1594,7 @@ Decl *parse_extern_func_decl_impl(Arena *arena, Parser *parser) {
     long decl_line = parser->line, decl_col = parser->column;   // see parse_func_decl_impl
     // name
     parser_expect(TOKEN_IDENTIFIER, "Expected function/procedure name");
-    Id *func_name = id(arena, parser->token.length, parser->token.start);
+    Id *func_name = name_id(arena, parser->token.length, parser->token.start);
     parser_advance();
 
     // parameters
@@ -1622,7 +1627,7 @@ Decl *parse_extern_func_decl_impl(Arena *arena, Parser *parser) {
             isize param_line = parser->line;
             isize param_col = parser->column;
             parser_expect(TOKEN_IDENTIFIER, "Expected parameter name");
-            Id *pname = id(arena, parser->token.length, parser->token.start);
+            Id *pname = name_id(arena, parser->token.length, parser->token.start);
             parser_advance();
 
             // parameter type
@@ -1659,7 +1664,7 @@ Decl *parse_extern_func_decl_impl(Arena *arena, Parser *parser) {
     if (ret_type && parser_match(TOKEN_KEYWORD_IN)) {
         parser_advance();
         parser_expect(TOKEN_IDENTIFIER, "Expected a parameter name after `in`");
-        ext_borrow_of = id(arena, parser->token.length, parser->token.start);
+        ext_borrow_of = name_id(arena, parser->token.length, parser->token.start);
         parser_advance();
     }
 
@@ -1676,6 +1681,10 @@ Decl *parse_extern_func_decl_impl(Arena *arena, Parser *parser) {
     Decl *ed = decl_function(arena, func_name, params, ret_type, /*body=*/NULL, true, is_variadic);
     ed->line = decl_line; ed->col = decl_col;
     ed->as.function_decl.ret_borrow_of = ext_borrow_of;
+    if (names.on) {                                             // C has it under the name the source writes
+        Id *cn = name_written(arena, func_name);
+        if (cn != func_name) ed->as.function_decl.link_name = cn;
+    }
     ed->as.function_decl.effects_declared = ext_eff_declared;
     ed->as.function_decl.effects_bound = ext_eff;
     ed->as.function_decl.pre_contracts = ext_req;
@@ -1690,7 +1699,7 @@ Decl *parse_extern_func_decl(Arena *arena, Parser *parser) {
 Decl *parse_extern_type_decl(Arena *arena, Parser *parser) {
     // extern type Name;
     parser_expect(TOKEN_IDENTIFIER, "Expected type name after 'extern type'");
-    Id *name = id(arena, parser->token.length, parser->token.start);
+    Id *name = name_id(arena, parser->token.length, parser->token.start);
     long name_line = parser->line, name_col = parser->column;   // a message citing it said Ln 0
     parser_advance();
 

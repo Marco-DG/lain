@@ -1,0 +1,9 @@
+// One C function, declared alike in two modules, called by its name and by the qualifier. Exits 0.
+import tests.modules.names_two
+extern func putchar(c i32) i32 effects io
+func main() i32 effects io {
+    putchar(65)
+    names_two.putchar(66)
+    putchar(10)
+    return 0
+}

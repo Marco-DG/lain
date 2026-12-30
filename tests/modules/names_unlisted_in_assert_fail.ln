@@ -1,0 +1,6 @@
+// EXPECT: [E105]
+// EXPECT-TEXT: Error Ln 5, Col 8: 'LIMIT' is defined in module 'tests.modules.names_base'
+// ...in a module's `assert`,
+import tests.modules.names_base
+assert LIMIT == 1000
+func main() i32 { return 0 }

@@ -1,0 +1,16 @@
+// Fields of the other module, in a bound, taken apart by a parameter and as labels, named like functions
+// of both modules. Exits 0.
+import tests.modules.names_buf
+func size(x i32) i32 { return x }
+func src(x i32) i32 { return x }
+func pos(x i32) i32 { return x }
+func at(x i32) i32 { return x }
+func main() i32 {
+    v = names_buf.mk(4)
+    if names_buf.size(v) != 4 or names_buf.pos(v) != 0 or names_buf.sum(v) != 4 { return 1 }
+    s = names_buf.Src([1, 2, 3, 4], 2)
+    if names_buf.src(s) != 3 or names_buf.at(s) != 6 { return 2 }
+    w = names_buf.View(pos: 1, size: 2)
+    if w.size != 2 { return 3 }
+    return size(0) +% src(0) +% pos(0) +% at(0)
+}

@@ -3882,10 +3882,15 @@ static void sema_bind_const_names(Expr *e, int depth) {
             if (!e->decl && n && n->length < 200) {
                 char nb[208]; snprintf(nb, sizeof nb, "%.*s", (int)n->length, n->name);
                 Symbol *sym = sema_lookup(nb);
+                if (sym && sym->is_global) sema_name_in_reach(sym, e, false);
                 if (sym && sym->decl && sym->decl->kind == DECL_VARIABLE) e->decl = sym->decl;
             }
-            if (e->decl && e->decl->kind == DECL_VARIABLE && !e->decl->as.variable_decl.is_mutable)
+            if (e->decl && e->decl->kind == DECL_VARIABLE && !e->decl->as.variable_decl.is_mutable) {
+                const char *here = current_module_path;         // its value is written in its own module
+                current_module_path = e->decl->defining_module;
                 sema_bind_const_names(e->decl->as.variable_decl.init, depth + 1);
+                current_module_path = here;
+            }
             return;
         }
         case EXPR_UNARY:  sema_bind_const_names(e->as.unary_expr.right, depth); return;
@@ -3953,6 +3958,7 @@ static void sema_fold_field_lengths(DeclList *decls) {
                 exit(1);
             }
         if (!d || d->kind != DECL_STRUCT) continue;
+        current_module_path = d->defining_module;
         Id *sid = d->as.struct_decl.name;
         for (DeclList *f = d->as.struct_decl.fields; f; f = f->next) {
             if (!f->decl || f->decl->kind != DECL_VARIABLE) continue;
@@ -4135,6 +4141,7 @@ static void sema_fold_refinement_bounds(DeclList *decls) {
     for (DeclList *dl = decls; dl; dl = dl->next) {
         Decl *d = dl->decl;
         if (!d) continue;
+        current_module_path = d->defining_module;
         if (d->kind == DECL_TYPE_ALIAS) {
             for (ExprList *c = d->as.type_alias_decl.constraints; c; c = c->next)
                 sema_fold_bound(c->expr, 0, NULL, NULL, NULL, NULL);
@@ -4361,6 +4368,7 @@ static void sema_resolve_module(DeclList *decls, const char *module_path,
     sema_check_declared_types(decls);
     mono_check_param_limits(decls);      // the instantiation paths keep 8 type and 64 value parameters
     sema_fold_field_lengths(decls);
+    current_module_path = NULL;
 
     // Q-008: enforce `mov` on every linear field of every struct/enum.
     {
@@ -4461,6 +4469,7 @@ static void sema_resolve_module(DeclList *decls, const char *module_path,
         if (!d) continue;
         if (sema_pass == 0 && d->kind != DECL_VARIABLE) continue;
         if (sema_pass == 1 && d->kind == DECL_VARIABLE && !sema_late) continue;
+        current_module_path = d->defining_module ? d->defining_module : module_path;
         // Top-level constant: resolve + type its initializer (all globals were
         // registered in the first pass, so cross-references between constants and
         // arrays like CTYPE resolve here).
@@ -5026,6 +5035,8 @@ static void sema_resolve_module(DeclList *decls, const char *module_path,
         sema_clear_locals();
     }
     }
+
+    current_module_path = NULL;
 
     // 2b) D-15: a struct field may not be a MUTABLE BORROW. The construct parsed, typed as
     // the pointee (`h.r` was a `usize`), and emitted a POINTER field that was then read

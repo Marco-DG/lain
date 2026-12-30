@@ -1,0 +1,7 @@
+// Imported by the names_* tests: a [private] type, a [private] function and what hands them out.
+[private] type Hidden { a i32 }
+[private] type Inner { a i32 }
+[private] func secret() i32 { return 1 }
+func make_hidden() Hidden { return Hidden(secret()) }
+func hidden_a(h Hidden) i32 { return h.a }
+func make_inner() Inner { return Inner(2) }

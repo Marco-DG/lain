@@ -1,0 +1,5 @@
+// EXPECT: [E106]
+// EXPECT-TEXT: Error Ln 5, Col 26: module 'tests.modules.names_two' defines no 'LIMIT', it only uses it: module 'tests.modules.names_base' defines it. Write `import tests.modules.names_base`, then `names_base.LIMIT`.
+// The qualifier reaches what its module defines, and no more.
+import tests.modules.names_two
+func main() i32 { return names_two.LIMIT }

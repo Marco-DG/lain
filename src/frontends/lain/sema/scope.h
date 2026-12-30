@@ -8,6 +8,7 @@
 #include "../ast.h"
 
 extern Arena *sema_arena;
+extern const char *current_module_path;    // the module whose text is being resolved
 
 // Helper: strdup using arena (no free needed)
 static char *arena_strdup(Arena *a, const char *s) {
@@ -126,13 +127,22 @@ static Symbol *sema_lookup(const char *raw) {
             return sym;
         }
     }
-    // 2) fallback to globals
+    // 2) fallback to globals. Two declarations of one C function share a name: this module's own first.
+    Symbol *any = NULL;
     for (Symbol *sym = sema_globals[idx]; sym; sym = sym->next) {
-        if (strcmp(sym->name, raw) == 0) {
-            return sym;
-        }
+        if (strcmp(sym->name, raw) != 0) continue;
+        if (!sym->decl || !sym->decl->defining_module || !current_module_path ||
+            strcmp(sym->decl->defining_module, current_module_path) == 0) return sym;
+        if (!any) any = sym;
     }
-    return NULL;
+    return any;
+}
+// The declaration of `raw` that module `mod` makes, or whatever sema_lookup finds.
+static Symbol *sema_lookup_in(const char *raw, const char *mod) {
+    for (Symbol *sym = sema_globals[sema_hash(raw)]; sym; sym = sym->next)
+        if (strcmp(sym->name, raw) == 0 && sym->decl && sym->decl->defining_module && mod &&
+            strcmp(sym->decl->defining_module, mod) == 0) return sym;
+    return sema_lookup(raw);
 }
 
 // ── clear out only the global table (call this once at program start) ───────

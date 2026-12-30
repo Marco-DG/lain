@@ -1,0 +1,6 @@
+// EXPECT: [E105]
+// EXPECT-TEXT: Error Ln 5, Col 5: 'LIMIT' is defined in module 'tests.modules.names_base' — import it (`import tests.modules.names_base.{LIMIT}`) or qualify it (`names_base.LIMIT`).
+// ...nor an unlisted constant,
+import tests.modules.names_base
+K = LIMIT + 1
+func main() i32 { return K }

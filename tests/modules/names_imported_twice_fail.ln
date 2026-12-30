@@ -1,0 +1,6 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: Error Ln 5, Col 8: 'File' is imported from two modules, 'tests.modules.names_two' and 'tests.modules.names_base': import one of them and qualify its n
+// Nor imported from two modules that each define it.
+import tests.modules.names_two.{File}
+import tests.modules.names_base.{File}
+func main() i32 { return 0 }

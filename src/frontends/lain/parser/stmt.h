@@ -48,7 +48,7 @@ Stmt *parse_decl_stmt(Arena *arena, Parser *parser);
 Stmt *parse_decl_stmt(Arena *arena, Parser *parser) {
     // current token must be the identifier of the variable name
     parser_expect(TOKEN_IDENTIFIER, "Expected identifier for declaration");
-    Id *var_name = id(arena, parser->token.length, parser->token.start);
+    Id *var_name = name_id(arena, parser->token.length, parser->token.start);
     parser_advance(); // consume the name
 
     // optional type annotation: expect an IDENT (type name) or 'mov' prefix
@@ -391,7 +391,7 @@ Stmt *parse_comptime_stmt(Arena* arena, Parser* parser)
 
     // Otherwise it's a comptime variable declaration: comptime <ident> <type> = <expr>
     parser_expect(TOKEN_IDENTIFIER, "Expected variable name or 'if' after 'comptime'");
-    Id* var_name = id(arena, parser->token.length, parser->token.start);
+    Id* var_name = name_id(arena, parser->token.length, parser->token.start);
     parser_advance(); // consume the name
 
     // optional type annotation (an identifier or nested 'comptime' if parse_type handles it)
@@ -427,7 +427,7 @@ Stmt *parse_comptime_stmt(Arena* arena, Parser* parser)
 Stmt *parse_var_stmt(Arena* arena, Parser* parser)
 {
     parser_expect(TOKEN_IDENTIFIER, "Expected variable name after 'var'");
-    Id* var_name = id(arena, parser->token.length, parser->token.start);
+    Id* var_name = name_id(arena, parser->token.length, parser->token.start);
     if (id_is_discard(var_name)) parser_error("a discard binds nothing; write `_ = e`");
     parser_advance();
 
@@ -469,7 +469,7 @@ Stmt *parse_var_stmt(Arena* arena, Parser* parser)
 Stmt *parse_assign_stmt(Arena *arena, Parser *parser) {
     // 1) LHS name
     parser_expect(TOKEN_IDENTIFIER, "Expected an identifier (variable name)");
-    Id *var_name = id(arena, parser->token.length, parser->token.start);
+    Id *var_name = name_id(arena, parser->token.length, parser->token.start);
     parser_advance();  // consume the identifier
 
     // Wrap the LHS identifier into an ExprIdentifier for sema
@@ -577,7 +577,7 @@ Stmt *parse_for_stmt(Arena* arena, Parser* parser) {
     // 1) read first identifier
     parser_expect(TOKEN_IDENTIFIER,
                   "Expected loop variable after 'for'");
-    Id *first = id(arena,
+    Id *first = name_id(arena,
                    parser->token.length,
                    parser->token.start);
     parser_advance();
@@ -589,7 +589,7 @@ Stmt *parse_for_stmt(Arena* arena, Parser* parser) {
         parser_advance();  // consume ','
         parser_expect(TOKEN_IDENTIFIER,
                       "Expected second loop variable");
-        value_name = id(arena,
+        value_name = name_id(arena,
                         parser->token.length,
                         parser->token.start);
         parser_advance();
@@ -937,7 +937,7 @@ Stmt *parse_use_stmt(Arena* arena, Parser* parser) {
     // 3) then the alias identifier
     parser_expect(TOKEN_IDENTIFIER,
                   "Expected alias name after 'as'");
-    Id *alias = id(arena,
+    Id *alias = name_id(arena,
                   parser->token.length,
                   parser->token.start);
     parser_advance();  // consume the alias

@@ -338,6 +338,7 @@ typedef struct {
     // Set at PARSE time (I.130: an inferred self-call measure turned a cycle's E011 into E082).
     bool        decreasing_written;
     bool        is_extern;      // true for “extern func”
+    Id*         link_name;      // an extern whose C name is not `name` (names.h); NULL when it is
     bool        is_variadic;    // true for “...”
     bool        is_cold;        // @cold:     GCC moves to .text.cold, pessimizes branch
     bool        is_hot;         // @hot:      GCC optimizes aggressively, prefers inline
@@ -1169,6 +1170,7 @@ Decl *decl_function(Arena *arena, Id *name, DeclList *params, Type *return_type,
     d->as.function_decl.effects_bound = 0;
     d->as.function_decl.is_extern   = is_extern;
     d->as.function_decl.is_variadic = is_variadic;
+    d->as.function_decl.link_name   = NULL;
     return d;
 }
 

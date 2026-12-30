@@ -1,0 +1,5 @@
+// A nested pattern names a variant that is also a type of the module. Exits 0.
+import tests.modules.names_pay.{mk, say}
+type Leaf { n i32 }
+func Node(x i32) i32 { return x }
+func main() i32 { return say(mk(Node(0))) }

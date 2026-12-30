@@ -1,0 +1,23 @@
+// Imported by the names_* tests: a module that shares names with them and with names_base.
+import tests.modules.names_base.{LIMIT}
+extern func putchar(c i32) i32 effects io
+type File { fd i32, read i32 }
+type Kind { read, write }
+type Pair(X type) { a X, b File }
+LIMIT2 = 40
+func read(f File) i32 { return f.fd +% f.read }
+func open(n i32) File { return File(n, 1) }
+func twice(read i32) i32 { return read +% read }
+func kind(k Kind) i32 {
+    case k {
+        read: return 1
+        write: return 2
+    }
+}
+func use_all(n i32) i32 {
+    f = open(n)
+    p = Pair(f, f)
+    return read(p.a) +% twice(3) +% kind(Kind.read) +% LIMIT +% helper()
+}
+[private] func helper() i32 { return 100 }
+func idg(X type, x X) X { return x }

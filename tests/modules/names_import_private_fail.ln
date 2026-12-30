@@ -1,0 +1,5 @@
+// EXPECT: [E084]
+// EXPECT-TEXT: Error Ln 4, Col 8: 'helper' is private to module 'tests.modules.names_two', and cannot be imported.
+// A [private] name cannot be imported.
+import tests.modules.names_two.{helper}
+func main() i32 { return helper() }

@@ -4106,14 +4106,32 @@ import tests.stdlib.dummy   // Loads tests/stdlib/dummy.ln
 import std.fs as fs         // Namespace aliasing
 ```
 
-An `import` makes the module's declarations available through the last segment of its path: after `import std.math`, write `math.max`. A bare `max` is `[E105]`, and the message names both remedies. `import std.math.{max, min}` brings the listed names in unqualified, and `import std.fs as fs` chooses the qualifier: `fs.open_file()`.
+An `import` makes the module's declarations available through the last segment of its path: after `import std.math`, write `math.max`. A bare `max` is `[E105]`, and the message names both remedies. `import std.math.{max, min}` brings the listed names in unqualified, and those alone. `import std.fs as fs` chooses the qualifier: `fs.open_file()`.
+
+Import a name from the module that defines it. `std.io` uses `printf` from `std.c` and does not define it, so `import std.io.{printf}` and `io.printf` are `[E106]`, and the message names `std.c`. A `[private]` name cannot be imported (`[E084]`), and a name imported from a module cannot also be defined in the file that imports it (`[E013]`).
 
 A qualifier does not reserve its name. After `import std.c.{libc_printf}`, a parameter or local
 named `c` is allowed, and inside its scope `c.pos` reads the local's field.
 
-### 9.2 Flat Namespace & C Name Mangling
+### 9.2 Names of Different Modules
 
-After module inlining, all declarations share a flat global namespace. In the generated C code a function is `static` and its name has the prefix `lain_f_`, so it can never meet a name of a C library linked with the program; `main`, an `extern` and a type keep their own names. No type or `extern` may begin with a prefix the compiler uses there (`[E013]`): `lain_f_` for a function, `lain_ro_` for a constant table, `Slice_`, `Vec_` and `Fn_` for the types it names, and `lain_b_`, `lain_c_`, `lain_m`, `lain_rt_` and `lain_vt`.
+A module's names are its own. What a module does not list in an import takes no name away from it: a program that imports `{put}` may define its own `File`, although the module has a `File` too, and the same holds for the module's helpers, its `[private]` names and the C functions it declares. The two `File`s are different types.
+
+```lain
+import std.fs                       // std.fs has a type `File`
+
+type File { lines i32 }             // and so has this program
+
+func count(f File) i32 { return f.lines }
+
+func size_of_name(f fs.File) i32 { return 1 }   // the other one, by its qualifier
+```
+
+A message about a program with two such names calls the imported one by its module: `std_fs__File`.
+
+An `extern` names a C function, and C has one function of each name. Two modules may declare the same one, if they declare it alike; declarations that differ are `[E013]`. A Lain function may have the name of a C function that another module declares.
+
+In the generated C code a function is `static` and its name has the prefix `lain_f_`, so it can never meet a name of a C library linked with the program; `main`, an `extern` and a type keep their own names. No type or `extern` may begin with a prefix the compiler uses there (`[E013]`): `lain_f_` for a function, `lain_ro_` for a constant table, `Slice_`, `Vec_` and `Fn_` for the types it names, and `lain_b_`, `lain_c_`, `lain_m`, `lain_rt_` and `lain_vt`.
 
 | Lain Declaration | Generated C Name |
 |:-----------------|:-----------------|
@@ -4121,7 +4139,8 @@ After module inlining, all declarations share a flat global namespace. In the ge
 | `func print(...)` in `std/io.ln` | `lain_f_print(...)` |
 | `type File` in `std/fs.ln` | `File` (`typedef struct File File;`) |
 
-The namespace being flat is what makes the unprefixed type names safe: a second `File`, in any module of the program, is `[E013]`.
+A function or a type of an imported module whose name another module also has is written with its
+module there too: `lain_f_geom__area`, `std_fs__File`.
 
 Circular imports are implicitly prevented; each module is loaded at most once.
 
@@ -5911,7 +5930,8 @@ rather than a believed one.
 ### 18.1 Public by Default, `[private]` When Marked
 
 A top-level declaration is visible to every module that imports its own. Marked `[private]`, it is
-visible only inside its module, and a use from another module is `[E084]`:
+visible only inside its module, and a use from another module is `[E084]`, as is naming it in an import
+list. Another module may have a name like it.
 
 ```lain
 [private]

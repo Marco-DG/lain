@@ -1,0 +1,6 @@
+// EXPECT: [E084]
+// EXPECT-TEXT: Error Ln 5, Col 5: cannot access private declaration 'secret'
+// A constant's value is written in this module like anything else, so a [private] function is not in reach.
+import tests.modules.names_hidden
+K = secret()
+func main() i32 { return K }

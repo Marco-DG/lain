@@ -294,6 +294,7 @@ static Type *parse_type_core(Arena *arena, Parser *parser) {
   // 2) parse a simple identifier type (e.g. "Foo", "int", "std.sub.Type")
   parser_expect(TOKEN_IDENTIFIER, "Expected type name");
   Token start = parser->token;
+  isize tn_line = parser->line, tn_col = parser->column;
   parser_advance();
 
   Token end = start;
@@ -307,7 +308,9 @@ static Type *parse_type_core(Arena *arena, Parser *parser) {
   // A dotted type name is module-qualified (`dep.Widget`) — the real type is the
   // LAST segment, which the glob binds by its bare name (there are no nested
   // types, so a dot here always means module qualification).
-  Id *type_name = id(arena, end.length, end.start);
+  if (start.start == end.start) names_note_type(end.start, end.length, tn_line, tn_col);
+  Id *type_name = start.start == end.start ? name_id(arena, end.length, end.start)
+                : name_id_of(arena, start.start, (isize)(end.start - start.start) - 1, end.length, end.start);
 
   base_type = type_simple(arena, type_name);
 

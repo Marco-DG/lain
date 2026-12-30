@@ -1,0 +1,2 @@
+// Imported by names_unlisted_with_clash_fail.
+func read(x i32) i32 { return x }

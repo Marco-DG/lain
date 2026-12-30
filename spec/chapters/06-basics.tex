@@ -27,12 +27,13 @@ every declaration at the local level is also a definition.
 \end{constraint}
 
 \begin{constraint}
-  A module-scope name is defined once: two functions, two types, or a
-  constant and a function of one name are \illformed{}~(\diagcode{E013}),
-  in one module or across the modules a program imports, which share one
-  namespace.  Two \lain{extern} declarations of one function are allowed
-  when they agree: the same parameter and return types, variadicity and
-  effect row; two that disagree are \illformed{}~(\diagcode{E013}).
+  A module-scope name is defined once in its module: two functions, two types, or a
+  constant and a function of one name are \illformed{}~(\diagcode{E013}).  Declarations of
+  two modules that have one name are two declarations, and two types of one name are
+  different types.  Two \lain{extern} declarations of one function, in one module or in
+  two, declare one C function, and shall agree: the same parameter and return types,
+  variadicity and effect row~(\diagcode{E013}).  Two \lain{extern type} declarations of
+  one name in two modules declare one type.
 \end{constraint}
 
 \begin{constraint}

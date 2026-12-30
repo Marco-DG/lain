@@ -1,0 +1,5 @@
+// The other module's `File`, by its qualifier. Exits 0.
+import tests.modules.names_two
+type File { x i32 }
+func fd(f names_two.File) i32 { return f.fd }
+func main() i32 { return fd(names_two.open(0)) }

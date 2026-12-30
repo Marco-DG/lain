@@ -1,0 +1,5 @@
+// An imported `File` where another module has one too. Exits 0.
+import tests.modules.names_two.{File, open, read}
+import tests.modules.names_base
+func f(x File) i32 { return read(x) }
+func main() i32 { return f(File(0, 0)) +% names_base.zed(names_base.mk(0)) }

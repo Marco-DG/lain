@@ -194,7 +194,7 @@ static Expr *parse_unary_expr_inner(Arena* arena, Parser* parser)
         if (nm.kind == TOKEN_IDENTIFIER && kw.kind == TOKEN_KEYWORD_IN) {
             isize fl = parser->line, fc = parser->column;
             parser_advance();                                   // forall
-            Id *var = id_bound(arena, id(arena, parser->token.length, parser->token.start));
+            Id *var = id_bound(arena, name_id(arena, parser->token.length, parser->token.start));
             parser_advance();                                   // the name
             parser_advance();                                   // in
             Expr *lo = parse_expr(arena, parser);
@@ -280,7 +280,10 @@ static Expr *parse_postfix_chain(Arena *arena, Parser *parser, Expr *expr, isize
         if (parser_match(TOKEN_DOT)) {
             parser_advance();  // consume '.'
             parser_expect(TOKEN_IDENTIFIER, "Expected identifier after '.'");
-            Id *field_id = id(arena, parser->token.length, parser->token.start);
+            Id *field_id = expr->kind == EXPR_IDENTIFIER          // `m.name`, or a value's field
+                         ? name_id_of(arena, expr->as.identifier_expr.id->name, expr->as.identifier_expr.id->length,
+                                      parser->token.length, parser->token.start)
+                         : id(arena, parser->token.length, parser->token.start);
             parser_advance();
             expr = expr_member(arena, expr, field_id);
             // Each link of a postfix chain takes the chain's first token, as a unary node does.
@@ -640,7 +643,7 @@ Expr *parse_primary_expr(Arena* arena, Parser* parser)
             if (parser_match(TOKEN_KEYWORD_FOR)) {
                 parser_advance();  // consume 'for'
                 parser_expect(TOKEN_IDENTIFIER, "Expected loop variable after 'for' in comprehension");
-                Id *idx = id(arena, parser->token.length, parser->token.start);
+                Id *idx = name_id(arena, parser->token.length, parser->token.start);
                 parser_advance();
                 parser_expect(TOKEN_KEYWORD_IN, "Expected 'in' after comprehension loop variable");
                 parser_advance();
@@ -690,7 +693,7 @@ Expr *parse_primary_expr(Arena* arena, Parser* parser)
     else if (parser_match(TOKEN_IDENTIFIER)) {
         // 1) get the base identifier
         isize id_line = parser->line, id_col = parser->column;
-        Id *identifier = id(arena, parser->token.length, parser->token.start);
+        Id *identifier = name_id(arena, parser->token.length, parser->token.start);
         parser_advance();
         Expr *expr = expr_identifier(arena, identifier);
         // Record the source location so diagnostics (e.g. E106 undeclared) can

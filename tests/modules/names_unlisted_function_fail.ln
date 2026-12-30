@@ -1,0 +1,5 @@
+// EXPECT: [E105]
+// EXPECT-TEXT: Error Ln 5, Col 26: 'read' is defined in module 'tests.modules.names_two'
+// ...and is not in reach.
+import tests.modules.names_two.{open}
+func main() i32 { return read(open(0)) }

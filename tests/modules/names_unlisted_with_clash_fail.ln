@@ -1,0 +1,11 @@
+// EXPECT: [E105]
+// EXPECT-TEXT: Error Ln 10, Col 12: 'read' is defined in module 'tests.modules.names_reader'
+// Not listed, and two modules have one: the message names a module that does.
+import tests.modules.names_two.{open}
+import tests.modules.names_buf
+import tests.modules.names_reader
+func main() i32 {
+    f = open(0)
+    // names_two and names_reader each have a `read`
+    return read(f)
+}

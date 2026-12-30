@@ -1,0 +1,7 @@
+// EXPECT: [E105]
+// EXPECT-TEXT: Error Ln 6, Col 10: 'Hidden' is defined in module 'tests.modules.names_shown'
+// Two modules have a `Hidden`: the message names the one that can be imported.
+import tests.modules.names_hidden.{make_hidden}
+import tests.modules.names_shown.{shown_b}
+func f(x Hidden) i32 { return 0 }
+func main() i32 { return 0 }

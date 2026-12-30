@@ -1,0 +1,6 @@
+// EXPECT: [E105]
+// EXPECT-TEXT: Error Ln 5, Col 10: 'Kind' is defined in module 'tests.modules.names_two'
+// Nor is an unlisted type.
+import tests.modules.names_two.{open}
+func f(x Kind) i32 { return 0 }
+func main() i32 { return 0 }

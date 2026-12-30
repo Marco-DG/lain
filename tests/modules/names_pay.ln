@@ -1,0 +1,13 @@
+// Imported by names_nested_variant_pass: its types are named like its variants.
+type Leaf { a u8 }
+type Node { Leaf, Pair }
+type Tree { Node { n Node }, Empty }
+func mk(x i32) Tree { if x == 0 { return Tree.Node(Node.Leaf) }
+    return Tree.Node(Node.Pair) }
+func say(t Tree) i32 {
+    case t {
+        Node(Leaf): return 0
+        Node(z): return 6
+        Empty: return 7
+    }
+}

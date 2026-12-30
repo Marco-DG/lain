@@ -1,0 +1,26 @@
+// Every name of this program is also a name of a module it imports: types, functions, a constant, a C
+// function, a [private] helper. Each module means its own, and the values say which. Exits 0.
+import tests.modules.names_two.{use_all, open}
+import tests.modules.names_base
+type File { x i32, y i32 }
+type Kind { a, b }
+LIMIT = 7
+func read(x i32) i32 { return x }
+func helper() i32 { return 3 }
+func putchar(x i32) i32 { return x +% 1 }
+func main() i32 {
+    f = File(1, 2)
+    g = open(10)
+    h = names_base.mk(4)
+    if use_all(10) != 11 +% 6 +% 1 +% 1000 +% 100 { return 1 }
+    if read(f.x) +% f.y +% LIMIT +% helper() +% putchar(1) != 15 { return 2 }
+    if g.fd +% g.read != 11 { return 3 }
+    if names_two.read(g) != 11 { return 4 }
+    if names_base.zed(h) != 4 { return 5 }
+    if names_base.LIMIT != 1000 { return 6 }
+    q = names_two.File(5, 6)
+    if names_two.read(q) != 11 { return 7 }
+    if names_two.idg(File, f).y != 2 { return 8 }
+    if names_two.kind(names_two.Kind.write) != 2 { return 9 }
+    return 0
+}

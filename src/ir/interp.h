@@ -770,7 +770,7 @@ static bool ii_certainly_misaligned(const IrFunc *f, IrValue *v, int a, int64_t 
 // An EXTERN: the few the corpus calls are modelled; anything else is not a verdict.
 __attribute__((noinline))
 static void ii_extern(IrFunc *f, IVal *args, int nargs, IrValue **avals, IVal *ret, IrInstr *at) {
-    const IrName *n = f->name;
+    const IrName *n = f->link_name ? f->link_name : f->name;
     if (f->volatile_access) {                            // lower.h, ir_volatile_access
         // the access's type: a read returns it, a write takes it as its second parameter
         IrType *t = f->volatile_access == 1 ? f->ret_type

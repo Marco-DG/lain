@@ -1,0 +1,3 @@
+// Imported by names_in_constants_pass: a constant whose value names another module's.
+import tests.modules.names_base.{LIMIT}
+HALF = LIMIT / 2

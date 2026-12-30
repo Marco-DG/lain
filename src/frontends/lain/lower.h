@@ -7244,6 +7244,7 @@ static IrFunc *ir_lower_module(DeclList *program, Arena *a) {
             f = ir_func_new(a, nm ? ir_intern(a, nm->name, nm->length) : NULL, NULL,
                             k==DECL_EXTERN_FUNCTION ? IR_FUNC_PURE : IR_FUNC_PROC);
             f->is_extern = true; f->src_decl = d->decl;
+            { Id *ln = d->decl->as.function_decl.link_name; if (ln) f->link_name = ir_intern(a, ln->name, ln->length); }
             f->src_line = d->decl->line; f->src_col = d->decl->col;
             f->is_cold      = d->decl->as.function_decl.is_cold;       // believed, as the row is
             f->is_hot       = d->decl->as.function_decl.is_hot;

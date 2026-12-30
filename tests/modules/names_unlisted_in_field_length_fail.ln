@@ -1,0 +1,6 @@
+// EXPECT: [E105]
+// EXPECT-TEXT: Error Ln 5, Col 16: 'LIMIT' is defined in module 'tests.modules.names_base' — import it (`import tests.modules.names_base.{LIMIT}`).
+// ...in a field's length, which takes no qualified name: the message offers the import alone,
+import tests.modules.names_base
+type T { v i32[LIMIT] }
+func main() i32 { return 0 }

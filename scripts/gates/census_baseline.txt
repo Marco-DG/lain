@@ -171,14 +171,16 @@ opaque-and-void	void as a field	ok-REFUSED [E012]
 opaque-and-void	void as a RETURN TYPE (allowed)	OK
 import-list	an unknown name in the list, used	ok-REFUSED [E106]
 import-list	an unknown name in the list, never used	ok-REFUSED [E106]
-import-list	a name through the module's own import, c then io	OK
-import-list	a name through the module's own import, io then c	OK
+import-list	a name the module only imports, c then io	ok-REFUSED [E106]
+import-list	a name the module only imports, io then c	ok-REFUSED [E106]
+import-list	each name from the module that defines it, c then io	OK
+import-list	each name from the module that defines it, io then c	OK
 qualifier	a qualifier the file does not import	ok-REFUSED [E106]
 qualifier	a qualifier of the wrong module	ok-REFUSED [E106]
 qualifier	a qualifier that names a LOCAL	ok-REFUSED [E106]
 qualifier	a selective import's qualifier (allowed)	OK
 qualifier	an alias (allowed)	OK
-qualifier	a name through the qualified module's import (allowed)	OK
+qualifier	a name the qualified module only imports	ok-REFUSED [E106]
 case-exhaustive	every variant, bare spelling	OK
 case-exhaustive	every variant, qualified spelling	OK
 case-exhaustive	one qualified arm among bare ones	OK

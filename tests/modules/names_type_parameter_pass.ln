@@ -1,0 +1,8 @@
+// A type parameter may have an unlisted type's name. Exits 0.
+import tests.modules.names_two.{open}
+type Box(Kind type) { v Kind }
+func get(Kind type, b Box(Kind)) Kind { return b.v }
+func main() i32 {
+    b = Box(0)
+    return b.v
+}

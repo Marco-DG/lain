@@ -1,0 +1,24 @@
+// A variant with the name of a type of the module, and one with a function's: the pattern means the variant,
+// in a statement and in an expression. E014, "no arm for Tree.Leaf", before. Exits 0.
+type Leaf { a u8 }
+type Tree { Leaf { n i32 }, count, Empty }
+func count(t Tree) i32 {
+    case t {
+        Leaf(z): return z
+        count: return 5
+        Empty: return 7
+    }
+}
+func again(t Tree) i32 {
+    return case t {
+        Leaf(z): z +% 1
+        count: 6
+        Empty: 8
+    }
+}
+func main() i32 {
+    if count(Tree.Leaf(3)) != 3 or count(Tree.count) != 5 { return 1 }
+    if again(Tree.Leaf(3)) != 4 or again(Tree.count) != 6 { return 2 }
+    l = Leaf(9)
+    return l.a as i32 - 9
+}

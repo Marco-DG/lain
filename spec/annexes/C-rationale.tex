@@ -275,6 +275,31 @@ which the checker can use.
 \end{itemize}
 
 % =========================================================================
+\section{An import reaches what the module defines}
+\label{sec:rationale.imports}
+\index{import!rationale}
+% =========================================================================
+
+\pnum
+\textbf{Decision.}  An import list and a qualifier reach the names that the module defines, not
+those it imports itself (\S\,\ref{sec:16-modules}).
+
+\pnum
+\textbf{Rationale.}
+\begin{itemize}
+  \item \textit{No invisible dependency}: \lain{import std.io.\{printf\}} would depend on how
+        \lain{std.io} is written, since \lain{printf} is defined in \lain{std.c}, and would break
+        when \lain{std.io} stops using it.  Nothing in the program would say so.
+  \item \textit{A clear way out}: the diagnostic (\diagcode{E106}) names the module that defines the
+        name and the import to write.
+\end{itemize}
+
+\pnum
+\textbf{History.}  This reverses an earlier rule (commits 1463bd5 and 6a3f1b1), under which both
+reached whatever the module's own imports brought in.  A module that means to pass a name on would
+need a word that says so; the language has none.
+
+% =========================================================================
 \section{Universal Function Call Syntax (UFCS)}
 \label{sec:rationale.ufcs}
 \index{UFCS!rationale}

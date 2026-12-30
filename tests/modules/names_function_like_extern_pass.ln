@@ -1,0 +1,8 @@
+// A Lain function with the name of a C function another module declares. Exits 0.
+import tests.modules.names_two
+func putchar(x i32) i32 { return x }
+func main() i32 effects io {
+    names_two.putchar(67)
+    names_two.putchar(10)
+    return putchar(0)
+}

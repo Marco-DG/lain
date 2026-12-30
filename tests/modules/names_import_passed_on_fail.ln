@@ -1,0 +1,5 @@
+// EXPECT: [E106]
+// EXPECT-TEXT: Error Ln 4, Col 8: 'LIMIT' is not defined by module 'tests.modules.names_two', which only uses it: it is module 'tests.modules.names_base' that define
+// A module does not pass on what it imports: the message names the module that defines it.
+import tests.modules.names_two.{LIMIT}
+func main() i32 { return LIMIT }

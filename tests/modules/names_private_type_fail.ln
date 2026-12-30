@@ -1,0 +1,6 @@
+// EXPECT: [E084]
+// EXPECT-TEXT: Error Ln 5, Col 10: cannot name private type 'Inner' from module 'tests.modules.names_private_type_fail' (defined in 'tests.modules.names_hidden')
+// A [private] type cannot be imported, so the message does not advise it.
+import tests.modules.names_hidden.{make_inner}
+func f(x Inner) i32 { return 0 }
+func main() i32 { return 0 }

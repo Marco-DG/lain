@@ -139,8 +139,11 @@ static void ir_emit_linkage(const IrFunc *f, FILE *o) {
     int len;
     if (!f->is_extern && ir_lain_fname(f->name, &len)) fputs("static ", o);
 }
+static IrFunc *ir_emit_find(const IrName *n);          // below
+static bool ir_emit_linked = false;                    // does an extern of this module have a link_name?
 static void ir_emit_fname(const IrName *n, FILE *o) {
     if (!n) { fputs("__anon", o); return; }
+    if (ir_emit_linked) { IrFunc *g = ir_emit_find(n); if (g && g->link_name) n = g->link_name; }
     int len; const char *own = ir_lain_fname(n, &len);
     if (own) { fprintf(o, "lain_f_%.*s", len, own); return; }
     fprintf(o, "%.*s%s", (int)n->length, n->name, ir_name_is_c_keyword(n) ? "_" : "");
@@ -2426,6 +2429,8 @@ static void ir_emit_ref_adapters(IrFunc *funcs, FILE *o) {
     }
 }
 void ir_emit_module_c(IrFunc *funcs, FILE *o, Arena *a) {
+    ir_emit_linked = false;
+    for (IrFunc *f = funcs; f; f = f->next) if (f->link_name) ir_emit_linked = true;
     ir_mark_loaded_writes(funcs);                       // before any `restrict` is written
     ir_rd_build(funcs, a);
     fputs("#include <stdint.h>\n#include <stddef.h>\n\n", o);

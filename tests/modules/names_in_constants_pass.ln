@@ -1,0 +1,14 @@
+// By its qualifier or by name, another module's constant is in reach in all those places, and what its own
+// value names (LIMIT, in HALF) is a matter of its own module. Exits 0.
+import tests.modules.names_base
+import tests.modules.names_sizes.{HALF}
+K = names_base.LIMIT - 1000 + names_base.helper() - 5
+assert names_base.LIMIT == 1000
+type T { v u8[HALF], n i32 < HALF }
+func f(x u8[names_base.LIMIT], y i32 < HALF) i32 { return y +% x[999] as i32 }
+func main() i32 {
+    half u8[HALF] = [0 for i in 0..500]
+    whole u8[names_base.LIMIT] = [0 for i in 0..1000]
+    t = T(half, 0)
+    return K +% t.n +% f(whole, 0)
+}

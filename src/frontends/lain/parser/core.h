@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include "../parser.h"
+#include "../names.h"
 
 typedef struct Parser {
     Lexer *lexer;
@@ -280,7 +281,7 @@ int get_precedence(TokenKind op) {
 Expr *parse_path_expr(Arena *arena, Parser *parser) {
     // must start with a bare identifier
     parser_expect(TOKEN_IDENTIFIER, "Expected identifier in path");
-    Id *base = id(arena, parser->token.length, parser->token.start);
+    Id *base = name_id(arena, parser->token.length, parser->token.start);
     Expr *expr = expr_identifier(arena, base);
     parser_advance();  // consume the identifier
 
@@ -289,9 +290,10 @@ Expr *parse_path_expr(Arena *arena, Parser *parser) {
         parser_advance();   // consume the '.'
         parser_expect(TOKEN_IDENTIFIER,
                       "Expected member name after '.'");
-        Id *field = id(arena,
-                       parser->token.length,
-                       parser->token.start);
+        Id *field = expr->kind == EXPR_IDENTIFIER
+                  ? name_id_of(arena, expr->as.identifier_expr.id->name, expr->as.identifier_expr.id->length,
+                               parser->token.length, parser->token.start)
+                  : id(arena, parser->token.length, parser->token.start);
         parser_advance();   // consume the field
         expr = expr_member(arena, expr, field);
     }

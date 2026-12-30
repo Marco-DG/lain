@@ -649,6 +649,7 @@ typedef uint64_t IrRetainFootprint;
 
 typedef struct IrFunc {
     IrName    *name;
+    IrName    *link_name;        // an extern's name in C, when `name` is not it; else NULL
     IrFuncKind kind;
     // ── MAY THIS FUNCTION RUN FOREVER? ──────────────────────────────────────────────────
     // Set from a declared `effects diverge`. Termination is an obligation for EVERY loop

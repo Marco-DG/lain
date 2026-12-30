@@ -161,6 +161,31 @@ static void sema_report_shadow(const char *raw, const Symbol *o, isize line, isi
     exit(1);
 }
 
+// What `raw` already is HERE: a local, or a module-level name this module defines or imports by name. A
+// name of another module that was not imported is out of reach, and takes nothing away.
+static Symbol *sema_lookup_here(const char *raw) {
+    Symbol *o = sema_lookup(raw);
+    if (!o || !o->is_global || !o->decl || !o->decl->defining_module || !current_module_path) return o;
+    if (module_paths_equal(o->decl->defining_module, current_module_path)) return o;
+    return sel_import_visible(current_module_path, raw, strlen(raw)) ? o : NULL;
+}
+// A pattern names a variant of the scrutinee's type before anything else. The word may also be a type's
+// or a function's (`type Leaf`, and `Leaf` a variant of Tree): the arm was then read as that type, and the
+// case had "no arm for Tree.Leaf". A variant keeps the name its type gives it, so where the module reads
+// that word as one of its own names (names.h), the pattern still means the variant.
+static const Expr *sema_variant_head;               // the head of the pattern being resolved, when it is a variant's name
+static void sema_pattern_variant(const Decl *en, Expr *p) {
+    Expr *h = p && p->kind == EXPR_CALL ? p->as.call_expr.callee : p;
+    sema_variant_head = NULL;
+    if (!en || en->kind != DECL_ENUM || !h || h->kind != EXPR_IDENTIFIER) return;
+    Id *w = name_written(sema_arena, h->as.identifier_expr.id);
+    for (const Variant *v = en->as.enum_decl.variants; v; v = v->next)
+        if (v->name && v->name->length == w->length && memcmp(v->name->name, w->name, (size_t)w->length) == 0) {
+            h->as.identifier_expr.id = w;
+            sema_variant_head = h;
+            return;
+        }
+}
 // A loop variable is a local: it may not repeat or shadow a local already visible (spec 6, E013).
 // Module-level names are not checked here, as before; that rule is the declarations' own.
 static void sema_loop_var_fresh(const char *raw, Stmt *s) {
@@ -195,6 +220,7 @@ static void sema_pattern_names_fresh(Type *scrut, ExprList *patterns) {
         for (ExprList *a = pe->as.call_expr.args; a && fl; a = a->next, fl = fl->next) {
             if (!a->expr || !fl->decl || fl->decl->kind != DECL_VARIABLE) continue;
             Type *fty = fl->decl->as.variable_decl.type;
+            sema_pattern_variant(find_enum_decl(fty), a->expr);
             if (a->expr->kind == EXPR_CALL) {
                 ExprList one = { a->expr, NULL };
                 sema_pattern_names_fresh(fty, &one);
@@ -216,7 +242,7 @@ static void sema_pattern_names_fresh(Type *scrut, ExprList *patterns) {
                     diagnostic_show_line(a->expr->line, a->expr->col);
                     exit(1);
                 }
-            Symbol *o = sema_lookup(raw);
+            Symbol *o = sema_lookup_here(raw);
             if (o) sema_report_shadow(raw, o, a->expr->line, a->expr->col);
         }
     }
@@ -360,6 +386,8 @@ static void sema_check_redefinitions(DeclList *decls, const char *main_module) {
                 continue;
             bool both_extern = a->decl->kind == DECL_EXTERN_FUNCTION && b->decl->kind == DECL_EXTERN_FUNCTION;
             if (both_extern && sema_extern_signatures_agree(a->decl, b->decl)) continue;
+            if (a->decl->kind == DECL_EXTERN_TYPE && b->decl->kind == DECL_EXTERN_TYPE &&      // one C type, named twice
+                strcmp(a->decl->defining_module, b->decl->defining_module) != 0) continue;
             const char *am = a->decl->defining_module, *bm = b->decl->defining_module;
             if (am && main_module && strcmp(am, main_module) == 0) am = NULL;   // name a module only
             if (bm && main_module && strcmp(bm, main_module) == 0) bm = NULL;   // when it is not this file
@@ -1426,7 +1454,7 @@ void sema_resolve_stmt(Stmt *s) {
     memcpy(raw, id->name, L);
     raw[L] = '\0';
 
-    { Symbol *o = sema_lookup(raw);
+    { Symbol *o = sema_lookup_here(raw);
       if (o) sema_report_shadow(raw, o, s->line, s->col); }
 
     if (is_reserved_type_name(raw)) {
@@ -1638,7 +1666,7 @@ void sema_resolve_stmt(Stmt *s) {
       memcpy(raw, lhs->as.identifier_expr.id->name, L);
       raw[L] = '\0';
 
-      Symbol *sym = sema_lookup(raw);
+      Symbol *sym = sema_lookup_here(raw);
       if (!sym) {
         // Convert STMT_ASSIGN → STMT_VAR (immutable, type inferred from RHS)
         Id *name = lhs->as.identifier_expr.id;
@@ -1783,11 +1811,13 @@ void sema_resolve_stmt(Stmt *s) {
     Decl *marm_enum = s->as.match_stmt.value
                     ? find_enum_decl(s->as.match_stmt.value->type) : NULL;
     for (StmtMatchCase *c = s->as.match_stmt.cases; c; c = c->next) {
+      for (ExprList *p = c->patterns; p; p = p->next) sema_pattern_variant(marm_enum, p->expr);
       sema_pattern_names_fresh(s->as.match_stmt.value ? s->as.match_stmt.value->type : NULL, c->patterns);
       sema_push_scope();
       sema_bind_case_payloads(marm_enum, c->patterns);
       sema_resolving_pattern++;
       for (ExprList *p = c->patterns; p; p = p->next) {
+        sema_pattern_variant(marm_enum, p->expr);
         sema_resolve_expr(p->expr);
       }
       sema_resolving_pattern--;
@@ -1908,6 +1938,53 @@ void sema_resolve_stmt(Stmt *s) {
   }
 }
 
+// May the module being resolved use this name? One of another module must not be [private] there, and must
+// be imported by name or qualified. A field's length and a bound take no qualified name (`qualify` false).
+static void sema_name_in_reach(const Symbol *sym, const Expr *e, bool qualify) {
+    // Q-018: enforce [private] cross-module visibility using defining_module
+    // tag set by load_module().
+    if (sym->is_global && sym->decl && sym->decl->is_private && current_module_path
+        && sym->decl->defining_module) {
+      if (strcmp(sym->decl->defining_module, current_module_path) != 0) {
+        fprintf(stderr, "[E084] Error Ln %li, Col %li: cannot access private declaration '%.*s' from module '%s' (defined in '%s')\n",
+                e->line, e->col,
+                (int)e->as.identifier_expr.id->length, e->as.identifier_expr.id->name,
+                current_module_path, sym->decl->defining_module);
+        exit(1);
+      }
+    }
+
+    // Glob retirement: a bare name from ANOTHER module is visible only if it was
+    // selectively imported (`import M.{name}`) or reached qualified (`M.name`).
+    // The whole `import M` grants qualified access, not bare names.
+    if (sym->is_global && sym->decl && current_module_path && sym->decl->defining_module
+        && !e->as.identifier_expr.via_qualifier
+        && !module_paths_equal(sym->decl->defining_module, current_module_path)
+        && !sel_import_visible(current_module_path, e->as.identifier_expr.id->name, (size_t)e->as.identifier_expr.id->length)) {
+      const char *seg = strrchr(sym->decl->defining_module, '.');
+      seg = seg ? seg + 1 : sym->decl->defining_module;
+      // The qualified form is offered only as it would compile here: with the qualifier this
+      // module imports the defining module under, else with the import it needs first.
+      size_t ql = 0;
+      const char *qn = module_qualifier_of(current_module_path, sym->decl->defining_module, &ql);
+      int il = (int)e->as.identifier_expr.id->length; const char *in = e->as.identifier_expr.id->name;
+      if (!qualify)
+          fprintf(stderr, "[E105] Error Ln %li, Col %li: '%.*s' is defined in module '%s' — import it (`import %s.{%.*s}`).\n",
+                  e->line, e->col, il, in, sym->decl->defining_module, sym->decl->defining_module, il, in);
+      else if (qn)
+          fprintf(stderr, "[E105] Error Ln %li, Col %li: '%.*s' is defined in module '%s' — "
+                  "import it (`import %s.{%.*s}`) or qualify it (`%.*s.%.*s`).\n",
+                  e->line, e->col, il, in, sym->decl->defining_module,
+                  sym->decl->defining_module, il, in, (int)ql, qn, il, in);
+      else
+          fprintf(stderr, "[E105] Error Ln %li, Col %li: '%.*s' is defined in module '%s' — "
+                  "import it (`import %s.{%.*s}`), or import the module (`import %s`) and "
+                  "qualify it (`%s.%.*s`).\n",
+                  e->line, e->col, il, in, sym->decl->defining_module,
+                  sym->decl->defining_module, il, in, sym->decl->defining_module, seg, il, in);
+      exit(1);
+    }
+}
 void sema_resolve_expr(Expr *e) {
   if (!e)
     return;
@@ -1929,6 +2006,33 @@ void sema_resolve_expr(Expr *e) {
 
     // 2) lookup in the two‐table (locals first, then globals)
     Symbol *sym = sema_lookup(raw);
+    if (sema_resolving_pattern && e == sema_variant_head) sym = NULL;                       // a variant's name, not that one
+    if (!sym && names.on && !sema_resolving_pattern)                                        // not ours: whose is it?
+      for (int i = 0, best = -1; i <= names.ndef; i++) {
+        if (i < names.ndef) {                                                               // the best one to name
+          const NameEntry *d = &names.def[i];
+          if (d->len == L && memcmp(d->name, raw, (size_t)L) == 0 && current_module_path && !module_paths_equal(d->module, current_module_path) &&
+              (best < 0 || names_reach(current_module_path, d->module, d->hidden) >
+                           names_reach(current_module_path, names.def[best].module, names.def[best].hidden))) best = i;
+          continue;
+        }
+        if (best < 0) break;
+        const NameEntry *d = &names.def[best];
+        if (d->hidden) {
+          fprintf(stderr, "[E084] Error Ln %li, Col %li: cannot access private declaration '%s' from module '%s' (defined in '%s')\n",
+                  (long)e->line, (long)e->col, raw, current_module_path, d->module);
+          diagnostic_show_line(e->line, e->col);
+          exit(1);
+        }
+        size_t ql = 0;
+        const char *qn = module_qualifier_of(current_module_path, d->module, &ql);
+        fprintf(stderr, "[E105] Error Ln %li, Col %li: '%s' is defined in module '%s' — import it (`import %s.{%s}`)",
+                (long)e->line, (long)e->col, raw, d->module, d->module, raw);
+        if (qn) fprintf(stderr, " or qualify it (`%.*s.%s`)", (int)ql, qn, raw);
+        fprintf(stderr, ".\n");
+        diagnostic_show_line(e->line, e->col);
+        exit(1);
+      }
     // ★ WHETHER A LOCAL MAY BE WRITTEN IS DECIDED HERE, where the name meets its binding. The
     // writability check runs in the later walk, which re-looked the name up: a block's locals
     // are gone by then, so `if c { var a i32[2] = [1, 2]  a[0] = 5 }` read `a` as unknown, hence
@@ -1940,47 +2044,7 @@ void sema_resolve_expr(Expr *e) {
                             sym->decl->as.variable_decl.is_parameter && sym->decl->as.variable_decl.type &&
                             sym->decl->as.variable_decl.type->mode == MODE_MUTABLE)) ? 1 : 2;
     if (sym) {
-      // Q-018: enforce [private] cross-module visibility using defining_module
-      // tag set by load_module().
-      if (sym->is_global && sym->decl && sym->decl->is_private && current_module_path
-          && sym->decl->defining_module) {
-        if (strcmp(sym->decl->defining_module, current_module_path) != 0) {
-          fprintf(stderr, "[E084] Error Ln %li, Col %li: cannot access private declaration '%.*s' from module '%s' (defined in '%s')\n",
-                  e->line, e->col,
-                  (int)e->as.identifier_expr.id->length, e->as.identifier_expr.id->name,
-                  current_module_path, sym->decl->defining_module);
-          exit(1);
-        }
-      }
-
-      // Glob retirement: a bare name from ANOTHER module is visible only if it was
-      // selectively imported (`import M.{name}`) or reached qualified (`M.name`).
-      // The whole `import M` grants qualified access, not bare names.
-      if (sym->is_global && sym->decl && current_module_path && sym->decl->defining_module
-          && !e->as.identifier_expr.via_qualifier
-          && !module_paths_equal(sym->decl->defining_module, current_module_path)
-          && !sel_import_visible(current_module_path, raw, (size_t)L)) {
-        const char *seg = strrchr(sym->decl->defining_module, '.');
-        seg = seg ? seg + 1 : sym->decl->defining_module;
-        // The qualified form is offered only as it would compile here: with the qualifier this
-        // module imports the defining module under, else with the import it needs first.
-        size_t ql = 0;
-        const char *qn = module_qualifier_of(current_module_path, sym->decl->defining_module, &ql);
-        int il = (int)e->as.identifier_expr.id->length; const char *in = e->as.identifier_expr.id->name;
-        if (qn)
-            fprintf(stderr, "[E105] Error Ln %li, Col %li: '%.*s' is defined in module '%s' — "
-                    "import it (`import %s.{%.*s}`) or qualify it (`%.*s.%.*s`).\n",
-                    e->line, e->col, il, in, sym->decl->defining_module,
-                    sym->decl->defining_module, il, in, (int)ql, qn, il, in);
-        else
-            fprintf(stderr, "[E105] Error Ln %li, Col %li: '%.*s' is defined in module '%s' — "
-                    "import it (`import %s.{%.*s}`), or import the module (`import %s`) and "
-                    "qualify it (`%s.%.*s`).\n",
-                    e->line, e->col, il, in, sym->decl->defining_module,
-                    sym->decl->defining_module, il, in, sym->decl->defining_module, seg, il, in);
-        exit(1);
-      }
-
+      sema_name_in_reach(sym, e, true);
       if (sym->decl && (sym->decl->kind == DECL_STRUCT || sym->decl->kind == DECL_ENUM || sym->decl->kind == DECL_EXTERN_TYPE)) {
           // It's a user-defined type!
           e->kind = EXPR_TYPE;
@@ -2173,7 +2237,10 @@ void sema_resolve_expr(Expr *e) {
             memcpy(qb, q->name, (size_t)q->length);
             qb[q->length] = '\0';
             Symbol *ls = sema_lookup(qb);
-            if (ls && !ls->is_global) qmod = NULL;
+            if (ls && !ls->is_global) {
+                qmod = NULL;                                     // a field of that local, spelled as written (names.h)
+                e->as.member_expr.member = name_written(sema_arena, e->as.member_expr.member);
+            }
         }
         if (qmod) {
             Id *member = e->as.member_expr.member;
@@ -2185,12 +2252,22 @@ void sema_resolve_expr(Expr *e) {
             // ★ A QUALIFIER NAMES ITS MODULE. The member was looked up in the one flat namespace
             // and the qualifier was never consulted again: `math.printf` called std.c's printf,
             // and `math.helper()` the program's own helper (or a LOCAL named helper). The name
-            // must be defined by the qualified module or by a module it imports, as in an import
-            // list (module_check_selected_imports).
+            // must be defined by the qualified module itself, as in an import list (names_check_imports).
             const char *dm = (e->is_global && e->decl) ? e->decl->defining_module : NULL;
-            if (!dm || !module_reaches_module(qmod, dm)) {
-                fprintf(stderr, "[E106] Error Ln %li, Col %li: module '%s' defines no '%.*s'.\n",
-                        e->line, e->col, qmod, ml, mn);
+            char mb[256];
+            Symbol *ms = NULL;
+            if (ml < (int)sizeof mb) { memcpy(mb, mn, (size_t)ml); mb[ml] = '\0'; ms = sema_lookup_in(mb, qmod); }
+            if (!dm || !ms || !ms->decl || !ms->decl->defining_module || strcmp(ms->decl->defining_module, qmod) != 0) {
+                Id wr = { .name = mn, .length = ml }, *w = name_written(sema_arena, &wr);
+                fprintf(stderr, "[E106] Error Ln %li, Col %li: module '%s' defines no '%.*s'",
+                        e->line, e->col, qmod, (int)w->length, w->name);
+                if (dm && module_reaches_module(qmod, dm))
+                    {
+                        const char *q = strrchr(dm, '.');        // the import to write, and the name as it is then written
+                        fprintf(stderr, ", it only uses it: module '%s' defines it. Write `import %s`, then `%s.%.*s`",
+                                dm, dm, q ? q + 1 : dm, (int)w->length, w->name);
+                    }
+                fprintf(stderr, ".\n");
                 diagnostic_show_line(e->line, e->col);
                 exit(1);
             }
@@ -2302,11 +2379,14 @@ void sema_resolve_expr(Expr *e) {
     sema_resolve_expr(e->as.match_expr.value);
     if (e->as.match_expr.value && !e->as.match_expr.value->type) sema_infer_expr(e->as.match_expr.value);
     for (ExprMatchCase *c = e->as.match_expr.cases; c; c = c->next) {
+        for (ExprList *p = c->patterns; p; p = p->next)
+            sema_pattern_variant(e->as.match_expr.value ? find_enum_decl(e->as.match_expr.value->type) : NULL, p->expr);
         sema_pattern_names_fresh(e->as.match_expr.value ? e->as.match_expr.value->type : NULL, c->patterns);
         sema_push_scope();
         sema_bind_case_payloads(e->as.match_expr.value ? find_enum_decl(e->as.match_expr.value->type) : NULL, c->patterns);
         sema_resolving_pattern++;
         for (ExprList *p = c->patterns; p; p = p->next) {
+            sema_pattern_variant(e->as.match_expr.value ? find_enum_decl(e->as.match_expr.value->type) : NULL, p->expr);
             sema_resolve_expr(p->expr);
         }
         sema_resolving_pattern--;
@@ -2338,7 +2418,7 @@ void sema_resolve_expr(Expr *e) {
                     "cannot be used as a comprehension variable.\n", e->line, e->col, raw);
             exit(1);
         }
-        { Symbol *o = sema_lookup(raw);
+        { Symbol *o = sema_lookup_here(raw);
           if (o) sema_report_shadow(raw, o, e->line, e->col); }
         sema_insert_local(raw, raw, get_builtin_i32_type(), NULL, false);
     }

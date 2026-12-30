@@ -1,0 +1,6 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: Error Ln 4, Col 8: 'open' is imported from module 'tests.modules.names_two' and defined in this one (Ln 5): import the module and qualify its name, or
+// A name cannot be both imported and defined here.
+import tests.modules.names_two.{open}
+func open(x i32) i32 { return x }
+func main() i32 { return open(0) }

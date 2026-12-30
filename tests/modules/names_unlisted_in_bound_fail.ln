@@ -1,0 +1,6 @@
+// EXPECT: [E105]
+// EXPECT-TEXT: Error Ln 5, Col 16: 'LIMIT' is defined in module 'tests.modules.names_base' — import it (`import tests.modules.names_base.{LIMIT}`).
+// ...or in a bound.
+import tests.modules.names_base
+func f(x i32 < LIMIT) i32 { return x }
+func main() i32 { return 0 }

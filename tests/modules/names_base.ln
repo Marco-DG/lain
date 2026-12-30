@@ -1,0 +1,6 @@
+// Imported by the names_* tests, and by names_two.
+LIMIT = 1000
+func helper() i32 { return 5 }
+type File { z u8 }
+func mk(z u8) File { return File(z) }
+func zed(f File) i32 { return f.z as i32 }

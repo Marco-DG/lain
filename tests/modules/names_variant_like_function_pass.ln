@@ -1,0 +1,10 @@
+// A variant keeps its name for every module, also where the module has a function of that name. Exits 0.
+import tests.modules.names_two.{Kind, kind}
+type File { x i32 }
+func main() i32 {
+    k = Kind.write
+    case k {
+        read: return 1
+        write: return kind(k) -% 2
+    }
+}

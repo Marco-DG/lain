@@ -1,0 +1,7 @@
+// A value of a [private] type is held without naming the type, and given back. Exits 0.
+import tests.modules.names_hidden.{make_hidden, hidden_a}
+import tests.modules.names_shown
+func main() i32 {
+    h = make_hidden()
+    return hidden_a(h) -% 1
+}

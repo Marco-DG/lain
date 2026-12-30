@@ -1,0 +1,10 @@
+// Imported by names_fields_like_functions_pass: its fields are named like its functions.
+type View { pos usize <= size, size usize }
+type Src { src u8[4], at usize in 0..src.len }
+func size(v View) usize { return v.size }
+func src(s Src) u8 { return s.src[s.at] }
+func pos(v View) usize { return v.pos }
+func at({src, at} Src) usize { return at +% src.len }
+func sum({pos, size} View) usize { return pos +% size }
+func mk(n usize) View { return View(pos: 0, size: n) }
+func grow(var v View) { v.size = v.size +| 1 }

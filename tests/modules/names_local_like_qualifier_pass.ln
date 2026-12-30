@@ -1,0 +1,8 @@
+// A local named like a qualifier: `.read` is its field. Exits 0.
+import tests.modules.names_two
+type P { read i32, open i32 }
+func read(x i32) i32 { return x }
+func main() i32 {
+    names_two = P(0, 0)
+    return names_two.read +% names_two.open
+}

@@ -1,0 +1,9 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 8, Col 17: argument to parameter 'f' has incompatible type: cannot implicitly convert 'File' to 'tests_modules_names_two__File'.
+// Two modules' `File`s are two types, though their fields are alike.
+import tests.modules.names_two.{read}
+type File { fd i32, read i32 }
+func main() i32 {
+    f = File(1, 2)
+    return read(f)
+}

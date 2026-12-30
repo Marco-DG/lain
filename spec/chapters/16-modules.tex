@@ -45,10 +45,19 @@ standard library, e.g.\
 \lain{import std.fs.\{File, open\_file, close\_file\}}.  The list may span lines.
 
 \begin{constraint}
-  Each name in an import list shall be defined by the imported module or by
-  a module it imports, directly or through further imports; any other name is
-  \illformed{}~(\diagcode{E106}).  Neither the order of the import declarations
-  nor an import cycle changes which names a module reaches.
+  Each name in an import list shall be defined by the imported module itself; any other name is
+  \illformed{}~(\diagcode{E106}), a name the imported module only uses included.  The name shall
+  not be \lain{[private]}~(\diagcode{E084}), shall not be defined by the importing source file as
+  well, and shall not be imported from two modules, unless every declaration of it is
+  \lain{extern}~(\diagcode{E013}).
+\end{constraint}
+
+\begin{constraint}
+  In a source file, an unqualified name of another module that no import list of the file names is
+  \illformed{}~(\diagcode{E105}), wherever it is written: in an expression, a type, a constant's
+  value, a length or a bound.  When that declaration is \lain{[private]} it is
+  \illformed{}~(\diagcode{E084}) instead.  Such a name takes nothing away from the file: it may
+  define the name itself, and a local may have it.
 \end{constraint}
 
 \pnum
@@ -62,8 +71,7 @@ of the module that \lain{q} qualifies.
 \begin{constraint}
   In a qualified name \lain{q.name}, \lain{q} shall be a qualifier declared by
   an import in the same source file, and \lain{name} shall be defined by the
-  module it qualifies or by a module that module imports, directly or through
-  further imports; otherwise the program is \illformed{}~(\diagcode{E106}).
+  module it qualifies; otherwise the program is \illformed{}~(\diagcode{E106}).
   A qualified name never names a local.
 \end{constraint}
 
@@ -228,8 +236,8 @@ The name of a Lain declaration in the translation output is
 have one name in the output, and the name of a function that is not
 \lain{extern} shall not be visible to C code linked with the program, except
 \lain{main}.  The reference implementation names a function \lain{f}
-\tok{lain\_f\_f}: a function's name is one for the whole program, so its module
-is not part of it.  A type and an \lain{extern} function keep their names, which shall
+\tok{lain\_f\_f}, and with its module, \tok{lain\_f\_m\_\_f}, when another module of the
+program has that name too.  A type and an \lain{extern} function keep their names, which shall
 not begin as the names it gives do: \tok{lain\_b\_}, \tok{lain\_c\_}, \tok{lain\_f\_}, \tok{lain\_m},
 \tok{lain\_ro\_}, \tok{lain\_rt\_}, \tok{lain\_vt}, \tok{Slice\_}, \tok{Vec\_} or
 \tok{Fn\_}~(\diagcode{E013}).

@@ -1,0 +1,6 @@
+// EXPECT: [E084]
+// EXPECT-TEXT: Error Ln 6, Col 26: cannot access private declaration 'secret' from module 'tests.modules.names_private_with_clash_fail'
+// Two modules have a `secret`, and neither is for others.
+import tests.modules.names_hidden.{make_hidden}
+import tests.modules.names_shown.{shown_b}
+func main() i32 { return secret() }

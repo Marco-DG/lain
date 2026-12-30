@@ -1,0 +1,10 @@
+// A name the import does not list is free for a local, a loop variable and an immutable binding. Exits 0.
+import tests.modules.names_two.{open}
+func main() i32 {
+    read = 0
+    var helper = 1
+    helper = read
+    for kind in 0..2 { helper = kind }
+    File = [i for i in 0..2]
+    return helper - 1
+}

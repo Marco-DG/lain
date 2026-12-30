@@ -1,0 +1,4 @@
+// Imported by the names_* tests, beside names_hidden: the same names, one of them for everyone.
+type Hidden { b i32 }
+[private] func secret() i32 { return 2 }
+func shown_b(h Hidden) i32 { return h.b +% secret() }

@@ -373,12 +373,19 @@ add_raw("import-list", "an unknown name in the list, used",
     'import std.math.{max, mxa}\n\nfunc main() i32 {\n    return max(1, 1) - 1\n}\n', "__ILLFORMED__")
 add_raw("import-list", "an unknown name in the list, never used",
     'import std.math.{mxa}\n\nfunc main() i32 {\n    return 0\n}\n', "__ILLFORMED__")
-add_raw("import-list", "a name through the module's own import, c then io",
+# A name the module only uses is not one of its names, whichever import comes first; each module is asked for its own.
+add_raw("import-list", "a name the module only imports, c then io",
     'import std.c.{fopen}\nimport std.io.{printf}\n\n'
-    'func main() i32 effects io {\n    printf("ok\\n")\n    return 0\n}\n', "ok\n")
-add_raw("import-list", "a name through the module's own import, io then c",
+    'func main() i32 effects io {\n    printf("ok\\n")\n    return 0\n}\n', "__ILLFORMED__")
+add_raw("import-list", "a name the module only imports, io then c",
     'import std.io.{printf}\nimport std.c.{fopen}\n\n'
-    'func main() i32 effects io {\n    printf("ok\\n")\n    return 0\n}\n', "ok\n")
+    'func main() i32 effects io {\n    printf("ok\\n")\n    return 0\n}\n', "__ILLFORMED__")
+add_raw("import-list", "each name from the module that defines it, c then io",
+    'import std.c.{printf}\nimport std.io.{println}\n\n'
+    'func main() i32 effects io {\n    printf("ok\\n")\n    println("done")\n    return 0\n}\n', "ok\ndone\n")
+add_raw("import-list", "each name from the module that defines it, io then c",
+    'import std.io.{println}\nimport std.c.{printf}\n\n'
+    'func main() i32 effects io {\n    printf("ok\\n")\n    println("done")\n    return 0\n}\n', "ok\ndone\n")
 
 # ── axis: a qualifier is the importing file's (O, commit 6a3f1b1) ──────────────────────────────
 # spec 16. The third refusal is the one that returned a WRONG ANSWER rather than refusing: with
@@ -397,11 +404,11 @@ add_raw("qualifier", "a selective import's qualifier (allowed)",
     'func main() i32 effects io {\n    if math.min(max(1, 2), 3) != 2 {\n        return 1\n    }\n'
     '    libc_printf("ok\\n")\n    return 0\n}\n', "ok\n")
 add_raw("qualifier", "an alias (allowed)",
-    'import std.io as o\n\nfunc main() i32 effects io {\n    o.printf("ok\\n")\n    return 0\n}\n',
+    'import std.io as o\n\nfunc main() i32 effects io {\n    o.println("ok")\n    return 0\n}\n',
     "ok\n")
-add_raw("qualifier", "a name through the qualified module's import (allowed)",
+add_raw("qualifier", "a name the qualified module only imports",
     'import std.io\n\nfunc main() i32 effects io {\n    io.printf("ok\\n")\n    return 0\n}\n',
-    "ok\n")
+    "__ILLFORMED__")
 
 # ── axis: a `case` that names every variant needs no `else:` (X, I.47) ──────────────────────────
 # spec 15. Every other cell with a `case` has an `else:` arm, so exhaustiveness was never tested
