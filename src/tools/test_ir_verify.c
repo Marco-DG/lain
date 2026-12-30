@@ -489,6 +489,37 @@ int main(void) {
             else printf("  ok   a relation of fields: %s%s\n", W[k], good ? "" : ": TV-FIELD");
         }
     }
+    // TV-DOM: made before it is used, on every way. entry -> (left | right) -> join
+    {
+        enum { OK_ENTRY, OK_ABOVE, OK_LOOP, OK_DEAD, BELOW, ONE_WAY, NEXT_TURN, NOBODY, COND, NDOM };
+        static const char *W[NDOM] = { "made in the entry, used at the join", "made above, in one block", "made at a loop's head, used in its body", "used where no way comes",
+            "used above where it is made", "made on one of two ways, used at the join", "made in a loop's body, used at its head", "made by nobody", "a branch on a value of one way" };
+        for (int k = 0; k < NDOM; k++) {
+            IrType *bt = ir_type_bool(&A);
+            IrFunc *f = ir_func_new(&A, nm("dom"), i32, IR_FUNC_PURE); IrBlock *e = f->entry, *l = ir_new_block(f), *r = ir_new_block(f), *j = ir_new_block(f), *z = ir_new_block(f);
+            IrValue *x = ir_add_param(f, i32, nm("x")), *c = ir_add_param(f, bt, nm("c")), *ret = x;
+            if (k == OK_LOOP || k == NEXT_TURN) {                         // e -> l (head) -> r (body) -> l; l -> j
+                ir_set_br(e, l); IrValue *h = k == OK_LOOP ? ir_icmp(f, l, IR_CMP_SLT, x, x) : NULL, *b = ir_icmp(f, r, IR_CMP_SLT, x, x);
+                if (h) (void)ir_icmp(f, r, IR_CMP_EQ, h, h); else (void)ir_icmp(f, l, IR_CMP_EQ, b, b);
+                ir_set_br_cond(l, c, r, j); ir_set_br(r, l);
+            } else {
+                IrValue *a = ir_icmp(f, e, IR_CMP_SLT, x, x), *w = ir_icmp(f, l, IR_CMP_SLT, x, x);
+                if (k == OK_ENTRY) (void)ir_icmp(f, j, IR_CMP_EQ, a, a);
+                if (k == OK_ABOVE) (void)ir_icmp(f, l, IR_CMP_EQ, w, w);
+                if (k == OK_DEAD) (void)ir_icmp(f, z, IR_CMP_EQ, w, w);
+                if (k == ONE_WAY) (void)ir_icmp(f, j, IR_CMP_EQ, w, w);
+                if (k == BELOW) { IrValue *q = ir_icmp(f, r, IR_CMP_EQ, a, a); r->instrs->operands[0] = r->instrs->operands[1] = q; }
+                if (k == NOBODY) { IrValue *q = ir_icmp(f, r, IR_CMP_EQ, a, a); r->instrs->result = NULL; (void)ir_icmp(f, r, IR_CMP_EQ, q, q); }
+                ir_set_br_cond(e, c, l, r); ir_set_br(l, j); ir_set_br(r, j);
+                if (k == COND) { IrBlock *y = ir_new_block(f); ir_set_br_cond(j, w, y, z); ir_set_ret(y, x); }
+            }
+            if (k != COND) ir_set_ret(j, ret);
+            ir_set_ret(z, x); ir_finalize_cfg(f); tv_last_rule = NULL;
+            int n = ir_type_verify(f, f, true); bool good = k <= OK_DEAD, ok = good ? n == 0 : n >= 1 && tv_last_rule && !strcmp(tv_last_rule, "TV-DOM"); cases++;
+            if (!ok) { fails++; printf("  FAIL %s: %d violations, last %s\n", W[k], n, tv_last_rule ? tv_last_rule : "none"); }
+            else printf("  ok   %s%s\n", W[k], good ? "" : ": TV-DOM");
+        }
+    }
     printf("%d of %d cases\n", cases - fails, cases);
     return fails ? 1 : 0;
 }

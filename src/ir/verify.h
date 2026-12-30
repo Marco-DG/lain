@@ -731,6 +731,61 @@ static void tv_term(TvCtx *T, const IrBlock *b, bool reached) {
     (void)x;
 }
 // The judgement over one function; returns its violation count.
+// ── TV-DOM (tvd1): a value is made before it is used, on EVERY way ──────────────────────────────
+// Every rule here and every analysis reads an operand as the value its instruction made. A comprehension put the store of an element into the
+// block before the one that made it (hole 111): the C read a variable never set, the judge reasoned about the value it would have had later, and
+// nothing said so. In its own block the definition stands above the use. From another block D, D is on every way from the entry to the use: take
+// D away, and the use cannot be reached. That is the meaning of "dominates", asked as it stands; no dominator tree is built or believed. A use
+// in a block no way reaches is no use. A phi's argument is used at the end of the block it comes from.
+typedef struct { const IrValue *v; const IrInstr *x; int32_t b, line, next; } TvUse;
+static void *tvd_grow(void *p, size_t n) {
+    void *r = realloc(p, n ? n : 1);
+    if (!r) { fprintf(stderr, "internal error: ir type check: out of memory asking which value is made first\n"); exit(70); }
+    return r;
+}
+static void *tvd_mem(size_t n) { return memset(tvd_grow(NULL, n), 0, n ? n : 1); }
+static void tv_dom(TvCtx *T, const uint8_t *seen, int nb) {
+    const IrFunc *f = T->f; int32_t nv = T->nv, nu = 0, cu = 0; TvUse *u = NULL;
+    int32_t *at = tvd_mem(sizeof *at * (size_t)nv), *pos = tvd_mem(sizeof *pos * (size_t)nv), *first = tvd_mem(sizeof *first * (size_t)nb);
+    uint8_t *way = tvd_mem((size_t)nb); const IrBlock **work = tvd_mem(sizeof *work * ((size_t)nb + 1));
+    for (int32_t i = 0; i < nv; i++) at[i] = -1;                    // -1: nobody makes it; -2: a parameter
+    for (int i = 0; i < nb; i++) first[i] = -1;
+    for (const IrParam *p = f->params; p; p = p->next) if (p->value && p->value->id >= 0 && p->value->id < nv) at[p->value->id] = -2;
+    for (const IrBlock *b = f->blocks; b; b = b->next) {
+        int32_t k = 0;
+        for (const IrInstr *x = b->phis; x; x = x->next) if (x->result && x->result->id >= 0 && x->result->id < nv) { at[x->result->id] = b->id; pos[x->result->id] = -1; }
+        for (const IrInstr *x = b->instrs; x; x = x->next, k++) if (x->result && x->result->id >= 0 && x->result->id < nv) { at[x->result->id] = b->id; pos[x->result->id] = k; }
+    }
+    #define TVD_USE(V, X, B, K, LINE) do { const IrValue *v_ = (V); int32_t b_ = (B); \
+        if (!v_ || b_ < 0 || b_ >= nb || !seen[b_]) break; \
+        int32_t d_ = v_->id >= 0 && v_->id < nv ? at[v_->id] : -1; \
+        if (d_ == -2) break; \
+        if (d_ < 0 || d_ >= nb) { tv_fail(T, (X), (LINE), "TV-DOM", "a value that nothing makes", NULL, v_->type); break; } \
+        if (d_ == b_) { if (pos[v_->id] >= (K)) tv_fail(T, (X), (LINE), "TV-DOM", "a value used before it is made", NULL, v_->type); break; } \
+        if (nu == cu) { cu = cu ? 2 * cu : 64; u = tvd_grow(u, sizeof *u * (size_t)cu); } \
+        u[nu] = (TvUse){ v_, (X), b_, (int32_t)(LINE), first[d_] }; first[d_] = nu++; } while (0)
+    for (const IrBlock *b = f->blocks; b; b = b->next) {
+        int32_t k = 0;
+        for (const IrInstr *x = b->phis; x; x = x->next)
+            for (const IrPhiArg *a = x->phi_args; a; a = a->next) if (a->pred) TVD_USE(a->value, x, a->pred->id, INT32_MAX, x->line);
+        for (const IrInstr *x = b->instrs; x; x = x->next, k++) for (int o = 0; o < x->n_operands; o++) TVD_USE(x->operands[o], x, b->id, k, x->line);
+        TVD_USE(b->term.cond, NULL, b->id, k, b->term.line);
+    }
+    #undef TVD_USE
+    for (int32_t d = 0; d < nb; d++) {
+        if (first[d] < 0 || !f->entry || f->entry->id == d) continue;           // every way starts in the entry
+        memset(way, 0, (size_t)nb); int nw = 0; way[f->entry->id] = 1; work[nw++] = f->entry;
+        while (nw > 0) {                                                         // the blocks a way reaches that does not pass d
+            const IrBlock *b = work[--nw];
+            #define TVD_GO(S) do { const IrBlock *s_ = (S); if (s_ && s_->id >= 0 && s_->id < nb && s_->id != d && !way[s_->id]) { way[s_->id] = 1; work[nw++] = s_; } } while (0)
+            TVD_GO(b->term.a); TVD_GO(b->term.b); for (const IrSwitchCase *c = b->term.cases; c; c = c->next) TVD_GO(c->target);
+            #undef TVD_GO
+        }
+        for (int32_t i = first[d]; i >= 0; i = u[i].next)
+            if (way[u[i].b]) tv_fail(T, u[i].x, u[i].line, "TV-DOM", "a value used where a way comes that did not make it", NULL, u[i].v->type);
+    }
+    free(at); free(pos); free(first); free(way); free(work); free(u);
+}
 static int ir_type_verify(const IrFunc *f, const IrFunc *mod, bool report_only) {
     // an incomplete function (an unlowered construct) is refused before emission (E100) anyway
     if (f->incomplete) return 0;
@@ -760,6 +815,7 @@ static int ir_type_verify(const IrFunc *f, const IrFunc *mod, bool report_only) 
         for (const IrInstr *x = b->instrs; x; x = x->next) { tv_rule(&T, x); tv_refined_rule(&T, x); tv_sentinel_rule(&T, x); tv_field_rule(&T, b, x); }
         tv_term(&T, b, b->id >= 0 && b->id < nb && seen[b->id]);
     }
+    tv_dom(&T, seen, nb);
     free(T.def); free(seen); free(work);
     return T.nbad;
 }
