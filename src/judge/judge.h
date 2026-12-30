@@ -60,6 +60,8 @@ typedef struct {
     const JModel *model;          // JREC_NOT_IMPLIED: the checked model
     JWork used;                   // the solver's work for this VC
     int32_t steps;                // JREC_PROVED: the certificate's steps
+    bool no_goal;                 // JREC_PROVED: it never names the goal, so the hypotheses contradict each other: code that
+                                  // never runs, or a false hypothesis (reported, not judged: judge_gate asks which)
     const char *reason;           // OUTSIDE, SOLVER_BUG, UNCERTIFIED, REFUSED, NO_CLAIMS
 } JRecord;
 typedef void (*JudgeSink)(void *ctx, const JRecord *r);
@@ -117,6 +119,15 @@ static int32_t jcert_steps(const JSteps *b) {
         for (int32_t k = 0; b->s[i].br && k < b->s[i].nbr; k++) n += jcert_steps(&b->s[i].br[k]);
     }
     return n;
+}
+
+static bool jcert_names_goal(const JSteps *b) {
+    for (int32_t i = 0; b && b->s && i < b->n; i++) {
+        const JStep *s = &b->s[i];
+        for (int32_t j = 0; s->k == J_LIN && j < s->nmul; j++) if (s->mul[j].r.k == J_REF_G) return true;
+        for (int32_t k = 0; s->br && k < s->nbr; k++) if (jcert_names_goal(&s->br[k])) return true;
+    }
+    return false;
 }
 
 // One VC decided: the solver's answer, checked. `kbuf` is the kernel's scratch, reused per VC.
@@ -184,6 +195,7 @@ static JRecordKind jj_decide(const JudgeCalls *calls, const JudgeLimits *lim, co
             JMem km = jmem_over(kbuf, kcap);
             if (!jkernel_check(&km, vc, &a.cert, why, whycap)) { r->reason = why; return JREC_SOLVER_BUG; }
             r->steps = jcert_steps(&a.cert.body);
+            r->no_goal = !jcert_names_goal(&a.cert.body);
             return JREC_PROVED;
         }
         case J_ANS_MODEL: {

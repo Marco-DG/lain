@@ -14,7 +14,8 @@
 //   --no-claims, --no-finder    propose no claim; or none from VRA's header states (PE.4) and
 //                               return intervals
 //   --judge                     the entry point the compiler calls (src/judge/judge.h): one §3
-//                               record a line (`v1 <id> proved cert=<n>`, `not-implied model {..}`,
+//                               record a line (`v1 <id> proved cert=<n>`, with ` no-goal` where the certificate
+//                               never names the goal: its hypotheses contradict each other; `not-implied model {..}`,
 //                               `outside`, `budget`, `solver-bug`, `uncertified`; `refused <fn>`,
 //                               `no-claims`), the claims' VCs first, then a `# judge` count line;
 //                               exit 1 on a solver bug, unstable claims or a refusal
@@ -52,6 +53,10 @@
 //                               and so is the CLAIM, its goal: a claim is a fact wherever its
 //                               join's version is named (its VCs implied, judge_gate.sh). A
 //                               return claim's, and the claim, as the program returns.
+//
+//   --reached                   with --check-hyps: `REACHED <id>` once for each obligation the run comes to
+//                               with its VC's premises true. Its hypotheses hold there together, so a
+//                               certificate of its that is `no-goal` proves one of them false (judge_gate)
 //
 // VRA's verdict is read from its checks on the same instruction: `proved` when VRA discharged the
 // matching half, `refused` when it did not, `none` when VRA states no obligation there. A return's
@@ -540,9 +545,31 @@ static void hk_owed(JObl *o, IVal *v, int nv) {
     }
     fprintf(stderr, "\n");
 }
+// --reached: each obligation the run comes to, once. Not where a premise fails, or cannot be evaluated:
+// the VC says nothing of that run, and its facts may well refute the premise (`x = MIN` under x >= 0).
+static bool hk_say_reached = false;
+static void hk_reached(JObl *o, IVal *v, int nv) {
+    static JObl **set; static size_t cap, n;
+    if (2 * n >= cap) {
+        size_t nc = cap ? 2 * cap : 1024; JObl **ns = calloc(nc, sizeof *ns);
+        if (!ns) { fprintf(stderr, "out of memory\n"); exit(2); }
+        for (size_t i = 0; i < cap; i++) if (set[i]) { size_t h = ((uintptr_t)set[i] >> 4) * 2654435761u % nc; while (ns[h]) h = (h + 1) % nc; ns[h] = set[i]; }
+        free(set); set = ns; cap = nc;
+    }
+    size_t h = ((uintptr_t)o >> 4) * 2654435761u % cap;
+    while (set[h] && set[h] != o) h = (h + 1) % cap;
+    if (set[h] || !strcmp(o->vc.id.kind, "rank.unroll")) return;    // k trips in a row: no state of one run's end
+    for (int32_t k = 0; k < o->vc.nhyps; k++) {
+        const JHyp *y = &o->vc.hyps[k];
+        if (!strncmp(y->origin, "premise ", 8) && (y->disj || hk_cons(o, &y->cons, v, nv) != 1)) return;
+    }
+    set[h] = o; n++;
+    fprintf(stderr, "REACHED %s %s %s %s %s\n", o->vc.id.fn, o->vc.id.irhash, o->vc.id.point, o->vc.id.kind, o->vc.id.ordinal);
+}
 // Every hypothesis of one obligation, at the values the program has where it is owed.
 static void hk_check(JObl *o, IVal *v, int nv) {
     reached++;
+    if (hk_say_reached) hk_reached(o, v, nv);
     for (int32_t k = 0; k < o->vc.nhyps; k++) {
         const JHyp *y = &o->vc.hyps[k];
         int r;
@@ -783,7 +810,7 @@ static void jrec_print(void *ctx, const JRecord *r) {
     if (r->id && r->id->fn) printf("v1 %s %s %s %s %s %s", r->id->fn, r->id->irhash, r->id->point, r->id->kind, r->id->ordinal, kn[r->k]);
     else printf("v1 %.*s - bb%d.%d - - %s", (int)r->fn->name->length, r->fn->name->name, r->blk ? r->blk->id : -1, r->idx, kn[r->k]);
     switch (r->k) {
-        case JREC_PROVED: printf(" cert=%d", r->steps); break;
+        case JREC_PROVED: printf(" cert=%d%s", r->steps, r->no_goal ? " no-goal" : ""); break;
         case JREC_NOT_IMPLIED:
             printf(" model {");
             for (int32_t i = 0; r->model && i < r->model->n; i++) {
@@ -866,6 +893,7 @@ int main(int argc, char **argv) {
         // callee's claim proved under it, its return claim at the caller); and a contract's
         // values are evaluable, not skipped as ghost
         if (!strcmp(argv[k], "--check-hyps")) { check = true; ii_check_contracts = true; }
+        if (!strcmp(argv[k], "--reached")) hk_say_reached = true;
         if (!strcmp(argv[k], "--ranks")) ranks = true;
         if (!strcmp(argv[k], "--ranks-free")) ranks = ranks_free = true;
         if (!strcmp(argv[k], "--why")) why = true;

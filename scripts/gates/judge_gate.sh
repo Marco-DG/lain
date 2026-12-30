@@ -152,7 +152,7 @@ recs() {
 lim() { local n="$1"; shift; timeout -s KILL $((n * 5)) prlimit --cpu="$n" "$@"; }
 one() {
     local f="$1" o rc; o=$(echo "$f" | tr '/' '_')
-    LAIN_INTERP_STEPS=50000000 lim 120 "$T/jvc" "$f" --check-hyps --ranks > "$T/$o.out" 2> "$T/$o.err"
+    LAIN_INTERP_STEPS=50000000 lim 120 "$T/jvc" "$f" --check-hyps --ranks --reached > "$T/$o.out" 2> "$T/$o.err"
     echo $? > "$T/$o.rc"
     # the judge's own verdicts, from the entry point the compiler calls (judge.h's judge_module): the
     # claims certified first, the solver's certificates through the KERNEL, its models evaluated.
@@ -196,7 +196,7 @@ export -f cover_one
 xargs -P "${LAIN_GATE_JOBS:-4}" -I{} bash -c 'cover_one "{}"' < "$T/cover.txt"
 judged=0; nosum=0; refused=0; falsec=0; reached=0; checked=0; solverr=0; implied=0; notimp=0; outbudget=0; krefused=0
 claims=0; hullok=0; hullbad=0; edges=0; claimchk=0; claimgoals=0; mustfail=0; retgoals=0; contractchk=0
-refrk=0; rankedges=0; rankchk=0; noeval=0; owedfail=0; : > "$T/noeval.txt"
+nogoal=0; ngreached=0; refrk=0; rankedges=0; rankchk=0; noeval=0; owedfail=0; : > "$T/noeval.txt"
 declare -A neby=([unsnapped]=0 [missed]=0 [result]=0 [dead]=0 [not-int]=0 [ghost]=0 [inexact]=0 [other]=0)
 while read -r f; do
     o=$(echo "$f" | tr '/' '_')
@@ -214,6 +214,13 @@ while read -r f; do
     if [ "$n" -gt 0 ]; then falsec=$((falsec+n)); echo "  FALSE HYPOTHESES ($n): $f"; grep -m3 '^FALSE ' "$T/$o.err" | sed 's/^/      /'; fi
     # an obligation of an ACCEPTED program false in its run: every one is proved, or it is not accepted
     if grep -q '^OBLIGATION FAILED' "$T/$o.err"; then owedfail=$((owedfail+1)); echo "  AN OBLIGATION FAILS IN THE RUN OF AN ACCEPTED PROGRAM: $f"; grep -m1 '^OBLIGATION FAILED' "$T/$o.err" | sed 's/^/      /'; fi
+    # a proof that never names its goal is one from hypotheses that contradict each other: code no run
+    # reaches, or a false hypothesis. So where THIS run comes, with the VC's premises true, one is false,
+    # whether or not it could be evaluated above
+    awk '/^v1 / && $7 == "proved" && / no-goal$/ { print $2, $3, $4, $5, $6 }' "$T/$o.rec" | LC_ALL=C sort -u > "$T/ng.txt"
+    awk '/^REACHED / { print $2, $3, $4, $5, $6 }' "$T/$o.err" | LC_ALL=C sort -u > "$T/rd.txt"
+    nogoal=$((nogoal + $(wc -l < "$T/ng.txt"))); n=$(LC_ALL=C comm -12 "$T/ng.txt" "$T/rd.txt" | wc -l)
+    if [ "$n" -gt 0 ]; then ngreached=$((ngreached+n)); echo "  A PROOF FROM CONTRADICTORY HYPOTHESES WHERE THE RUN COMES ($n): $f"; LC_ALL=C comm -12 "$T/ng.txt" "$T/rd.txt" | head -2 | sed 's/^/      /'; fi
     if [ -f "$T/$o.src" ]; then
         if [ "$(cat "$T/$o.src")" != 0 ]; then solverr=$((solverr+1)); echo "  THE JUDGE FAILED TO RUN (rc $(cat "$T/$o.src")): $f"; tail -2 "$T/$o.rec" | sed 's/^/      /'; fi
         # a verdict names its VC: `implied FN IRHASH POINT KIND ORDINAL`; a claim's kind is `hull`,
@@ -326,6 +333,8 @@ echo "fail tests the judge must refuse (a landing, an assert, a subslice, a divi
 echo "coverage: $(wc -l < "$T/cover.txt") programs, $cran lowered, $cchecks VRA checks: $cstated with an obligation, $cout outside, $cbytype a wide + - * its operands' types bound (owed by neither), $(wc -l < "$T/unc.txt") uncovered ($(wc -l < "$T/allow.txt") allowed), $cnew not allowed, $cstale stale, $ccrash runs failed"
 echo "programs the prover refuses: $rdecl; ran $rran (floor $REFUSED_FLOOR), skipped $((rnosum + rnothing)) ($rnosum cannot run, $rnothing reach no obligation), crashed $rcrash; hypotheses checked $rchecked, false $rfalse, generator refusals $rrefused"
 echo "obligations false in a run: in accepted programs $owedfail (none may be); in $rfailed refused programs, one the judge does not prove, and $raside false facts after it set aside (in $rasidep programs)"
+echo "proofs that never name their goal (their hypotheses contradict each other) $nogoal, of those where the run comes $ngreached (none may be)"
+if [ "$ngreached" -gt 0 ]; then echo "judge_gate: FAIL — hypotheses that contradict each other at a point a run comes to: one is false"; exit 1; fi
 if [ "$owedfail" -gt 0 ]; then echo "judge_gate: FAIL — an accepted program breaks an obligation"; exit 1; fi
 echo "the bitwise matrix: $bran programs ran, $bnosum did not, obligation events $breached (floor $BITS_FLOOR), false $bfalse"
 if [ "$bnosum" -gt 0 ] || [ "$bfalse" -gt 0 ] || [ "$breached" -lt "$BITS_FLOOR" ]; then
