@@ -574,7 +574,7 @@ static bool lin_value_is_linear(const IrValue *v) {
 // given, and the obligation moved into a place that has none: `x i32 = open()`, the same from a name (`x i32 = h`), into a
 // field, an element, a payload or a union, and through a cast, `x = h as i64`. A pointer and a slice are refused by the
 // front end, where the types are written; a number, a bool and an enum only here, where the inferred ones are known too.
-// Inside `unsafe` a cast says that somebody else releases it.
+// Inside `unsafe` a cast is read through, or lets go: `_ = mov x as T`; its other uses the front end refuses (mw_kept).
 static const IrType *lin_given_to(const IrInstr *i, int k) {         // the type that receives operand k, or NULL
     const IrType *r = i->result ? i->result->type : NULL;
     if (i->op == IR_STORE) return k == 1 && i->operands[0] && i->operands[0]->type && i->operands[0]->type->kind == IRT_PTR ? i->operands[0]->type->elem : NULL;
@@ -1405,7 +1405,7 @@ static void lin_finding_text(int c, const char **code, const char **msg) {
           : c==24 ? "moved out of a place lent to this function and not put back: its owner still counts on it"
           : c==16 ? "consumed on some paths but not others"
           : c==40 ? "a value that must be released is returned as a plain one, which releases nothing: declare the return type `mov`, so the caller receives the obligation"
-          : c==41 ? "cannot convert a `mov` value to a plain one: nobody would release what it owns. Declare what takes it `mov`, or release it; inside `unsafe`, `mov x as T` says that somebody else releases it"
+          : c==41 ? "cannot convert a `mov` value to a plain one: nobody would release what it owns. Declare what takes it `mov`, or release it; `as mov T` keeps the duty; inside `unsafe`, `_ = mov x as T` lets it go"
           : c==100 ? "this value holds more than 63 resources that must each be released, more than ownership tracking can follow (a limit of this implementation, not of the program), so none of them is tracked and it is refused: split the value"
           : "a linear value is not consumed before it goes out of scope";
 }

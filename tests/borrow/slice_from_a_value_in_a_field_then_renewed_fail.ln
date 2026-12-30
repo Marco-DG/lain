@@ -2,7 +2,7 @@
 // EXPECT-TEXT: Error Ln 31, Col 5: this lends `b` as `var` while `s`, a slice of it, is still used: end the use of `s` first, or copy the value
 // spec: 11 (borrowing), 12 (function pointers): ask calls the value in t.f, which gives back a slice of what b's pointer
 // reaches. renew frees that memory while s is still read.
-extern func malloc(size usize) mov *void effects io, alloc
+extern func malloc(size usize) *void effects io, alloc
 extern func free(ptr mov *void) effects io
 type Blk { d u8[8] }
 type Buf { p *var Blk, k i32 }

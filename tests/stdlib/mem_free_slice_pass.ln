@@ -1,0 +1,39 @@
+// Exits 0. An owned slice of bytes, of structs and an empty one are freed by one function. Clean under leak checking.
+import std.mem.{mem_free_slice}
+extern func malloc(size usize) mov *void effects io, alloc
+[ordered]
+type P { x i32, y i32 }
+[ordered]
+type Points { all P[4] }
+type Bytes { all u8[4] }
+type Buf { mov items u8[], n i32 }
+func bytes(n usize <= 4) mov u8[] effects io, alloc {
+    unsafe {
+        q = malloc(4) as mov *var Bytes
+        q.all = [1, 2, 3, 4]
+        s = q.all[0..n] as mov u8[]
+        _ = mov q as *Bytes
+        return mov s
+    }
+}
+func points() mov P[] effects io, alloc {
+    unsafe {
+        q = malloc(@sizeof(Points)) as mov *var Points
+        q.all = [P(0, 0), P(1, 1), P(2, 2), P(3, 3)]
+        s = q.all[0..4] as mov P[]
+        _ = mov q as *Points
+        return mov s
+    }
+}
+func drop(mov {items} Buf) effects io { mem_free_slice(mov items) }
+func main() i32 effects io, alloc {
+    a = bytes(4)
+    p = points()
+    var wrong = 1
+    if 1 < a.len and 3 < p.len and a[1] == 2 and p[3].y == 3 { wrong = 0 }
+    mem_free_slice(mov a)
+    mem_free_slice(mov p)
+    mem_free_slice(bytes(0))
+    drop(Buf(bytes(2), 1))
+    return wrong
+}

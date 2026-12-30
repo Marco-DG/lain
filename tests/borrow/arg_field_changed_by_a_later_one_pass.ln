@@ -1,7 +1,7 @@
 // spec: 11 (arguments): what is lent `var` may be changed by a later argument, which has finished when the call begins.
 // The first argument lends a field `var`, and the later one changes it first: wi finds 2 there, not 1.
 extern func libc_printf(fmt *u8, ...) i32 effects io
-extern func malloc(size usize) mov *void effects io, alloc
+extern func malloc(size usize) *void effects io, alloc
 extern func free(ptr *void) effects io
 type Blk { d u8[64] }
 type B { p *var Blk, n i32, arr u8[4] }

@@ -1,0 +1,16 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 10, Col 22: cannot convert a `mov` value to a plain one: nobody would release what it owns. Declare what takes it `mov`, or release it; `as mov *u8` keeps the duty; inside `unsafe`, `_ = mov x as *u8` lets it go.
+// spec: 11.4: the duty to release goes only to a place that says `mov`; a plain payload owes nothing.
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+type Opt { Full { p *u8 }, Empty }
+func f() effects io, alloc {
+    unsafe {
+        raw = malloc(4)
+        o = Opt.Full(mov raw as *u8)
+    }
+}
+func main() i32 effects io, alloc {
+    f()
+    return 0
+}

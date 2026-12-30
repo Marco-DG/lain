@@ -1,7 +1,7 @@
 // EXPECT: [E004]
 // EXPECT-TEXT: Error Ln 38, Col 11: this moves `b` while `k`, which holds a slice of it, is still used: end the use of `k` first, or copy the value
 // And bound to a name, with no constructor.
-extern func malloc(size usize) mov *void effects io, alloc
+extern func malloc(size usize) *void effects io, alloc
 extern func free(ptr mov *void) effects io
 type Blk { d u8[8] }
 type Buf { mov p *var Blk, n usize <= 8 }

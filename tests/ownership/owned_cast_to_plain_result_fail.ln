@@ -1,0 +1,12 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 7, Col 21: cannot convert a `mov` value to a plain one: nobody would release what it owns. Declare what takes it `mov`, or release it; `as mov *u8` keeps the duty; inside `unsafe`, `_ = mov x as *u8` lets it go.
+// spec: 11.4: the duty to release goes only to a place that says `mov`; a plain result tells the caller of none.
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+func f() *u8 effects io, alloc {
+    unsafe { return malloc(4) as *u8 }
+}
+func main() i32 effects io, alloc {
+    p = f()
+    return 0
+}

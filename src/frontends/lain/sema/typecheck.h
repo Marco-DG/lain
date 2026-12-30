@@ -1163,6 +1163,15 @@ static void reject_forged_owned_pointer(Type *f, Type *t, Expr *src_expr, isize 
 // (`p *u8 = s` left s moved and p owing nothing). Only an argument lends: `f(s)`. The destination is the WHOLE one: the
 // member of an owned optional is written plain (`mov o *u8 | none`), so this is asked in check_conversion, not per member.
 static bool sema_union_is_owned(Type *t);
+// A pointer type as a program writes it: type_describe shows `*var T` as `*T`, and advice to write `as mov *T` would
+// take away the right to write through it.
+static void type_describe_written(Type *t, char *buf, size_t cap) {
+    char in[128];
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    if (!t || t->kind != TYPE_POINTER || !t->element_type) { type_describe(t, buf, cap); return; }
+    type_describe_written(t->element_type, in, sizeof in);
+    snprintf(buf, cap, t->pointee_mutable ? "*var %s" : "*%s", in);
+}
 static bool sema_hands_owner_over(Expr *e, bool lends) {
     bool moved = false;
     for (int d = 0; e && e->kind == EXPR_MOVE && d < 64; d++) { e = e->as.move_expr.expr; moved = true; }
@@ -1188,14 +1197,15 @@ static void reject_dropped_owner(Type *from, Type *to, Expr *src_expr, isize lin
     if (ctx && strncmp(ctx, "return", 6) == 0) return;          // E140 says it, with the function's result type
     if (label && strcmp(label, "__payload") == 0) return;       // the constructor of `T | none`, asked with its union (sema.h)
     char tb[128]; type_describe(t, tb, sizeof tb);
+    char wb[128]; type_describe_written(t, wb, sizeof wb);
     bool arg = ctx && strstr(ctx, "argument");                  // by name or through a function value
     bool view = !arg && sema_is_slice(t) && src_expr->kind == EXPR_IDENTIFIER;
     fprintf(stderr,
         "[E012] Error Ln %li, Col %li: %s '%s' has incompatible type: cannot convert 'mov %s' to '%s': nobody would release "
-        "what it owns. %s%s; inside `unsafe`, `mov x as %s` says that somebody else releases it.\n",
+        "what it owns. %s%s; `as mov %s` keeps the duty; inside `unsafe`, `_ = mov x as %s` lets it go.\n",
         (long)line, (long)col, ctx ? ctx : "this conversion", label ? label : "", tb, tb,
         arg ? "Give the value a name, lend that, and release it afterwards" : "Declare what takes it `mov`, or release it",
-        view ? " (a part, `x[0..x.len]`, only views it)" : "", tb);
+        view ? " (a part, `x[0..x.len]`, only views it)" : "", wb, wb);
     diagnostic_show_line(line, col);
     exit(1);
 }

@@ -2,7 +2,7 @@
 // EXPECT-TEXT: this changes `v`, which an earlier argument of the same call lends
 // spec: an address into an owned buffer is a view of it: the whole buffer is lent, and the change is inside an expression.
 // Was accepted: a use after free in safe code.
-extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_malloc(size usize) *void effects io, alloc
 extern func libc_free(ptr *void) effects io
 [ordered]
 type Rec { n i32, m i32 }

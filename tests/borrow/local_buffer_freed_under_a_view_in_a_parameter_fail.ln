@@ -2,7 +2,7 @@
 // EXPECT-TEXT: Error Ln 53, Col 18: this moves `v` while `q`, which holds a slice of it, is still used: end the use of `q` first, or copy the value
 // spec: 11 (borrowing): tie leaves in q a slice of the buffer that v owns, and close frees it. The caller would read
 // q.s after that. v is a local of go, q its parameter.
-extern func malloc(size usize) mov *void effects io, alloc
+extern func malloc(size usize) *void effects io, alloc
 extern func free(ptr *void) effects io
 [ordered]
 type Rec { n i32, m i32 }

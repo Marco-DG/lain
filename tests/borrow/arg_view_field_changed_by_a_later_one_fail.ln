@@ -1,7 +1,7 @@
 // EXPECT: [E139]
 // EXPECT-TEXT: this array reaches two parameters of the same call
 // The first argument is a slice of a field of what the second one changes.
-extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_malloc(size usize) *void effects io, alloc
 extern func libc_free(ptr *void) effects io
 type Blk { d u8[64] }
 type B { p *var Blk, n i32, arr u8[4] }

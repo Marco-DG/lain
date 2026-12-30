@@ -1559,7 +1559,7 @@ The ownership modes for pointer types are:
   A raw pointer does not convert to an owned one.  A value given where a \lain{mov *T} is
   expected --- an argument, a constructor field, a return, an initializer or an assignment ---
   shall be owned: a binding, field or call whose type is \lain{mov *T}, or a pointer cast of
-  such a value (\lain{libc_malloc(n) as *u8} is still owned).  An address (\lain{\&x}), a raw
+  such a value (\lain{return mov p as *u8}, in a function that returns \lain{mov *u8}).  An address (\lain{\&x}), a raw
   pointer (\lain{mov p} of a \lain{*T} parameter included) and an
   array are not, and converting one is \illformed{}~(\diagcode{E012}), inside \lain{unsafe}
   too.  Otherwise an owned pointer made from \lain{\&x} would be freed by whatever consumes it.
@@ -1572,16 +1572,19 @@ The ownership modes for pointer types are:
   expected, an owned value given to a binding, a constructor field, a payload or an assignment,
   with \lain{mov} or without, is \illformed{}~(\diagcode{E012}), and so is the result of a call
   given as an argument: what it owns would be released by nobody.  An argument that names an owned
-  value lends it.  A return is \diagcode{E140} (\S\,\ref{sec:11-ownership}).  The conversion is
-  written, \lain{mov p as *T}, only inside \lain{unsafe}, and it states that the value is released
-  elsewhere.
+  value lends it.  A return is \diagcode{E140} (\S\,\ref{sec:11-ownership}).  A cast changes none
+  of this, inside \lain{unsafe} too: \lain{p = libc_malloc(4) as *u8} is
+  \illformed{}~(\diagcode{E012}), and \lain{p = libc_malloc(4) as mov *u8} gives \lain{p} the block.
+  A parameter of type \lain{*T | none} takes an owned pointer in the same way and does not borrow it, so that
+  is \illformed{} too.  One statement lets an owned value go, \lain{_ = mov p as *T}, only inside \lain{unsafe}.  It states
+  that the value is released elsewhere.
 \end{constraint}
 
 \begin{constraint}
   Nor does an owned integer or \lain{bool}.  Given to a binding, an element, a constructor field, a
   payload, a union or an assignment whose type does not own it, directly or through a cast, with
-  \lain{mov} or without, it is \illformed{}~(\diagcode{E012}).  Inside \lain{unsafe} the cast states
-  that the value is released elsewhere.  An operand of an operator and an argument to a parameter
+  \lain{mov} or without, it is \illformed{}~(\diagcode{E012}).  Inside \lain{unsafe},
+  \lain{_ = mov n as i32} lets it go.  An operand of an operator and an argument to a parameter
   that is neither \lain{mov} nor \lain{var} read an owned number without taking it.
 \end{constraint}
 

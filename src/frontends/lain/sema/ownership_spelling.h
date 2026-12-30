@@ -413,6 +413,73 @@ static void mw_mov_arg(Expr *a, int pm, const MwArg *at) {
     diagnostic_show_line(ln, cl);
     exit(1);
 }
+// ★ THE DUTY TO RELEASE GOES ONLY TO A PLACE THAT SAYS `mov` (cd1). `p = malloc(4) as *var u8` ended it without a word:
+// the cast made a plain pointer of an owned one, p took it, and nobody released the block. So did every other place that
+// keeps what it is given (a variable, a field, a payload, an element, a result), and a number (`g = mov fd as i32`).
+// A plain cast of an owner is for reading through and for lending: `look(p as *u8)`, `(p as *var Blk).d[0..4]`. One form
+// lets go, and says so: `_ = mov x as T`, inside `unsafe`. This walk knows what takes each value, so it is asked here.
+static bool sema_hands_owner_over(Expr *e, bool lends);
+static bool sema_union_is_owned(Type *t);
+static Type *mw_bare(Type *t) { while (t && t->kind == TYPE_COMPTIME) t = t->element_type; return t; }
+static Type *mw_element(Expr *a) { Type *t = mw_bare(a->type); return t && t->kind == TYPE_ARRAY ? t->element_type : NULL; }
+static bool mw_owns(Type *t) { t = mw_bare(t); return t && (t->mode == MODE_OWNED || sema_union_is_owned(t)); }
+// The owner under the plain casts of e, or NULL. *given: `mov` is written on it, or on a cast of it. An owned slice
+// named without `mov` and cast to a plain one is not given: `w = s as u8[]` views s, which still owes, and borrow.h
+// follows the view. Nothing follows a raw pointer, so `p = q as *u8` is no such loan.
+static Expr *mw_owner_cast_away(Expr *e, bool *given) {
+    bool cast = false, slices = true;
+    for (;;) {
+        while (e && e->kind == EXPR_MOVE) { *given = true; e = e->as.move_expr.expr; }
+        if (!e || e->kind != EXPR_CAST || mw_owns(e->as.cast_expr.target_type)) break;
+        slices = slices && sema_is_slice(mw_bare(e->as.cast_expr.target_type));
+        cast = true; e = e->as.cast_expr.expr;
+    }
+    if (!cast || !e || !sema_hands_owner_over(e, false)) return NULL;
+    bool place = e->kind == EXPR_IDENTIFIER || e->kind == EXPR_MEMBER || e->kind == EXPR_INDEX;
+    return place && !*given && slices && sema_is_slice(mw_bare(e->type)) ? NULL : e;
+}
+// Is e the constructor of a union, `T | none`, written by the front end round a value? One enum serves `*u8 | none` and
+// `mov *u8 | none`, so its payload says nothing of the duty: the place that takes the union does.
+static bool mw_union_made(Expr *e) {
+    Decl *d = e && e->kind == EXPR_CALL && e->as.call_expr.callee ? e->as.call_expr.callee->decl : NULL;
+    return d && d->kind == DECL_ENUM && d->as.enum_decl.is_union;
+}
+// `to`, the type of a place that keeps e, or NULL where e's own type is taken (`p = e`).
+enum { MW_KEPT, MW_DISCARDED, MW_IN_UNION };                   // how: a union made for an argument takes even what is only named
+static void mw_kept(Expr *e, Type *to, int how) {
+    to = mw_bare(to);
+    if (!e || mw_owns(to)) return;
+    if (mw_union_made(e)) { for (ExprList *a = e->as.call_expr.args; a; a = a->next) mw_kept(a->expr, NULL, how); return; }
+    switch (e->kind) {
+    case EXPR_ELSE:
+        mw_kept(e->as.else_expr.operand, to, how);
+        if (!e->as.else_expr.arm_is_return) mw_kept(e->as.else_expr.arm, to, how);
+        return;
+    case EXPR_MATCH:
+        for (ExprMatchCase *c = e->as.match_expr.cases; c; c = c->next) mw_kept(c->body, to, how);
+        return;
+    default: break;
+    }
+    bool given = false;
+    Expr *o = mw_owner_cast_away(e, &given);
+    if (!o || (how == MW_DISCARDED && given && o->kind != EXPR_CALL)) return;
+    while (e->kind == EXPR_MOVE) e = e->as.move_expr.expr;
+    long ln = (long)(e->line ? e->line : o->line), cl = (long)(e->line ? e->col : o->col);
+    char tb[128]; type_describe_written(e->type, tb, sizeof tb);
+    // Named without `mov`, it was meant to be read: a loan does that, and a second name does not.
+    bool read = !given && (o->kind == EXPR_IDENTIFIER || o->kind == EXPR_MEMBER || o->kind == EXPR_INDEX);
+    if (how == MW_DISCARDED)
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: nobody would release what this value owns: a discard lets go of it only "
+                "when it says `mov`. %s `_ = mov x as %s`, inside `unsafe`.\n", ln, cl,
+                o->kind == EXPR_CALL ? "Give the value a name x, then write" : "Write", tb);
+    else
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: cannot convert a `mov` value to a plain one: nobody would release what it "
+                "owns. %s; `as mov %s` keeps the duty; inside `unsafe`, `_ = mov x as %s` lets it go.\n", ln, cl,
+                !read ? "Declare what takes it `mov`, or release it" : how == MW_IN_UNION ? "To lend it, declare the parameter without `| none` "
+                "and test before the call" : "To read it, cast it where it is lent, `f(x as T)`", tb, tb);
+    diagnostic_show_line(ln, cl);
+    exit(1);
+}
 static void mw_call(Expr *e) {
     Expr *callee = e->as.call_expr.callee;
     Decl *cd = callee ? callee->decl : NULL;
@@ -422,10 +489,15 @@ static void mw_call(Expr *e) {
     // not supported) is the one reported.
     if (cd && (cd->kind == DECL_STRUCT || cd->kind == DECL_ENUM)) {
         DeclList *fl = cd->kind == DECL_STRUCT ? cd->as.struct_decl.fields : NULL;
+        if (cd->kind == DECL_ENUM && callee->kind == EXPR_MEMBER) {
+            Variant *v = lookup_adt_variant(&cd->as.enum_decl, callee->as.member_expr.member);
+            fl = v ? v->fields : NULL;
+        }
         for (ExprList *a = e->as.call_expr.args; a; a = a->next) {
             while (fl && (!fl->decl || fl->decl->kind != DECL_VARIABLE)) fl = fl->next;
             Type *ft = fl ? fl->decl->as.variable_decl.type : NULL;
             mw_expr(a->expr, MW_MOV | (ft && ft->mode == MODE_MUTABLE ? MW_VAR : 0), NULL);
+            if (ft && !mw_union_made(e)) mw_kept(a->expr, ft, MW_KEPT);
             if (fl) fl = fl->next;
         }
         return;
@@ -452,6 +524,7 @@ static void mw_call(Expr *e) {
             MwArg at = { pname, fn->as.function_decl.name ? fn->as.function_decl.name : cname, pm, k, NULL, false };
             mw_var_arg(a->expr, pm, &at);
             mw_mov_arg(a->expr, pm, &at);
+            if (mw_union_made(a->expr)) mw_kept(a->expr, pt, MW_IN_UNION);
             mw_expr(a->expr, pm == MODE_MUTABLE ? MW_VAR : pm == MODE_OWNED ? MW_MOV : MW_VALUE, &at);
             p = p->next;
         }
@@ -468,6 +541,7 @@ static void mw_call(Expr *e) {
             MwArg at = { NULL, cname, pm, k, NULL, true };
             mw_var_arg(a->expr, pm, &at);
             mw_mov_arg(a->expr, pm, &at);
+            if (mw_union_made(a->expr)) mw_kept(a->expr, p->type, MW_IN_UNION);
             mw_expr(a->expr, pm == MODE_MUTABLE ? MW_VAR : pm == MODE_OWNED ? MW_MOV : MW_VALUE, &at);
             p = p->next;
         }
@@ -540,17 +614,21 @@ static void mw_expr(Expr *e, int ok, const MwArg *at) {
         mw_expr(e->as.builtin_expr.arg3, MW_VALUE, NULL); break;
     // An element initialises its slot, as a constructor's argument does: it takes `mov` (`[mov x]`).
     case EXPR_ARRAY_LITERAL:
-        for (ExprList *el = e->as.array_literal_expr.elements; el; el = el->next) mw_expr(el->expr, MW_MOV, NULL);
+        for (ExprList *el = e->as.array_literal_expr.elements; el; el = el->next) { mw_expr(el->expr, MW_MOV, NULL); mw_kept(el->expr, mw_element(e), MW_KEPT); }
         break;
     case EXPR_ARRAY_COMPREHENSION:
         mw_expr(e->as.array_comprehension_expr.range, MW_VALUE, NULL);
-        mw_expr(e->as.array_comprehension_expr.body, MW_MOV, NULL); break;
+        mw_expr(e->as.array_comprehension_expr.body, MW_MOV, NULL);
+        mw_kept(e->as.array_comprehension_expr.body, mw_element(e), MW_KEPT); break;
     case EXPR_FORALL:
         mw_expr(e->as.forall_expr.range, MW_VALUE, NULL);
         mw_expr(e->as.forall_expr.body, MW_VALUE, NULL); break;
     case EXPR_ANON_STRUCT:                                 // a construction: its fields take `mov`
         for (DeclList *f = e->as.anon_struct_expr.fields; f; f = f->next)
-            if (f->decl && f->decl->kind == DECL_VARIABLE) mw_expr(f->decl->as.variable_decl.init, MW_MOV, NULL);
+            if (f->decl && f->decl->kind == DECL_VARIABLE) {
+                mw_expr(f->decl->as.variable_decl.init, MW_MOV, NULL);
+                mw_kept(f->decl->as.variable_decl.init, f->decl->as.variable_decl.type, MW_KEPT);
+            }
         break;
     case EXPR_MATCH:
         mw_expr(e->as.match_expr.value, MW_VALUE, NULL);
@@ -570,10 +648,14 @@ static void mw_stmt(Stmt *s) {
         Type *bt = s->as.var_stmt.type;
         mw_expr(s->as.var_stmt.expr, MW_MOV | (bt && bt->mode == MODE_MUTABLE ? MW_VAR : 0), NULL);
         mw_expr(s->as.var_stmt.in_expr, MW_VALUE, NULL);
+        Id *bn = s->as.var_stmt.name;                          // a discard has a name of its own, `_$1` (id_bound)
+        mw_kept(s->as.var_stmt.expr, bt, bn && bn->length > 2 && bn->name[0] == '_' && bn->name[1] == '$' ? MW_DISCARDED : MW_KEPT);
         break;
     }
     case STMT_ASSIGN: mw_expr(s->as.assign_stmt.target, MW_VALUE, NULL);
-                      mw_expr(s->as.assign_stmt.expr, MW_MOV, NULL); break;
+                      mw_expr(s->as.assign_stmt.expr, MW_MOV, NULL);
+                      mw_kept(s->as.assign_stmt.expr, s->as.assign_stmt.target ? s->as.assign_stmt.target->type : NULL, MW_KEPT);
+                      break;
     case STMT_EXPR:   mw_expr(s->as.expr_stmt.expr, MW_VALUE, NULL); break;
     case STMT_RETURN:
         mw_returned(s->as.return_stmt.value, (long)s->line, (long)s->col);
@@ -605,6 +687,7 @@ static void mw_stmt(Stmt *s) {
 static void mw_returned(Expr *v, long line, long col) {
     mw_expr(v, MW_MOV | (mw_ret_type && mw_ret_type->mode == MODE_MUTABLE ? MW_VAR : 0), NULL);
     mw_check_return(v, line, col, mw_ret_type);
+    mw_kept(v, mw_ret_type, MW_KEPT);
 }
 
 static void sema_check_call_spelling(Decl *d) {

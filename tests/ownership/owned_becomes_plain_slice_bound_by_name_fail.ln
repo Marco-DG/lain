@@ -1,7 +1,7 @@
 // EXPECT: [E012]
-// EXPECT-TEXT: Error Ln 21, Col 5: initialization of variable 'p' has incompatible type: cannot convert 'mov u8[]' to 'u8[]': nobody would release what it owns. Declare what takes it `mov`, or release it (a part, `x[0..x.len]`, only views it); inside `unsafe`, `mov x as u8[]` says that somebody else releases it.
+// EXPECT-TEXT: Error Ln 21, Col 5: initialization of variable 'p' has incompatible type: cannot convert 'mov u8[]' to 'u8[]': nobody would release what it owns. Declare what takes it `mov`, or release it (a part, `x[0..x.len]`, only views it); `as mov u8[]` keeps the duty; inside `unsafe`, `_ = mov x as u8[]` lets it go.
 // A part, `s[0..s.len]`, would only view it.
-extern func malloc(size usize) mov *u8 effects io, alloc
+extern func malloc(size usize) *u8 effects io, alloc
 extern func free(ptr mov *u8) effects io
 type Blk { d u8[4] }
 func buffer() mov u8[] effects io, alloc {

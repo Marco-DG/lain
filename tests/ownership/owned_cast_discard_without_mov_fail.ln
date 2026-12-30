@@ -1,0 +1,15 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 9, Col 13: nobody would release what this value owns: a discard lets go of it only when it says `mov`. Write `_ = mov x as *u8`, inside `unsafe`.
+// spec: 11.4: the duty to release goes only to a place that says `mov`; a discard lets go only when it says so.
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+func f() effects io, alloc {
+    unsafe {
+        raw = malloc(4)
+        _ = raw as *u8
+    }
+}
+func main() i32 effects io, alloc {
+    f()
+    return 0
+}

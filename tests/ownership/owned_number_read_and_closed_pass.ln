@@ -2,7 +2,9 @@
 type Fd { mov fd i32 }
 func acquire(n i32) mov i32 { return n }
 func release(mov h i32) i32 {
-    unsafe { return mov h as i32 }              // somebody else releases it
+    n = h & 7
+    unsafe { _ = mov h as i32 }                 // somebody else releases it
+    return n
 }
 func show(n i32) i32 { return n & 7 }
 func wide(n i64) i32 {

@@ -1,7 +1,7 @@
 // EXPECT: [E004]
 // EXPECT-TEXT: this changes `b`, which an earlier argument of the same call lends
 // The later argument frees and replaces what the earlier one lends.
-extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_malloc(size usize) *void effects io, alloc
 extern func libc_free(ptr *void) effects io
 type Blk { d u8[64] }
 type B { p *var Blk, n i32, arr u8[4] }

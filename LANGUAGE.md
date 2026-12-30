@@ -518,9 +518,41 @@ func main() i32 {
 
 Two casts change who owns the storage, and both are written inside `unsafe`, because nothing can
 check them. `s as mov T[]` says that the storage is this slice's to give away, which is how an
-allocator makes its result. `mov s as T[]` says that somebody else releases it from here on, which
-is how the function that frees it gets at the address. Neither changes the length or claims a
-terminator. Without `mov`, `s as T[]` only views `s`, as `s[0..s.len]` does.
+allocator makes its result. `_ = mov s as T[]` lets the storage go: somebody else releases it, or has
+just done so. The function that frees a slice gives C the address, `s.data`, and then lets `s` go.
+Neither changes the length or claims a terminator. Without `mov`, `s as T[]` only views `s`, as
+`s[0..s.len]` does.
+
+```lain
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+
+type Block { bytes u8[4] }
+
+func make() mov u8[] effects io, alloc {
+    unsafe {
+        p = malloc(4) as mov *var Block
+        p.bytes = [1, 2, 3, 4]
+        s = p.bytes[0..4] as mov u8[]     // the slice owns the storage,
+        _ = mov p as *Block               // and p no longer does
+        return mov s
+    }
+}
+
+func release(mov s u8[]) effects io {
+    unsafe {
+        free(s.data as *void as mov *void)
+        _ = mov s as u8[]                 // released on the line above
+    }
+}
+
+func main() i32 effects io, alloc {
+    release(make())
+    return 0
+}
+```
+
+`std.mem` has `release` for an element of any type that owns nothing: `mem_free_slice(mov s)`.
 
 An owned slice never becomes a plain one by itself either: a plain slice owes nothing, so nobody
 would release the storage. A binding, a field, a payload and an assignment take what they are given,
@@ -1119,7 +1151,7 @@ func main() i32 {
 
 A parameter, a loop variable or a payload in a `case` pattern may be `_` too. Reading `_` is an error
 (`[E106]`), and `var _ = e` is refused (`[E100]`). Discarding is not releasing: `_ = mov r` with `r`
-linear is still `[E003]`.
+linear is still `[E003]`. With a cast, `_ = mov r as T` inside `unsafe`, it lets go of `r` (§11.4).
 
 ### 3.6 Lexical Block Scoping
 
@@ -1384,8 +1416,8 @@ func close_it(mov {raw} Handle) {     // ERROR [E003]
 ```
 
 A function that means to drop a field without releasing it says so inside `unsafe`, where the
-program takes the resource on itself. A cast of the field to its own type, `mov raw as *u8` or
-`mov handle as i32`, consumes it and leaves a plain value that owes nothing:
+program takes the resource on itself. `_ = mov raw as *u8` lets go of the field: a cast to its own type
+without the `mov`, given to no name:
 
 ```lain
 type Handle { mov raw *u8 }
@@ -1866,10 +1898,11 @@ func serve(n i32) i32 effects io {
 ```
 
 ```
-[E012] Error Ln 5, Col 5: cannot convert a `mov` value to a plain one: nobody would release what it owns. Declare what takes it `mov`, or release it; inside `unsafe`, `mov x as T` says that somebody else releases it
+[E012] Error Ln 5, Col 5: cannot convert a `mov` value to a plain one: nobody would release what it owns. Declare what takes it `mov`, or release it; `as mov T` keeps the duty; inside `unsafe`, `_ = mov x as T` lets it go
 ```
 
-So it is in a field, an element, a payload and a union, and through a cast, `open_port(n) as i64`.
+So it is in a field, an element, a payload and a union, and through a cast, `open_port(n) as i64`,
+inside `unsafe` too (§11.4).
 Write `mov fd = open_port(n)`, and close it. A number that is owned can still be read where it stays:
 `fd < 0`, `fd + 1`, and as an argument, `show(fd)`, which lends it.
 
@@ -4676,7 +4709,7 @@ arithmetic result, a narrowing and a divisor each have a safe spelling (an in-gu
 |:------|:-----|
 | Pointer dereference, including a field read through a raw pointer | `[E060]` |
 | Pointer/integer casts | `[E012]` |
-| A cast that changes who owns a slice: `s as mov T[]`, `mov s as T[]` | `[E012]` |
+| A cast that changes who owns a slice: `s as mov T[]`, `_ = mov s as T[]` | `[E012]` |
 | Direct ADT field access | `[E125]` |
 | The difference of two pointers, `q - p` | `[E060]` |
 
@@ -5108,15 +5141,40 @@ func main() i32 {
 An address is a raw pointer, and a raw pointer never becomes an owned one (`mov *T`), since whatever
 consumes an owned pointer frees it. `mem_free(&x)`, `Box(&x)` for a `mov` field, and
 `mem_free(mov p)` for a `*u8` parameter `p` are each `[E012]`, inside `unsafe` too. An owned pointer
-comes from a function that returns `mov *T` (`mem_alloc`, `fopen`), and a pointer cast keeps it owned
-(`libc_malloc(n) as *u8`). To adopt a raw pointer, say so: `p as mov *T`, a pointer cast and so
+comes from a function that returns `mov *T` (`mem_alloc`, `fopen`). A cast hands it on where the place
+that takes it says `mov`: `libc_free(mov p as *void)`, or `return mov p as *u8` in a function that
+returns `mov *u8`. To adopt a raw pointer, say so: `p as mov *T`, a pointer cast and so
 written inside `unsafe`, states that `p` owns its block.
 
 Nor does an owned pointer become a raw one by itself. `p *u8 = mem_alloc(8)`, a `*u8` field given an
 owned pointer, and `count(mem_alloc(8))` for a `*u8` parameter are each `[E012]`: the block would be
 released by nobody. Declare what takes it `mov`, or leave out the type (`p = mem_alloc(8)` owns the
-block); a call borrows an owned pointer that has a name. `mov p as *T`, inside `unsafe`, states that
-somebody else releases it.
+block); a call borrows an owned pointer that has a name.
+
+A cast does not change that, inside `unsafe` either. The type written here says that `p` owes nothing,
+and the block would leak:
+
+```lain
+extern func libc_malloc(n usize) mov *void effects io, alloc
+
+func main() i32 effects io, alloc {
+    unsafe {
+        p = libc_malloc(4) as *var u8     // ERROR [E012]
+        *p = 65
+    }
+    return 0
+}
+```
+
+```
+[E012] Error Ln 5, Col 13: cannot convert a `mov` value to a plain one: nobody would release what it owns. Declare what takes it `mov`, or release it; `as mov *var u8` keeps the duty; inside `unsafe`, `_ = mov x as *var u8` lets it go.
+```
+
+`p = libc_malloc(4) as mov *var u8` makes `p` the owner. A cast that is lent or read through takes
+nothing: `look(p as *u8)`, and `(p as *var Block).bytes[0]`. A parameter of type `*u8 | none` is not lent an
+owned pointer (`[E012]`): declare it `*u8`, and test before the call. To let go of a value on purpose, because
+somebody else releases it, write `_ = mov p as *u8` inside `unsafe`. No other statement ends a duty without
+a release.
 
 An owned number is not lent `var`. `func reset(var k i32) { k = 0 }` takes a plain number, and what
 it stores would replace the resource: with `reset(var h)` allowed, `close(mov h)` would close

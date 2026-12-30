@@ -1,7 +1,7 @@
 // spec: 4.5: a value holds the slices it was built from, through arrays too. Each is read before its buffer is closed, or views
 // another; numbers copied out of a buffer hold nothing. ASan with leak detection is clean.
 extern func libc_printf(fmt *u8, ...) i32 effects io
-extern func malloc(size usize) mov *void effects io, alloc
+extern func malloc(size usize) *void effects io, alloc
 extern func free(ptr mov *void) effects io
 type Blk { d u8[8] }
 type Buf { mov p *var Blk, n usize <= 8 }

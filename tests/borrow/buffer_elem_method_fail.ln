@@ -2,7 +2,7 @@
 // EXPECT-TEXT: Error Ln 54, Col 27: this lends `v` as `var` while a reference into its buffer is still used: do this before that use begins, or after it ends
 // spec: an address into an owned buffer is a view of it: the same as a method call: the receiver is the first argument.
 // Was accepted: a use after free in safe code.
-extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_malloc(size usize) *void effects io, alloc
 extern func libc_free(ptr *void) effects io
 [ordered]
 type Rec { n i32, m i32 }

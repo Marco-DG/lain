@@ -1,0 +1,6 @@
+// EXPECT: [E003]
+// Each element owns a block, which would be lost with the storage. The caller is safe code, so the function refuses the type.
+import std.mem.{mem_free_slice}
+type R { mov p *u8 }
+func f(mov s R[]) effects io { mem_free_slice(mov s) }
+func main() i32 { return 0 }

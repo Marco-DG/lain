@@ -1,7 +1,7 @@
 // EXPECT: [E004]
 // EXPECT-TEXT: Error Ln 35, Col 7: this moves `h` while `o`, which holds a slice of it, is still used: end the use of `o` first, or copy the value
 // spec: a slice is a borrow of what it views: the same, the slice in a payload and the owner a field. Was accepted.
-extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_malloc(size usize) *void effects io, alloc
 extern func libc_free(ptr mov *void) effects io
 type Blk { d u8[8] }
 type Buf { mov p *var Blk, n usize <= 8 }

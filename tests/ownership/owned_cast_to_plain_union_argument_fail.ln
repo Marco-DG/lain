@@ -1,0 +1,18 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 12, Col 18: cannot convert a `mov` value to a plain one: nobody would release what it owns. Declare what takes it `mov`, or release it; `as mov *u8` keeps the duty; inside `unsafe`, `_ = mov x as *u8` lets it go.
+// spec: 11.4: the duty to release goes only to a place that says `mov`; a parameter of a plain union took the block, and nobody released it.
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+func seen(p *u8 | none) i32 {
+    if p { return 1 }
+    return 0
+}
+func f() effects io, alloc {
+    unsafe {
+        k = seen(malloc(4) as *u8)
+    }
+}
+func main() i32 effects io, alloc {
+    f()
+    return 0
+}

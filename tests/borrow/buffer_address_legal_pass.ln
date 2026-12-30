@@ -1,6 +1,6 @@
 // spec: an address into an owned buffer ends with its last use: the owner may be changed before it is taken or after,
 // a value read from the buffer is no address, and a call that only reads the owner may stand beside one.
-extern func malloc(size usize) mov *void effects io, alloc
+extern func malloc(size usize) *void effects io, alloc
 extern func free(ptr *void) effects io
 [ordered]
 type Rec { n i32, m i32 }
@@ -168,8 +168,10 @@ func t_struct_and_len() i32 effects io, alloc {
 }
 func t_field_moved_out() i32 effects io, alloc {
     v = mk(3)
+    p = v.p
     unsafe { _ = mov v.recs as Rec[] }
     r = take(mov v.items)
+    unsafe { free(p as *void) }
     return r
 }
 func main() i32 effects io, alloc {

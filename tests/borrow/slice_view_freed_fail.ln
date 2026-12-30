@@ -1,7 +1,7 @@
 // EXPECT: [E004]
 // EXPECT-TEXT: Error Ln 24, Col 11: this moves `b` while `s`, a slice of it, is still used: end the use of `s` first, or copy the value
 // spec: a slice is a borrow of what it views: its buffer is freed, and the slice read the freed memory. Was accepted.
-extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_malloc(size usize) *void effects io, alloc
 extern func libc_free(ptr mov *void) effects io
 type Blk { d u8[64] }
 type Buf { mov p *var Blk, n usize <= 64 }

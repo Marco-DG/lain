@@ -3194,6 +3194,7 @@ ty=V struct
 ### tests/ownership/lent_plain_field_index_pass.ln
 rc=0
 out=
+at=access 2
 at=nonnull 6
 ty=Blk struct
 ty=O struct
@@ -3231,6 +3232,7 @@ ty=W struct
 ### tests/ownership/lent_sum_filled_pass.ln
 rc=0
 out=
+at=access 2
 at=nonnull 4
 ty=Blk struct
 ty=O struct
@@ -3253,6 +3255,7 @@ ty=C struct
 ### tests/ownership/lent_view_of_new_pass.ln
 rc=0
 out=
+at=access 2
 at=nonnull 6
 ty=Blk struct
 ty=O struct
@@ -3443,6 +3446,17 @@ at=nonnull 2
 rc=0
 out=
 ty=Res struct
+### tests/ownership/owned_cast_kept_lent_let_go_pass.ln
+rc=0
+out=7 12 4 20
+out=30
+at=access 2
+at=const 2
+at=pure 4
+ty=Blk struct
+ty=Box struct
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
 ### tests/ownership/owned_number_read_and_closed_pass.ln
 rc=0
 out=
@@ -3948,6 +3962,16 @@ at=const 8
 rc=0
 out=
 at=const 8
+### tests/stdlib/mem_free_slice_pass.ln
+rc=0
+out=
+at=access 4
+ty=Buf struct
+ty=Bytes struct
+ty=P struct
+ty=Points struct
+ty=Slice_P scalar
+ty=Slice_u8 scalar
 ### tests/stdlib/mem_replace_swap_pass.ln
 rc=0
 out=

@@ -1,14 +1,16 @@
 // EXPECT: [E012]
-// EXPECT-TEXT: Error Ln 22, Col 5: assignment to field '.q' has incompatible type: cannot convert 'mov *u8' to '*u8': nobody would release what it owns. Declare what takes it `mov`, or release it; inside `unsafe`, `mov x as *u8` says that somebody else releases it.
+// EXPECT-TEXT: Error Ln 24, Col 5: assignment to field '.q' has incompatible type: cannot convert 'mov *u8' to '*u8': nobody would release what it owns. Declare what takes it `mov`, or release it; `as mov *u8` keeps the duty; inside `unsafe`, `_ = mov x as *u8` lets it go.
 // The same through a store.
 extern func malloc(size usize) mov *u8 effects io, alloc
 extern func free(ptr mov *u8) effects io
 type Blk { d u8[4] }
 func buffer() mov u8[] effects io, alloc {
     unsafe {
-        b = malloc(4) as *var Blk
+        b = malloc(4) as mov *var Blk
         b.d = [1, 2, 3, 4]
-        return b.d[0..4] as mov u8[]
+        s = b.d[0..4] as mov u8[]
+        _ = mov b as *var Blk
+        return mov s
     }
 }
 type Kp { q *u8 }

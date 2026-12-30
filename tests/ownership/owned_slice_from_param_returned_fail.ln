@@ -1,7 +1,8 @@
 // EXPECT: [E012]
-// EXPECT-TEXT: Error Ln 25, Col 43: return from function 'own' has incompatible type: cannot convert 'u8[]' to 'mov u8[]': a slice borrows what it views, and only an owned slice converts to one. An owned slice comes only from a function that returns `mov u8[]`, or inside `unsafe` from an explicit `as mov u8[]`.
+// EXPECT-TEXT: Error Ln 23, Col 43: return from function 'own' has incompatible type: cannot convert 'u8[]' to 'mov u8[]': a slice borrows what it views, and only an owned slice converts to one. An owned slice comes only from a function that returns `mov u8[]`, or inside `unsafe` from an explicit `as mov u8[]`.
 // A parameter that is only lent is not this function's to give: its caller would release it twice.
-extern func malloc(size usize) mov *void effects io, alloc
+import std.mem.{mem_free_slice}
+extern func malloc(size usize) *void effects io, alloc
 extern func free(ptr mov *void) effects io
 type Blk { d u8[4] }
 type Sl { mov items u8[], n i32 }
@@ -13,10 +14,7 @@ func mk(b u8) mov u8[] effects io, alloc {
     }
 }
 func rel(mov s u8[]) effects io {
-    unsafe {
-        x = mov s as u8[]
-        free(x.data as *void as mov *void)
-    }
+    mem_free_slice(mov s)
 }
 func look(s u8[]) i32 {
     if s.len > 0 { return s[0] as i32 }

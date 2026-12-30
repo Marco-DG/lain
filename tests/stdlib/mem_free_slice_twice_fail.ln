@@ -1,0 +1,7 @@
+// EXPECT: [E002]
+import std.mem.{mem_free_slice}
+func f(mov s u8[]) effects io {
+    mem_free_slice(mov s)
+    mem_free_slice(mov s)
+}
+func main() i32 { return 0 }

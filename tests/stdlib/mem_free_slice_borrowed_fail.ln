@@ -1,0 +1,5 @@
+// EXPECT: [E012]
+// A slice that only views its storage is not freed.
+import std.mem.{mem_free_slice}
+func f(s u8[]) effects io { mem_free_slice(mov s) }
+func main() i32 { return 0 }

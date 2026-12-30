@@ -1,0 +1,55 @@
+// spec: 11.4: what a cast of an owned value may do. It lends, it is read through, it views an owned slice, it keeps the duty
+// under a new type, and `_ = mov x as T` lets go. ASan with leak detection is clean.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+type Blk { d u8[4] }
+type Box { mov p *u8 }
+func first(p *u8) i32 { unsafe { return (*p) as i32 } }
+func size(s u8[]) i32 {
+    if s.len > 2 { return s[2] as i32 }
+    return 0
+}
+func block(n u8) mov *void effects io, alloc {
+    raw = malloc(4)
+    unsafe { (raw as *var Blk).d = [n, n +% 1, n +% 2, n +% 3] }       // written through: raw still owes
+    return mov raw
+}
+func boxed() Box effects io, alloc {
+    unsafe { return Box(block(20) as *u8) }                            // the field says `mov`
+}
+func close(mov {p} Box) i32 effects io {
+    unsafe {
+        k = first(p as *u8)                                            // lent
+        free(mov p as mov *void)
+        return k
+    }
+}
+func open_port() mov i32 { return 3 }
+func maybe(n usize) mov *u8 | none effects io, alloc {
+    if n == 0 { return none }
+    p = block(30)
+    unsafe { return mov p as *u8 }                                     // the union says `mov`
+}
+func main() i32 effects io, alloc {
+    unsafe {
+        p = block(10) as mov *var Blk                                  // p owes
+        p.d[1] = 7
+        a = p.d[1] as i32
+        s = p.d[0..4] as mov u8[]                                      // s owes, and p lets go
+        _ = mov p as *Blk
+        w = s as u8[]                                                  // a view of s
+        b = size(w)
+        free(s.data as *void as mov *void)
+        _ = mov s as u8[]
+        fd = open_port()
+        g = mov fd as mov i64                                          // g owes
+        c = (g as i64) +% 1
+        _ = mov g as i64
+        libc_printf("%d %d %lld %d\n", a, b, c, close(boxed()))
+        q = maybe(4) else return 1
+        libc_printf("%d\n", first(q))
+        free(mov q as mov *void)
+    }
+    return 0
+}

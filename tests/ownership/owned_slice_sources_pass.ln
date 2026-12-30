@@ -1,7 +1,7 @@
 // spec: an owned slice comes from a function that returns one, or from `as mov T[]` in `unsafe`; it is lent, moved, put in
 // a field, a payload or a place that gave its own away, and released once. ASan with leak detection is clean.
 extern func libc_printf(fmt *u8, ...) i32 effects io
-extern func malloc(size usize) mov *void effects io, alloc
+extern func malloc(size usize) *void effects io, alloc
 extern func free(ptr mov *void) effects io
 type Blk { d u8[4] }
 type Sl { mov items u8[], n i32 }
@@ -14,8 +14,8 @@ func mk(b u8) mov u8[] effects io, alloc {
 }
 func rel(mov s u8[]) effects io {
     unsafe {
-        x = mov s as u8[]
-        free(x.data as *void as mov *void)
+        free(s.data as *void as mov *void)
+        _ = mov s as u8[]
     }
 }
 func look(s u8[]) i32 {

@@ -2,7 +2,7 @@
 // EXPECT-TEXT: Error Ln 52, Col 5: this lends `v` as `var` while `q`, which holds a slice of it, is still used: end the use of `q` first, or copy the value
 // spec: 11 (borrowing): tie leaves in q a slice of the buffer that v owns, and grow frees that buffer. q.s would be read
 // after it. go itself makes no slice and no address: both calls are given its parameters as they are.
-extern func malloc(size usize) mov *void effects io, alloc
+extern func malloc(size usize) *void effects io, alloc
 extern func free(ptr *void) effects io
 [ordered]
 type Rec { n i32, m i32 }

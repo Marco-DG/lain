@@ -1,6 +1,6 @@
 // EXPECT: [E001]
 // A sum known to hold nothing, filled by the function it was lent to: read again after the call.
-import std.mem.{libc_malloc, mem_free}
+import std.mem.{libc_malloc, mem_free, mem_free_slice}
 func block(n usize) mov *u8 effects io, alloc {
     unsafe { return libc_malloc(n) as *u8 }
 }
@@ -45,16 +45,15 @@ func fresh(b u8) mov *var Blk effects io, alloc {
 func del(mov p *var Blk) effects io { unsafe { mem_free(mov p as *u8) } }
 func sl(b u8) Sl effects io, alloc {
     unsafe {
-        q = block(4) as *var Blk
+        q = block(4) as mov *var Blk
         q.d = [b, b, b, b]
-        return Sl(q.d[0..4] as mov u8[], 1)
+        s = q.d[0..4] as mov u8[]
+        _ = mov q as *var Blk
+        return Sl(mov s, 1)
     }
 }
 func dsl(mov s Sl) effects io {
-    unsafe {
-        x = mov s.items as u8[]
-        mem_free(x.data as mov *u8)
-    }
+    mem_free_slice(mov s.items)
 }
 func main() i32 effects io, alloc {
     var o = O(Sm.Gone, 0)

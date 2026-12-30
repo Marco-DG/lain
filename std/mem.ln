@@ -39,6 +39,16 @@ func mem_free(ptr mov *u8) effects io {
     unsafe { libc_free(mov ptr as *void) }
 }
 
+// Free the storage of an owned slice, which must start where its block does. What an element owns is not
+// released with the storage, so a T that owns something is refused, at the first line.
+func mem_free_slice(T type, mov s T[]) effects io {
+    if 0 < s.len { _ = s[0] }                         // [E003]: T owns something, release each element first
+    unsafe {
+        libc_free(s.data as *void as mov *void)
+        _ = mov s as T[]
+    }
+}
+
 // Allocate `size` zero-initialized bytes (via calloc).
 func mem_alloc_zeroed(size usize) mov *u8 effects io, alloc {
     unsafe { return libc_calloc(size, 1) as *u8 }

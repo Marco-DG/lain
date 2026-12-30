@@ -115,10 +115,9 @@ Uninit      & read or \lain{mov}            & \illformed{} \\
   Taking the value apart releases none of them.  Each is owed as a linear variable is, and one
   still Unconsumed when the function's scope exits is \illformed{}~(\diagcode{E003}).  A field
   is released by moving it to a parameter that takes it \lain{mov}, which ends at the call that
-  releases the resource, or by returning it.  A cast inside \lain{unsafe} to the field's own type
-  (\lain{mov raw as *u8}, \lain{mov handle as i32}) consumes it without releasing anything: the
-  result is a plain value, and the \lain{unsafe} block marks the place where the program takes the
-  resource on itself.
+  releases the resource, or by returning it.  Inside \lain{unsafe}, \lain{_ = mov raw as *u8} and
+  \lain{_ = mov handle as i32} consume it without releasing anything: the \lain{unsafe} block marks the
+  place where the program takes the resource on itself.
 \end{constraint}
 
 \begin{constraint}

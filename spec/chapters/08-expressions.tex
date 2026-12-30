@@ -511,8 +511,8 @@ func horizontal_bias(bh f64) i16 {
 \begin{constraint}
   A cast between two slices of one element type changes only who owns the storage.  It shall
   occur only inside an \lain{unsafe} block where it makes a plain slice owned
-  (\lain{s as mov T[]}) or an owned value plain (\lain{mov s as T[]}, and a cast of a call that
-  returns a \lain{mov T[]}); outside one that is \illformed{}~(\diagcode{E012}).  It gives the slice no length and
+  (\lain{s as mov T[]}) or lets an owned one go (\lain{_ = mov s as T[]}); outside one that is
+  \illformed{}~(\diagcode{E012}).  It gives the slice no length and
   no terminator that it is not known to have~(\diagcode{E012}).
 \end{constraint}
 

@@ -1,5 +1,5 @@
 // EXPECT: [E012]
-// EXPECT-TEXT: Error Ln 7, Col 5: cannot convert
+// EXPECT-TEXT: Error Ln 7, Col 9: cannot convert a `mov` value to a plain one: nobody would release what it owns. Declare what takes it `mov`, or release it; `as mov i64` keeps the duty; inside `unsafe`, `_ = mov x as i64` lets it go.
 // ...and through a cast.
 extern func acquire() mov i32 effects io
 extern func release(h mov i32) i32 effects io
