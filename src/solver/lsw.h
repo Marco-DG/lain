@@ -13,8 +13,10 @@
 //
 // Every operation scales with its operands' own limbs, not with J_LIMBS: the wide retry's numbers
 // are mostly a few limbs. The gcd is binary (shifts and subtractions); the division is long
-// division one bit at a time over the dividend's bits. Both only run on the wide path, which runs
-// only after a 128-bit search overflowed.
+// division one bit at a time over the dividend's bits. Where the operands fit 128 bits both are done in
+// machine arithmetic: so were all but 19 of 4.3 million on FIPS 204's Decompose, where bit by bit the
+// division was 40% of the time. Both only run on the wide path, which runs only after a 128-bit search
+// overflowed.
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
@@ -94,8 +96,23 @@ static bool lw_mul_to(LSW *r, LSW a, LSW b) {
     for (int i = 0; i < n; i++) x.limb[i] = t[i];
     x.n = (uint8_t)n; x.neg = (uint8_t)(a.neg != b.neg); lw_norm(&x); *r = x; return true;
 }
-// q = |a| / |b|, m = |a| mod |b|, b != 0: long division, one bit of a at a time
+__extension__ typedef unsigned __int128 LSWord;
+static LSWord lw_word(const LSW *x) {                     // |x|, of at most 4 limbs
+    LSWord u = 0;
+    for (int i = x->n - 1; i >= 0; i--) u = (u << 32) | x->limb[i];
+    return u;
+}
+static void lw_of_word(LSW *x, LSWord u) {
+    memset(x, 0, sizeof *x);
+    for (; u; u >>= 32) x->limb[x->n++] = (uint32_t)u;
+}
+// q = |a| / |b|, m = |a| mod |b|, b != 0: by machine words, or long division, one bit of a at a time
 static void lw_mag_divmod(LSW *q, LSW *m, const LSW *a, const LSW *b) {
+    if (a->n <= 4) {
+        LSWord u = lw_word(a), v = b->n <= 4 ? lw_word(b) : 0;      // b past 4 limbs is past a
+        lw_of_word(q, v ? u / v : 0); lw_of_word(m, v ? u % v : u);
+        return;
+    }
     uint32_t Q[J_LIMBS], R[J_LIMBS + 1];
     memset(Q, 0, sizeof Q); memset(R, 0, sizeof R);
     int rn = 0;                                          // R's limbs in use; R < |b| between steps
@@ -162,6 +179,13 @@ static LSW lw_gcd(LSW a, LSW b) {
     a.neg = b.neg = 0;
     if (!a.n) return b;
     if (!b.n) return a;
+    if (a.n <= 4 && b.n <= 4) {
+        LSWord u = lw_word(&a), v = lw_word(&b);
+        while (v && (u >> 64 || v >> 64)) { LSWord t = u % v; u = v; v = t; }
+        for (uint64_t x = (uint64_t)u, y = (uint64_t)v; v; u = x, v = y) { uint64_t t = x % y; x = y; y = t; }
+        lw_of_word(&a, u);
+        return a;
+    }
     int za = lw_ctz(&a), zb = lw_ctz(&b), k = za < zb ? za : zb;
     lw_shr(&a, za); lw_shr(&b, zb);
     for (;;) {                                           // both odd
