@@ -306,6 +306,96 @@ int main(void) {
       call(f, e, drop_w, ir_struct_new(f, e, wty, &p, 1), NULL); ir_set_ret(e, NULL);
       ok_expect("a borrowed array copied into an owned struct: R-BORROW", f, "R-BORROW"); }
 
+    // lm4b: `case &x` (IrInstr.lent) and the slot that gives a lent payload an address (IrValue.view). The kernel takes either
+    // mark only where it checks: taken at its word, a payload and the sum it is in could both release one resource.
+    IrType *rst = ir_type_new(&A, IRT_STRUCT); rst->linear = true; rst->n_fields = 2;       // Res { mov h *i32, v i32 }
+    rst->fields = arena_push_many_aligned(&A, IrType *, 2); rst->fields[0] = optr; rst->fields[1] = i32;
+    IrType *rfl = ir_type_new(&A, IRT_STRUCT); rfl->n_fields = 1;
+    rfl->fields = arena_push_many_aligned(&A, IrType *, 1); rfl->fields[0] = rst;
+    IrType *foo = ir_type_new(&A, IRT_SUM); foo->sname = nm("Foo"); foo->n_fields = 2; foo->linear = true;     // Foo { Value(Res), Empty }
+    foo->fields = arena_push_many_aligned(&A, IrType *, 2); foo->fields[0] = rfl; foo->fields[1] = NULL;
+    IrType *rsp = ir_type_new(&A, IRT_PTR); rsp->elem = rst; rsp->borrowed = true;                              // `r Res`: shared
+    IrType *rmp = ir_type_new(&A, IRT_PTR); rmp->elem = rst; rmp->borrowed = true; rmp->ptr_mut = true;       // `var r Res`
+    IrFunc *make_foo = fn("lc_make_foo", foo, true), *make_res = fn("lc_make_res", rst, true);
+    IrFunc *drop_foo = fn("lc_drop_foo", unit, true); param(drop_foo, foo, true, "x");
+    IrFunc *drop_res = fn("lc_drop_res", unit, true); param(drop_res, rst, true, "r");
+    IrFunc *look_res = fn("lc_look_res", unit, false); param(look_res, rsp, false, "r");       // has a body
+    ir_set_ret(look_res->entry, NULL); ir_finalize_cfg(look_res);
+    IrFunc *look_ext = fn("lc_look_ext", unit, true); param(look_ext, rsp, false, "r");        // an extern
+    IrFunc *poke_res = fn("lc_poke_res", unit, true); param(poke_res, rmp, false, "r");
+    static const struct { const char *name, *what, *rule; } CL[] = {
+        { "lent_field",        "`case &s` reads a field of its payload, then s is released", NULL },
+        { "lent_shared",       "...lends the payload to a function that reads it", NULL },
+        { "lent_unmarked",     "the same slot without the view mark: the payload is moved", "R-BORROW" },
+        { "lent_loaded_out",   "a pointer loaded from a view slot is released", "R-BORROW" },
+        { "lent_loaded_cast",  "...through a cast, and s never released", "R-BORROW" },
+        { "lent_loaded_lent",  "...and only lent on", NULL },
+        { "lent_loaded_late",  "...and lent on after s was released", "R-READ" },
+        { "lent_twice",        "a view slot stored twice: no view", "R-BORROW" },
+        { "lent_var",          "a view slot lent to a `var` parameter: no view", "R-BORROW" },
+        { "lent_extern",       "...to an extern, whose body is not checked: no view", "R-BORROW" },
+        { "lent_released",     "`case &s` releases its payload", "R-BORROW" },
+        { "lent_after_drop",   "s released in the arm, then its payload is read", "R-READ" },
+        { "lent_kept_drop",    "a view made, s released, then the view lent on", "R-READ" },
+        { "lent_kept_block",   "a view made in one block and lent on in the next", NULL },
+        { "lent_kept_block_drop", "...where s was released before", "R-READ" },
+        { "lent_kept_store",   "a view stored into again in the next block: no view", "R-BORROW" },
+        { "lent_leak",         "`case &s`, and s is never released", "R-LEAK" },
+        { "view_of_an_owner",  "a view slot filled with a value this function owns", "R-ESCAPE" },
+        { "lent_mark_on_move", "a lent mark on a `mov` load: an owner, so its payload is released", NULL },
+        { "lent_mark_leak",    "...and only looked at: a leak", "R-LEAK" } };
+    for (int k = 0; k < (int)(sizeof CL / sizeof *CL); k++) {
+      const char *n = CL[k].name; IrFunc *f = fn(n, unit, false);
+      IrBlock *e = f->entry, *bf = ir_new_block(f), *be = ir_new_block(f), *j = ir_new_block(f);
+      bool moved = !strcmp(n, "lent_mark_on_move") || !strcmp(n, "lent_mark_leak"), drop = !strcmp(n, "lent_after_drop") || !strcmp(n, "lent_loaded_late") || !strcmp(n, "lent_kept_drop") || !strcmp(n, "lent_kept_block_drop");
+      IrValue *s = ir_alloca(f, e, foo); s->owns = true; ir_store(f, e, s, call(f, e, make_foo, NULL, NULL));
+      IrValue *v = ir_load(f, e, s, foo); e->instrs_tail->lent = true;                      // `case &s`
+      if (moved) ir_consume(f, e, s);                                                      // ...as the `mov` lowering
+      IrValue *t = ir_sum_tag(f, e, v);
+      ir_set_br_cond(e, ir_icmp(f, e, IR_CMP_EQ, t, ir_const_int(f, e, 0, t->type)), bf, be);
+      IrValue *pl = ir_sum_payload(f, bf, v, 0, 0, rst);
+      if (!strcmp(n, "lent_after_drop")) { IrValue *w = ir_load(f, bf, s, foo); ir_consume(f, bf, s); call(f, bf, drop_foo, w, NULL); }
+      if (!strcmp(n, "lent_released") || !strcmp(n, "lent_mark_on_move")) call(f, bf, drop_res, pl, NULL);
+      else if (strcmp(n, "lent_mark_leak")) {
+          IrValue *tmp = ir_alloca(f, bf, rst); tmp->owns = true; tmp->view = strcmp(n, "lent_unmarked") != 0;
+          ir_store(f, bf, tmp, !strcmp(n, "view_of_an_owner") ? call(f, bf, make_res, NULL, NULL) : pl);
+          if (!strcmp(n, "lent_twice")) ir_store(f, bf, tmp, pl);
+          if (!strncmp(n, "lent_kept_", 10)) {
+              if (drop) { IrValue *w = ir_load(f, bf, s, foo); ir_consume(f, bf, s); call(f, bf, drop_foo, w, NULL); }
+              if (strcmp(n, "lent_kept_drop")) { IrBlock *b2 = ir_new_block(f); ir_set_br(bf, b2); bf = b2; }
+              if (!strcmp(n, "lent_kept_store")) ir_store(f, bf, tmp, pl);
+              call(f, bf, look_res, tmp, NULL);
+          } else if (!strcmp(n, "lent_loaded_out")) call(f, bf, release, ir_load(f, bf, ir_field_ptr(f, bf, tmp, 0, optr), optr), NULL);
+          else if (!strcmp(n, "lent_loaded_cast")) {
+              IrValue *h = ir_load(f, bf, ir_field_ptr(f, bf, tmp, 0, optr), optr);
+              IrInstr *cx = ir_instr(f, IR_CAST, optr, 1); cx->operands[0] = h; ir_emit(bf, cx); call(f, bf, release, cx->result, NULL);
+          } else if (!strncmp(n, "lent_loaded_l", 13)) {
+              IrValue *h = ir_load(f, bf, ir_field_ptr(f, bf, tmp, 0, optr), optr);
+              if (drop) { IrValue *w = ir_load(f, bf, s, foo); ir_consume(f, bf, s); call(f, bf, drop_foo, w, NULL); }
+              call(f, bf, peek, h, NULL);
+          } else if (!strcmp(n, "lent_var")) call(f, bf, poke_res, tmp, NULL);
+          else if (!strcmp(n, "lent_shared")) call(f, bf, look_res, tmp, NULL);
+          else if (!strcmp(n, "lent_extern")) call(f, bf, look_ext, tmp, NULL);
+          else ir_load(f, bf, ir_field_ptr(f, bf, tmp, 1, i32), i32);
+      }
+      ir_set_br(bf, j); ir_set_br(be, j);
+      if (!moved && !drop && strcmp(n, "lent_leak") && strcmp(n, "lent_loaded_cast")) { IrValue *w = ir_load(f, j, s, foo); ir_consume(f, j, s); call(f, j, drop_foo, w, NULL); }
+      if (drop) { IrValue *w = ir_load(f, be, s, foo); ir_consume(f, be, s); call(f, be, drop_foo, w, NULL); }
+      ir_set_ret(j, NULL);
+      ok_expect(CL[k].what, f, CL[k].rule); }
+    // ...and only of a value that is lent: a view of a plain load, or of a value nobody is known to own, would drop a duty.
+    { IrType *two = ir_type_new(&A, IRT_STRUCT); two->linear = true; two->n_fields = 2;
+      two->fields = arena_push_many_aligned(&A, IrType *, 2); two->fields[0] = two->fields[1] = optr;
+      IrFunc *mk2 = fn("lc_mk2", two, true);
+      for (int k = 0; k < 2; k++) {
+        IrFunc *f = fn(k ? "view_of_unknown" : "view_of_plain_load", unit, false); IrBlock *e = f->entry; IrValue *v;
+        if (k) { IrInstr *o = ir_instr(f, IR_OPAQUE, two, 0); ir_emit(e, o); v = o->result; }
+        else { IrValue *s = ir_alloca(f, e, two); s->owns = true; ir_store(f, e, s, call(f, e, mk2, NULL, NULL)); v = ir_load(f, e, s, two); }
+        IrValue *t = ir_alloca(f, e, two); t->owns = true; t->view = true; ir_store(f, e, t, v);
+        IrValue *h = ir_load(f, e, ir_field_ptr(f, e, t, 0, optr), optr);
+        if (!k) call(f, e, release, h, NULL);
+        ir_set_ret(e, NULL);
+        ok_expect(k ? "a view of a value of no known owner" : "a view of a plain load, one of its two resources released", f, "R-ESCAPE"); } }
     { IrFunc *f = fn("coarg_same", unit, false); IrBlock *e = f->entry;
       IrValue *a = ir_alloca(f, e, i32); ir_store(f, e, a, ir_const_int(f, e, 1, i32));
       call(f, e, wr, a, a); ir_set_ret(e, NULL);

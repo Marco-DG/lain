@@ -1,0 +1,652 @@
+// spec: 11.10 and 15.5, `case &x` looks at x and leaves it whole: x is released after the match, and what an arm names of it may be
+// read, lent to a function that reads it, or ignored. One function for each way; main returns the number of the first that is wrong.
+extern func malloc(size usize) mov *var u8 effects io, alloc
+extern func free(ptr mov *var u8) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Res { mov h *var u8, v i64 }
+type Foo {
+    Value { mov r Res }
+    Empty
+}
+type Pair { mov f Foo, k i64 }
+func mk(v i64) mov Res effects io, alloc {
+    p = malloc(8)
+    unsafe { *p = 1 }
+    return Res(mov p, v)
+}
+func rel(mov {h, v} Res) effects io { free(mov h) }
+func look(r Res) i64 {
+    unsafe {
+        if *r.h != 1 { return -1 }
+    }
+    return r.v
+}
+func drop(mov foo Foo) effects io {
+    case foo {
+        Value(r): rel(mov r)
+        Empty: libc_printf("")
+    }
+}
+func change(var foo Foo) effects io, alloc {
+    old = mov foo
+    drop(mov old)
+    foo = Foo.Value(mk(8))
+}
+func full(v i64) mov Foo effects io, alloc { return Foo.Value(mk(v)) }
+type Box {
+    Full { mov f Foo }
+    None
+}
+type V8 { d u8[8] }
+type Buf { mov p *var V8, n usize }
+func mkb() mov Buf effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var V8
+        q.d = [7, 7, 7, 7, 7, 7, 7, 7]
+        return Buf(mov q, 8)
+    }
+}
+func close(mov {p, n} Buf) effects io {
+    unsafe { free(mov p as mov *var u8) }
+}
+type Opt {
+    B { mov b Buf }
+    N
+}
+func bytes(b Buf) u8[] {
+    unsafe { return b.p.d[0..8] }
+}
+func drop_opt(mov o Opt) effects io {
+    case o {
+        B(b): close(mov b)
+        N: libc_printf("")
+    }
+}
+func g_slice_kept_param_right(o Opt) u8[] {
+    case &o {
+        B(b): return bytes(b)
+        N: return ""
+    }
+}
+type Raw {
+    P { mov p *var V8 }
+    N
+}
+func mkr() mov Raw effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var V8
+        q.d = [7, 7, 7, 7, 7, 7, 7, 7]
+        return Raw.P(mov q)
+    }
+}
+func drop_raw(mov o Raw) effects io {
+    case o {
+        P(p): unsafe { free(mov p as mov *var u8) }
+        N: return
+    }
+}
+func g_raw_slice_through_function(o Raw) u8[] {
+    case o {
+        P(p): unsafe { return p.d[0..8] }
+        N: return ""
+    }
+}
+extern func strnlen(p *var u8, n usize) usize effects
+type Deep {
+    D { mov q Pair }
+    None
+}
+func drop_pair(mov {f, k} Pair) effects io { drop(mov f) }
+func drop_deep(mov b Deep) effects io {
+    case b {
+        D(q): drop_pair(mov q)
+        None: return
+    }
+}
+type St {
+    Idle { n i32 }
+    Busy { n i32 }
+}
+func step(var s St) {
+    case s {
+        Idle(n): s = St.Busy(n +% 1)
+        Busy(n): s = St.Idle(n +% 1)
+    }
+}
+func look2(r Res, k i32) i64 {
+    unsafe {
+        if *r.h != 1 { return -1 }
+    }
+    return r.v +% (k as i64)
+}
+func look3(k i32, r Res) i64 { return look2(r, k) }
+type P = i32 >= 0 and <= 9
+func opt(n i64) P | none {
+    if n == 1 { return 5 as P }
+    return none
+}
+func one(var k i32) i32 {
+    k = k +% 1
+    return k
+}
+func t_field() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Value(r): n = r.v
+        Empty: n = 1
+    }
+    drop(mov u)
+    if n != 5 { return 1 }
+    return 0
+}
+func t_lend() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Value(r): n = look(r)
+        Empty: n = 1
+    }
+    drop(mov u)
+    if n != 5 { return 1 }
+    return 0
+}
+func t_unused() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Value(r): n = 5
+        Empty: n = 1
+    }
+    drop(mov u)
+    if n != 5 { return 1 }
+    return 0
+}
+func t_wildcard() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Value(_): n = 5
+        Empty: n = 1
+    }
+    drop(mov u)
+    if n != 5 { return 1 }
+    return 0
+}
+func t_empty_first() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Empty: n = 1
+        Value(r): n = r.v
+    }
+    drop(mov u)
+    if n != 5 { return 1 }
+    return 0
+}
+func t_else() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Empty: n = 1
+        else: n = 5
+    }
+    drop(mov u)
+    if n != 5 { return 1 }
+    return 0
+}
+func t_twice() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Value(r): n = r.v
+        Empty: n = 1
+    }
+    case &u {
+        Value(r): n = n +% look(r)
+        Empty: n = 1
+    }
+    drop(mov u)
+    if n != 10 { return 1 }
+    return 0
+}
+func t_immutable() i32 effects io, alloc {
+    var n i64 = 0
+    u = full(5)
+    case &u {
+        Value(r): n = r.v
+        Empty: n = 1
+    }
+    drop(mov u)
+    if n != 5 { return 1 }
+    return 0
+}
+func t_then_case() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Value(r): n = r.v
+        Empty: n = 1
+    }
+    case u {
+        Value(r): rel(mov r)
+        Empty: n = 1
+    }
+    if n != 5 { return 1 }
+    return 0
+}
+func t_expr() i32 effects io, alloc {
+    var u = full(5)
+    n = case &u {
+        Value(r): r.v
+        Empty: 1
+    }
+    drop(mov u)
+    if n != 5 { return 1 }
+    return 0
+}
+func t_expr_lend() i32 effects io, alloc {
+    var u = full(5)
+    n = case &u {
+        Value(r): look(r)
+        Empty: 1
+    }
+    drop(mov u)
+    if n != 5 { return 1 }
+    return 0
+}
+func t_loop() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    for i in 0..3 {
+        case &u {
+            Value(r): n = n +% r.v
+            Empty: n = 1
+        }
+    }
+    drop(mov u)
+    if n != 15 { return 1 }
+    return 0
+}
+func t_loop_each() i32 effects io, alloc {
+    var n i64 = 0
+    for i in 0..3 {
+        var u = full(5)
+        case &u {
+            Value(r): n = n +% look(r)
+            Empty: n = 1
+        }
+        drop(mov u)
+    }
+    if n != 15 { return 1 }
+    return 0
+}
+func f_param(u Foo) i64 {
+    var n i64 = 0
+    case &u {
+        Value(r): n = look(r) +% r.v
+        Empty: n = 1
+    }
+    return n
+}
+func t_param() i32 effects io, alloc {
+    var u = full(5)
+    n = f_param(u)
+    drop(mov u)
+    if n != 10 { return 1 }
+    return 0
+}
+func f_param_plain_case(u Foo) i64 {
+    var n i64 = 0
+    case u {
+        Value(r): n = look(r) +% r.v
+        Empty: n = 1
+    }
+    return n
+}
+func t_param_plain_case() i32 effects io, alloc {
+    var u = full(5)
+    n = f_param_plain_case(u)
+    drop(mov u)
+    if n != 10 { return 1 }
+    return 0
+}
+func f_param_mov(mov u Foo) i64 effects io {
+    var n i64 = 0
+    case &u {
+        Value(r): n = look(r) +% r.v
+        Empty: n = 1
+    }
+    drop(mov u)
+    return n
+}
+func t_param_mov() i32 effects io, alloc {
+    n = f_param_mov(full(5))
+    if n != 10 { return 1 }
+    return 0
+}
+func f_param_var(var u Foo) i64 effects io, alloc {
+    var n i64 = 0
+    case &u {
+        Value(r): n = look(r) +% r.v
+        Empty: n = 1
+    }
+    change(var u)
+    return n
+}
+func t_param_var() i32 effects io, alloc {
+    var u = full(5)
+    n = f_param_var(var u)
+    drop(mov u)
+    if n != 10 { return 1 }
+    return 0
+}
+func t_field_place() i32 effects io, alloc {
+    var n i64 = 0
+    var s = Pair(full(5), 1)
+    case &s.f {
+        Value(r): n = look(r) +% r.v
+        Empty: n = 1
+    }
+    drop(mov s.f)
+    if n != 10 { return 1 }
+    return 0
+}
+func t_element() i32 effects io, alloc {
+    var n i64 = 0
+    var a Foo[2] = [full(5), full(6)]
+    case &a[1] {
+        Value(r): n = look(r) +% r.v
+        Empty: n = 1
+    }
+    drop(mov a[0])
+    drop(mov a[1])
+    if n != 12 { return 1 }
+    return 0
+}
+func t_nested() i32 effects io, alloc {
+    var n i64 = 0
+    var b = Box.Full(full(5))
+    case &b {
+        Full(f):
+            case &f {
+                Value(r): n = look(r) +% r.v
+                Empty: n = 1
+            }
+        None: n = 2
+    }
+    case b {
+        Full(f): drop(mov f)
+        None: n = 2
+    }
+    if n != 10 { return 1 }
+    return 0
+}
+func t_reference() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    var p = var u
+    case &p {
+        Value(r): n = look(r) +% r.v
+        Empty: n = 1
+    }
+    drop(mov u)
+    if n != 10 { return 1 }
+    return 0
+}
+func t_field_other_changes() i32 effects io, alloc {
+    var n i64 = 0
+    var s = Pair(full(5), 1)
+    case &s.f {
+        Value(r):
+            s.k = 3
+            n = look(r) +% s.k
+        Empty: n = 1
+    }
+    drop(mov s.f)
+    if n != 8 { return 1 }
+    return 0
+}
+func t_element_other_changes() i32 effects io, alloc {
+    var n i64 = 0
+    var a Foo[2] = [full(5), full(6)]
+    case &a[1] {
+        Value(r):
+            change(var a[0])
+            n = look(r)
+        Empty: n = 1
+    }
+    drop(mov a[0])
+    drop(mov a[1])
+    if n != 6 { return 1 }
+    return 0
+}
+func t_after_match_changes() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Value(r): n = look(r)
+        Empty: n = 1
+    }
+    change(var u)
+    n = n +% case &u {
+        Value(r): look(r)
+        Empty: 1
+    }
+    change(var u)
+    drop(mov u)
+    if n != 13 { return 1 }
+    return 0
+}
+func t_slice_used_in_arm() i32 effects io, alloc {
+    var n usize = 0
+    var o = Opt.B(mkb())
+    case &o {
+        B(b):
+            s = bytes(b)
+            n = s.len
+        N: libc_printf("")
+    }
+    drop_opt(mov o)
+    if n != 8 { return 1 }
+    return 0
+}
+func t_slice_kept_param_right() i32 effects io, alloc {
+    var o = Opt.B(mkb())
+    s = g_slice_kept_param_right(o)
+    n = s.len
+    drop_opt(mov o)
+    if n != 8 { return 1 }
+    return 0
+}
+func t_raw_slice_through_function() i32 effects io, alloc {
+    var o = mkr()
+    s = g_raw_slice_through_function(o)
+    n = s.len
+    drop_raw(mov o)
+    if n != 8 { return 1 }
+    return 0
+}
+func t_pointer_field_passed() i32 effects io, alloc {
+    var n usize = 0
+    var u = full(5)
+    case &u {
+        Value(r): n = strnlen(r.h, 1)
+        Empty: n = 9
+    }
+    drop(mov u)
+    if n != 1 { return 1 }
+    return 0
+}
+func t_pointer_field_read() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Value(r):
+            unsafe {
+                if *r.h == 1 { n = r.v }
+            }
+        Empty: n = 9
+    }
+    drop(mov u)
+    if n != 5 { return 1 }
+    return 0
+}
+func f_pointer_field_param(u Foo) usize {
+    case u {
+        Value(r): return strnlen(r.h, 1)
+        Empty: return 9
+    }
+}
+func t_pointer_field_param() i32 effects io, alloc {
+    var u = full(5)
+    n = f_pointer_field_param(u)
+    drop(mov u)
+    if n != 1 { return 1 }
+    return 0
+}
+func t_buffer_field_sliced() i32 effects io, alloc {
+    var n usize = 0
+    var o = Opt.B(mkb())
+    case &o {
+        B(b):
+            unsafe {
+                s = b.p.d[0..8]
+                n = s.len
+            }
+        N: libc_printf("")
+    }
+    drop_opt(mov o)
+    if n != 8 { return 1 }
+    return 0
+}
+func t_struct_payload_enum_field() i32 effects io, alloc {
+    var n i64 = 0
+    var b = Deep.D(Pair(full(5), 1))
+    case &b {
+        D(q):
+            case &q.f {
+                Value(r): n = look(r) +% r.v
+                Empty: n = 1
+            }
+        None: n = 2
+    }
+    drop_deep(mov b)
+    if n != 10 { return 1 }
+    return 0
+}
+func t_var_param_state_machine() i32 effects io, alloc {
+    var s = St.Idle(0)
+    step(var s)
+    step(var s)
+    var n = 0
+    case s {
+        Idle(k): n = k
+        Busy(k): n = 9
+    }
+    if n != 2 { return 1 }
+    return 0
+}
+func t_held_across_case() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Value(r):
+            n = look2(r, case n {
+                0: 1
+                else: 2
+            })
+        Empty: n = 1
+    }
+    drop(mov u)
+    if n != 6 { return 1 }
+    return 0
+}
+func t_held_across_else() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Value(r): n = look2(r, opt(n) else 3)
+        Empty: n = 1
+    }
+    drop(mov u)
+    if n != 8 { return 1 }
+    return 0
+}
+func t_held_across_first() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Value(r): n = look3(opt(n) else 3, r)
+        Empty: n = 1
+    }
+    drop(mov u)
+    if n != 8 { return 1 }
+    return 0
+}
+func f_held_across_param(u Foo, n i64) i64 {
+    case u {
+        Value(r): return look2(r, opt(n) else 3)
+        Empty: return 1
+    }
+}
+func t_held_across_param() i32 effects io, alloc {
+    var u = full(5)
+    n = f_held_across_param(u, 0)
+    drop(mov u)
+    if n != 8 { return 1 }
+    return 0
+}
+func t_held_same_block() i32 effects io, alloc {
+    var k = 1
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Value(r): n = look2(r, one(var k))
+        Empty: n = 1
+    }
+    drop(mov u)
+    if n != 7 { return 1 }
+    return 0
+}
+func main() i32 effects io, alloc {
+    if t_field() != 0 { return 1 }
+    if t_lend() != 0 { return 2 }
+    if t_unused() != 0 { return 3 }
+    if t_wildcard() != 0 { return 4 }
+    if t_empty_first() != 0 { return 5 }
+    if t_else() != 0 { return 6 }
+    if t_twice() != 0 { return 7 }
+    if t_immutable() != 0 { return 8 }
+    if t_then_case() != 0 { return 9 }
+    if t_expr() != 0 { return 10 }
+    if t_expr_lend() != 0 { return 11 }
+    if t_loop() != 0 { return 12 }
+    if t_loop_each() != 0 { return 13 }
+    if t_param() != 0 { return 14 }
+    if t_param_plain_case() != 0 { return 15 }
+    if t_param_mov() != 0 { return 16 }
+    if t_param_var() != 0 { return 17 }
+    if t_field_place() != 0 { return 18 }
+    if t_element() != 0 { return 19 }
+    if t_nested() != 0 { return 20 }
+    if t_reference() != 0 { return 21 }
+    if t_field_other_changes() != 0 { return 22 }
+    if t_element_other_changes() != 0 { return 23 }
+    if t_after_match_changes() != 0 { return 24 }
+    if t_slice_used_in_arm() != 0 { return 25 }
+    if t_slice_kept_param_right() != 0 { return 26 }
+    if t_raw_slice_through_function() != 0 { return 27 }
+    if t_pointer_field_passed() != 0 { return 28 }
+    if t_pointer_field_read() != 0 { return 29 }
+    if t_pointer_field_param() != 0 { return 30 }
+    if t_buffer_field_sliced() != 0 { return 31 }
+    if t_struct_payload_enum_field() != 0 { return 32 }
+    if t_var_param_state_machine() != 0 { return 33 }
+    if t_held_across_case() != 0 { return 34 }
+    if t_held_across_else() != 0 { return 35 }
+    if t_held_across_first() != 0 { return 36 }
+    if t_held_across_param() != 0 { return 37 }
+    if t_held_same_block() != 0 { return 38 }
+    return 0
+}

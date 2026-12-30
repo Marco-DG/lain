@@ -1,0 +1,45 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: cannot move out of a borrow
+// spec: 11.10, `case &x` lends x for the match. A `case` on a lent payload lends its own payload too.
+extern func malloc(size usize) mov *var u8 effects io, alloc
+extern func free(ptr mov *var u8) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Res { mov h *var u8, v i64 }
+type Foo {
+    Value { mov r Res }
+    Empty
+}
+func mk(v i64) mov Res effects io, alloc {
+    p = malloc(8)
+    unsafe { *p = 1 }
+    return Res(mov p, v)
+}
+func rel(mov {h, v} Res) effects io { free(mov h) }
+func drop(mov foo Foo) effects io {
+    case foo {
+        Value(r): rel(mov r)
+        Empty: libc_printf("")
+    }
+}
+func full(v i64) mov Foo effects io, alloc { return Foo.Value(mk(v)) }
+type Box {
+    Full { mov f Foo }
+    None
+}
+func main() i32 effects io, alloc {
+    var n i64 = 0
+    var b = Box.Full(full(5))
+    case &b {
+        Full(f):
+            case f {
+                Value(r): rel(mov r)
+                Empty: n = 1
+            }
+        None: n = 2
+    }
+    case b {
+        Full(f): drop(mov f)
+        None: n = 2
+    }
+    return 0
+}

@@ -1,0 +1,51 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: this moves `o` while `s`, a slice of it, is still used
+// spec: 11, a slice is a borrow of what it views. The payload is an array of owners, and the slice is of what one of them owns.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type V8 { d u8[8] }
+type Box { mov p *var V8, k i32 }
+func blk(v u8) mov *var V8 effects io, alloc {
+    unsafe {
+        q = libc_malloc(8) as mov *var V8
+        q.d = [v, v, v, v, v, v, v, v]
+        return mov q
+    }
+}
+func fre(mov p *var V8) effects io { unsafe { libc_free(mov p as mov *void) } }
+func mk() mov Box effects io, alloc { return Box(blk(7), 0) }
+func close(mov o Box) effects io { fre(mov o.p) }
+func view(o Box) u8[] { unsafe { return o.p.d[0..8] } }
+func t0(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func d1(mov o Box[2]) effects io {
+    close(mov o[0])
+    close(mov o[1])
+}
+func v1(o Box[2]) u8[] { return view(o[1]) }
+type L2 {
+    A { mov b Box[2] }
+    N
+}
+func d2(mov o L2) effects io {
+    case o {
+        A(b): d1(mov b)
+        N: return
+    }
+}
+func v2(o L2) u8[] {
+    case o {
+        A(b): return v1(b)
+        N: return ""
+    }
+}
+func go(n i32) i32 effects io, alloc {
+    o = L2.A([mk(), mk()])
+    s = v2(o)
+    d2(mov o)
+    x = t0(s)
+    return x
+}
+func main() i32 effects io, alloc { return go(1) }

@@ -27,6 +27,7 @@ typedef struct IrLocal {
     bool     aggregate;   // array/slice/struct: `slot` is the base, read it directly
     int      param_at;    // the parameter this is (0-based), -1 for any other local...
     Id      *param_field; // ...and the field of it, for a name a destructuring parameter gives
+    bool     lent;        // `param` is a payload of a sum this function only looks at: its owner is elsewhere
     struct IrLocal *next;
 } IrLocal;
 
@@ -267,7 +268,7 @@ static void ir_env_add(LowerCtx *c, Id *name, IrValue *slot, IrValue *param) {
     if (slot && name && !slot->src_name) slot->src_name = ir_intern(c->a, name->name, name->length);
     IrLocal *l = arena_push_aligned(c->a, IrLocal);
     l->name = name; l->slot = slot; l->param = param; l->aggregate = false;
-    l->param_at = -1; l->param_field = NULL;
+    l->param_at = -1; l->param_field = NULL; l->lent = false;
     l->next = c->locals; c->locals = l;
 }
 // ★ A NAME BOUND TO A FIELD OF A DESTRUCTURED PARAMETER reads that field as `p.f` does. For an
@@ -1320,6 +1321,34 @@ static bool ir_scrutinee_owned(LowerCtx *c, Expr *val) {
     if (val->kind != EXPR_IDENTIFIER) return false;
     IrLocal *l = ir_env_find(c, val->as.identifier_expr.id);
     return l && ((l->slot && l->slot->owns) || (l->param && l->param->owns));
+}
+// Does it only look at it? `case &x`, which lends x for the match, and without the `&` a `case` on what nobody can change
+// before the function returns: a parameter that is lent as shared, a payload of a lent sum. NOT a `var` parameter or what a
+// `var` reference refers to: `case u { Value(r): change(var u)  look(r) }` states no loan, and r is a copy of what is gone.
+static bool ir_scrutinee_lent(LowerCtx *c, Expr *val, bool borrowed) {
+    if (borrowed) return true;
+    IrLocal *l = val && val->kind == EXPR_IDENTIFIER ? ir_env_find(c, val->as.identifier_expr.id) : NULL;
+    if (!l) return false;
+    if (l->lent) return true;
+    if (l->param) return !l->param->owns && l->param->type && l->param->type->kind == IRT_SUM && l->param_at >= 0;
+    if (!l->slot || l->slot->owns || l->param_at < 0) return false;
+    for (IrParam *p = c->f->params; p; p = p->next)
+        if (p->value == l->slot) return p->value->type && !p->value->type->ptr_mut;      // by address: shared or `var`
+    return true;                                                                       // the home of a sum that came by value
+}
+static void ir_lend_payloads(LowerCtx *c, IrLocal *outer) {
+    for (IrLocal *l = c->locals; l && l != outer; l = l->next) if (l->param) l->lent = true;
+}
+// `case &x`: the scrutinee's load, just emitted, is lent for the match (IrInstr.lent). Returns the place it was read from: a
+// name, a field, an element, what a reference refers to. The loan is stated on that place, since a payload is a copy of what
+// is in it: `case &s.f { Value(r): change(var s.f)  look(r) }` would read what `change` has released.
+static IrValue *ir_mark_lent_scrutinee(LowerCtx *c, IrValue *v, Expr *val) {
+    IrInstr *t = c->cur ? c->cur->instrs_tail : NULL;
+    if (!v || !t || t->op != IR_LOAD || t->result != v) return NULL;
+    t->lent = true;
+    while (val && val->kind == EXPR_MEMBER) val = val->as.member_expr.target;
+    IrLocal *l = val && val->kind == EXPR_IDENTIFIER ? ir_env_find(c, val->as.identifier_expr.id) : NULL;
+    return l && l->lent ? NULL : t->operands[0];     // a part of a lent payload: the match around it has the loan
 }
 // ★ A PAYLOAD THE ARM OWNS HAS STORAGE (lp1). It was bound as a value, and a shared parameter takes an aggregate
 // by address: `look(k)` spilled k into an owning slot, which moved it, and `release(mov k)` after it was refused.
@@ -3338,6 +3367,7 @@ static IrValue *ir_lower_addr(LowerCtx *c, Expr *e) {
         // rvalue path below does. Such a binding is immutable, so nothing is lost by copying.
         if (l && l->param && l->param->type) {
             IrValue *tmp = ir_alloca(c->f, c->cur, l->param->type);
+            tmp->view = l->lent;                                // a copy to read from (IrValue.view)
             ir_store(c->f, c->cur, tmp, l->param);
             return tmp;
         }
@@ -4110,6 +4140,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             if (!sumty && !scalar_ok && !string_ok)
                 return ir_opaque_expr(c, ty, false, "a `case` on a scrutinee of this type", NULL, NULL);
             IrValue *v = ir_lower_expr(c, val);
+            IrValue *mborrow = e->as.match_expr.is_borrowed ? ir_mark_lent_scrutinee(c, v, val) : NULL;
             if (sumty && !(v && v->type && v->type->kind==IRT_SUM))
                 return ir_opaque_expr(c, ty, false, "a `case` on a scrutinee of this type", NULL, NULL);
             IrStrScrut ss = {0};
@@ -4119,6 +4150,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
 
             IrType *rty = ty && ty->kind!=IRT_UNIT ? ty : ir_type_int(c->a,32,true);
             IrValue *cell = ir_alloca(c->f, c->cur, rty);
+            if (mborrow) ir_borrow_begin(c->f, c->cur, mborrow);   // as in the statement form
             IrValue *tagv = sumty ? ir_sum_tag(c->f, c->cur, v) : NULL;
             IrBlock *join = ir_new_block(c->f);
             ExprMatchCase *elsec = NULL;
@@ -4181,7 +4213,8 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                         if (ir_nested_variant_index(c, pl->fields[j], a->expr) >= 0) continue;
                         ir_env_add(c, bn, NULL, ir_sum_payload(c->f, c->cur, v, bound_k, j, pl->fields[j]));
                     }
-                    if (ir_scrutinee_owned(c, val)) ir_home_payloads(c, saved);
+                    if (ir_scrutinee_lent(c, val, e->as.match_expr.is_borrowed)) ir_lend_payloads(c, saved);
+                    else if (ir_scrutinee_owned(c, val)) ir_home_payloads(c, saved);
                     if (!cs->patterns->next) ir_project_unbound_payload(c, sumty, v, bound_k, j);
                 }
                 if (cs->body) { IrValue *av = ir_arm_value(c, cs->body, rty);
@@ -4218,6 +4251,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 ir_set_no_arm(c->cur, last, sumty);
             }
             c->cur = join;
+            if (mborrow) ir_borrow_end(c->f, c->cur, mborrow);
             return ir_load(c->f, c->cur, cell, rty);
         }
         case EXPR_FLOAT_LITERAL:
@@ -5967,7 +6001,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 IrValue *agg = slot_ty->kind==IRT_ARRAY ? ir_alloca_array(c->f, c->cur, slot_ty)
                                                         : ir_alloca(c->f, c->cur, slot_ty);
                 IrLocal *l = arena_push_aligned(c->a, IrLocal);
-                l->name = s->as.var_stmt.name; l->slot = agg; l->param = NULL;
+                *l = (IrLocal){ .name = s->as.var_stmt.name, .slot = agg, .param_at = -1 };
                 if (l->name && !agg->src_name) agg->src_name = ir_intern(c->a, l->name->name, l->name->length);
                 l->aggregate = true; l->next = c->locals; c->locals = l;
                 // array-literal initializer: store each element at its index
@@ -6077,7 +6111,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                     { Expr *x = el->expr; lanes[k] = ir_lane_as(c, ir_lower_expr(c, x), slot_ty->elem, x); }
                 ir_store(c->f, c->cur, slot, ir_struct_new(c->f, c->cur, slot_ty, lanes, n));
                 IrLocal *vl = arena_push_aligned(c->a, IrLocal);
-                vl->name = s->as.var_stmt.name; vl->slot = slot; vl->param = NULL;
+                *vl = (IrLocal){ .name = s->as.var_stmt.name, .slot = slot, .param_at = -1 };
                 vl->next = c->locals; c->locals = vl;
                 break;
             }
@@ -6587,17 +6621,18 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 ir_incomplete(c, "a `case` on a scrutinee of this type"); break;
             }
             v = ir_lower_expr(c, val);
+            IrValue *mborrow = s->as.match_stmt.is_borrowed ? ir_mark_lent_scrutinee(c, v, val) : NULL;
             if (sumty && !(v && v->type && v->type->kind==IRT_SUM)) { ir_incomplete(c,"enum-match"); break; }
             IrStrScrut ss = {0};
             if (string_ok) ir_string_scrutinee(c, v, vty, &ss);
             // `case &x` is a NON-CONSUMING match: it borrows the scrutinee for the whole
             // construct. Nothing in the arms reads that borrow, so a liveness-derived region
             // would be empty and `42: x = 99` would look legal — the loan has to be stated.
-            IrValue *mborrow = NULL;
-            if (s->as.match_stmt.is_borrowed && val && val->kind == EXPR_IDENTIFIER) {
+            if (!mborrow && s->as.match_stmt.is_borrowed && val && val->kind == EXPR_IDENTIFIER) {
                 IrLocal *ml = ir_env_find(c, val->as.identifier_expr.id);
-                if (ml && ml->slot) { mborrow = ml->slot; ir_borrow_begin(c->f, c->cur, mborrow); }
+                if (ml && ml->slot) mborrow = ml->slot;
             }
+            if (mborrow) ir_borrow_begin(c->f, c->cur, mborrow);
             IrValue *tagv = sumty ? ir_sum_tag(c->f, c->cur, v) : NULL;
             IrBlock *join = ir_new_block(c->f);
             StmtMatchCase *elsec = NULL;
@@ -6670,7 +6705,8 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                         IrValue *pvv = ir_sum_payload(c->f, c->cur, v, bound_k, j, pl->fields[j]);
                         ir_env_add(c, bn, NULL, pvv);   // a read-only binding, not a slot
                     }
-                    if (ir_scrutinee_owned(c, val)) ir_home_payloads(c, saved);
+                    if (ir_scrutinee_lent(c, val, s->as.match_stmt.is_borrowed)) ir_lend_payloads(c, saved);
+                    else if (ir_scrutinee_owned(c, val)) ir_home_payloads(c, saved);
                     if (!cs->patterns->next) ir_project_unbound_payload(c, sumty, v, bound_k, j);
                 }
                 ir_lower_stmts(c, cs->body);

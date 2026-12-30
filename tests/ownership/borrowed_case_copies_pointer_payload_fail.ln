@@ -1,0 +1,24 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: cannot move out of a borrow
+// spec: 11.10, `case &x` lends x for the match. The payload is itself what is owned.
+extern func malloc(size usize) mov *var u8 effects io, alloc
+extern func free(ptr mov *var u8) effects io
+type Raw {
+    P { mov p *var u8 }
+    N
+}
+func main() i32 effects io, alloc {
+    var n usize = 0
+    var u = Raw.P(malloc(8))
+    case &u {
+        P(p):
+            q = p
+            free(mov q)
+        N: n = 1
+    }
+    case u {
+        P(p): free(mov p)
+        N: n = 1
+    }
+    return 0
+}

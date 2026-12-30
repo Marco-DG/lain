@@ -1,0 +1,36 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: this moves `o` while `s`, a slice of it, is still used: end the use of `s` first, or copy the value
+// spec: 11, a slice is a borrow of what it views. The payload is the pointer. g(o) was no view of o: accepted, and s[0] read freed memory.
+extern func malloc(size usize) mov *var u8 effects io, alloc
+extern func free(ptr mov *var u8) effects io
+type V8 { d u8[8] }
+type Raw {
+    P { mov p *var V8 }
+    N
+}
+func mkr() mov Raw effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var V8
+        q.d = [7, 7, 7, 7, 7, 7, 7, 7]
+        return Raw.P(mov q)
+    }
+}
+func drop_raw(mov o Raw) effects io {
+    case o {
+        P(p): unsafe { free(mov p as mov *var u8) }
+        N: return
+    }
+}
+func g(o Raw) u8[] {
+    case o {
+        P(p): unsafe { return p.d[0..8] }
+        N: return ""
+    }
+}
+func main() i32 effects io, alloc {
+    var o = mkr()
+    s = g(o)
+    drop_raw(mov o)
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}

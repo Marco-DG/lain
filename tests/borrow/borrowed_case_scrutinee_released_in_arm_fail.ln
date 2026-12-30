@@ -1,0 +1,41 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: conflicting borrows of the same value
+// spec: 11.10, `case &x` lends x for the match. u is released in the arm, and its payload read after that.
+extern func malloc(size usize) mov *var u8 effects io, alloc
+extern func free(ptr mov *var u8) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Res { mov h *var u8, v i64 }
+type Foo {
+    Value { mov r Res }
+    Empty
+}
+func mk(v i64) mov Res effects io, alloc {
+    p = malloc(8)
+    unsafe { *p = 1 }
+    return Res(mov p, v)
+}
+func rel(mov {h, v} Res) effects io { free(mov h) }
+func look(r Res) i64 {
+    unsafe {
+        if *r.h != 1 { return -1 }
+    }
+    return r.v
+}
+func drop(mov foo Foo) effects io {
+    case foo {
+        Value(r): rel(mov r)
+        Empty: libc_printf("")
+    }
+}
+func full(v i64) mov Foo effects io, alloc { return Foo.Value(mk(v)) }
+func main() i32 effects io, alloc {
+    var n i64 = 0
+    var u = full(5)
+    case &u {
+        Value(r):
+            drop(mov u)
+            n = look(r)
+        Empty: drop(mov u)
+    }
+    return 0
+}

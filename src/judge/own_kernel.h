@@ -63,6 +63,8 @@
 // ★ A LENT ROOT RELIES ON THIS MORE THAN ANYTHING ELSE HERE: the function may free what it was lent and put a new
 // value in, so an overlap the caller's check missed is a use after free, not only a stale value. That no other name
 // writes the place during the call is the one hypothesis under which the rule is proved (Lent.lean, `whole`).
+// A value loaded from a place, and a payload a `case &x` lends, is not used after the place is released and FILLED AGAIN: the
+// place is live, so R-READ is silent. borrow.h's loan (E004) says so, not this kernel.
 // Uninitialised reads (E005) are definite initialisation's rule over the same state, not checked here yet.
 //
 // Its memory is the caller's region (mem.h): running out refuses. Its work is counted against a
@@ -112,6 +114,9 @@ typedef struct {
     // before it (pend_st), and the index; pend_root < 0 when none.
     int32_t pend_root, pend_lo, pend_n; IrValue *pend_ix; OkS *pend_st;
     const IrBlock **pred1;   // each block's one predecessor; NULL when it has none or several
+    // A VIEW slot (IrValue.view, verified by ok_view_slots): an alloca lowering makes so that a field of a value binding has
+    // an address. It holds a COPY to read plain fields from; the binding keeps what it owns. 1 where every use checks.
+    uint8_t *viewok; IrValue **viewval;    // ...and the value it is a copy of
     OkP *vp; int32_t *vp_blk, *parx; int32_t cur;   // a load's provenance, and the block that made it
     // W3, the WRITE CLAIMS: bit k of wc_w[i] says function wc_fn[i] may write through its parameter
     // k. R-COARG reads them; R-FOOT (not yet: the claims come from footprint.h, untrusted, until
@@ -367,6 +372,22 @@ static bool ok_arith(IrOp op) {
         default: return false;
     }
 }
+// LENT by a borrowed `case &x`: the scrutinee's load (IrInstr.lent) when no `mov` made it an owner, and every payload
+// projected out of a lent value. Moving out of one is a move out of a borrow (R-BORROW); reading one reads the scrutinee's
+// place. What is loaded from a view slot is as lent as the value the slot is a copy of. The mark only takes rights away.
+// Returns that load, or NULL.
+static int32_t ok_view_base(const OkK *K, const IrValue *v, int d);
+static IrValue *ok_view_copy(const OkK *K, const IrInstr *x) {               // x loads from a view slot: the value it is a copy of
+    int32_t r = x && x->op == IR_LOAD && x->n_operands >= 1 ? ok_view_base(K, x->operands[0], 0) : -1;
+    return r >= 0 && K->viewok[r] ? K->viewval[r] : NULL;
+}
+static const IrInstr *ok_case_lent(const OkK *K, const IrValue *v, int d) {
+    if (!v || v->id < 0 || v->id >= K->nv || d > 64 || K->root[v->id].kind == OKR_OWNER) return NULL;
+    const IrInstr *x = K->def[v->id];
+    if (!x || x->n_operands < 1) return NULL;
+    if (x->op == IR_LOAD) return x->lent ? x : ok_view_copy(K, x) ? ok_case_lent(K, ok_view_copy(K, x), d + 1) : NULL;
+    return x->op == IR_SUM_PAYLOAD || x->op == IR_CAST ? ok_case_lent(K, x->operands[0], d + 1) : NULL;
+}
 static int ok_vsrc(OkK *K, IrValue *v, OkPlace *pl, int d) {
     memset(pl, 0, sizeof *pl); pl->k = OKP_FOREIGN; pl->root = -1;
     if (!v || v->id < 0 || v->id >= K->nv || d > 64) return OKV_UNKNOWN;
@@ -386,7 +407,10 @@ static int ok_vsrc(OkK *K, IrValue *v, OkPlace *pl, int d) {
     }
     if (!ok_lin(v->type)) return OKV_NOTLIN;
     if (K->root[v->id].kind) { *pl = ok_place(K, v, 0); return K->root[v->id].kind == OKR_OWNER ? OKV_OWNER : OKV_VIEW; }
+    const IrInstr *ld = x && x->op == IR_SUM_PAYLOAD ? ok_case_lent(K, v, 0) : NULL;
+    if (ld) { *pl = ok_place(K, ld->operands[0], 0); return OKV_VIEW; }   // a payload `case &x` lends: x
     if (!x || x->op == IR_SUM_PAYLOAD) return OKV_VIEW;           // a borrowed parameter, a borrowed payload
+    if (ok_view_copy(K, x)) return ok_vsrc(K, ok_view_copy(K, x), pl, d + 1);       // read from a copy: its original's
     if (x->op == IR_LOAD && x->n_operands >= 1) { *pl = ok_place(K, x->operands[0], 0); return OKV_VIEW; }
     return OKV_UNKNOWN;
 }
@@ -448,19 +472,22 @@ static void ok_escape(OkK *K, OkS *st, IrValue *v, const IrInstr *at, isize line
     OkPlace p; int k = ok_vsrc(K, v, &p, 0);
     if (k == OKV_NOTLIN) return;
     if (k == OKV_UNKNOWN) { ok_fail(K, at, line, "R-ESCAPE", "a linear value of no known owner is handed over", v ? v->id : -1); return; }
+    if (ok_case_lent(K, v, 0)) { ok_fail(K, at, line, "R-BORROW (11.8 E020)", "a move out of a value a borrowed `case` lends", v->id); return; }
     ok_move(K, st, &p, at, line);
 }
 // A value about to be handed over whose source may have been moved: a SECOND MOVE (E002, as
 // linearity names it), checked before the handover's read would call it a use (E001).
 static void ok_moved_again(OkK *K, OkS *st, IrValue *v, const IrInstr *at) {
     OkPlace p; int k = ok_vsrc(K, v, &p, 0);
-    if ((k != OKV_OWNER && k != OKV_VIEW) || p.k != OKP_LOCAL || !ok_work(K, (uint64_t)p.n)) return;
+    if ((k != OKV_OWNER && k != OKV_VIEW) || p.k != OKP_LOCAL || ok_case_lent(K, v, 0) || !ok_work(K, (uint64_t)p.n)) return;
     for (int32_t i = p.lo; i < p.lo + p.n; i++)
         if (st[i] & OK_M) { ok_fail(K, at, 0, "R-MOVE (11.3 E002)", "a place that may have been moved is moved again", p.root); return; }
 }
 // An operand used in place: an address of a local place is a read of it; a VIEW is a read of its place.
 static void ok_use(OkK *K, OkS *st, IrValue *v, const IrInstr *at) {
     if (!v || v->id < 0 || v->id >= K->nv) return;
+    int32_t vs = ok_view_base(K, v, 0);                    // an address into a view slot: what the copy was made of is used
+    if (vs >= 0 && K->viewok[vs] && K->viewval[vs]) ok_use(K, st, K->viewval[vs], at);
     OkPlace p = ok_place(K, v, 0);
     if (p.k == OKP_LOCAL) { ok_read(K, st, &p, at); return; }
     if (ok_vsrc(K, v, &p, 0) == OKV_VIEW) ok_read(K, st, &p, at);
@@ -784,7 +811,12 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                 ok_keep(K, st, val, into, x, 0, "R-KEEP (07 E012)", "a value that owes a release is stored in a place that owes none");
                 if (into && into->kind == IRT_PTR && into->borrowed && into->ptr_mut && !into->is_raw)
                     ok_keep_lent(K, st, val, into->elem, x);          // `var r = var f.fd`
-                ok_escape(K, st, val, x, 0);
+                if (o0 && o0->id >= 0 && o0->id < K->nv && K->viewok[o0->id] && K->root[o0->id].kind) {
+                    OkPlace q;                                        // a view slot takes a copy of what somebody else owns: nothing moves
+                    int vk = ok_vsrc(K, val, &q, 0);                  // ...lent by a `case`, or out of a place this function does not own
+                    if (vk != OKV_NOTLIN && !ok_case_lent(K, val, 0) && (vk != OKV_VIEW || q.k == OKP_LOCAL))
+                        ok_fail(K, x, 0, "R-ESCAPE", "a value that is not lent stored into a slot that owes nothing", val ? val->id : -1);
+                } else ok_escape(K, st, val, x, 0);
                 OkPlace p = ok_place(K, o0, 0);
                 bool lin = val && ok_lin(val->type);
                 if (p.k != OKP_LOCAL) {
@@ -976,6 +1008,85 @@ static int ok_succs(const IrBlock *b, const IrBlock **s) {
 }
 
 // ── the roots, once per function ──────────────────────────────────────────────────────────────
+// The view slot a value addresses: the slot itself, or a field, element or cast of its address.
+static int32_t ok_view_base(const OkK *K, const IrValue *v, int d) {
+    if (!v || v->id < 0 || v->id >= K->nv || d > 64) return -1;
+    const IrInstr *x = K->def[v->id];
+    if (!x) return -1;
+    if (x->op == IR_ALLOCA) return (x->result && x->result->view) ? v->id : -1;
+    if ((x->op == IR_FIELD_PTR || x->op == IR_ELEM_PTR || x->op == IR_CAST) && x->n_operands >= 1) return ok_view_base(K, x->operands[0], d + 1);
+    return -1;
+}
+// Argument k of call y goes to a SHARED reference parameter of a function with a body: `*T`, not
+// `var`, not owned. Such a callee only reads through it (it is checked for that itself); an
+// extern's body is not, so a view lent to one is not a view (as linearity.h's
+// lin_call_param_shared).
+static bool ok_shared_arg(OkK *K, const IrInstr *y, int k) {
+    const IrFunc *g = y->aux.callee ? ok_callee(K, y) : NULL;
+    if (!g || g->is_extern) return false;
+    const IrParam *pp = g->params;
+    for (int i = 0; i < k && pp; i++) pp = pp->next;
+    const IrType *pt = pp && pp->value ? pp->value->type : NULL;
+    return pt && !pp->value->owns && pt->kind == IRT_PTR && !pt->ptr_mut;
+}
+// IrValue.view is the lowering's word; the kernel takes it only where it checks. A slot is a view when its first use, in its
+// own block, is the one store that fills it from a value that is not itself an address into a view, and every other use forms a
+// field, element or cast address of it, loads through one, states a loan or lends one to a shared parameter. Then the slot holds a copy nothing
+// is ever moved or released out of: what is loaded from it is lent as its original is, and R-BORROW stands against moving that.
+// Using it, in whatever block, is using the original (ok_use), so R-READ stands against using it after the original was
+// released. The store moves nothing and the slot owes nothing. A slot that fails any of this is an ordinary one: the
+// store moves the value into it.
+static bool ok_view_slots(OkK *K, const IrFunc *f) {
+    K->viewok = JMEM_NEW(K->m, uint8_t, K->nv); K->viewval = JMEM_NEW(K->m, IrValue *, K->nv);
+    int32_t *vblk = JMEM_NEW(K->m, int32_t, K->nv);
+    if (!K->viewok || !K->viewval || !vblk) return false;
+    memset(K->viewval, 0, sizeof *K->viewval * (size_t)K->nv);
+    memset(K->viewok, 0, (size_t)K->nv);
+    bool any = false;
+    for (const IrBlock *b = f->blocks; b; b = b->next)
+        for (const IrInstr *x = b->instrs; x; x = x->next)
+            if (x->op == IR_ALLOCA && x->result && x->result->view && x->result->id >= 0 && x->result->id < K->nv && !x->ghost) {
+                K->viewok[x->result->id] = 1; vblk[x->result->id] = b->id; any = true;
+                bool seen = false;                 // the first use after the slot is the store that fills it
+                for (const IrInstr *y = x->next; y && !seen; y = y->next) {
+                    if (!ok_work(K, (uint64_t)y->n_operands + 1)) return false;
+                    for (int k = 0; k < y->n_operands && !seen; k++)
+                        if (ok_view_base(K, y->operands[k], 0) == x->result->id) {
+                            seen = true;
+                            if (!(y->op == IR_STORE && k == 0 && y->operands[0] == x->result && y->n_operands >= 2 &&
+                                  ok_view_base(K, y->operands[1], 0) < 0)) K->viewok[x->result->id] = 0;
+                        }
+                }
+            }
+    if (!any) return true;
+    for (const IrBlock *b = f->blocks; b; b = b->next) {
+        for (const IrInstr *y = b->instrs; y; y = y->next) {
+            if (!ok_work(K, (uint64_t)y->n_operands + 1)) return false;
+            int nstore = 0;
+            for (int k = 0; k < y->n_operands; k++) {
+                int32_t r = ok_view_base(K, y->operands[k], 0);
+                if (r < 0 || !K->viewok[r]) continue;
+                bool ok = !y->ghost;
+                if (ok) {
+                    if ((y->op == IR_FIELD_PTR || y->op == IR_CAST) && k == 0) ;
+                    else if (y->op == IR_ELEM_PTR && k == 0) ;
+                    else if (y->op == IR_LOAD && k == 0 && y->result) ;         // lent, as the payload is (ok_case_lent)
+                    else if (y->op == IR_BORROW || y->op == IR_BORROW_END) ;    // a loan stated on it: no code
+                    else if (y->op == IR_CALL && ok_shared_arg(K, y, k)) ;
+                    else if (y->op == IR_STORE && k == 0 && y->operands[0] && y->operands[0]->id == r && vblk[r] == b->id && ++nstore == 1 &&
+                             y->n_operands >= 2 && ok_view_base(K, y->operands[1], 0) < 0) {
+                        K->viewval[r] = y->operands[1];        // one filling store per slot: a second one anywhere refuses the view
+                        for (const IrInstr *z = y->next; z; z = z->next)
+                            if (z->op == IR_STORE && z->n_operands >= 1 && ok_view_base(K, z->operands[0], 0) == r) ok = false;
+                    } else ok = false;
+                }
+                if (!ok) K->viewok[r] = 0;
+            }
+        }
+        if (b->term.cond) { int32_t r = ok_view_base(K, b->term.cond, 0); if (r >= 0) K->viewok[r] = 0; }
+    }
+    return true;
+}
 static bool ok_setup(OkK *K, const IrFunc *f, const IrFunc *mod, JMem *m, uint64_t budget) {
     memset(K, 0, sizeof *K);
     K->f = f; K->mod = mod; K->m = m; K->budget = budget;
@@ -995,6 +1106,7 @@ static bool ok_setup(OkK *K, const IrFunc *f, const IrFunc *mod, JMem *m, uint64
         for (IrInstr *x = b->instrs; x; x = x->next)
             if (x->result) { if (x->result->id < 0 || x->result->id >= K->nv || K->def[x->result->id]) return false; K->def[x->result->id] = x; }
     }
+    if (!ok_view_slots(K, f)) return false;
     for (IrParam *p = f->params; p; p = p->next)                         // an owned parameter is a root
         if (p->value && p->value->owns && p->value->id >= 0 && p->value->id < K->nv)
             if (!ok_root(K, p->value->id, p->value->type, p->value->type && p->value->type->kind == IRT_ARRAY ? OKR_PLACE : OKR_OWNER, true, false)) return false;
@@ -1006,7 +1118,8 @@ static bool ok_setup(OkK *K, const IrFunc *f, const IrFunc *mod, JMem *m, uint64
             if (!x->result || x->ghost) continue;
             int32_t r = x->result->id;
             if (x->op == IR_ALLOCA && x->aux.alloca_ty) {
-                if (!ok_root(K, r, x->aux.alloca_ty, OKR_PLACE, x->result->owns, !x->result->owns)) return false;
+                bool view = K->viewok[r];                                // a view slot owes nothing
+                if (!ok_root(K, r, x->aux.alloca_ty, OKR_PLACE, x->result->owns && !view, !x->result->owns && !view)) return false;
             } else if ((x->op == IR_CALL || x->op == IR_STRUCT_NEW || x->op == IR_SUM_NEW || x->op == IR_ARRAY_NEW ||
                         x->op == IR_MAKE_SLICE) && ok_lin(x->result->type)) {
                 if (!ok_root(K, r, x->result->type, OKR_OWNER, true, false)) return false;
@@ -1035,7 +1148,8 @@ static bool ok_setup(OkK *K, const IrFunc *f, const IrFunc *mod, JMem *m, uint64
                 if (!ok_root(K, r, x->result->type, OKR_OWNER, true, false)) return false;
             } else if (x->op == IR_SUM_PAYLOAD && x->n_operands >= 1 && ok_fres(ok_payload_field(x), 1)) {
                 OkPlace p; int k = ok_vsrc(K, x->operands[0], &p, 0);    // a payload of an OWNED sum is owned
-                bool owned = p.k == OKP_LOCAL && K->root[p.root].kind != OKR_LENT && (k == OKV_OWNER || (k == OKV_VIEW && K->leaf[p.lo].owned));
+                bool owned = p.k == OKP_LOCAL && K->root[p.root].kind != OKR_LENT && (k == OKV_OWNER || (k == OKV_VIEW && K->leaf[p.lo].owned)) &&
+                             !ok_case_lent(K, x->operands[0], 0);        // `case &x` lends its payloads
                 if (owned && !ok_root(K, r, x->result->type, OKR_OWNER, true, false)) return false;
                 if (owned && !ok_res(x->result->type, 0)) {              // owed by the field's `mov`, not by its type (ok_lay_field)
                     for (int32_t i = K->root[r].first; i < K->root[r].first + K->root[r].n; i++) K->leaf[i].res = K->leaf[i].owe = 1;

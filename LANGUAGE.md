@@ -2981,6 +2981,47 @@ func main() i32 effects io {
 }
 ```
 
+A value that owns something is looked at in the same way, and released afterwards:
+
+```lain
+// VERIFY: exit 0
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+
+type Block { mov p *void, size i32 }
+
+type Slot {
+    Used { mov b Block }
+    Free
+}
+
+func drop_block(mov {p, size} Block) effects io { free(mov p) }
+
+func drop_slot(mov s Slot) effects io {
+    case s {
+        Used(b): drop_block(mov b)
+        Free: return
+    }
+}
+
+func main() i32 effects io, alloc {
+    s = Slot.Used(Block(malloc(16), 16))
+    var n = 0
+    case &s {
+        Used(b): n = b.size      // b is lent, as s is
+        Free: n = 0
+    }
+    drop_slot(mov s)             // s is whole
+    if n != 16 { return 1 }
+    return 0
+}
+```
+
+What an arm names is lent with the scrutinee. It may be read, passed to a function that reads it, or
+ignored; moving it out is `[E020]`, because `s` still owns it. The loan is on the place that was looked
+at, so it is the same for a field (`case &p.s`) and an element (`case &a[i]`), and a slice taken from the
+payload in an arm keeps `s` lent for as long as the slice is used.
+
 ### 6.6 Exhaustiveness Checking
 
 `case` statements must be **exhaustive**. The compiler verifies:

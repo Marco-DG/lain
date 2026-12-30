@@ -1,0 +1,162 @@
+// KERNEL: peek accepts
+// KERNEL: peek_shared accepts
+// KERNEL: move_payload refuses R-BORROW
+// KERNEL: copy_payload refuses R-BORROW
+// KERNEL: move_scrutinee_in_arm refuses R-READ
+// KERNEL: read_after_move refuses R-READ
+// KERNEL: nested_move refuses R-BORROW
+// KERNEL: nested_peek accepts
+// KERNEL: field_read_owned accepts
+// KERNEL: field_read_after_release refuses R-READ
+// KERNEL: main accepts
+// `case &u` (IrInstr.lent on its scrutinee load) lends u for the match: nothing moves out of u, a
+// payload it binds is a borrow (moving or copying it out is R-BORROW), and reading one reads u
+// (R-READ once u is moved). A field read `r.v` of a payload goes through a VIEW slot (IrValue.view): a copy read for plain
+// data, which moves nothing and owes nothing; lending it to a function that reads it moves nothing either.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Res { mov h *void, v i64 }
+func rel(mov {h, v} Res) effects io {
+    free(mov h)
+}
+func mk(v i64) Res effects io, alloc {
+    return Res(malloc(8), v)
+}
+func look(r Res) i64 {
+    return r.v
+}
+type Foo {
+    Value { mov r Res }
+    Empty
+}
+type Box {
+    Full { mov f Foo }
+    None
+}
+func drop_foo(mov foo Foo) effects io {
+    var z i64 = 0
+    case foo {
+        Value(r): rel(mov r)
+        Empty: z = 1
+    }
+}
+func peek() i64 effects io, alloc {
+    var u = Foo.Value(mk(5))
+    var n i64 = 0
+    case &u {
+        Value(r): n = r.v
+        Empty: n = 0
+    }
+    drop_foo(mov u)
+    return n
+}
+func peek_shared() i64 effects io, alloc {
+    var u = Foo.Value(mk(5))
+    var n i64 = 0
+    case &u {
+        Value(r): n = look(r)
+        Empty: n = 0
+    }
+    drop_foo(mov u)
+    return n
+}
+func move_payload() effects io, alloc {
+    var u = Foo.Value(mk(5))
+    var z i64 = 0
+    case &u {
+        Value(r): rel(mov r)
+        Empty: z = 1
+    }
+    drop_foo(mov u)
+}
+func copy_payload() effects io, alloc {
+    var u = Foo.Value(mk(5))
+    var z i64 = 0
+    case &u {
+        Value(r):
+            var k = r
+            rel(mov k)
+        Empty: z = 1
+    }
+    drop_foo(mov u)
+}
+func move_scrutinee_in_arm() i64 effects io, alloc {
+    var u = Foo.Value(mk(5))
+    var n i64 = 0
+    case &u {
+        Value(r):
+            drop_foo(mov u)
+            n = r.v
+        Empty: drop_foo(mov u)
+    }
+    return n
+}
+func read_after_move() i64 effects io, alloc {
+    var u = Foo.Value(mk(5))
+    drop_foo(mov u)
+    var n i64 = 0
+    case &u {
+        Value(r): n = r.v
+        Empty: n = 0
+    }
+    return n
+}
+func nested_move() effects io, alloc {
+    var b = Box.Full(Foo.Value(mk(5)))
+    var z i64 = 0
+    case &b {
+        Full(f): case f {
+            Value(r): rel(mov r)
+            Empty: z = 1
+        }
+        None: z = 1
+    }
+    case b {
+        Full(f): drop_foo(mov f)
+        None: z = 1
+    }
+}
+func nested_peek() i64 effects io, alloc {
+    var b = Box.Full(Foo.Value(mk(5)))
+    var z i64 = 0
+    var n i64 = 0
+    case &b {
+        Full(f): case &f {
+            Value(r): n = r.v
+            Empty: n = 1
+        }
+        None: n = 2
+    }
+    case b {
+        Full(f): drop_foo(mov f)
+        None: z = 1
+    }
+    return n
+}
+func field_read_owned() i64 effects io, alloc {
+    var u = Foo.Value(mk(5))
+    var n i64 = 0
+    case u {
+        Value(r):
+            n = r.v
+            rel(mov r)
+        Empty: n = 0
+    }
+    return n
+}
+func field_read_after_release() i64 effects io, alloc {
+    var u = Foo.Value(mk(5))
+    var n i64 = 0
+    case u {
+        Value(r):
+            rel(mov r)
+            n = r.v
+        Empty: n = 0
+    }
+    return n
+}
+func main() i32 effects io, alloc {
+    var n = peek()
+    if n == 5 { return 0 }
+    return 1
+}

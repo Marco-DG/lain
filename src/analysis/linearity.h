@@ -43,6 +43,7 @@ typedef struct {
     IrType    **slot_ty;    // element type per tracked slot (for the "all linear fields" rule)
     LinPath   **slot_leaf;  // slot -> its obligation leaves (the location tree, A.2)
     int        *slot_nleaf; // how many; -1 = the type needs more than can be represented
+    bool       *ro_view;    // ro_view[alloca] = a VIEW (IrValue.view) of a lent payload, only read from: lin_find_views
     bool       *load_clean; // load_clean[value] = its LOAD read a place nothing had consumed
                             // yet; a CAST carries its operand's, or a tracked value's own state
     // HOLD: leaves that currently HOLD a resource on some path — set by a store, cleared by a
@@ -437,7 +438,7 @@ static bool lin_place_lent(Lin *L, IrValue *addr) {
             for (IrParam *q = L->f ? L->f->params : NULL; q; q = q->next) if (q->value == addr) return true;
             return false;
         }
-        if (d->op == IR_ALLOCA) return !addr->owns;                 // a borrowed binding's home
+        if (d->op == IR_ALLOCA) return !addr->owns || L->ro_view[addr->id];   // a borrowed binding's home, a lent payload's copy
         if ((d->op == IR_FIELD_PTR || d->op == IR_ELEM_PTR || d->op == IR_CAST || d->op == IR_SLICE_DATA ||
              d->op == IR_SUBSLICE || d->op == IR_MAKE_SLICE) && d->n_operands >= 1) { addr = d->operands[0]; continue; }
         if (d->op == IR_LOAD && d->n_operands >= 1) {
@@ -460,11 +461,64 @@ static bool lin_value_lent(Lin *L, IrValue *v) {
             for (IrParam *q = L->f ? L->f->params : NULL; q; q = q->next) if (q->value == v) return true;
             return false;
         }
+        if (d->op == IR_LOAD && d->lent) return true;   // the scrutinee of `case &x`
         if (d->op == IR_LOAD && d->n_operands >= 1) return lin_place_lent(L, d->operands[0]);
         if ((d->op == IR_SUM_PAYLOAD || d->op == IR_CAST) && d->n_operands >= 1) { v = d->operands[0]; continue; }
         return false;                               // made here: a call's result, a constructor
     }
     return false;
+}
+
+static bool lin_value_is_linear(const IrValue *v);
+// Is argument k of this call a SHARED reference parameter of a function with a body, which only reads through it (E009)?
+static bool lin_call_param_shared(const IrInstr *ins, int k) {
+    IrFunc *g = lin_find_func(ins->aux.callee);
+    if (!g || g->is_extern) return false;
+    IrParam *p = g->params;
+    for (int q = 0; p && q < k; q++) p = p->next;
+    const IrValue *pv = p ? p->value : NULL;
+    return pv && !pv->owns && pv->type && pv->type->kind == IRT_PTR && !pv->type->ptr_mut;
+}
+// ★ READING A LENT PAYLOAD DOES NOT MOVE IT. `case &u { Value(r): show(r.v) }` gives r an address by storing it into a
+// temporary, and that store took r out of u: E020. A slot the lowering marks VIEW holds a copy that is read and dropped where
+// its one store is of a LENT value and every other use projects it, loads from it, or lends it as shared. The store then moves
+// nothing and the slot owes nothing, and what is loaded from it is as lent as the payload: `free(mov q)` after `q = r.h` is E020.
+// Any other use keeps it an owning temporary, as before.
+static void lin_find_views(Lin *L, IrFunc *f) {
+    int *root = malloc((size_t)L->nvar * sizeof *root), *nst = calloc((size_t)L->nvar, sizeof *nst); bool any = false;
+    IrValue **from = calloc((size_t)L->nvar, sizeof *from); bool *bad = calloc((size_t)L->nvar, sizeof *bad);
+    if (!root || !nst || !from || !bad) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+#define LIN_IN(v) ((v) && (v)->id >= 0 && (v)->id < L->nvar)
+    for (int v = 0; v < L->nvar; v++) root[v] = -1;
+    for (IrBlock *b = f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next) {
+            if (!LIN_IN(i->result)) continue;
+            L->def[i->result->id] = i;
+            if (i->op == IR_ALLOCA && i->result->view) { root[i->result->id] = i->result->id; any = true; }
+        }
+    for (bool more = any; more; ) {                            // an address into the slot, at any depth
+        more = false;
+        for (IrBlock *b = f->blocks; b; b = b->next)
+            for (IrInstr *i = b->instrs; i; i = i->next)
+                if ((i->op == IR_FIELD_PTR || i->op == IR_ELEM_PTR || i->op == IR_CAST) && i->n_operands >= 1 && LIN_IN(i->result) && LIN_IN(i->operands[0]) &&
+                    root[i->operands[0]->id] >= 0 && root[i->result->id] < 0) { root[i->result->id] = root[i->operands[0]->id]; more = true; }
+    }
+    for (IrBlock *b = any ? f->blocks : NULL; b; b = b->next) {
+        for (IrInstr *i = b->instrs; i; i = i->next)
+            for (int k = 0; k < i->n_operands; k++) {
+                IrValue *o = i->operands[k];
+                if (!LIN_IN(o) || root[o->id] < 0) continue;
+                int r = root[o->id];
+                bool fill = i->op == IR_STORE && k == 0 && o->id == r;
+                if (fill) { nst[r]++; from[r] = i->operands[1]; }
+                if (!(fill || ((i->op == IR_FIELD_PTR || i->op == IR_ELEM_PTR || i->op == IR_CAST) && k == 0) ||
+                      (i->op == IR_LOAD && k == 0) || i->op == IR_BORROW || i->op == IR_BORROW_END || (i->op == IR_CALL && lin_call_param_shared(i, k)))) bad[r] = true;
+            }
+        if (LIN_IN(b->term.cond) && root[b->term.cond->id] >= 0) bad[root[b->term.cond->id]] = true;
+    }
+    for (int v = 0; any && v < L->nvar; v++) L->ro_view[v] = root[v] == v && !bad[v] && nst[v] == 1 && lin_value_lent(L, from[v]);
+#undef LIN_IN
+    free(root); free(nst); free(from); free(bad);
 }
 
 // The field a sum_payload reads, as its variant declares it: the `mov` is the field's.
@@ -571,6 +625,17 @@ static bool lin_handed_twice(Lin *L, IrInstr *ins, int k, IrFunc *callee) {
     return false;
 }
 
+// Was v loaded from the copy of a lent payload (ro_view), perhaps cast since?
+static bool lin_from_view(Lin *L, IrValue *v) {
+    bool loaded = false;
+    for (int g = 0; v && g < 64 && v->id >= 0 && v->id < L->nvar && L->def[v->id]; g++) {
+        IrInstr *d = L->def[v->id];
+        if (d->op == IR_ALLOCA) return loaded && L->ro_view[v->id];
+        if (d->n_operands < 1 || (d->op != IR_CAST && d->op != IR_FIELD_PTR && d->op != IR_ELEM_PTR && (d->op != IR_LOAD || loaded))) return false;
+        loaded |= d->op == IR_LOAD; v = d->operands[0];
+    }
+    return false;
+}
 // `dup` asks for a report when the place turns out to be gone ALREADY: an escape into a new
 // OWNER (a store, a constructor, an owned argument, a return). A destructure (`case b` escapes
 // its scrutinee for the tag and again for the payload) is one move, and passes false.
@@ -586,7 +651,7 @@ static void lin_escape(Lin *L, IrValue *v, uint64_t *st, bool dup, bool report, 
         IrInstr *pd = (v->id >= 0 && v->id < L->nvar) ? L->def[v->id] : NULL;
         if ((!pd && lin_value_lent(L, v)) ||
             (pd && pd->op == IR_SUM_PAYLOAD && pd->n_operands >= 1 &&
-             lin_value_lent(L, pd->operands[0]))) {
+             lin_value_lent(L, pd->operands[0])) || lin_from_view(L, v)) {
             lin_add(L, -1, line, col, 20);
             return;
         }
@@ -711,7 +776,8 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
                 IrInstr *td = (o0->id>=0 && o0->id<L->nvar) ? L->def[o0->id] : NULL;
                 bool into_ref = td && td->op==IR_ALLOCA && td->aux.alloca_ty &&
                                 td->aux.alloca_ty->kind==IRT_PTR && td->aux.alloca_ty->borrowed;
-                if (!into_ref)
+                bool into_view = o0->id>=0 && o0->id<L->nvar && L->ro_view[o0->id];     // a copy, read and dropped
+                if (!into_ref && !into_view)
                     lin_escape(L, o1, st, true, report, ins->line, ins->col);   // storing it elsewhere is an escape
                 { uint64_t m; int sl = lin_place_of(L, o0, &m);          // a store RE-INITIALISES
                   // ★ E021: AN ASSIGNMENT OVER A RESOURCE LOSES IT. `x = Res(acquire())` while x
@@ -837,7 +903,8 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
             // A sum in a place lent `var` is only looked at: its payload stays the owner's.
             IrValue *sv = ins->operands[0];
             IrInstr *ld = (sv && sv->id >= 0 && sv->id < L->nvar) ? L->def[sv->id] : NULL;
-            if (!(ld && ld->op == IR_LOAD && ld->n_operands >= 1 && lin_is_lent(L, ld->operands[0])))
+            // `case &u` moves nothing out of u either (IrInstr.lent): it was a move, and `consume(mov u)` after it was E001.
+            if (!(ld && ld->op == IR_LOAD && ld->n_operands >= 1 && (ld->lent || lin_is_lent(L, ld->operands[0]))))
                 lin_escape(L, sv, st, false, report, ins->line, ins->col);
             // A payload projected again, in a loop, is a new resource: it starts unmoved, as a slot does
             // at the store that fills it. Its mark is by value id, so `for .. { case mk() { Some(p):
@@ -997,6 +1064,7 @@ static Lin *lin_analyze(IrFunc *f) {
     L->linsl  = calloc(L->nvar,sizeof(bool));
     L->movesl = calloc(L->nvar,sizeof(bool));
     L->load_clean = calloc(L->nvar,sizeof(bool));
+    L->ro_view = calloc(L->nvar,sizeof(bool));
     L->lent   = calloc(L->nvar,sizeof(bool));
     L->def    = calloc(L->nvar,sizeof(IrInstr*));
     L->sum_taken = calloc(L->nvar,sizeof(bool));
@@ -1009,6 +1077,7 @@ static Lin *lin_analyze(IrFunc *f) {
     //            is the one obliged to consume it. A borrowed binding of the same linear type
     //            (`get_id(r Resource)`) releases nothing and must not be reported — keying on
     //            the type alone reported a leak in every shared-borrow callee.
+    lin_find_views(L, f);
     for (IrBlock *b=f->blocks; b; b=b->next)
         for (IrInstr *ins=b->instrs; ins; ins=ins->next) {
             if (ins->result && ins->result->id>=0 && ins->result->id<L->nvar)
@@ -1016,7 +1085,7 @@ static Lin *lin_analyze(IrFunc *f) {
             if (ins->op==IR_SUM_PAYLOAD && ins->n_operands>=1 && ins->operands[0] &&
                 ins->operands[0]->id>=0 && ins->operands[0]->id<L->nvar)
                 L->sum_taken[ins->operands[0]->id] = true;
-            if (ins->op==IR_ALLOCA && ins->result && ins->aux.alloca_ty && ins->aux.alloca_ty->linear) {
+            if (ins->op==IR_ALLOCA && ins->result && ins->aux.alloca_ty && ins->aux.alloca_ty->linear && !L->ro_view[ins->result->id]) {
                 L->movesl[ins->result->id] = true;
                 L->slot_ty[ins->result->id] = ins->aux.alloca_ty;
                 lin_build_leaves(L, ins->result->id, ins->aux.alloca_ty);
@@ -1319,7 +1388,7 @@ static void lin_free(Lin *L){
     for(int i=0;i<L->nvar;i++) free(L->slot_leaf[i]);
     free(L->slot_leaf); free(L->slot_nleaf); free(L->slot_ty);
     if (L->hold_in) { for(int i=0;i<L->nb;i++) free(L->hold_in[i]); free(L->hold_in); }
-    free(L->linsl); free(L->movesl); free(L->load_clean); free(L->lent); free(L->def); free(L->sum_taken); free(L->finds); free(L); }
+    free(L->linsl); free(L->movesl); free(L->load_clean); free(L->ro_view); free(L->lent); free(L->def); free(L->sum_taken); free(L->finds); free(L); }
 
 // A finding's diagnostic: its code and its message. report.h prints linearity.h's findings with
 // it, and the ownership kernel's enforcement (own_shadow.h) its refusals, so one class of error

@@ -806,6 +806,9 @@ typedef struct { int q; VwAct act; VwMems m; bool strong, written, taken, bare; 
 // `func go(mov o Box[2]) { s = g(o)  drop(mov o)  s[0] }` was a call and no more. So what can receive one is asked, as
 // linearity.h asks it: an argument the callee owns, a part of a new value, a store.
 static bool vw_receives(IrFunc *mod, const IrInstr *i, int k) {
+    // The copy of a lent payload (IrValue.view) receives nothing: `s = vb(b)`, `t = vb(b)` makes a second copy, and e is not moved.
+    // If anything were taken out of the copy, linearity.h and the kernel would not take the slot for one, and the store is E020.
+    if (i->op == IR_STORE && i->n_operands && i->operands[0] && i->operands[0]->view) return false;
     if (i->op == IR_STRUCT_NEW || i->op == IR_SUM_NEW) return true;
     if (i->op == IR_STORE) return k == 1;
     if (i->op != IR_CALL || k < vw_arg0(i)) return false;

@@ -1,0 +1,41 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: this moves `o` while `s`, a slice of it, is still used: end the use of `s` first, or copy the value
+// spec: 11.10, `case &x` lends x for the match. The slice is the result of the match.
+extern func malloc(size usize) mov *var u8 effects io, alloc
+extern func free(ptr mov *var u8) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type V8 { d u8[8] }
+type Buf { mov p *var V8, n usize }
+func mkb() mov Buf effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var V8
+        q.d = [7, 7, 7, 7, 7, 7, 7, 7]
+        return Buf(mov q, 8)
+    }
+}
+func close(mov {p, n} Buf) effects io {
+    unsafe { free(mov p as mov *var u8) }
+}
+type Opt {
+    B { mov b Buf }
+    N
+}
+func bytes(b Buf) u8[] {
+    unsafe { return b.p.d[0..8] }
+}
+func drop_opt(mov o Opt) effects io {
+    case o {
+        B(b): close(mov b)
+        N: libc_printf("")
+    }
+}
+func main() i32 effects io, alloc {
+    var o = Opt.B(mkb())
+    s u8[] = case &o {
+        B(b): bytes(b)
+        N: ""
+    }
+    drop_opt(mov o)
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}

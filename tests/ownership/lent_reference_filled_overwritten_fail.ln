@@ -1,4 +1,4 @@
-// EXPECT: [E001]
+// EXPECT: [E004]
 // A sum known to hold nothing, filled by the function it was lent to: a new value is stored over the new block.
 import std.mem.{libc_malloc, mem_free}
 func block(n usize) mov *u8 effects io, alloc {

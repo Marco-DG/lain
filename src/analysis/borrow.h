@@ -879,8 +879,11 @@ static void bor_check_scoped(Borrow *B, IrFunc *mod, IrFunc *f) {
     for (IrInstr *si=sb->instrs; si; si=si->next) {
         if (si->op != IR_BORROW || si->n_operands < 1 || si->until) continue;   // an argument's: bor_check_earlier
         IrValue *place = si->operands[0];
-        IrPlace src = ir_place_of(B->def, B->nvar, place);
-        if (!src.valid) continue;
+        IrPlace one = ir_place_of(B->def, B->nvar, place);
+        if (!one.valid) continue;
+        // `case &p`, p a reference: the places p was given. Unknown, it was any place, and `n = 1` in an arm was E004.
+        BorPlaces src = {0};
+        if (one.base_kind != IRPB_DEREF || !bor_arg_places(B, place, &src)) { src.n = 0; bor_places_add(&src, &one); }
         // The region is every block REACHABLE from the borrow without passing its END — a
         // CFG question, not a textual one. A linear scan over the flattened instruction list
         // gets this wrong: the match's JOIN block (holding borrow_end) is emitted BEFORE the
@@ -897,14 +900,15 @@ static void bor_check_scoped(Borrow *B, IrFunc *mod, IrFunc *f) {
                 if (o->op==IR_BORROW_END && o->n_operands>=1 && o->operands[0]==place) { ended=true; break; }
                 if (o->op==IR_STORE && o->n_operands>=1 && o->operands[0]) {
                     IrPlace t = ir_place_of(B->def, B->nvar, o->operands[0]);
-                    if (ir_place_overlaps(&src, &t)) { bor_add(B, o->line, o->col, 4); reported=true; }
+                    if (bor_places_overlap(&src, &t)) { bor_add(B, o->line, o->col, 4); reported=true; }
                 } else if (o->op==IR_CALL && mod) {
                     IrFunc *oc = bor_call_target(mod, o);
                     if (oc) for (int a=0;a<o->n_operands;a++) {
                         BorPlaces p = {0}; bool m, arr, mv;
-                        bool hit = bor_arg_loans(B, o, oc, a, o->operands[a], &p, &m, &arr, &mv) && m
-                                && bor_places_overlap(&p, &src);
-                        free(p.p);
+                        bool hit = bor_arg_loans(B, o, oc, a, o->operands[a], &p, &m, &arr, &mv) && m;
+                        bool met = false;
+                        for (int q = 0; hit && q < src.n && !met; q++) met = bor_places_overlap(&p, &src.p[q]);
+                        hit = met; free(p.p);
                         if (hit) { bor_add(B, o->line, o->col, 4); reported=true; break; }
                     }
                 }
@@ -925,7 +929,7 @@ static void bor_check_scoped(Borrow *B, IrFunc *mod, IrFunc *f) {
             }
             cur = nw ? work[--nw] : NULL;
         }
-        free(seen); free(work);
+        free(seen); free(work); free(src.p);
         if (reported) return;
     }
 }

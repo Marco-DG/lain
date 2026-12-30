@@ -303,6 +303,10 @@ typedef struct IrValue {
     // nothing when it dies.
     bool      owns;
     bool      ghost;        // made by a ghost instruction (or in ghost lowering): see IrInstr.ghost
+    // VIEW: an IR_ALLOCA that gives a payload of a sum this function only looks at (`case &x`, a lent parameter) an address.
+    // It holds a copy to read from; what the payload owns stays the sum's. linearity.h, the ownership kernel and view.h each
+    // take the mark only where they see that it is so.
+    bool      view;
     // provenance (for debugging / back-mapping diagnostics to source)
     isize     line, col;
     // optional source name (diagnostics only — NEVER used as an analysis key)
@@ -519,6 +523,9 @@ typedef struct IrInstr {
     // emitted (ir/ghost.h removes it before the C backend), and run by the interpreter only under
     // --check-contracts. ir_ghost_verify keeps real code from depending on it.
     bool       ghost;
+    // IR_LOAD: the scrutinee of a borrowed `case &x`. The value read is LENT for the match: taking it apart moves nothing
+    // out of x, and the payloads it binds are borrows (linearity.h, and the ownership kernel).
+    bool       lent;
     // IR_CAST: a source-level `as`, as opposed to a cast the lowering inserts, such as the
     // narrowing back of a widened arithmetic result. Only E086's wording reads it (I.180).
     bool       source_as;

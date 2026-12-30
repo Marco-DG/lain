@@ -1,0 +1,51 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: cannot move out of a borrow
+// spec: 11.10. Without the `&` nothing is lent for the match: a payload of a `var` parameter may not be lent on, since `change` can release it.
+extern func malloc(size usize) mov *var u8 effects io, alloc
+extern func free(ptr mov *var u8) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Res { mov h *var u8, v i64 }
+type Foo {
+    Value { mov r Res }
+    Empty
+}
+func mk(v i64) mov Res effects io, alloc {
+    p = malloc(8)
+    unsafe { *p = 1 }
+    return Res(mov p, v)
+}
+func rel(mov {h, v} Res) effects io { free(mov h) }
+func look(r Res) i64 {
+    unsafe {
+        if *r.h != 1 { return -1 }
+    }
+    return r.v
+}
+func drop(mov foo Foo) effects io {
+    case foo {
+        Value(r): rel(mov r)
+        Empty: libc_printf("")
+    }
+}
+func change(var foo Foo) effects io, alloc {
+    old = mov foo
+    drop(mov old)
+    foo = Foo.Value(mk(8))
+}
+func full(v i64) mov Foo effects io, alloc { return Foo.Value(mk(v)) }
+func f(var u Foo) i64 effects io, alloc {
+    var n i64 = 0
+    case u {
+        Value(r):
+            change(var u)
+            n = look(r)
+        Empty: n = 1
+    }
+    return n
+}
+func main() i32 effects io, alloc {
+    var u = full(5)
+    n = f(var u)
+    drop(mov u)
+    return 0
+}

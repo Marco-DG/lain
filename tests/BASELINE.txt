@@ -2934,6 +2934,24 @@ out=
 at=nonnull 4
 at=pure 2
 ty=Point struct
+### tests/ownership/borrowed_case_of_a_resource_pass.ln
+rc=0
+out=
+at=const 4
+at=nonnull 16
+at=pure 18
+ty=Box struct
+ty=Buf struct
+ty=Deep struct
+ty=Foo struct
+ty=Opt struct
+ty=Pair struct
+ty=Raw scalar
+ty=Res struct
+ty=Slice_u8 scalar
+ty=St struct
+ty=__U_i32_r0_9_none scalar
+ty=V8 struct
 ### tests/ownership/borrow_pass.ln
 rc=11
 out=

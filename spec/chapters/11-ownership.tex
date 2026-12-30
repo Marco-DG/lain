@@ -479,7 +479,18 @@ parameter.  The \lain{mov} keyword shall be present at the call site:
 The \lain{case \&expr \{ ... \}} form (see \S\,\ref{sec:15-match}) performs
 pattern matching without consuming the scrutinee.  A temporary shared
 borrow of the scrutinee is registered for the duration of the match body
-and released when the match completes.
+and released when the match completes.  The scrutinee is the place that
+\lain{expr} designates: a variable, a field, an element, or what a reference
+refers to.  Its state is the same after the match as before it, so a linear
+scrutinee still has to be consumed.
+
+\pnum
+A payload that an arm binds is borrowed with the scrutinee.  It may be read, and
+passed to a parameter that borrows it as shared; it owes no release.  Moving it,
+or a part of it that owns a resource, is \illformed{}~(\diagcode{E020}).  A slice
+made from it is a borrow of the scrutinee.  The same holds for a \lain{case}
+without \lain{\&} on a parameter that is borrowed as shared: nothing can change it
+before the function returns.
 
 \begin{constraint}
   Inside a \lain{case \&expr} body, the scrutinee shall not be mutated
