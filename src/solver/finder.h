@@ -3139,6 +3139,16 @@ static const IrValue *fd_storage_root_d(IrFunc *f, const IrValue *v, int depth) 
     }
     return NULL;
 }
+static bool fd_literal(IrFunc *f, const IrValue *v) {         // a constant, or one negated or cast: `-1`
+    for (int hop = 0; hop < 4; hop++) {
+        IrInstr *d = fd_def_in(f, v);
+        if (!d) return false;
+        if (d->op == IR_CONST) return true;
+        if ((d->op != IR_NEG && d->op != IR_CAST) || d->n_operands < 1) return false;
+        v = d->operands[0];
+    }
+    return false;
+}
 static bool fd_const_cell(const JFinder *F, IrFunc *f, int32_t key) {
     const IrValue *kv = NULL;
     for (IrBlock *b = f->blocks; b && !kv; b = b->next)
@@ -3172,9 +3182,8 @@ static bool fd_const_cell(const JFinder *F, IrFunc *f, int32_t key) {
                         !((c->param_writes >> o) & 1) && !((c->param_retains >> o) & 1)) continue;   // analyses
                 }                                                // computed them; else it may write)
                 if (x->op == IR_STORE && o == 0 && x->n_operands >= 2) {
-                    IrInstr *vd = fd_def_in(f, x->operands[1]);
                     IrInstr *ad = fd_def_in(f, ov);
-                    if (!vd || vd->op != IR_CONST || !ad || ad->op != IR_ELEM_PTR || ad->n_operands < 2) return false;
+                    if (!fd_literal(f, x->operands[1]) || !ad || ad->op != IR_ELEM_PTR || ad->n_operands < 2) return false;
                     IrInstr *ix = fd_def_in(f, ad->operands[1]);
                     if (!ix || ix->op != IR_CONST) return false;
                     __int128 at = fd_const(ix);
@@ -3481,6 +3490,34 @@ static bool fd_loop_reads(IrFunc *f, const uint8_t *in, int32_t nb, int32_t key)
     }
     return false;
 }
+// ...and the storage loop H touches at all, by the id of each slot's root: an element or a field of an
+// array or a struct that nothing in the loop names is as fixed across it as such a cell. The seven
+// elements of `a i64[7] = [5, -1, ..]` were each paired with the counter of a loop that fills
+// another array: 14 claims of 40, each `i >= 0` again, and 1.4 s for a program of five lines.
+static uint8_t *fd_loop_roots(IrFunc *f, const uint8_t *in, int32_t nb) {
+    uint8_t *hit = calloc((size_t)(f->next_value_id > 0 ? f->next_value_id : 1), 1);
+    for (IrBlock *b = hit ? f->blocks : NULL; b; b = b->next) {
+        if (b->id < 0 || b->id >= nb || !in[b->id]) continue;
+        for (IrInstr *x = b->instrs; x; x = x->next)
+            for (int o = 0; o < x->n_operands; o++) {
+                const IrType *t = x->operands[o] ? x->operands[o]->type : NULL;
+                if (!t || (t->kind != IRT_PTR && t->kind != IRT_SLICE && t->kind != IRT_STRUCT && t->kind != IRT_SUM)) continue;
+                const IrValue *r = fd_storage_root(f, x->operands[o]);
+                if (r && r->id >= 0 && r->id < f->next_value_id) hit[r->id] = 1;
+            }
+    }
+    return hit;
+}
+static bool fd_part_untouched(IrFunc *f, const uint8_t *hit, int32_t key) {
+    for (IrBlock *b = hit ? f->blocks : NULL; b; b = b->next)
+        for (IrInstr *x = b->instrs; x; x = x->next) {
+            if (!x->result || x->result->id != key) continue;
+            if (x->op != IR_ELEM_PTR && x->op != IR_FIELD_PTR) return false;
+            const IrValue *r = fd_storage_root(f, x->result);
+            return r && r->id >= 0 && r->id < f->next_value_id && !hit[r->id];
+        }
+    return false;
+}
 static bool block_candidates(JFinder *F, IrFunc *f, const FdNest *N, const JClaim *as, int32_t nv, const JSlot *sl, int32_t i, int32_t j,
                              JCand **cd, int32_t *ncd, int32_t *ccd, char *err, size_t errcap) {
     int32_t H = sl[i].blk, nt = 0;
@@ -3502,13 +3539,17 @@ static bool block_candidates(JFinder *F, IrFunc *f, const FdNest *N, const JClai
         int32_t nbb = 0;
         for (IrBlock *b = f->blocks; b; b = b->next) if (b->id >= nbb) nbb = b->id + 1;
         uint8_t *lin = nbb ? calloc((size_t)nbb, 1) : NULL;
-        if (lin && fd_loop_body(f, H, lin, nbb))
+        if (lin && fd_loop_body(f, H, lin, nbb)) {
+            uint8_t *hit = fd_loop_roots(f, lin, nbb);
+            for (int32_t t = 0; t < nt; t++) if (!cst[t] && fd_part_untouched(f, hit, tm[t].key)) cst[t] = 1;
+            free(hit);
             for (int32_t t = 0; t < nt; t++) {
                 if (cst[t] || !fd_is_cell(f, tm[t].key)) continue;
                 bool slot = false;
                 for (int32_t k2 = i; k2 < j && !slot; k2++) slot = sl[k2].key == tm[t].key;
                 if (!slot && !fd_loop_reads(f, lin, nbb, tm[t].key)) cst[t] = 1;
             }
+        }
         free(lin);
     }
     for (int32_t k = i; k < j; k++) {
