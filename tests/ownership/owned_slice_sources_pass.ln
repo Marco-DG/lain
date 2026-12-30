@@ -1,0 +1,54 @@
+// spec: an owned slice comes from a function that returns one, or from `as mov T[]` in `unsafe`; it is lent, moved, put in
+// a field, a payload or a place that gave its own away, and released once. ASan with leak detection is clean.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[4] }
+type Sl { mov items u8[], n i32 }
+func mk(b u8) mov u8[] effects io, alloc {
+    unsafe {
+        q = malloc(4) as *var Blk
+        q.d = [b, b, b, b]
+        return q.d[0..4] as mov u8[]
+    }
+}
+func rel(mov s u8[]) effects io {
+    unsafe {
+        x = mov s as u8[]
+        free(x.data as *void as mov *void)
+    }
+}
+func look(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+type Bx { Full { mov b u8[] }, Gone }
+func pass(T type, mov b T[]) mov T[] { return mov b }
+func grow(var s Sl) effects io, alloc {
+    rel(mov s.items)
+    s.items = mk(5)
+}
+func main() i32 effects io, alloc {
+    s = mk(3)
+    k = look(s)
+    w = s as u8[]
+    v = look(w)
+    rel(mov s)
+    var f = Sl(mk(4), 1)
+    grow(var f)
+    g = look(f.items)
+    rel(mov f.items)
+    b = Bx.Full(mk(6))
+    var p = 0
+    case b {
+        Full(x):
+            p = look(x)
+            rel(mov x)
+        Gone: p = 100
+    }
+    t = pass(u8, mk(7))
+    q = look(t)
+    rel(mov t)
+    libc_printf("%d %d %d %d %d\n", k, v, g, p, q)
+    return 0
+}

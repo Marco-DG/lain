@@ -1,5 +1,5 @@
 // EXPECT: [E004]
-// EXPECT-TEXT: Error Ln 48, Col 18: this lends `v` as `var` inside a loop that still reads its elements: do this after the loop, or loop over an index and compare it with the length on every turn
+// EXPECT-TEXT: Error Ln 50, Col 18: this lends `v` as `var` inside a loop that still reads its elements: do this after the loop, or loop over an index and compare it with the length on every turn
 // spec: an address into an owned buffer is a view of it: the body of a loop over the elements frees them.
 // Was accepted: a use after free in safe code.
 extern func libc_malloc(size usize) mov *void effects io, alloc
@@ -15,7 +15,7 @@ func mk(k u8) V effects io, alloc {
         q.d[0] = k
         q.d[1] = k
         q.r[0] = Rec(k as i32, 1)
-        return V(q.d[0..2], q.r[0..1], q, 1)
+        return V(q.d[0..2] as mov u8[], q.r[0..1] as mov Rec[], q, 1)
     }
 }
 func close(mov v V) i32 effects io {
@@ -33,8 +33,10 @@ func grow(var v V) i32 effects io, alloc {
         q.d[1] = 9
         q.r[0] = Rec(9, 9)
         libc_free(v.p as *void)
-        v.items = q.d[0..2]
-        v.recs = q.r[0..1]
+        _ = mov v.items as u8[]
+        _ = mov v.recs as Rec[]
+        v.items = q.d[0..2] as mov u8[]
+        v.recs = q.r[0..1] as mov Rec[]
         v.p = q
     }
     return 1

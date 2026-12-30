@@ -212,7 +212,9 @@ Diagnostic codes are divided into the following ranges:
     parameter, a place returned as a \lain{var} result) is refined differently from the
     parameter or the result (\S\,\ref{sec:types.alias-refinement}), when an
     address, a raw pointer, a null or an array would become an owned pointer \lain{mov *T}
-    (\S\,\ref{sec:types.pointer}), and when a
+    (\S\,\ref{sec:types.pointer}), when a slice, an array or a literal would become an owned slice
+    \lain{mov T[]} (\S\,\ref{sec:types.slice}), when a cast outside an \lain{unsafe} block changes
+    who owns a slice (\S\,\ref{sec:expr.cast}), and when a
     pointer-to-pointer or
     integer-to-pointer cast occurs outside an \lain{unsafe} block, and when a
     cast, inside \lain{unsafe} too, would view the bytes of a struct, or of a

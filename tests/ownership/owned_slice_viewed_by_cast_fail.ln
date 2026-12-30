@@ -1,0 +1,31 @@
+// EXPECT: [E003]
+// EXPECT-TEXT: Error Ln 30, Col 5: a linear value is not consumed before it goes out of scope
+// `s as u8[]` without `mov` is a view of s: s still has to be released.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[4] }
+type Sl { mov items u8[], n i32 }
+func mk(b u8) mov u8[] effects io, alloc {
+    unsafe {
+        q = malloc(4) as *var Blk
+        q.d = [b, b, b, b]
+        return q.d[0..4] as mov u8[]
+    }
+}
+func rel(mov s u8[]) effects io {
+    unsafe {
+        x = mov s as u8[]
+        free(x.data as *void as mov *void)
+    }
+}
+func look(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func main() i32 effects io, alloc {
+    a u8[4] = [1, 2, 3, 4]
+    s = mk(3)
+    p = s as u8[]
+    k = look(p)
+    return 0
+}

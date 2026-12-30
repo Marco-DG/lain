@@ -1,5 +1,5 @@
 // EXPECT: [E004]
-// EXPECT-TEXT: Error Ln 52, Col 32: this lends `v` as `var` while a reference into its buffer is still used: do this before that use begins, or after it ends
+// EXPECT-TEXT: Error Ln 54, Col 32: this lends `v` as `var` while a reference into its buffer is still used: do this before that use begins, or after it ends
 // spec: an address into an owned buffer is a view of it: an address in the buffer is taken first, and the next argument frees the buffer.
 // Was accepted: a use after free in safe code.
 extern func libc_malloc(size usize) mov *void effects io, alloc
@@ -15,7 +15,7 @@ func mk(k u8) V effects io, alloc {
         q.d[0] = k
         q.d[1] = k
         q.r[0] = Rec(k as i32, 1)
-        return V(q.d[0..2], q.r[0..1], q, 1)
+        return V(q.d[0..2] as mov u8[], q.r[0..1] as mov Rec[], q, 1)
     }
 }
 func close(mov v V) i32 effects io {
@@ -33,8 +33,10 @@ func grow(var v V) i32 effects io, alloc {
         q.d[1] = 9
         q.r[0] = Rec(9, 9)
         libc_free(v.p as *void)
-        v.items = q.d[0..2]
-        v.recs = q.r[0..1]
+        _ = mov v.items as u8[]
+        _ = mov v.recs as Rec[]
+        v.items = q.d[0..2] as mov u8[]
+        v.recs = q.r[0..1] as mov Rec[]
         v.p = q
     }
     return 1

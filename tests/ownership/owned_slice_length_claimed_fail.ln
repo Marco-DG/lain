@@ -1,0 +1,31 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 27, Col 13: `as` between two slices changes only who owns the storage: it cannot give one a length it is not known to have.
+// The cast changes the owner and not the length: `u8[n]` would claim one.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[4] }
+type Sl { mov items u8[], n i32 }
+func mk(b u8) mov u8[] effects io, alloc {
+    unsafe {
+        q = malloc(4) as *var Blk
+        q.d = [b, b, b, b]
+        return q.d[0..4] as mov u8[]
+    }
+}
+func rel(mov s u8[]) effects io {
+    unsafe {
+        x = mov s as u8[]
+        free(x.data as *void as mov *void)
+    }
+}
+func look(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func t(b u8[], n usize) {
+    unsafe {
+        s = b as mov u8[n]
+        rel(mov s)
+    }
+}
+func main() i32 { return 0 }

@@ -46,7 +46,7 @@ func sl(b u8) Sl effects io, alloc {
     unsafe {
         q = block(4) as *var Blk
         q.d = [b, b, b, b]
-        return Sl(q.d[0..4], 1)
+        return Sl(q.d[0..4] as mov u8[], 1)
     }
 }
 func dsl(mov s Sl) effects io {

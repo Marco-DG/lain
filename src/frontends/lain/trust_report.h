@@ -62,12 +62,13 @@ static const char *tr_kinds[][2] = {
     { "index into a raw pointer", "indexes into a raw pointer" },
     { "pointer cast", "pointer casts" },
     { "direct variant read", "direct variant reads" },
+    { "slice ownership cast", "slice ownership casts" },     // `s as mov T[]`, `mov s as T[]`
 };
 static int tr_waived_kind(const IrInstr *i) {
     switch (i->op) {
         case IR_LOAD: case IR_STORE: case IR_CALL: return 0;      // a call: a volatile access
         case IR_ELEM_PTR: case IR_MAKE_SLICE:      return 1;
-        case IR_CAST:                              return 2;
+        case IR_CAST:                              return i->result && i->result->type && i->result->type->kind == IRT_SLICE ? 4 : 2;
         case IR_SUM_PAYLOAD:                       return 3;
         default:                                   return -1;
     }
@@ -151,7 +152,7 @@ static void ir_trust_report(IrFunc *mod, const char *file, long long proved, FIL
                 for (int k = 0; k < ndone; k++) if (done[k] == i->waived) seen = true;
                 if (seen || ndone == 256) continue;
                 done[ndone++] = i->waived;
-                int count[4] = { 0, 0, 0, 0 };
+                int count[5] = { 0, 0, 0, 0, 0 };
                 for (IrBlock *b2 = f->blocks; b2; b2 = b2->next)
                     for (IrInstr *j = b2->instrs; j; j = j->next) {
                         int kj = j->waived == i->waived ? tr_waived_kind(j) : -1;
@@ -161,11 +162,13 @@ static void ir_trust_report(IrFunc *mod, const char *file, long long proved, FIL
                         f->src_file ? f->src_file : "", f->src_file ? " " : "", (long)i->waived,
                         (int)(f->src_name ? f->src_name : f->name)->length, (f->src_name ? f->src_name : f->name)->name);
                 int k2 = 0;
-                for (int k = 0; k < 4; k++)
+                for (int k = 0; k < 5; k++)
                     if (count[k]) fprintf(o, "%s %d %s", k2++ ? "," : "", count[k], tr_kinds[k][count[k] > 1]);
                 bool ptr = count[0] || count[1] || count[2];
-                fprintf(o, ";%s%s%s\n", ptr ? " each pointer is believed valid" : "", ptr && count[3] ? "," : "",
-                        count[3] ? " each variant read is believed to be the one the value holds" : "");
+                fprintf(o, ";%s%s%s%s%s\n", ptr ? " each pointer is believed valid" : "", ptr && count[3] ? "," : "",
+                        count[3] ? " each variant read is believed to be the one the value holds" : "",
+                        (ptr || count[3]) && count[4] ? "," : "",
+                        count[4] ? " the storage of each such slice is believed to be released exactly once" : "");
             }
     }
     if (!nw) fprintf(o, "  waived    nothing\n");

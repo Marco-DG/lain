@@ -742,6 +742,18 @@ A slice has two properties accessible via dot notation:
   \item \texttt{.data}: a pointer to the first element, type \lain{*T}.
 \end{itemize}
 
+\begin{constraint}
+  A slice borrows what it views, and does not convert to an owned one.  A value given where a
+  \lain{mov T[]} is expected --- an argument, a constructor field, a payload, a return, an
+  initializer or an assignment --- shall be owned: a binding, field or call whose type is
+  \lain{mov T[]}.  Another slice (\lain{mov s} of a \lain{T[]} parameter and a part \lain{s[i..j]}
+  of an owned slice included), an array, an array literal and a string literal are not, and converting one is
+  \illformed{}~(\diagcode{E012}), inside \lain{unsafe} too.  Otherwise whatever consumes the slice
+  would release storage that is not its own.  The conversion is written, \lain{s as mov T[]}, only
+  inside \lain{unsafe} (\S\,\ref{sec:18-unsafe}), and it states that the storage is \lain{s}'s to
+  give away.
+\end{constraint}
+
 \pnum
 A string literal of $N$ characters has type \lain{u8[:0]}: a slice of $N$ bytes followed by a zero
 byte, which \lain{.len} does not count and which \lain{s[s.len]} reads.  It is implicitly coercible to

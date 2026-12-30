@@ -1075,16 +1075,21 @@ static void sema_check_case_pattern_kinds(Expr *val, ExprList *patterns) {
 //     pointer from a raw one.
 // An address, a raw pointer, a null and an array never are. Scalars (`mov fd i32` from a
 // literal) are not asked: they carry no address to forge (I.92).
+// A SLICE is asked the same (hole 76): `Sl(a[0..4])` with `mov items u8[]` made the slice of a stack
+// array owned, and the library that releases items freed the stack.
+// `T[]` is parsed as an array of no length, `T[n]` with n a parameter too; only `T[:0]` has a kind of its own.
+static bool sema_is_slice(const Type *t) { return t && (t->kind == TYPE_SLICE || (t->kind == TYPE_ARRAY && t->array_len < 0)); }
 static bool sema_owned_source(Expr *e, Type *from) {
     for (int d = 0; e && d < 64; d++) {
         if (e->kind == EXPR_MOVE) { e = e->as.move_expr.expr; continue; }
         if (e->kind == EXPR_CAST) {
             Type *ct = e->as.cast_expr.target_type;
             while (ct && ct->kind == TYPE_COMPTIME) ct = ct->element_type;
-            if (ct && ct->kind == TYPE_POINTER && ct->mode == MODE_OWNED) return true;
+            if (ct && (ct->kind == TYPE_POINTER || sema_is_slice(ct)) && ct->mode == MODE_OWNED) return true;
             e = e->as.cast_expr.expr; continue;
         }
-        if (e->kind == EXPR_ADDR || e->kind == EXPR_LITERAL) return false;
+        if (e->kind == EXPR_ADDR || e->kind == EXPR_LITERAL || e->kind == EXPR_ARRAY_LITERAL || e->kind == EXPR_STRING ||
+            e->kind == EXPR_ARRAY_COMPREHENSION) return false;
         Type *t = e->type;
         while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
         return t && t->mode == MODE_OWNED;
@@ -1093,13 +1098,23 @@ static bool sema_owned_source(Expr *e, Type *from) {
 }
 static void reject_forged_owned_pointer(Type *f, Type *t, Expr *src_expr, isize line, isize col,
                                         const char *ctx, const char *label) {
-    if (!t || t->kind != TYPE_POINTER || t->mode != MODE_OWNED) return;
+    if (!t || (t->kind != TYPE_POINTER && !sema_is_slice(t)) || t->mode != MODE_OWNED) return;
     if (sema_owned_source(src_expr, f)) return;
     Expr *s = src_expr;
     while (s && s->kind == EXPR_MOVE) s = s->as.move_expr.expr;
     char fb[128], tb[128];
     type_describe(f, fb, sizeof fb);
     type_describe(t, tb, sizeof tb);
+    if (sema_is_slice(t)) {
+        fprintf(stderr,
+            "[E012] Error Ln %li, Col %li: %s '%s' has incompatible type: cannot convert '%s' to 'mov %s': "
+            "%s, and only an owned slice converts to one. An owned slice comes only from a function that returns "
+            "`mov %s`, or inside `unsafe` from an explicit `as mov %s`.\n",
+            (long)line, (long)col, ctx, label ? label : "", fb, tb,
+            f && f->kind == TYPE_ARRAY && !sema_is_slice(f) ? "an array's storage belongs to the array" : "a slice borrows what it views", tb, tb);
+        diagnostic_show_line(line, col);
+        exit(1);
+    }
     const char *what = s && s->kind == EXPR_LITERAL ? "a null (`0`) points to nothing"
                      : s && s->kind == EXPR_ADDR ? "an address (`&`) borrows what it points to"
                      : (f && (f->kind == TYPE_ARRAY || f->kind == TYPE_SLICE)) ? "an array's storage belongs to the array"
@@ -2109,6 +2124,7 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
         // f64[4], or an int32_t[4], and read back lane by lane. `[1, 2, 70000, 4]` into a `Vec(4, u8)` compiled, an
         // i64 lane past 2^31 was refused, and a literal of three lanes went to gcc.
         if (tt && (tt->kind == TYPE_ARRAY || tt->kind == TYPE_SLICE || tt->kind == TYPE_VECTOR) && tt->element_type) {
+            reject_forged_owned_pointer(from, tt, src_expr, line, col, ctx, label);
             int n = 0;
             for (ExprList *el = src_expr->as.array_literal_expr.elements; el; el = el->next, n++) {
                 Expr *x = el->expr;
@@ -5486,6 +5502,29 @@ static void sema_infer_expr_kind(Expr *e) {
         diagnostic_show_line(e->line, e->col);
         exit(1);
     }
+    // An owned slice is made of a plain one, and a plain one of an owned one, only in `unsafe`, as a pointer: the first
+    // promises that the storage is this value's to release, the second that somebody else releases it. Reading an
+    // owned slice through a cast (`v.items as u8[]`, no `mov`) gives nothing away.
+    if (tgt_u && tgt_u->kind == TYPE_ARRAY && tgt_u->array_len >= 0 && tgt_u->mode == MODE_OWNED) {
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: `as mov` makes an owned value of a raw pointer, of a slice or of a scalar: "
+                "an array owns what its elements own.\n", (long)e->line, (long)e->col);
+        diagnostic_show_line(e->line, e->col);
+        exit(1);
+    }
+    if (!sema_in_unsafe_block && src_u && sema_is_slice(tgt_u)) {
+        Expr *ce = e->as.cast_expr.expr;
+        bool place = ce && (ce->kind == EXPR_IDENTIFIER || ce->kind == EXPR_MEMBER || ce->kind == EXPR_INDEX);
+        bool to_owned = tgt_u->mode == MODE_OWNED, from_owned = sema_is_slice(src_u) && src_u->mode == MODE_OWNED;
+        if (to_owned ? !sema_owned_source(ce, src_u) : from_owned && !place) {
+            fprintf(stderr, to_owned
+                    ? "[E012] Error Ln %li, Col %li: making a slice owned with `as mov` requires an 'unsafe' block: nothing shows "
+                      "that its storage may be given away.\n"
+                    : "[E012] Error Ln %li, Col %li: making an owned slice plain with `as` requires an 'unsafe' block: nobody "
+                      "releases its storage afterwards.\n", (long)e->line, (long)e->col);
+            diagnostic_show_line(e->line, e->col);
+            exit(1);
+        }
+    }
     // Reject incompatible `as` casts between an aggregate (struct/enum/array/
     // slice) and a scalar, or between distinct aggregates — they emit broken C
     // ("aggregate value used where an integer was expected"). `as` is for
@@ -5498,7 +5537,17 @@ static void sema_infer_expr_kind(Expr *e) {
         // `set as *func(S) i32`, `set` taking `var s S`, was accepted outside `unsafe` and wrote an immutable `s`.
         if (src_r && tgt_r && src_r->kind == TYPE_FUNC && tgt_r->kind == TYPE_FUNC && core_identical(src_r, tgt_r))
             fnptr_assign_check(tgt_r, e->as.cast_expr.expr, e->line, e->col);
-        if (src_r && tgt_r && !core_identical(src_r, tgt_r) &&
+        bool same_slice = sema_is_slice(src_r) && sema_is_slice(tgt_r) && !tgt_r->size_expr &&
+                          (src_r->has_sentinel || !tgt_r->has_sentinel) && types_equal_refined(src_r->element_type, tgt_r->element_type);
+        if (src_r && tgt_r && !same_slice && sema_is_slice(src_r) && sema_is_slice(tgt_r) && !core_identical(src_r, tgt_r) &&
+            types_equal_refined(src_r->element_type, tgt_r->element_type)) {
+            fprintf(stderr, "[E012] Error Ln %li, Col %li: `as` between two slices changes only who owns the storage: it cannot "
+                    "give one a %s it is not known to have.\n", (long)e->line, (long)e->col,
+                    tgt_r->has_sentinel ? "terminator" : "length");
+            diagnostic_show_line(e->line, e->col);
+            exit(1);
+        }
+        if (src_r && tgt_r && !same_slice && !core_identical(src_r, tgt_r) &&
             (!is_castable_scalar(src_r) || !is_castable_scalar(tgt_r))) {
             char sb[128], tb[128];
             type_describe(src_r, sb, sizeof sb);

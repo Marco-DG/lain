@@ -2966,6 +2966,16 @@ ty=Buf struct
 ty=File struct
 ty=Slice_u8 scalar
 ty=__U_ptr_FILE_none scalar
+### tests/ownership/owned_slice_sources_pass.ln
+rc=0
+out=3 3 5 6 7
+at=access 6
+at=nonnull 8
+at=pure 4
+ty=Blk struct
+ty=Bx struct
+ty=Sl struct
+ty=Slice_u8 scalar
 ### tests/ownership/owner_reassign_after_release_pass.ln
 rc=99
 out=
@@ -3115,6 +3125,15 @@ at=nonnull 2
 at=pure 2
 ty=Slice_u8 scalar
 ty=__U_ptr_u8_none scalar
+### tests/ownership/view_of_owning_elements_pass.ln
+rc=0
+out=3 1 2 2
+at=access 4
+at=nonnull 4
+at=pure 4
+ty=R struct
+ty=Slice_R scalar
+ty=Slice_u8 scalar
 ### tests/statements/assert_bare_predicate_pass.ln
 rc=0
 out=

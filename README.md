@@ -1149,7 +1149,8 @@ ordinary work rather than a redesign.
   rather than something achieved. An interrupt-aware model is planned.
 
 - **`unsafe` takes a raw pointer on trust.** A read or a write through one, a cast between a
-  pointer and an integer, and a variant's field read without a `case` are not checked; every other
+  pointer and an integer, a cast that changes who owns a slice, and a variant's field read without a
+  `case` are not checked; every other
   check stays on inside the block. It is a block, so it is easy to find.
 
 - **Generics are monomorphised with no trait bounds.** Mistakes show up when a generic is

@@ -509,7 +509,15 @@ func horizontal_bias(bh f64) i16 {
 \end{constraint}
 
 \begin{constraint}
-  A cast between non-numeric, non-pointer types (e.g., struct to integer)
+  A cast between two slices of one element type changes only who owns the storage.  It shall
+  occur only inside an \lain{unsafe} block where it makes a plain slice owned
+  (\lain{s as mov T[]}) or an owned value plain (\lain{mov s as T[]}, and a cast of a call that
+  returns a \lain{mov T[]}); outside one that is \illformed{}~(\diagcode{E012}).  It gives the slice no length and
+  no terminator that it is not known to have~(\diagcode{E012}).
+\end{constraint}
+
+\begin{constraint}
+  Any other cast between non-numeric, non-pointer types (e.g., struct to integer)
   is \illformed{}.
 \end{constraint}
 

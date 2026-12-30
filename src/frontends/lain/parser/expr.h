@@ -86,8 +86,9 @@ Expr *parse_binary_expr(Arena *arena, Parser *parser, int precedence) {
         if (owned) parser_advance();
         Type *target = parse_type(arena, parser);
         if (owned) {
-            if (target->kind != TYPE_POINTER && target->kind != TYPE_SIMPLE)
-                parser_error("`as mov` makes an owned value of a raw pointer (`p as mov *T`) or of a scalar");
+            if (target->kind != TYPE_POINTER && target->kind != TYPE_SLICE && target->kind != TYPE_SIMPLE &&
+                !(target->kind == TYPE_ARRAY && target->array_len < 0))         // `T[]`, or a length the checker knows
+                parser_error("`as mov` makes an owned value of a raw pointer (`p as mov *T`), of a slice (`s as mov T[]`) or of a scalar");
             target = type_move(arena, target);
         }
         Expr *operand = left;

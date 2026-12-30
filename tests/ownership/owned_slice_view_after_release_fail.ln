@@ -1,0 +1,32 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 29, Col 9: this moves `s` while `p`, a slice of it, is still used: end the use of `p` first, or copy the value
+// And the view ends with it.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[4] }
+type Sl { mov items u8[], n i32 }
+func mk(b u8) mov u8[] effects io, alloc {
+    unsafe {
+        q = malloc(4) as *var Blk
+        q.d = [b, b, b, b]
+        return q.d[0..4] as mov u8[]
+    }
+}
+func rel(mov s u8[]) effects io {
+    unsafe {
+        x = mov s as u8[]
+        free(x.data as *void as mov *void)
+    }
+}
+func look(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func main() i32 effects io, alloc {
+    a u8[4] = [1, 2, 3, 4]
+    s = mk(3)
+    p = s as u8[]
+    rel(mov s)
+    k = look(p)
+    return 0
+}

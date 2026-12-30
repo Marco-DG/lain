@@ -1,5 +1,5 @@
 // EXPECT: [E004]
-// EXPECT-TEXT: Error Ln 50, Col 5: this lends `v` as `var` while `q`, which holds a slice of it, is still used: end the use of `q` first, or copy the value
+// EXPECT-TEXT: Error Ln 52, Col 5: this lends `v` as `var` while `q`, which holds a slice of it, is still used: end the use of `q` first, or copy the value
 // spec: 11 (borrowing): tie leaves in q a slice of the buffer that v owns, and grow frees that buffer. q.s would be read
 // after it. go itself makes no slice and no address: both calls are given its parameters as they are.
 extern func malloc(size usize) mov *void effects io, alloc
@@ -15,7 +15,7 @@ func mk(k u8) V effects io, alloc {
         q.d[0] = k
         q.d[1] = k
         q.r[0] = Rec(k as i32, 1)
-        return V(q.d[0..2], q.r[0..1], q, 1)
+        return V(q.d[0..2] as mov u8[], q.r[0..1] as mov Rec[], q, 1)
     }
 }
 func close(mov v V) i32 effects io {
@@ -33,8 +33,10 @@ func grow(var v V) i32 effects io, alloc {
         q.d[1] = 9
         q.r[0] = Rec(9, 9)
         free(v.p as *void)
-        v.items = q.d[0..2]
-        v.recs = q.r[0..1]
+        _ = mov v.items as u8[]
+        _ = mov v.recs as Rec[]
+        v.items = q.d[0..2] as mov u8[]
+        v.recs = q.r[0..1] as mov Rec[]
         v.p = q
     }
     return 1

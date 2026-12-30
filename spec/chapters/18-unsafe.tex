@@ -170,6 +170,7 @@ The following safety features remain active inside \lain{unsafe} blocks:
 \endlastfoot
 Pointer dereference (\diagcode{E060})     & \textbf{Yes} \\
 Pointer/integer casts (\diagcode{E012})   & \textbf{Yes} \\
+Changing who owns a slice, \lain{s as mov T[]} (\diagcode{E012}) & \textbf{Yes} \\
 Direct ADT field access (\diagcode{E125}) & \textbf{Yes} \\
 Difference of two pointers (\diagcode{E060}) & \textbf{Yes} \\
 Bounds check requirement (\diagcode{E085}) & No \\

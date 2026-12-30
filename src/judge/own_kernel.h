@@ -158,7 +158,7 @@ static bool ok_res(const IrType *t, int d) {
         return false;
     }
     if (t->kind == IRT_ARRAY) return ok_res(t->elem, d + 1);
-    if (t->kind == IRT_SLICE) return false;      // a view: its elements are the viewed array's to release
+    if (t->kind == IRT_SLICE) return t->linear;  // owned; else a view: its elements are the viewed array's to release
     return t->linear;
 }
 static bool ok_lin(const IrType *t) { return t && (t->linear || ok_res(t, 0)); }

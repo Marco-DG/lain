@@ -31,7 +31,7 @@ In Lain, nothing important is invisible.
 ## Scope of the Guarantees
 
 The table holds for a program the compiler accepts, except for what its `unsafe` blocks do
-through a raw pointer, a pointer cast or a direct variant read, and provided that each `assume` in
+through a raw pointer, a pointer cast, a cast that changes who owns a slice or a direct variant read, and provided that each `assume` in
 those blocks is true. Such a program has four properties.
 
 - Every index is within its array or slice, every divisor is nonzero, and no arithmetic overflows
@@ -499,6 +499,28 @@ func main() i32 {
 All slice types (`T[]`) expose two fields:
 - `.data`: pointer to the underlying data (`*T`)
 - `.len`: number of elements in the slice
+
+**A slice borrows what it views, unless it is owned.** An owned slice, `mov T[]`, stands for storage
+that has to be released, as an owned pointer does: a `mov items u8[]` field, a `mov s u8[]`
+parameter, the result of a function that returns `mov u8[]`. A plain slice never becomes one: a part
+of an array, a text, an array literal and a slice this function was only lent are each `[E012]`
+there, since whoever releases it would release storage that is not its own.
+
+```lain
+type Lines { mov text u8[], n i32 }
+
+func main() i32 {
+    a u8[4] = [1, 2, 3, 4]
+    l = Lines(a[0..4], 1)       // ERROR [E012]: the storage is a's, not the slice's to give away
+    return 0
+}
+```
+
+Two casts change who owns the storage, and both are written inside `unsafe`, because nothing can
+check them. `s as mov T[]` says that the storage is this slice's to give away, which is how an
+allocator makes its result. `mov s as T[]` says that somebody else releases it from here on, which
+is how the function that frees it gets at the address. Neither changes the length or claims a
+terminator. Without `mov`, `s as T[]` only views `s`, as `s[0..s.len]` does.
 
 **A slice is written through only if `var` was written where it was made.** `var a[0..3]` lends the
 array, so the slice can write it; so can a `var u8[]` parameter, and a `var u8[]` result. A plain
@@ -1611,8 +1633,8 @@ hands a binding back as `return var r` (`E017` without the `var`). A field canno
 `var` and `mov` are passing modes, not parts of a type. A parameter has one, a result has one, and
 a binding has one, before its name: `var r = var x`, with no type, and `mov f File = open()`.
 Anywhere else a type is written, a mode is refused (`E100`): `y var i32 = x`, `f mov File = open()`,
-`Box(var i32)`, `n as var i32`. A cast makes a value, so its target may be `mov`, for a raw pointer
-or a scalar (`p as mov *T`). `mov f File` with no value is assigned one before it is read (`E005`). The `var` of a raw pointer, `*var T`, is not a mode: it makes the
+`Box(var i32)`, `n as var i32`. A cast makes a value, so its target may be `mov`, for a raw pointer,
+a slice or a scalar (`p as mov *T`, `s as mov u8[]`). `mov f File` with no value is assigned one before it is read (`E005`). The `var` of a raw pointer, `*var T`, is not a mode: it makes the
 pointer writable.
 
 ### 4.6 Caller-Site Annotations
@@ -4452,6 +4474,7 @@ arithmetic result, a narrowing and a divisor each have a safe spelling (an in-gu
 |:------|:-----|
 | Pointer dereference, including a field read through a raw pointer | `[E060]` |
 | Pointer/integer casts | `[E012]` |
+| A cast that changes who owns a slice: `s as mov T[]`, `mov s as T[]` | `[E012]` |
 | Direct ADT field access | `[E125]` |
 | The difference of two pointers, `q - p` | `[E060]` |
 

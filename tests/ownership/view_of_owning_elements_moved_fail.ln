@@ -1,0 +1,16 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: Error Ln 12, Col 9: cannot move out of a borrow — this place is lent to the function, not owned by it; its owner still holds it
+// An element does not leave its array through a view of it: the array would release it again.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type R { mov p *void, k i32 }
+func mk(k i32) R effects io, alloc { return R(malloc(4), k) }
+func rel(mov {p} R) effects io { free(mov p) }
+func main() i32 effects io, alloc {
+    var a R[2] = [mk(1), mk(2)]
+    s = a[0..2]
+    rel(mov s[0])
+    rel(mov a[0])
+    rel(mov a[1])
+    return 0
+}

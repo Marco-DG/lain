@@ -822,6 +822,7 @@ static void ir_scache_put(LowerCtx *c, Decl *d, IrType *r) {
 }
 static IrType *ir_lower_type(LowerCtx *c, Type *t) {
     IrType *r = ir_lower_type_impl(c, t);
+    if (r && r->kind == IRT_SLICE && t && t->mode != MODE_OWNED) return r;      // a view, whatever its elements own
     if (r && t && sema_type_is_linear(t)) {
         // ★ `mov` ON A USE IS NOT A PROPERTY OF THE TYPE (I.93). Lowering caches one IrType per
         // struct/enum per function, and setting `linear` on it because ONE use was written
@@ -3529,6 +3530,7 @@ static bool ir_waivable(IrInstr **def, int nvar, const IrInstr *i) {
         case IR_CAST: {                          // the programmer's cast to or from a pointer (E012)
             const IrType *st = i->n_operands == 1 && i->operands[0] ? i->operands[0]->type : NULL;
             const IrType *rt = i->result ? i->result->type : NULL;
+            if (st && rt && st->kind == IRT_SLICE && rt->kind == IRT_SLICE) return i->source_as && st->linear != rt->linear;
             return i->source_as && ((st && st->kind == IRT_PTR) || (rt && rt->kind == IRT_PTR));
         }
         case IR_SUM_PAYLOAD:                     // a direct `s.Variant.field` (E125), flagged where lowered
@@ -4983,6 +4985,18 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             // excluded value as an integer's cast does. The conversion's own proof never spoke of the latter.
             IrType  *landing = NULL;
             if (x && x->type && x->type->kind != IRT_INT && x->type->kind != IRT_BOOL && ir_unrefined(c, dt) != dt) { landing = dt; dt = ir_unrefined(c, dt); }
+            if (x && x->type && dt && x->type->kind == IRT_SLICE && dt->kind == IRT_SLICE && x->type->linear && !dt->linear) {
+                Expr *ce = e->as.cast_expr.expr;
+                if (ce && (ce->kind == EXPR_IDENTIFIER || ce->kind == EXPR_MEMBER || ce->kind == EXPR_INDEX)) {
+                    IrType *u64t = ir_type_int(c->a, 64, false);         // the shape of a part, `s[0..s.len]`
+                    IrValue *n = ir_slice_len(c->f, c->cur, x), *d = ir_slice_data(c->f, c->cur, x, dt->elem);
+                    IrValue *z = ir_const_int(c->f, c->cur, 0, u64t);
+                    IrValue *len = ir_binop(c->f, c->cur, IR_SUB, n, z, u64t);          // first: C leaves the order of arguments open
+                    IrValue *v = ir_make_slice(c->f, c->cur, ir_elem_ptr(c->f, c->cur, d, z, dt->elem), len, dt->elem);
+                    v->type = dt;
+                    return v;
+                }
+            }
             IrInstr *ins = ir_instr(c->f, IR_CAST, dt, 1);
             ins->operands[0]=x; ins->source_as = true;
             // ★ The cast KIND, from the types and the tier — every source-level `as` used to

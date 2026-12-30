@@ -354,7 +354,7 @@ on a parameter, on a function's result, and on a binding, before its name: \lain
 with no type, and \lain{mov x T = e}.  A \lain{mov} field is likewise written \lain{mov f T}.  In any other
 position a type stands in (a local's annotation, an element, a type argument, the operand of
 \lain{@sizeof}) a mode is \illformed{} [E100].  A cast makes a value, as a result does, and its
-target may be \lain{mov}, for a raw pointer or a scalar: \lain{p as mov *T} is owned.  An owned
+target may be \lain{mov}, for a raw pointer, a slice or a scalar: \lain{p as mov *T} is owned.  An owned
 local declared without a value, \lain{mov x T}, is assigned one before it is read [E005].  The \lain{var} of a raw
 pointer type \lain{*var T} is not a mode: it says that the pointer may write.
 

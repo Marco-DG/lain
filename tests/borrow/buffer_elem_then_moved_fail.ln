@@ -15,7 +15,7 @@ func mk(k u8) V effects io, alloc {
         q.d[0] = k
         q.d[1] = k
         q.r[0] = Rec(k as i32, 1)
-        return V(q.d[0..2], q.r[0..1], q, 1)
+        return V(q.d[0..2] as mov u8[], q.r[0..1] as mov Rec[], q, 1)
     }
 }
 func close(mov v V) i32 effects io {
