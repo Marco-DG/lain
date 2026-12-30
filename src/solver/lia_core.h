@@ -57,7 +57,18 @@ static int CN(lq_cmp)(LSol *S, CN(LQ) a, CN(LQ) b) {
 }
 
 // ── constraints: Σ a[j]·x_j (<= | =) b, stated by the fact `ref` ──────────────────────────────
-typedef struct { N_T *a; N_T b; bool eq; JRef ref; } CN(LCon);
+// ix[1..ix[0]]: the variables it names, ascending (ls_index, as it enters its node). `a` has a place for every variable
+// of the VC and a constraint names a few: the walks over the others were half the time of the largest searches. A node
+// copies its constraints for its children, so this struct is as small at 128 bits as without the list (b is aligned).
+typedef struct { N_T *a; int32_t *ix; N_T b; bool eq; JRef ref; } CN(LCon);
+static bool CN(ls_index)(LSol *S, CN(LCon) *c) {
+    int32_t nz = 0;
+    for (int32_t j = 0; j < S->nv; j++) nz += N_SGN(c->a[j]) != 0;
+    if (!(c->ix = (int32_t *)ls_scratch(S, sizeof(int32_t), (int64_t)nz + 1))) return false;
+    c->ix[0] = nz;
+    for (int32_t j = 0, n = 0; n < nz; j++) if (N_SGN(c->a[j]) != 0) c->ix[++n] = j;
+    return true;
+}
 
 static bool CN(ls_con)(LSol *S, const JCons *c, JRef ref, CN(LCon) *out) {
     if (!(out->a = (N_T *)ls_scratch(S, sizeof(N_T), S->nv))) return false;
@@ -96,7 +107,7 @@ static int32_t CN(ls_emit_lin1)(LSol *S, LSteps *L, JRef r, N_T m) { return CN(l
 // its ref then the cut); 1: the branch is closed; -1: capacity.
 static int CN(ls_tighten)(LSol *S, LSteps *L, CN(LCon) *c) {
     N_T g = N_I(0);
-    for (int32_t j = 0; j < S->nv; j++) g = N_GCD(S, g, c->a[j]);
+    for (int32_t i = 1; i <= c->ix[0]; i++) g = N_GCD(S, g, c->a[c->ix[i]]);
     if (S->cap) return -1;
     if (N_SGN(g) == 0) {
         if (c->eq ? N_SGN(c->b) == 0 : N_SGN(c->b) >= 0) return 0;
@@ -107,7 +118,7 @@ static int CN(ls_tighten)(LSol *S, LSteps *L, CN(LCon) *c) {
     if (!c->eq) {
         int32_t f = CN(ls_emit_lin1)(S, L, c->ref, N_I(1)), r = f ? ls_emit_rnd(S, L, f) : 0;
         if (!r) return -1;
-        for (int32_t j = 0; j < S->nv; j++) c->a[j] = N_DIV(c->a[j], g);
+        for (int32_t i = 1; i <= c->ix[0]; i++) c->a[c->ix[i]] = N_DIV(c->a[c->ix[i]], g);
         c->b = N_FLOORDIV(S, c->b, g);
         c->ref = ls_ref(J_REF_F, r, 0);
         return S->cap ? -1 : 0;
@@ -148,9 +159,7 @@ static bool CN(lt_build)(LSol *S, CN(LTab) *t, const CN(LCon) *cons, int32_t nc,
     if (S->cap) return false;
     t->n = S->nv; t->w = t->n + nc; t->clash = -1;
     for (int32_t k = 0; k < nc; k++) {
-        int32_t v = -1, many = k == obj;
-        for (int32_t j = 0; j < t->n && !many; j++) if (N_SGN(cons[k].a[j]) != 0) { many = v >= 0; v = j; }
-        one[k] = many ? -1 : v;
+        one[k] = k == obj || cons[k].ix[0] != 1 ? -1 : cons[k].ix[1];
         m += one[k] < 0;
     }
     t->m = m;
@@ -185,14 +194,17 @@ static bool CN(lt_build)(LSol *S, CN(LTab) *t, const CN(LCon) *cons, int32_t nc,
         if (t->hlo[v] && N_SGN(t->lo[v].n) > 0) t->val[v] = t->lo[v];
         else if (t->hhi[v] && N_SGN(t->hi[v].n) < 0) t->val[v] = t->hi[v];
     }
+    for (int32_t j = 0; j < t->n && m > 0; j++) t->T[j] = CN(lq_int)(N_I(0));
+    for (int32_t r = 1; r < m; r++) memcpy(&t->T[(int64_t)r * t->n], t->T, sizeof(CN(LQ)) * (size_t)t->n);
     for (int32_t k = 0, r = 0; k < nc; k++) {
         if (one[k] >= 0) continue;
         int32_t s = t->n + k;
         t->bas[r] = s; t->row[s] = r;
         CN(LQ) *R = &t->T[(int64_t)r++ * t->n];
-        for (int32_t j = 0; j < t->n; j++) {
+        for (int32_t i = 1; i <= cons[k].ix[0]; i++) {
+            int32_t j = cons[k].ix[i];
             R[j] = CN(lq_int)(cons[k].a[j]);
-            if (N_SGN(R[j].n) != 0 && N_SGN(t->val[j].n) != 0) t->val[s] = CN(lq_add)(S, t->val[s], CN(lq_mul)(S, R[j], t->val[j]));
+            if (N_SGN(t->val[j].n) != 0) t->val[s] = CN(lq_add)(S, t->val[s], CN(lq_mul)(S, R[j], t->val[j]));
         }
         t->hhi[s] = true; t->hi[s] = CN(lq_int)(cons[k].b);
         if (cons[k].eq) { t->hlo[s] = true; t->lo[s] = CN(lq_int)(cons[k].b); }
@@ -368,13 +380,13 @@ static int CN(ls_dioph)(LSol *S, LSteps *L, const CN(LCon) *cons, int32_t ncons,
     // `x' = x + 1`) meet a gcd past 1 only by rare combinations, and the step would cost every node
     // of every search (Binary_Search-2's ranking search: 7e6 -> 285e6 operations, dense)
     bool wide = false;
-    for (int32_t k = 0; k < ncons; k++)
-        for (int32_t v = 0; v < nv; v++) {
-            if (N_SGN(cons[k].a[v]) == 0) continue;
-            nnz++;
-            if (cons[k].eq && N_CMP(cons[k].a[v], N_I(1)) != 0 && N_CMP(cons[k].a[v], N_I(-1)) != 0) wide = true;
+    for (int32_t k = 0; k < ncons; k++) {
+        nnz += cons[k].ix[0]; neq += cons[k].eq;
+        for (int32_t i = 1; i <= cons[k].ix[0] && cons[k].eq && !wide; i++) {
+            N_T a = cons[k].a[cons[k].ix[i]];
+            wide = N_CMP(a, N_I(1)) != 0 && N_CMP(a, N_I(-1)) != 0;
         }
-    for (int32_t k = 0; k < ncons; k++) neq += cons[k].eq;
+    }
     if (neq == 0 || !wide) return 0;
     char *mark = S->lo;
     CN(LBnds) B; memset(&B, 0, sizeof B);
@@ -389,7 +401,7 @@ static int CN(ls_dioph)(LSol *S, LSteps *L, const CN(LCon) *cons, int32_t ncons,
     for (int32_t v = 0; v < nv; v++) { col[v] = -1; B.lo[v] = B.hi[v] = -1; }
     for (int32_t k = 0, n = 0; k < ncons; k++) {            // each row's variables, once
         rs[k] = n;
-        for (int32_t v = 0; v < nv; v++) if (N_SGN(cons[k].a[v]) != 0) rv[n++] = v;
+        for (int32_t i = 1; i <= cons[k].ix[0]; i++) rv[n++] = cons[k].ix[i];
         rs[k + 1] = n;
     }
     #define CN_FIXED(v) (B.lo[v] >= 0 && B.hi[v] >= 0 && N_CMP(B.val[B.lo[v]], B.val[B.hi[v]]) == 0)
@@ -596,7 +608,7 @@ static int CN(ls_qsum)(LSol *S, const CN(LCon) *cons, int32_t ncons, const CN(LT
     for (int32_t k = 0; k < ncons; k++) {
         if (!cons[k].eq) continue;
         neq++;
-        for (int32_t v = 0; v < nv && !wide; v++) wide = N_SGN(cons[k].a[v]) != 0 && N_CMP(cons[k].a[v], N_I(1)) != 0 && N_CMP(cons[k].a[v], N_I(-1)) != 0;
+        for (int32_t i = 1; i <= cons[k].ix[0] && !wide; i++) { N_T a = cons[k].a[cons[k].ix[i]]; wide = N_CMP(a, N_I(1)) != 0 && N_CMP(a, N_I(-1)) != 0; }
     }
     if (!wide || neq < 2 || (int64_t)neq * nv > LS_DIOPH_CELLS) return 0;
     char *mark = S->lo;
@@ -672,6 +684,7 @@ static LRes CN(ls_node)(LSol *S, const JVc *vc, CN(LCon) *cons, int32_t ncons, i
                         LSteps *L, N_T *model) {
     char *mark = S->lo;
     for (int32_t k = fresh; k < ncons; k++) {
+        if (!CN(ls_index)(S, &cons[k])) return LS_STOP;
         int r = CN(ls_tighten)(S, L, &cons[k]);
         if (r < 0 || S->cap) return LS_STOP;
         if (r == 1) { S->lo = mark; return LS_UNSAT; }
@@ -744,15 +757,12 @@ static LRes CN(ls_node)(LSol *S, const JVc *vc, CN(LCon) *cons, int32_t ncons, i
         memcpy(c2, cons, sizeof(CN(LCon)) * (size_t)ncons);
         if (!(c2[ncons].a = (N_T *)ls_scratch(S, sizeof(N_T), S->nv))) return LS_STOP;
         for (int32_t v = 0; v < S->nv; v++) c2[ncons].a[v] = N_I(0);
-        N_T *co = (N_T *)ls_scratch(S, sizeof(N_T), nt);
-        if (!co) return LS_STOP;
-        for (int32_t q = 0; q < nt; q++) co[q] = N_FROMJ(S, &term[q].coef);
         c2[ncons].ref = ls_ref(J_REF_S, sk, 0);
         S->rsplit += rs; S->qsum += qs; S->qmiss += qm;
         for (int pass = 0; pass < 2; pass++) {         // le: x_j <= fl;  gt: −x_j <= −fl − 1; or so of the sum
             int side = pass ^ first;
             for (int32_t v = 0; v < S->nv; v++) c2[ncons].a[v] = N_I(0);
-            for (int32_t q = 0; q < nt; q++) c2[ncons].a[term[q].var] = side ? N_NEG(S, co[q]) : co[q];
+            for (int32_t q = 0; q < nt; q++) { N_T c = N_FROMJ(S, &term[q].coef); c2[ncons].a[term[q].var] = side ? N_NEG(S, c) : c; }
             c2[ncons].b = side ? N_SUB(S, N_NEG(S, fl), N_I(1)) : fl;
             c2[ncons].eq = false;
             LSteps sub; memset(&sub, 0, sizeof sub);

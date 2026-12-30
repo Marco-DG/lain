@@ -671,12 +671,12 @@ static LTop ls_climb(const JVc *hyps, const JTerm *obj, int32_t nt, JInt *x, LSi
             c = H->dis[d].c; n = H->dis[d].nc;
         }
         for (int32_t q = 0; q < n; q++, m++)
-            if (!ls_con(&S, &c[q], ls_ref(J_REF_H, h + 1, 0), &cons[m]) || ls_tighten(&S, &L, &cons[m]) != 0) return LS_LOST;
+            if (!ls_con(&S, &c[q], ls_ref(J_REF_H, h + 1, 0), &cons[m]) || !ls_index(&S, &cons[m]) || ls_tighten(&S, &L, &cons[m]) != 0) return LS_LOST;
     }
     JCons oc; memset(&oc, 0, sizeof oc);                     // the last row is obj, and has no bound
     oc.op = J_LE; oc.t = (JTerm *)obj; oc.nt = nt;
     LTab t;
-    if (!ls_con(&S, &oc, ls_ref(J_REF_G, 0, 0), &cons[m]) || !lt_build(&S, &t, cons, m + 1, m)) return LS_LOST;
+    if (!ls_con(&S, &oc, ls_ref(J_REF_G, 0, 0), &cons[m]) || !ls_index(&S, &cons[m]) || !lt_build(&S, &t, cons, m + 1, m)) return LS_LOST;
     int32_t ob = t.n + m, orow = t.m - 1;                      // its row, the last
     t.hhi[ob] = t.hlo[ob] = false;
     for (int32_t v = 0; v < t.n; v++) t.val[v] = lq_int(at[v]);
