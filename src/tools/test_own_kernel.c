@@ -390,6 +390,52 @@ int main(void) {
       ir_set_ret(e, call(f, e, acquire, NULL, NULL));
       ok_expect("a resource returned as `mov`", f, NULL); }
 
+    printf("── a call through a pointer (ic2) ──\n");
+    // `*func(Box) i32` lends its argument; `*func(mov Box)` takes it. The modes are bits of the
+    // function type (fn_lent: bit j set when parameter j is a borrow), and every function's
+    // address must carry its own parameters' modes.
+    {
+      IrType *ft_lend = ir_type_new(&A, IRT_FUNC); ft_lend->elem = unit; ft_lend->n_fields = 1;
+      ft_lend->fields = arena_push_many_aligned(&A, IrType *, 1); ft_lend->fields[0] = optr; ft_lend->fn_lent = 1;
+      IrType *ft_mov = ir_type_new(&A, IRT_FUNC); *ft_mov = *ft_lend; ft_mov->fn_lent = 0;
+      IrType *ft_none = ir_type_new(&A, IRT_FUNC); ft_none->elem = unit;           // no parameters given
+      IrType *pf_lend = ir_type_new(&A, IRT_PTR); pf_lend->elem = ft_lend;
+      IrType *pf_mov = ir_type_new(&A, IRT_PTR); pf_mov->elem = ft_mov;
+      IrType *pf_none = ir_type_new(&A, IRT_PTR); pf_none->elem = ft_none;
+      #define ICALL(f, e, fp, a) do { IrInstr *x_ = ir_instr(f, IR_CALL, NULL, 2); x_->operands[0] = fp; x_->operands[1] = a; ir_emit(e, x_); } while (0)
+      { IrFunc *f = fn("lent_through_pointer", unit, false); IrBlock *e = f->entry;
+        IrValue *fp = param(f, pf_lend, false, "fp"), *v = call(f, e, acquire, NULL, NULL);
+        ICALL(f, e, fp, v); call(f, e, release, v, NULL); ir_set_ret(e, NULL);
+        ok_expect("lent through a pointer, then released: accepts", f, NULL); }
+      { IrFunc *f = fn("lent_through_pointer_leaked", unit, false); IrBlock *e = f->entry;
+        IrValue *fp = param(f, pf_lend, false, "fp"), *v = call(f, e, acquire, NULL, NULL);
+        ICALL(f, e, fp, v); ir_set_ret(e, NULL);
+        ok_expect("lent through a pointer, never released: R-LEAK", f, "R-LEAK"); }
+      { IrFunc *f = fn("moved_through_pointer", unit, false); IrBlock *e = f->entry;
+        IrValue *fp = param(f, pf_mov, false, "fp"), *v = call(f, e, acquire, NULL, NULL);
+        ICALL(f, e, fp, v); ir_set_ret(e, NULL);
+        ok_expect("moved through a pointer: accepts", f, NULL); }
+      { IrFunc *f = fn("moved_through_pointer_released", unit, false); IrBlock *e = f->entry;
+        IrValue *fp = param(f, pf_mov, false, "fp"), *v = call(f, e, acquire, NULL, NULL);
+        ICALL(f, e, fp, v); call(f, e, release, v, NULL); ir_set_ret(e, NULL);
+        ok_expect("moved through a pointer, then released: refused", f, "R-"); }
+      { IrFunc *f = fn("past_the_pointer_arity", unit, false); IrBlock *e = f->entry;
+        IrValue *fp = param(f, pf_none, false, "fp"), *v = call(f, e, acquire, NULL, NULL);
+        ICALL(f, e, fp, v); call(f, e, release, v, NULL); ir_set_ret(e, NULL);
+        ok_expect("a linear argument past the type's parameters: R-CALL", f, "R-CALL"); }
+      // the address of `release(mov p)` typed as lending its parameter
+      { IrFunc *f = fn("address_with_wrong_modes", unit, false); IrBlock *e = f->entry;
+        ir_func_ref(f, e, release->name, pf_lend); ir_set_ret(e, NULL);
+        ok_expect("a function's address typed lent where it takes: R-CALL", f, "R-CALL"); }
+      { IrFunc *f = fn("address_with_its_modes", unit, false); IrBlock *e = f->entry;
+        ir_func_ref(f, e, release->name, pf_mov); ir_set_ret(e, NULL);
+        ok_expect("a function's address with its own modes: accepts", f, NULL); }
+      { IrFunc *f = fn("address_with_wrong_arity", unit, false); IrBlock *e = f->entry;
+        ir_func_ref(f, e, release->name, pf_none); ir_set_ret(e, NULL);
+        ok_expect("a function's address with fewer parameters: R-CALL", f, "R-CALL"); }
+      #undef ICALL
+    }
+
     printf("── witnesses the check must refuse ──\n");
     { IrFunc *f = fn("witnessed", unit, false);
       IrValue *c = param(f, boolt, false, "c");

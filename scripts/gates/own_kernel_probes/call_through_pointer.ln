@@ -1,0 +1,68 @@
+// ic2: a call through a function pointer reads each argument's mode from the pointer's type, as a
+// direct call reads it from the callee's parameters. The kernel refused every linear argument of
+// such a call (R-CALL); a function's address must now carry its own parameters' modes.
+// KERNEL: lent_then_released accepts
+// KERNEL: lent_and_leaked refuses R-LEAK
+// KERNEL: moved_once accepts
+// KERNEL: moved_then_read refuses R-READ
+// KERNEL: var_twice refuses R-COARG
+// KERNEL: shared_twice accepts
+// KERNEL: unsafe_twice refuses R-COARG
+// KERNEL: main accepts
+extern func give_back(h mov i32) effects io
+type Box { mov h i32, tag i32 }
+func rel(mov {h} Box) effects io { give_back(mov h) }
+func relb(mov b Box) effects io { rel(mov b) }
+func peek(b Box) i32 { return b.tag }
+func two(var a i32, var b i32) i32 {
+    a = 1
+    b = 2
+    return a
+}
+func lent_then_released() i32 effects io {
+    f *func(Box) i32 = peek
+    b = Box(1, 1)
+    r = f(b)
+    rel(mov b)
+    return r
+}
+func lent_and_leaked() i32 {
+    f *func(Box) i32 = peek
+    b = Box(2, 2)
+    return f(b)
+}
+func moved_once() effects io {
+    g *func(mov Box) effects io = relb
+    b = Box(3, 3)
+    g(mov b)
+}
+func moved_then_read() i32 effects io {
+    g *func(mov Box) effects io = relb
+    b = Box(4, 4)
+    g(mov b)
+    return b.tag
+}
+func var_twice() i32 {
+    f *func(var i32, var i32) i32 = two
+    var x i32 = 0
+    return f(var x, var x)
+}
+func rd(s u8[], t u8[]) u8 { if s.len > 0 and t.len > 0 { return s[0] +% t[0] }
+    return 0 }
+// A shared slice that `unsafe` code writes: the mode alone does not say it, the write claim of what the call can reach does.
+func wr(s u16[], t u16[]) u16 { if s.len > 0 and t.len > 0 { unsafe { p = s.data as *var u16
+        *p = 9 }
+      return t[0] }
+    return 0 }
+func shared_twice(a u8[]) u8 {
+    f *func(u8[], u8[]) u8 = rd
+    return f(a, a)
+}
+func unsafe_twice(a u16[]) u16 {
+    f *func(u16[], u16[]) u16 = wr
+    return f(a, a)
+}
+func main() i32 effects io {
+    moved_once()
+    return lent_then_released() -% 1
+}

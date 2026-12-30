@@ -17,16 +17,10 @@ tests/ownership/coarg_alias_element_disjoint_pass.ln kernel-only main   W5 not b
 # the kernel, which checks safety, accepts it. The rule stays linearity.h's.
 tests/ownership/moved_struct_plain_field_write_fail.ln analysis-only main   mw1: a plain field of a moved struct written; a language rule, no resource lost
 
-# ── a call through a function value: the kernel does not read the value's modes yet ─────────────
-# fm1: a function type says which parameters are shared, `var` and `mov` (IrType.fn_lent, fn_var), and
-# borrow.h compares the arguments of a call through a value by them. The kernel's R-COARG looks for a
-# callee and finds none. Reading the two masks closes both; the entries go with it.
-tests/functions/fnvalue_same_element_fail.ln analysis-only main   fm1: E139 through a function value, by its modes; the kernel's R-COARG needs a callee
-tests/functions/fnvalue_slices_fail.ln analysis-only main   fm1: E139 through a function value, by its modes; the kernel's R-COARG needs a callee
-# fv1: what a function writes through a value it calls is what the functions it can reach write. The kernel reads the
-# write claim of footprint.h, where everything handed to a function value is written, so it refuses two names of one
-# place that nobody writes. The entry goes when the kernel checks the claims by the bodies (R-FOOT).
-tests/borrow/function_value_reads_two_names_pass.ln kernel-only main   fv1: is(a[i], x) in find writes neither; find's write claim says it may write both
+# ── a write claim over a call through a function value ──────────────────────────────
+# The claim of `find` (W3) is footprint.h's: what find hands to a function value counts as written. The borrow check asks
+# what the value can reach. It goes when the kernel checks the claims by the bodies (R-FOOT).
+tests/borrow/function_value_reads_two_names_pass.ln kernel-only main   find(all, all[2], same): the claim of find says it writes a, for `is(a[i], x)` in it
 
 # ── a slice binding: which array it views ───────────────────────────────────────────────────────
 # borrow.h follows a slice to every place it was given (bor_origins), through a variable and a struct's
@@ -46,8 +40,6 @@ tests/borrow/slice_view_legal_pass.ln kernel-only t_coarg_apart   sb1: `two(var 
 # ── a place and a slice of it in one call: what the kernel does not follow yet ───────────────────
 tests/borrow/coarg_slice_in_payload_fail.ln analysis-only main   E139 for a slice inside a payload; the kernel's R-COARG does not look into one
 tests/borrow/coarg_slice_in_payload_bound_fail.ln analysis-only main   E139 for a slice inside a payload; the kernel's R-COARG does not look into one
-tests/borrow/coarg_slice_through_function_value_fail.ln analysis-only main   E139 through a function value; the kernel's R-COARG needs a callee
-tests/borrow/coarg_slice_bound_through_function_value_fail.ln analysis-only main   E139 through a function value; the kernel's R-COARG needs a callee
 tests/borrow/coarg_slice_from_call_pass.ln kernel-only main   R-COARG does not follow a slice a call returned to the array it views
 tests/borrow/coarg_slice_from_call_bound_pass.ln kernel-only main   R-COARG does not follow a slice a call returned to the array it views
 

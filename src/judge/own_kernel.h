@@ -57,7 +57,7 @@
 // modes, an extern's declared parameter modes, and the W3 write claims, which footprint.h computes
 // and R-FOOT is to check (until it lands, R-COARG is as sound as footprint.h's claims). Two
 // parameters are disjoint where either is written: R-COARG checks every caller it sees, but it is not counted when
-// the kernel enforces, and it does not run at a call through a function value. There borrow.h alone answers for it.
+// the kernel enforces: there borrow.h answers for it.
 // ★ A LENT ROOT RELIES ON THIS MORE THAN ANYTHING ELSE HERE: the function may free what it was lent and put a new
 // value in, so an overlap the caller's check missed is a use after free, not only a stale value. That no other name
 // writes the place during the call is the one hypothesis under which the rule is proved (Lent.lean, `whole`).
@@ -516,23 +516,66 @@ static OkP ok_vprov(OkK *K, IrValue *v, int d) {
 // through one is then undefined for a read through the other (LANGUAGE 4.4: `f(var a[i], var a[i])`
 // is legal when f writes neither). Whether the callee writes through parameter k is its write
 // claim (W3); without one, anything but a shared `*T` is taken as written.
+static const IrFunc *ok_callee(OkK *K, const IrInstr *c);
 static bool ok_writes(OkK *K, const IrFunc *g, int k, const IrType *pt) {
     if (k < 64)
         for (int32_t i = 0; i < K->wc_n; i++)
             if (ok_work(K, 1) && K->wc_fn[i] == g) return (K->wc_w[i] >> k) & 1u;
     return !(pt->kind == IRT_PTR && !pt->ptr_mut);
 }
-static void ok_coarg(OkK *K, const IrInstr *x, const IrFunc *g) {
+// The type of the function a call goes through a value to: the value's, or what it points to. NULL: a direct call, or none.
+static const IrType *ok_ind_ft(const IrInstr *x) {
+    const IrType *t = !x->aux.callee && x->n_operands >= 1 && x->operands[0] ? x->operands[0]->type : NULL;
+    if (t && t->kind == IRT_PTR && t->elem) t = t->elem;
+    return t && t->kind == IRT_FUNC ? t : NULL;
+}
+// May a call through a pointer of type ft write through parameter j? A `var` or `mov` one, yes. A SHARED one is written by no safe
+// code (E009, the front end's), but that is not believed here: the call reaches a function of this module whose address is taken
+// and that fits ft (E122: the same parameters, in type and in mode), so it writes there if the claim (W3) of any of those says so,
+// `unsafe` code included. Types that may be one count as one.
+static bool ok_may_be(const IrType *a, const IrType *b, int d) {
+    if (!a || !b || d > 8) return true;
+    if (a->kind != b->kind) return false;
+    if (a->kind == IRT_INT) return a->bits == b->bits && a->is_signed == b->is_signed;
+    if ((a->kind == IRT_STRUCT || a->kind == IRT_SUM) && a->sname && b->sname)
+        return a->sname->length == b->sname->length && memcmp(a->sname->name, b->sname->name, (size_t)a->sname->length) == 0;
+    return ok_may_be(a->elem, b->elem, d + 1);
+}
+static bool ok_ind_writes(OkK *K, const IrType *ft, int j) {
+    if (ir_fn_param_mode(ft, j) != IR_PMODE_SHARED) return true;
+    for (const IrFunc *f = K->mod; f; f = f->next)
+        for (const IrBlock *b = f->blocks; b; b = b->next)
+            for (const IrInstr *x = b->instrs; x; x = x->next) {
+                if (x->op != IR_FUNC_REF) continue;
+                if (!ok_work(K, 1)) return true;
+                const IrFunc *g = ok_callee(K, x);
+                if (!g) return true;                           // a function this module does not show
+                int n = 0; const IrType *pt = NULL; bool fits = true;
+                for (const IrParam *p = g->params; p && fits; p = p->next, n++) {
+                    const IrType *t = p->value ? p->value->type : NULL;
+                    if (n == j) pt = t;
+                    fits = n < ft->n_fields && p->is_var == (ir_fn_param_mode(ft, n) == IR_PMODE_VAR) && (!ft->fields || ok_may_be(ft->fields[n], t, 0));
+                }
+                if (fits && n == ft->n_fields && (!pt || ok_writes(K, g, j, pt))) return true;
+            }
+    return false;
+}
+// R-COARG for a direct call (g), or a call through a function value of type ft.
+static void ok_coarg(OkK *K, const IrInstr *x, const IrFunc *g, const IrType *ft) {
     enum { NA = 16 };
     OkP pr[NA]; bool mu[NA]; int32_t ids[NA]; int n = 0;
-    const IrParam *pp = g->params;
+    const IrParam *pp = g ? g->params : NULL;
     int k0 = x->aux.callee ? 0 : 1;
-    for (int k = k0; k < x->n_operands && pp; k++, pp = pp->next) {
-        const IrType *pt = pp->value ? pp->value->type : NULL;
-        if (!pp->value || pp->value->owns || !ok_isrefparam(pt)) continue;
+    for (int k = k0; k < x->n_operands && (pp || !g); k++, pp = pp ? pp->next : NULL) {
+        const IrType *pt = g ? (pp->value ? pp->value->type : NULL) : k - k0 < ft->n_fields ? ft->fields[k - k0] : NULL;
+        if (g ? !pp->value || pp->value->owns : k - k0 < 64 && ir_fn_param_mode(ft, k - k0) == IR_PMODE_MOV) continue;
+        if (!g && (!pt || k - k0 >= 64) && x->operands[k] && ok_isrefparam(x->operands[k]->type)) {
+            ok_fail(K, x, 0, "R-COARG", "a reference past the parameters whose modes the kernel can read", -1); return;
+        }
+        if (!ok_isrefparam(pt)) continue;
         if (n == NA) { ok_fail(K, x, 0, "R-COARG", "more reference arguments than the kernel compares", -1); return; }
         pr[n] = ok_vprov(K, x->operands[k], 0);
-        mu[n] = ok_writes(K, g, k - k0, pt);
+        mu[n] = g ? ok_writes(K, g, k - k0, pt) : ok_ind_writes(K, ft, k - k0);
         ids[n] = x->operands[k] ? x->operands[k]->id : -1;
         n++;
     }
@@ -610,9 +653,8 @@ static void ok_any_variant(OkK *K, OkS *st, const OkP *pv, OkP at, int d) {
 }
 static void ok_refilled(OkK *K, OkS *st, const OkP *pv, const IrInstr *x, const IrFunc *g) {
     const IrParam *pp = g ? g->params : NULL;
-    const IrType *ft = !x->aux.callee && x->operands[0] ? x->operands[0]->type : NULL;
+    const IrType *ft = ok_ind_ft(x);
     int k0 = x->aux.callee ? 0 : 1;
-    if (ft && ft->kind != IRT_FUNC) ft = NULL;
     for (int k = k0; k < x->n_operands; k++) {
         IrValue *a = x->operands[k];
         const IrType *t = pp && pp->value ? pp->value->type : ft && k - 1 < ft->n_fields ? ft->fields[k - 1] : a ? a->type : NULL;
@@ -620,7 +662,7 @@ static void ok_refilled(OkK *K, OkS *st, const OkP *pv, const IrInstr *x, const 
         if (pp) pp = pp->next;
         if (!a || !t || (t->kind == IRT_PTR && (t->is_raw || t->linear)) || !ok_reaches_sum(t, 0)) continue;
         bool writes = !known || var || (t->kind == IRT_PTR && t->ptr_mut) ||
-                      (g ? ok_writes(K, g, k - k0, t) : ir_fn_param_mode(ft, k - 1) != IR_PMODE_SHARED);
+                      (g ? ok_writes(K, g, k - k0, t) : ok_ind_writes(K, ft, k - 1));
         if (!writes) continue;
         OkPlace q = ok_place(K, a, 0);
         ok_any_variant(K, st, pv, q.k == OKP_LOCAL ? (OkP){ q.root, q.lo, q.n } : ok_vprov(K, a, 0), 0);
@@ -706,10 +748,10 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
             case IR_CALL: {
                 const IrFunc *g = ok_callee(K, x);
                 const IrParam *pp = g ? g->params : NULL;
-                if (g) ok_coarg(K, x, g);
                 // Through a function value: its type has each parameter's type and mode, and every function that
                 // becomes a value of the type has those (E122). The call is judged by them, as by a callee's (ol1).
-                const IrType *ft = !x->aux.callee && o0 && o0->type && o0->type->kind == IRT_FUNC ? o0->type : NULL;
+                const IrType *ft = g ? NULL : ok_ind_ft(x);
+                if (g || ft) ok_coarg(K, x, g, ft);
                 for (int k = x->aux.callee ? 0 : 1; k < x->n_operands; k++) {
                     IrValue *a = x->operands[k];
                     bool typed = ft && k - 1 < ft->n_fields && k - 1 < 64, handed = false;
@@ -771,6 +813,29 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                                 y->result->id >= 0 && y->result->id < K->nv && K->root[y->result->id].kind == OKR_OWNER;
                     if (!taken) { ok_fail(K, x, 0, "R-LEAK (11.3 E003)", "a payload field that owes a release is never bound", p.k == OKP_LOCAL ? p.root : -1); break; }
                 }
+                break;
+            }
+            case IR_FUNC_REF: {                    // ic2: an address carries its function's modes
+                // A call through a pointer reads each argument's mode from the pointer's type, so
+                // every function's address must say what the function's parameters say: bit j of
+                // fn_lent set exactly when parameter j does not own its argument, bit j of fn_var when it is `var`. The masks cover
+                // 64 parameters; a call refuses a linear argument past them.
+                const IrFunc *g = ok_callee(K, x);
+                const IrType *ft = x->result ? x->result->type : NULL;
+                if (ft && ft->kind == IRT_PTR && ft->elem) ft = ft->elem;
+                if (!g || !ft || ft->kind != IRT_FUNC) {
+                    if (ft && ft->kind == IRT_FUNC && ft->n_fields > 0)
+                        ok_fail(K, x, 0, "R-CALL", "the address of a function whose parameters the kernel cannot see", x->result ? x->result->id : -1);
+                    break;
+                }
+                int j = 0;
+                for (const IrParam *q = g->params; q; q = q->next, j++)
+                    if (j < 64 && (!q->value || (((ft->fn_lent >> j) & 1u) != 0) == q->value->owns || (((ft->fn_var >> j) & 1u) != 0) != q->is_var)) {
+                        ok_fail(K, x, 0, "R-CALL", "a function's address typed with modes its parameters do not have", x->result ? x->result->id : -1);
+                        break;
+                    }
+                if (!K->failed && j != ft->n_fields)
+                    ok_fail(K, x, 0, "R-CALL", "a function's address typed with another number of parameters", x->result ? x->result->id : -1);
                 break;
             }
             case IR_LOAD:                          // the `mov` lowering's load (its value an owner, a CONSUME next):
