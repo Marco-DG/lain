@@ -1,0 +1,14 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 13, Col 12: conflicting borrows of the same value
+// The inner result is a slice of b, so the inner loan is not over when b is lent.
+type B { d u8[4] }
+func part(b B) u8[] { return b.d[0..4] }
+func set(s u8[], var b B) i32 {
+    b.d[0] = 9
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func main() i32 {
+    var b = B([5, 6, 7, 8])
+    return set(part(b), var b)
+}

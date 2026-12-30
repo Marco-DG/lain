@@ -1,6 +1,6 @@
-// EXPECT: [E004]
-// EXPECT-TEXT: conflicting borrows of the same value
-// `v.push(v.pop())`: the nested call changes the receiver. `x = v.pop()` first, then `v.push(x)`.
+// spec: 11 (arguments): what is lent `var` may be changed by a later argument, which has finished when the call begins.
+// The receiver is reached through a reference.
+extern func libc_printf(fmt *u8, ...) i32 effects io
 type V { n i32, d i32[4] }
 func push(var v V, x i32) {
     if v.n >= 0 and v.n < 4 { v.d[v.n] = x }
@@ -12,8 +12,13 @@ func pop(var v V) i32 {
     return 0
 }
 func sum(v V) i32 { return v.n *% 1000 +% v.d[0] *% 100 +% v.d[1] *% 10 +% v.d[2] }
-func main() i32 {
+func run() i32 {
     var v = V(2, [5, 6, 7, 8])
-    v.push(v.pop())
+    var r = var v
+    r.push(r.pop())
     return sum(v) % 251
+}
+func main() i32 effects io {
+    libc_printf("%d\n", run())
+    return 0
 }

@@ -1,0 +1,36 @@
+// spec: 11 (arguments): what is lent `var` may be changed by a later argument, which has finished when the call begins.
+// The nested call frees and replaces the receiver's memory. push is handed the receiver's place, which did not move.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr *void) effects io
+type Blk { d u8[64] }
+type B { p *var Blk, n i32, arr u8[4] }
+func mk(v u8) B effects io, alloc {
+    unsafe {
+        q = malloc(64) as *var Blk
+        q.d[0] = v
+        return B(q, 1, [v, v, v, v])
+    }
+}
+func drop(b B) effects io {
+    unsafe { free(b.p as *void) }
+}
+func grow(var b B) i32 effects io, alloc {
+    drop(b)
+    b = mk(9)
+    return 1
+}
+func push(var b B, k i32) i32 {
+    b.n = k
+    return b.n
+}
+func run() i32 effects io, alloc {
+    var b = mk(3)
+    r = push(var b, grow(var b))
+    drop(b)
+    return r
+}
+func main() i32 effects io, alloc {
+    libc_printf("%d\n", run())
+    return 0
+}

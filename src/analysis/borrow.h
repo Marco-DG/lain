@@ -398,7 +398,8 @@ static bool bor_arg_loans(Borrow *B, const IrInstr *call, IrFunc *callee, int k,
 // The loans of one call, each with the argument that made it: two places of ONE argument are
 // alternatives, not rivals.
 typedef struct { IrPlace p; bool mut, arr, mv; int arg;
-                 bool ro; } BorLoan;                            // ro: an extern has a copy of it
+                 bool ro;                                       // ro: an extern has a copy of it
+                 int from, over; } BorLoan;                     // over: taken by a nested call, arguments from .. over-1, that has returned
 // An extern's write footprint is "everything", having no body to say less. But a struct it takes by value is a
 // copy, and so is a raw pointer read from a variable: `strlen(p)` can write through p, never p itself. An address
 // made at the call (`&a[0]`) is not one of these: the extern may write `a`, and nothing checks what it declares.
@@ -434,7 +435,9 @@ static void bor_loans_add(BorLoans *L, const BorLoan *x) {
 //     the view points is not always known, and then everything the nested call was lent stands for it;
 //   · what it CHANGED. A struct argument travels as an address, taken when its turn comes, so in
 //     `two(b, bump(var b))` the callee read b as bump left it (202 for the 102 of a copy made first).
-//     A place the nested call writes or takes away counts against every other argument.
+//     A place the nested call writes counts against an EARLIER argument that lends it shared, and one it takes
+//     away against every other. It counts against nothing later, `add(t(var log, 1), t(var log, 2))`, and not
+//     against an earlier `var`: `v.push(v.pop())` hands push the place, and push reads v as pop left it.
 // It was 3, so the rule above read differently four calls down. The tree's own depth bounds it.
 #define BOR_ARG_DEPTH 512
 static bool bor_holds_ref(const IrType *t, int depth);          // below: can a value of this type hold a reference?
@@ -458,15 +461,23 @@ static void bor_collect_loans(Borrow *B, IrFunc *mod, IrInstr *call, IrFunc *cal
         int kept = first;                                       // a plain value: only what was changed counts
         for (int o = first; o < L->n; o++) if ((L->l[o].mut && !L->l[o].ro) || L->l[o].mv) L->l[kept++] = L->l[o];
         L->n = kept;
+        for (int o = first; o < L->n; o++) if (!L->l[o].over) { L->l[o].from = x.arg + 1; L->l[o].over = L->args; }
     }
 }
 
+// May loans x and y, x taken first, not stand together in one call? Whoever asks about the loans of a call asks this.
+static bool bor_loans_meet(const BorLoan *x, const BorLoan *y) {
+    if (x->arg == y->arg || !(x->mut || y->mut)) return false;
+    if (x->over && y->arg >= x->over) return x->mv;             // x was over before y was lent
+    if (y->over && x->arg < y->from) return !x->mut || y->mv;    // y came and went while x was lent
+    return true;
+}
 // Report the first two loans of one call that overlap when one of them writes, and drop the list.
 static void bor_check_rivals(Borrow *B, IrInstr *call, BorLoans *L) {
     for (int i=0;i<L->n;i++)
         for (int j=i+1;j<L->n;j++) {
             const BorLoan *x = &L->l[i], *y = &L->l[j];
-            if (x->arg != y->arg && (x->mut || y->mut) && ir_place_overlaps(&x->p, &y->p)) {
+            if (bor_loans_meet(x, y) && ir_place_overlaps(&x->p, &y->p)) {
                 // 87 when an array/slice reaches two parameters (the restrict violation),
                 // 4 otherwise. Two names for two constraints, as Annex B has them.
                 // Three constraints, three names: 8 = one side MOVES what the other

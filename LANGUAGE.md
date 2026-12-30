@@ -1483,10 +1483,10 @@ func main() int {
 ```
 
 An argument that is itself a call has finished by then. What it only read is free again, so
-`v.push(v.len())` is legal too, and so is `scale(var v, length(v))`. What it changed is not:
-`v.push(v.pop())` is `[E004]`, and the value goes into a local first (`x = v.pop()`, then `v.push(x)`).
-What its result still refers to counts as well: `fill(var v, view(v))`, with a `view` that returns a
-slice of `v`, lends `v` twice (`[E004]`).
+`v.push(v.len())` is legal too, and so is `scale(var v, length(v))`. What it was lent `var` is free
+again as well: `add(tick(var log), tick(var log))` ticks twice, the left one first, and `v.push(v.pop())`
+pops, and then `push` is handed `v` as `pop` left it. What its result still refers to is not free:
+`fill(var v, view(v))`, with a `view` that returns a slice of `v`, lends `v` twice (`[E004]`).
 
 A plain value is copied when its turn comes: in `pair(v.n, inc(var v))` the first argument is `v.n`
 before `inc` changes it.

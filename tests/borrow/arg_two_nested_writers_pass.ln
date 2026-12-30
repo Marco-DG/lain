@@ -1,0 +1,19 @@
+// spec: 11 (arguments): what is lent `var` may be changed by a later argument, which has finished when the call begins.
+// Two nested calls change the receiver, the left one first.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type V { n i32, d i32[4] }
+func pop(var v V) i32 {
+    v.n = v.n -% 1
+    if v.n >= 0 and v.n < 4 { return v.d[v.n] }
+    return 0
+}
+func three(var v V, x i32, y i32) { v.n = x *% 10 +% y }
+func run() i32 {
+    var v = V(2, [5, 6, 7, 8])
+    three(var v, v.pop(), v.pop())
+    return v.n % 251
+}
+func main() i32 effects io {
+    libc_printf("%d\n", run())
+    return 0
+}

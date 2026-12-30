@@ -1,0 +1,53 @@
+// spec: 4.1: a loan inside a nested call ends with that call, when the result holds no address. Each inner call here is over before
+// the next begins, or before the outer call lends the same variable. The digits show the order the calls ran in.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type V { x i32, y i32 }
+type B { d u8[4] }
+type O {
+    Some { n i32 }
+    None
+}
+func t(var log V, n i32) i32 {
+    log.x = log.x *% 10 +% n
+    return log.x
+}
+func add(a i32, b i32) i32 { return a *% 1000 +% b }
+func l(a i32, b i32, var log V) i32 {
+    log.y = log.y *% 10 +% a
+    return b +% a
+}
+func same(n i32) i32 { return n }
+func size(v V) i32 { return v.x }
+func opt(var log V) O {
+    log.x = log.x +% 1
+    return O.Some(log.x)
+}
+func took(o O, var log V) i32 {
+    log.x = 7
+    case o {
+        Some(k): return k
+        None: return 0
+    }
+}
+func part(b B) u8[] { return b.d[0..4] }
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func put(n i32, var b B) i32 {
+    b.d[0] = 9
+    return n
+}
+func main() i32 effects io {
+    var v = V(0, 0)
+    c = add(t(var v, 1), t(var v, 2))
+    d = add(same(same(t(var v, 3))), same(t(var v, 4)))
+    e = l(2, l(1, 5, var v), var v)
+    f = l(size(v), 5, var v)
+    var w = V(0, 0)
+    g = took(opt(var w), var w)
+    var b = B([5, 6, 7, 8])
+    h = put(first(part(b)), var b)
+    libc_printf("%d %d %d %d %d %d %d\n", c, d, e, f, g, h, b.d[0] as i32)
+    return 0
+}

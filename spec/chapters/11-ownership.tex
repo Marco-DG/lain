@@ -412,11 +412,12 @@ value argument is a copy, made when the argument is evaluated.  So
 
 \pnum
 A call that computes an argument has returned before the outer call begins, and
-what it only read is free again: \lain{x.f(x.g())} is \wellformed{} when \lain{g}
-takes \lain{x} as shared.  A place that such a call writes, or takes with
-\lain{mov}, still counts as an argument of the outer call that is written, and
-the co-argument constraint applies to it~(\diagcode{E004}).  If the value it
-returns refers to \lain{x}, that value is an argument that reaches \lain{x}.
+what it was lent is free again: \lain{x.f(x.g())} is \wellformed{} whether
+\lain{g} takes \lain{x} as shared or as \lain{var}, and so is
+\lain{add(t(var log), t(var log))}, where \lain{t} returns an \lain{i32}.  A \lain{var}
+argument of the outer call reaches the place as those calls left it.  If the value
+such a call returns may refer to \lain{x}, that value is an argument that reaches
+\lain{x}, and the co-argument constraint applies to it~(\diagcode{E004}).
 
 \pnum
 A place that is an argument of a shared parameter, and is not copied, shall not
@@ -425,8 +426,7 @@ the same call, at any depth in that argument~(\diagcode{E004}).  This covers the
 receiver of a method, a slice, which lends the place it views, and an array
 given to a constructor.  An
 evaluation that leaves before the call begins~(\lain{try}) is not constrained.
-An argument of a \lain{var} parameter is not constrained either:
-\lain{x.f(x.g() + 1)} is \wellformed{} when both take \lain{x} as \lain{var}.
+An argument of a \lain{var} parameter is not constrained either.
 
 \begin{example}
 \begin{laincode}

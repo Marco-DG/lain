@@ -1,5 +1,5 @@
-// EXPECT: [E139]
-// EXPECT-TEXT: this array reaches two parameters of the same call
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 21, Col 27: this lends `a` as `var` while a slice of it is still used: end the use of the slice first, or copy the
 // The receiver is a slice, and the nested call changes an element of its array.
 type V { n i32, d i32[4] }
 func len(v V) i32 { return v.n }

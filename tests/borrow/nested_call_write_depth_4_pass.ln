@@ -1,0 +1,23 @@
+// spec: 11 (arguments): what is lent `var` may be changed by a later argument, which has finished when the call begins.
+// `two(var s, ...)` beside a call that changes s, four calls down.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type S { v i32, w i32 }
+func up(var s S) i32 {
+    s.w = 9
+    return s.v
+}
+func id1(k i32) i32 {
+    return k
+}
+func two(var t S, k i32) i32 {
+    t.v = k
+    return t.w
+}
+func run() i32 {
+    var s = S(1, 2)
+    return two(var s, id1(id1(id1(up(var s)))))
+}
+func main() i32 effects io {
+    libc_printf("%d\n", run())
+    return 0
+}

@@ -80,5 +80,4 @@ tests/ownership/owned_number_stored_in_field_fail.ln analysis-only main   the pl
 # A slice is lent beside a nested call that writes the array it views. The kernel compares the outer
 # call's own arguments: the nested call's result is a plain value. Not a safety rule here: the value the
 # callee reads would depend on when the slice was made.
-tests/borrow/arg_nested_writes_slice_owner_fail.ln analysis-only main   the nested call writes what the outer slice views; the kernel compares the outer call's own arguments
 tests/borrow/arg_view_field_changed_by_a_later_one_fail.ln analysis-only main   the nested call writes what the outer slice views; the kernel compares the outer call's own arguments

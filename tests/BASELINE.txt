@@ -36,10 +36,24 @@ out=
 at=const 2
 at=nonnull 2
 ty=V struct
+### tests/borrow/arg_field_changed_by_a_later_one_pass.ln
+rc=0
+out=22
+at=nonnull 6
+ty=B struct
+ty=Blk struct
+ty=Slice_u8 scalar
 ### tests/borrow/arg_nested_extern_reads_pass.ln
 rc=0
 out=
 at=nonnull 4
+at=pure 2
+ty=Slice_u8 scalar
+ty=V struct
+### tests/borrow/arg_nested_function_value_writes_pass.ln
+rc=0
+out=57
+at=nonnull 6
 at=pure 2
 ty=Slice_u8 scalar
 ty=V struct
@@ -61,6 +75,43 @@ out=
 at=const 2
 at=nonnull 4
 at=pure 2
+ty=V struct
+### tests/borrow/arg_nested_writes_function_value_pass.ln
+rc=0
+out=57
+at=nonnull 6
+at=pure 2
+ty=Slice_u8 scalar
+ty=V struct
+### tests/borrow/arg_nested_writes_through_ref_pass.ln
+rc=0
+out=57
+at=const 2
+at=nonnull 6
+at=pure 2
+ty=Slice_u8 scalar
+ty=V struct
+### tests/borrow/arg_pop_pushed_pass.ln
+rc=0
+out=57
+at=const 2
+at=nonnull 6
+at=pure 2
+ty=Slice_u8 scalar
+ty=V struct
+### tests/borrow/arg_receiver_grown_pass.ln
+rc=0
+out=1
+at=nonnull 6
+ty=B struct
+ty=Blk struct
+ty=Slice_u8 scalar
+### tests/borrow/arg_two_nested_writers_pass.ln
+rc=0
+out=65
+at=const 2
+at=nonnull 4
+ty=Slice_u8 scalar
 ty=V struct
 ### tests/borrow/array_passed_on_pass.ln
 rc=0
@@ -311,6 +362,24 @@ at=const 2
 at=nonnull 4
 at=pure 2
 ty=S struct
+### tests/borrow/nested_call_write_depth_4_pass.ln
+rc=0
+out=9
+at=const 4
+at=nonnull 4
+ty=S struct
+ty=Slice_u8 scalar
+### tests/borrow/nested_loans_finished_pass.ln
+rc=0
+out=1012 124234 8 1239 1 5 9
+at=access 2
+at=const 4
+at=nonnull 14
+at=pure 6
+ty=B struct
+ty=O struct
+ty=Slice_u8 scalar
+ty=V struct
 ### tests/borrow/owned_slice_of_views_given_on_pass.ln
 rc=0
 out=
