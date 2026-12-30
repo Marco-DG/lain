@@ -560,7 +560,10 @@ static void ir_match_branch(LowerCtx *c, IrType *sumty, int k, Expr *pe, IrValue
         IrValue *pv2 = ir_sum_payload(c->f, c->cur, v, k, j, fty);
         IrValue *stg = ir_sum_tag(c->f, c->cur, pv2);
         IrValue *skc = ir_const_int(c->f, c->cur, vk, stg->type);
-        IrValue *seq = ir_icmp(c->f, c->cur, IR_CMP_EQ, stg, skc);
+        // ★ THE LAST VARIANT TAKES WHAT IS PAST IT. An enum that C made may hold a number that is no variant. Stored in a sum's
+        // field it failed `Err(Good)` and `Err(Bad)` both, and went on to the arm of ANOTHER variant, which read that variant's
+        // fields out of Err's: a slice made of numbers. The arms cover every variant, so with this they cover every number.
+        IrValue *seq = ir_icmp(c->f, c->cur, vk == fty->n_fields - 1 ? IR_CMP_UGE : IR_CMP_EQ, stg, skc);
         seen++;
         IrBlock *tgt = (seen==nsub) ? body : ir_new_block(c->f);
         ir_set_br_cond(c->cur, seq, tgt, nxt);
