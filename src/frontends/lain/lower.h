@@ -3107,6 +3107,32 @@ static IrValue *ir_eq_at(LowerCtx *c, IrValue *pa, IrValue *pb, IrType *t, int d
     return ir_icmp(c->f, c->cur, IR_CMP_EQ, va, vb);
 }
 
+// A WHOLE ARRAY COPIED: `dst` is the address of a `T[N]`, `e` the array copied. Up to IR_COPY_ELEMS elements
+// it is a load and a store of each, so each is a fact of its own; a longer one is ONE store of the array's
+// value, as a struct's copy is: an instruction per element made a function of 4096 of them too large for
+// every analysis. The judge keeps a cell per element up to the same length (JELEM_MAXN), and past it one
+// for the greatest.
+enum { IR_COPY_ELEMS = 16 };
+static bool ir_copy_array(LowerCtx *c, IrValue *dst, Expr *e, IrType *at) {
+    bool place = e->kind == EXPR_IDENTIFIER || e->kind == EXPR_MEMBER || e->kind == EXPR_INDEX || e->kind == EXPR_DEREF;
+    if (at->array_len > IR_COPY_ELEMS) {
+        IrValue *v = ir_lower_expr(c, e);
+        if (v && place) v = ir_load(c->f, c->cur, v, at);        // an array's place lowers to its address: read it, once
+        if (!v) return false;
+        ir_store(c->f, c->cur, dst, v);
+        return true;
+    }
+    IrValue *src = ir_lower_expr(c, e);
+    if (!src) return false;
+    IrType *ity = ir_type_int(c->a, 64, false);
+    for (int64_t q = 0; q < at->array_len; q++) {
+        IrValue *idx = ir_const_int(c->f, c->cur, q, ity);
+        IrValue *sp  = ir_elem_ptr(c->f, c->cur, src, idx, at->elem);
+        IrValue *dp  = ir_elem_ptr(c->f, c->cur, dst, idx, at->elem);
+        ir_store(c->f, c->cur, dp, ir_load(c->f, c->cur, sp, at->elem));
+    }
+    return true;
+}
 static IrValue *ir_lower_addr(LowerCtx *c, Expr *e) {
     if (e == c->once_place) return c->once_addr;
     if (e->kind == EXPR_IDENTIFIER) {
@@ -5677,14 +5703,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                     // indistinguishable from not copying at all. Element-wise rather than a
                     // memcpy op, because the length is a compile-time constant and every
                     // element store is a fact definite-assignment can use.
-                    IrValue *src = ir_lower_expr(c, init);
-                    IrType *ity2 = ir_type_int(c->a,64,false);
-                    for (int64_t q = 0; q < slot_ty->array_len; q++) {
-                        IrValue *idx = ir_const_int(c->f, c->cur, q, ity2);
-                        IrValue *sp  = ir_elem_ptr(c->f, c->cur, src, idx, slot_ty->elem);
-                        IrValue *dp  = ir_elem_ptr(c->f, c->cur, agg, idx, slot_ty->elem);
-                        ir_store(c->f, c->cur, dp, ir_load(c->f, c->cur, sp, slot_ty->elem));
-                    }
+                    ir_copy_array(c, agg, init, slot_ty);
                     ir_init_fact(c->f, c->cur, agg);
                 } else if (init && init->kind == EXPR_STRING && slot_ty->kind==IRT_ARRAY
                            && slot_ty->elem && slot_ty->elem->kind==IRT_INT
@@ -5873,21 +5892,11 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
               }
               if (at && at->kind==IRT_ARRAY && at->array_len > 0) {
                   IrValue *dst = ir_lower_expr(c, s->as.assign_stmt.target);
-                  IrValue *src = ir_lower_expr(c, s->as.assign_stmt.expr);
-                  IrType *ity3 = ir_type_int(c->a,64,false);
                   // NOT keyed on the values' IR types: an array LOCAL decays to a base
                   // pointer typed `*T`, while an array FIELD carries `[N]T` — the model is
                   // uniform in behaviour, not in spelling. The DECLARED type is what says
                   // this is an array assignment.
-                  if (dst && src) {
-                      for (int64_t q=0; q<at->array_len; q++) {
-                          IrValue *idx = ir_const_int(c->f, c->cur, q, ity3);
-                          IrValue *sp  = ir_elem_ptr(c->f, c->cur, src, idx, at->elem);
-                          IrValue *dp  = ir_elem_ptr(c->f, c->cur, dst, idx, at->elem);
-                          ir_store(c->f, c->cur, dp, ir_load(c->f, c->cur, sp, at->elem));
-                      }
-                      break;
-                  }
+                  if (dst && ir_copy_array(c, dst, s->as.assign_stmt.expr, at)) break;
               } }
             IrValue *addr = ir_lower_addr(c, s->as.assign_stmt.target);
             // Writing through a reference binding (`var r = f(var c); r = 42`) stores into the

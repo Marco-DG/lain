@@ -694,9 +694,11 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
             // ★ A WHOLE ARRAY IS COPIED (fa2). `mov a i32[4]` stores its parameter into a home slot,
             // and `*v1 = v0` wrote the pointer into the slot's first element: the callee read `a[1]`
             // through an element taken for an address (SEGV; the interpreter was right).
+            // memmove, not memcpy: `a = a` and `s[i].a = s[j].a` with i == j copy an array onto itself, and C
+            // defines no memcpy for that. Where the compiler can see two places it writes the same code for both.
             if (i->operands[1]->type && i->operands[1]->type->kind == IRT_ARRAY) {
                 if (i->operands[1]->type->array_len > 0 && !ir_home_named(i))
-                    fprintf(o, "  __builtin_memcpy(v%d, v%d, %lld * sizeof *v%d);\n", i->operands[0]->id,
+                    fprintf(o, "  __builtin_memmove(v%d, v%d, %lld * sizeof *v%d);\n", i->operands[0]->id,
                             i->operands[1]->id, (long long)i->operands[1]->type->array_len, i->operands[0]->id);
                 else fprintf(o, "  v%d = v%d;\n", i->operands[0]->id, i->operands[1]->id);
                 break;

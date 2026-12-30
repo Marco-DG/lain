@@ -6550,6 +6550,42 @@ int main(void) {
     }
     printf("  a refinement with no upper end: its width's\n");
 
+    // 109. jg_copy_cell: `x = q`, two arrays of 40, is a load of q and a store of it into x: x[2] is then what
+    // q[2] was, where the two are one length and one integer type, two roots, and nothing is between them
+    {
+        IrType *i32a = ir_type_new(&A, IRT_ARRAY), *a40 = ir_type_new(&A, IRT_ARRAY), *a39 = ir_type_new(&A, IRT_ARRAY), *two = ir_type_new(&A, IRT_STRUCT), *raw = ir_type_new(&A, IRT_PTR);
+        i32a->elem = i32t; i32a->array_len = 40; a40->elem = u32t; a40->array_len = 40; a39->elem = u32t; a39->array_len = 39;
+        IrType *tf[2] = { a40, a40 }; two->fields = tf; two->n_fields = 2; two->sname = nm("Two109"); raw->elem = a40; raw->is_raw = true;
+        static const struct { const char *what; int k; bool copy; } C[] = {
+            {"a load and a store of it", 0, true}, {"a write of the source between them", 1, false}, {"two fields of one struct", 2, false},
+            {"a source of 39", 3, false}, {"a source of i32", 4, false}, {"a source no name reaches", 5, false}, {"a field into a local", 6, true},
+            {"a source whose element 3 is named, not 2", 7, false}, {"a target of i32", 8, false},
+        };
+        for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
+            int k = C[c].k;
+            IrFunc *f = ir_func_new(&A, nm("copy109"), u32t, IR_FUNC_PURE);
+            IrValue *n = ir_add_param(f, u32t, nm("n")), *r = ir_add_param(f, raw, nm("r"));
+            IrBlock *b = f->entry;
+            IrType *qt = k == 3 ? a39 : k == 4 ? i32a : a40, *et = k == 4 ? i32t : u32t;
+            IrValue *st = ir_alloca(f, b, two), *q = k == 5 ? r : k == 2 || k == 6 ? ir_field_ptr(f, b, st, 0, a40) : ir_alloca_array(f, b, qt);
+            IrValue *x = k == 2 ? ir_field_ptr(f, b, st, 1, a40) : ir_alloca_array(f, b, k == 8 ? i32a : a40);
+            IrType *xt = k == 8 ? i32t : u32t;
+            IrValue *at = ir_const_int(f, b, k == 7 ? 3 : 2, u64t);
+            if (k != 5) ir_store(f, b, ir_elem_ptr(f, b, q, at, et), k == 4 ? ir_const_int(f, b, 1, i32t) : n);
+            IrValue *l = ir_load(f, b, q, a40);
+            if (k == 1) ir_store(f, b, ir_elem_ptr(f, b, q, at, et), ir_const_int(f, b, 9, u32t));
+            ir_store(f, b, x, l);
+            ir_set_ret(b, ir_binop(f, b, IR_SUB, ir_const_int(f, b, 4, xt), ir_load(f, b, ir_elem_ptr(f, b, x, ir_const_int(f, b, 2, u64t), xt), xt), xt));
+            ir_finalize_cfg(f); gen_mod = f;
+            char *t = gen_with(f, NULL, 0, JGEN_ALL, NULL);
+            const char *v = t ? vc_of(t, " narrow.lo 0") : "";
+            CHECK(*v && strstr(v, "@havoc") && !!strstr(v, " copy : ") == C[c].copy, "109: after %s x[2] is %s:\n%s", C[c].what, C[c].copy ? "q[2] as it was" : "not known", *v ? v : t ? t : "");
+            free(t);
+        }
+        gen_mod = NULL;
+    }
+    printf("  an array copied whole: each element is the source's at the copy, or fresh\n");
+
     printf("%s\n", failures ? "test_judge_gen: FAILED" : "test_judge_gen: all passed");
     return failures ? 1 : 0;
 }

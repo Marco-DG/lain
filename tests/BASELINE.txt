@@ -2269,6 +2269,23 @@ out=
 rc=0
 out=sq[7]=49 inc[0]=2
 ty=Slice_u8 scalar
+### tests/memory/array_copied_4096_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=M struct
+ty=N struct
+ty=P struct
+### tests/memory/array_copied_whole_pass.ln
+rc=0
+out=
+at=nonnull 16
+at=pure 4
+ty=B struct
+ty=G struct
+ty=M struct
+ty=N struct
+ty=P struct
 ### tests/memory/array_full_fill_index_read_pass.ln
 rc=0
 out=

@@ -259,7 +259,15 @@ static bool tv_opw_ok(const TvCtx *T, const IrType *t, const IrValue *o) {
     return tv_widens(ot, t);
 }
 // Today's slot convention (until the aggregate lowering, TV_ON_AGG): an array local's slot is typed
-// as a pointer to its first element. Read whole, it gives the array the alloca holds.
+// as a pointer to its first element. Read whole, it gives the array the alloca holds. A field's address
+// and a parameter's have the array's own type: a whole one is read and written there too.
+static bool tv_array_place(const TvCtx *T, const IrValue *a, const IrType *t) {
+    if (!t || t->kind != IRT_ARRAY || !a || !a->type || a->type->kind != IRT_ARRAY || !tv_same(a->type, t, 0)) return false;
+    const IrInstr *d = tv_def(T, a);
+    if (d) return d->op == IR_FIELD_PTR;
+    for (const IrParam *pp = T->f->params; pp; pp = pp->next) if (pp->value == a) return true;
+    return false;
+}
 static bool tv_slot_array(const TvCtx *T, const IrValue *a, const IrType *t) {
     const IrInstr *d = tv_def(T, a);
     return t && t->kind == IRT_ARRAY && d && d->op == IR_ALLOCA && d->aux.alloca_ty &&
@@ -360,6 +368,7 @@ static void tv_rule(TvCtx *T, const IrInstr *x) {
         TV_NEED(x->operands[k] && x->operands[k]->type, "TV-OPERAND", "an operand with no value or no type", NULL, NULL);
     switch (x->op) {
         case IR_LOAD:
+            if (!tv_agg && r && tv_array_place(T, a, r->type)) return;
             TV_NEED(tv_kind(a, IRT_PTR), "TV-LOAD", "the address is not a pointer", NULL, tv_t(a));
             TV_NEED(r && (tv_voidptr(a->type) || tv_same(a->type->elem, r->type, 0) ||
                           (r->type->kind == IRT_VECTOR && tv_same(a->type->elem, r->type->elem, 0)) ||  // a wide load
@@ -380,9 +389,11 @@ static void tv_rule(TvCtx *T, const IrInstr *x) {
                 TV_NEED(!(par && w->type && w->type->borrowed && !w->type->ptr_mut && !w->owns), "TV-AGG-RO",
                         "a store through a shared (read-only) parameter", NULL, w ? w->type : NULL);
             }
+            if (!tv_agg && b && tv_array_place(T, a, b->type)) return;
             TV_NEED(tv_kind(a, IRT_PTR), "TV-STORE", "the place is not a pointer", NULL, tv_t(a));
             TV_NEED(b && (tv_voidptr(a->type) || tv_fits(T, x, a->type->elem, b) ||
-                          (b->type->kind == IRT_VECTOR && tv_same(a->type->elem, b->type->elem, 0))),   // a wide store
+                          (b->type->kind == IRT_VECTOR && tv_same(a->type->elem, b->type->elem, 0)) ||   // a wide store
+                          (!tv_agg && tv_slot_array(T, a, b->type))),
                     "TV-STORE", "the value stored is not the place's type", a->type->elem, tv_t(b));
             return;
         case IR_ADD: case IR_SUB: case IR_MUL: case IR_SDIV: case IR_UDIV: case IR_SREM: case IR_UREM:

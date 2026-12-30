@@ -1,0 +1,7 @@
+// 4096 sums copied from field to field. One instruction an element was too many for every analysis:
+// the compiler stopped with an internal error, out of memory.
+type N { No, Num { v i64 } }
+type M { nodes N[4096], v i64[64] }
+type P { nodes N[4096], n u32 }
+func put_in(p P, var m M) { m.nodes = p.nodes }
+func main() i32 { return 0 }

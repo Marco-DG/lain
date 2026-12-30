@@ -1,0 +1,12 @@
+// EXPECT: [E085]
+// q[2] is 5, and nothing is known of q[3]: nothing is known of x[3].
+func f(p u32[40], t i64[8]) i64 {
+    var q = p
+    q[2] = 5
+    if q[3] == 7 { q[2] = 6 }
+    var x u32[40] = [0 for i in 0..40]
+    x = q
+    if x[2] > 7 { return 0 }
+    return t[x[3]]
+}
+func main() i32 { return 0 }

@@ -1,0 +1,10 @@
+// EXPECT: [E085]
+// The copy is in the callee: it writes the caller's array.
+func set(var a u32[40], b u32[40]) { a = b }
+func f(q u32[40], t i64[8]) i64 {
+    var x u32[40] = [1 for i in 0..40]
+    x[3] = 1
+    set(var x, q)
+    return t[x[3]]
+}
+func main() i32 { return 0 }

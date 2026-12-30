@@ -1,0 +1,9 @@
+// EXPECT: [E085]
+// The copy writes every element of x: that x[3] is 1 is over.
+func f(q u32[40], t i64[8]) i64 {
+    var x u32[40] = [1 for i in 0..40]
+    x[3] = 1
+    x = q
+    return t[x[3]]
+}
+func main() i32 { return 0 }

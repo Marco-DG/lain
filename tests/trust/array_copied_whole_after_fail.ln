@@ -1,0 +1,10 @@
+// EXPECT: [E085]
+// x has q's elements as they were at the copy: what q[2] is afterwards says nothing of x[2].
+func f(p u32[40], t i64[8]) i64 {
+    var q = p
+    q[2] = p[1]
+    var x = q
+    q[2] = 5
+    return t[x[2]]
+}
+func main() i32 { return 0 }

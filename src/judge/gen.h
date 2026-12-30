@@ -225,8 +225,8 @@ enum { JCOFF_MAXU = -2, JCOFF_MAXS = -3, JEK_MAX = -2 };
 // (its frame rule, s15) keeps the version it replaced, hprev, where a callee's frame summary
 // names it; one a STORE of a call's struct result makes is that result's field spart, spv the
 // result (a part no constructor names: stored stays NULL, so no reader takes it for the value).
-// One a store of a constructor makes in an array field's element is a COPY of the array's element
-// it was handed, `copy` that element's version then (jg_copy_cell).
+// One a store of a constructor makes in an array field's element, or a store of a whole array in one of
+// its elements, is a COPY of the array's element it was handed, `copy` that element's version then (jg_copy_cell).
 typedef struct { int kind; int32_t cell, blk, idx; IrValue *stored; IrType *slot;
                  IrInstr *es; int32_t ek, eprev; int32_t hprev; IrValue *spv; int16_t spart; int32_t copy; } JVer;
 typedef struct {
@@ -762,9 +762,23 @@ static int16_t jg_call_part(JG *g, IrValue *v, const char *rest, const IrType *c
 // 2)`: struct_new %arr, ...), so the element there is that array's element at the same path as it
 // is at the constructor, which is the instruction before the store. That element's cell, where it
 // is one of the same integer type in another root; else -1 (the element a fresh version).
+// Or a store of a whole ARRAY of integers, the load right before it (`x = q`): element `rest`, exactly
+// `[k]`, is the element k of the array loaded.
+static bool jg_same_int_type(const IrType *a, const IrType *b);   // below
 static int32_t jg_copy_cell(JG *g, IrInstr *st, const char *rest, int32_t c) {
     IrValue *v = st->operands[1];
     IrInstr *d = v && v->id >= 0 && v->id < g->nv ? g->def[v->id] : NULL;
+    if (d && d->op == IR_LOAD && d->next == st && rest[0] == '[' && v->type && v->type->kind == IRT_ARRAY) {
+        IrValue *a = d->n_operands >= 1 ? d->operands[0] : NULL;
+        if (!a || a->id < 0 || a->id >= g->nv || g->aroot[a->id] < 0 || g->aroot[a->id] == g->croot[c]) return -1;
+        const IrType *at = jg_pointee(g, a->id), *e = v->type->elem;
+        if (!at || at->kind != IRT_ARRAY || at->array_len != v->type->array_len) return -1;
+        size_t n = strlen(g->apath[a->id]);
+        for (int32_t c2 = 0; c2 < g->ncells; c2++)
+            if (g->croot[c2] == g->aroot[a->id] && !strncmp(g->cpath[c2], g->apath[a->id], n) && !strcmp(g->cpath[c2] + n, rest))
+                return !g->csyn[c2] && !g->csyn[c] && jg_same_int_type(g->cty[c2], e) && jg_same_int_type(g->cty[c], e) ? c2 : -1;
+        return -1;
+    }
     if (!d || d->op != IR_STRUCT_NEW || d->next != st || rest[0] != '.' || !v->type || v->type->kind != IRT_STRUCT) return -1;
     int64_t k = 0; const char *p = rest + 1;
     if (*p < '0' || *p > '9') return -1;
@@ -4322,7 +4336,7 @@ static void jb_state(JB *B, int32_t x) {
     if (B->kind[x] == 1) {                                     // a cell's version
         JVer *v = &g->ver[B->key[x]];
         jb_type(B, x, v->slot, g->cname[v->cell], -1);
-        if (v->kind == JV_HAVOC && v->copy >= 0) {                // a constructor's array element (jg_copy_cell)
+        if (v->kind == JV_HAVOC && v->copy >= 0) {                // a copied array's element (jg_copy_cell)
             JLT t[1]; t[0].var = jb_ver(B, v->copy); t[0].c = 1;
             char o[160]; snprintf(o, sizeof o, "store %s@havoc.bb%lld.%lld copy", g->cname[v->cell], (long long)v->blk, (long long)v->idx);
             char *os = JG_NEW(g, char, strlen(o) + 1);

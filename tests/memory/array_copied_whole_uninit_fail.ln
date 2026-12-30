@@ -1,0 +1,10 @@
+// EXPECT: [E019]
+// One element of x is written, the copy reads all 40.
+func f() i64 {
+    var x i64[40]
+    x[0] = 1
+    var y i64[40] = [0 for i in 0..40]
+    y = x
+    return y[2]
+}
+func main() i32 { return 0 }

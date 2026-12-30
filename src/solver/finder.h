@@ -3501,7 +3501,7 @@ static uint8_t *fd_loop_roots(IrFunc *f, const uint8_t *in, int32_t nb) {
         for (IrInstr *x = b->instrs; x; x = x->next)
             for (int o = 0; o < x->n_operands; o++) {
                 const IrType *t = x->operands[o] ? x->operands[o]->type : NULL;
-                if (!t || (t->kind != IRT_PTR && t->kind != IRT_SLICE && t->kind != IRT_STRUCT && t->kind != IRT_SUM)) continue;
+                if (!t || (t->kind != IRT_PTR && t->kind != IRT_SLICE && t->kind != IRT_ARRAY && t->kind != IRT_STRUCT && t->kind != IRT_SUM)) continue;
                 const IrValue *r = fd_storage_root(f, x->operands[o]);
                 if (r && r->id >= 0 && r->id < f->next_value_id) hit[r->id] = 1;
             }
