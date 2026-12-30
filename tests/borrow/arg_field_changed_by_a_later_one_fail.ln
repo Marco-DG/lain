@@ -1,0 +1,31 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: conflicting borrows of the same value
+// The later argument changes the struct whose field the first one lends.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr *void) effects io
+type Blk { d u8[64] }
+type B { p *var Blk, n i32, arr u8[4] }
+func mk(v u8) B effects io, alloc {
+    unsafe {
+        q = libc_malloc(64) as *var Blk
+        q.d[0] = v
+        return B(q, 1, [v, v, v, v])
+    }
+}
+func drop(b B) effects io {
+    unsafe { libc_free(b.p as *void) }
+}
+func bump(var b B) i32 {
+    b.n = b.n +% 1
+    return b.n
+}
+func wi(var x i32, k i32) i32 {
+    x = x *% 10 +% k
+    return x
+}
+func main() i32 effects io, alloc {
+    var b = mk(3)
+    r = wi(var b.n, bump(var b))
+    drop(b)
+    return r
+}

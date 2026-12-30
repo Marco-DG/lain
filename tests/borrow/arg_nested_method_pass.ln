@@ -1,0 +1,9 @@
+// `v.push(v.len())`: len only read v, and has finished before push is lent it. Exits 0.
+type V { n i32, d i32[4] }
+func len(v V) i32 { return v.n }
+func push(var v V, x i32) { v.n = x }
+func main() i32 {
+    var v = V(3, [0, 1, 2, 0])
+    v.push(v.len())
+    return v.n -% 3
+}

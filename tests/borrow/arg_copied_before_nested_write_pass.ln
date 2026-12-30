@@ -1,0 +1,11 @@
+// Arguments are evaluated left to right: `v.n` was copied before inc wrote it. Exits 0.
+type V { n i32, d i32[4] }
+func inc(var v V) i32 {
+    v.n = v.n +% 1
+    return v.n
+}
+func pair(a i32, b i32) i32 { return a *% 10 +% b }
+func main() i32 {
+    var v = V(3, [0, 1, 2, 0])
+    return pair(v.n, inc(var v)) -% 34
+}

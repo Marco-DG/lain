@@ -1,0 +1,18 @@
+// EXPECT: [E004]
+// `two(var s, ...)` beside a call that changes s, four calls down. The outer call looked 3 calls down.
+type S { v i32, w i32 }
+func up(var s S) i32 {
+    s.w = 9
+    return s.v
+}
+func id1(k i32) i32 {
+    return k
+}
+func two(var t S, k i32) i32 {
+    t.v = k
+    return t.w
+}
+func main() i32 {
+    var s = S(1, 2)
+    return two(var s, id1(id1(id1(up(var s)))))
+}

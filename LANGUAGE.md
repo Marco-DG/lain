@@ -1467,22 +1467,29 @@ func main() i32 {
 
 When calling a method via UFCS (e.g., `x.method(x.field)`), the compiler desugars it to `method(var x, x.field)`. Without special handling, the mutable borrow of `x` for the first parameter would block reading `x.field` for the second.
 
-Lain solves this with **two-phase borrows** (inspired by Rust RFC 2025). During argument evaluation, mutable borrows are registered in a **RESERVED** phase that permits shared reads of the same owner. After all arguments are evaluated, reserved borrows are promoted to **ACTIVE** (fully exclusive).
+An argument is lent when the call **begins**, after every argument has been evaluated, from left to right:
 
 ```lain
 // The addition WRAPS: `v.data + n` on two unbounded ints is a real overflow, and this
-// example is about two-phase borrows, not about arithmetic.
+// example is about when an argument is lent, not about arithmetic.
 type Vec { data int, cap int }
 func push_n(var v Vec, n int) { v.data = v.data +% n }
 
 func main() int {
     var v = Vec(0, 10)
-    v.push_n(v.cap)      // OK: v.cap is a shared read during RESERVED phase
+    v.push_n(v.cap)      // OK: v.cap is copied before v is lent
     return v.data         // 10
 }
 ```
 
-Two-phase borrows do **not** permit moves or mutable writes during the reserved phase; only shared reads.
+An argument that is itself a call has finished by then. What it only read is free again, so
+`v.push(v.len())` is legal too, and so is `scale(var v, length(v))`. What it changed is not:
+`v.push(v.pop())` is `[E004]`, and the value goes into a local first (`x = v.pop()`, then `v.push(x)`).
+What its result still refers to counts as well: `fill(var v, view(v))`, with a `view` that returns a
+slice of `v`, lends `v` twice (`[E004]`).
+
+A plain value is copied when its turn comes: in `pair(v.n, inc(var v))` the first argument is `v.n`
+before `inc` changes it.
 
 #### Replacing What a `var` Place Owns
 

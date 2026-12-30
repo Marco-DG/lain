@@ -1,0 +1,11 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: conflicting borrows of the same value
+// The nested call returns a reference into the receiver.
+type V { n i32, d i32[4] }
+func ref_n(var v V) var i32 { return var v.n }
+func addto(var v V, var n i32) { n = n +% v.n }
+func main() i32 {
+    var v = V(2, [5, 6, 7, 8])
+    addto(var v, ref_n(var v))
+    return v.n
+}

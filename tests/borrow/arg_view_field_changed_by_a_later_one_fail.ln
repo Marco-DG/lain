@@ -1,0 +1,32 @@
+// EXPECT: [E139]
+// EXPECT-TEXT: this array reaches two parameters of the same call
+// The first argument is a slice of a field of what the second one changes.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr *void) effects io
+type Blk { d u8[64] }
+type B { p *var Blk, n i32, arr u8[4] }
+func mk(v u8) B effects io, alloc {
+    unsafe {
+        q = libc_malloc(64) as *var Blk
+        q.d[0] = v
+        return B(q, 1, [v, v, v, v])
+    }
+}
+func drop(b B) effects io {
+    unsafe { libc_free(b.p as *void) }
+}
+func len(b B) i32 { return b.n }
+func bump(var b B) i32 {
+    b.n = b.n +% 1
+    return b.n
+}
+func rs(s u8[], k i32) i32 {
+    if s.len > 0 { return s[0] as i32 +% k }
+    return k
+}
+func main() i32 effects io, alloc {
+    var b = mk(3)
+    r = rs(b.arr[0..2], bump(var b))
+    drop(b)
+    return r
+}

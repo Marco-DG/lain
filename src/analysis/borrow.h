@@ -397,7 +397,23 @@ static bool bor_arg_loans(Borrow *B, const IrInstr *call, IrFunc *callee, int k,
 
 // The loans of one call, each with the argument that made it: two places of ONE argument are
 // alternatives, not rivals.
-typedef struct { IrPlace p; bool mut, arr, mv; int arg; } BorLoan;
+typedef struct { IrPlace p; bool mut, arr, mv; int arg;
+                 bool ro; } BorLoan;                            // ro: an extern has a copy of it
+// An extern's write footprint is "everything", having no body to say less. But a struct it takes by value is a
+// copy, and so is a raw pointer read from a variable: `strlen(p)` can write through p, never p itself. An address
+// made at the call (`&a[0]`) is not one of these: the extern may write `a`, and nothing checks what it declares.
+static bool bor_extern_copies(Borrow *B, const IrFunc *g, int k, const IrValue *arg) {
+    if (!g || !g->is_extern || !arg) return false;
+    const IrParam *p = g->params;
+    while (p && k-- > 0) p = p->next;
+    const IrType *t = p && p->value ? p->value->type : NULL;
+    if (t && t->kind == IRT_STRUCT) return true;
+    const IrInstr *d = arg->id >= 0 && arg->id < B->nvar ? B->def[arg->id] : NULL;
+    while (d && d->op == IR_CAST && d->n_operands && d->operands[0]->type && d->operands[0]->type->kind == IRT_PTR) {
+        arg = d->operands[0]; d = arg->id >= 0 && arg->id < B->nvar ? B->def[arg->id] : NULL;
+    }
+    return t && t->kind == IRT_PTR && arg->type && arg->type->kind == IRT_PTR && arg->type->is_raw && (!d || d->op == IR_LOAD);
+}
 typedef struct { BorLoan *l; int n, cap, args; } BorLoans;
 static void bor_loans_add(BorLoans *L, const BorLoan *x) {
     if (L->n == L->cap) {
@@ -411,32 +427,37 @@ static void bor_loans_add(BorLoans *L, const BorLoan *x) {
 // Collect the loans a call's arguments create, INCLUDING those made by a nested call that
 // computes an argument.
 //
-// `scale(var v, length(v))` was accepted because the second argument is the RESULT of a call:
-// its defining instruction is an IR_CALL, no place resolves from it, and the read of `v` that
-// happens inside `length` was therefore invisible at the outer call. In the IR the nested call
-// is a separate, EARLIER instruction, so when it runs the outer call's mutable loan does not
-// exist yet — the conflict is only visible if the outer call reaches down into it.
-//
-// Rust rejects the same program (E0502): two-phase borrows cover a method RECEIVER
-// (`v.push(v.len())`), not an explicit `&mut` argument sitting beside a shared one. The
-// by-value-copy rule in bor_arg_loan still protects the two-phase pattern, because a scalar
-// copy creates no loan at any depth.
+// An argument is lent when the call BEGINS, after every argument has been evaluated, so a nested call
+// that computes one has finished by then. What it only READ is free again: `v.push(v.len())` and
+// `scale(var v, length(v))` lend v once. Two things outlast it:
+//   · its RESULT, when that can hold a reference: `f(var v, view(v))` hands f a view of v beside v. Where
+//     the view points is not always known, and then everything the nested call was lent stands for it;
+//   · what it CHANGED. A struct argument travels as an address, taken when its turn comes, so in
+//     `two(b, bump(var b))` the callee read b as bump left it (202 for the 102 of a copy made first).
+//     A place the nested call writes or takes away counts against every other argument.
 // It was 3, so the rule above read differently four calls down. The tree's own depth bounds it.
 #define BOR_ARG_DEPTH 512
+static bool bor_holds_ref(const IrType *t, int depth);          // below: can a value of this type hold a reference?
 static void bor_collect_loans(Borrow *B, IrFunc *mod, IrInstr *call, IrFunc *callee, BorLoans *L, int depth) {
     for (int k=0; k<call->n_operands; k++) {
         IrValue *arg = call->operands[k];
         BorPlaces p = {0}; BorLoan x = {0};
         x.arg = L->args++;
         bool lent = bor_arg_loans(B, call, callee, k, arg, &p, &x.mut, &x.arr, &x.mv);
+        x.ro = bor_extern_copies(B, callee, k, arg);
         for (int o=0; lent && o<p.n; o++) { x.p = p.p[o]; bor_loans_add(L, &x); }
         free(p.p);
         if (lent) continue;
         if (depth >= BOR_ARG_DEPTH || !arg || arg->id<0 || arg->id>=B->nvar) continue;
         IrInstr *d = B->def[arg->id];
         if (!d || d->op != IR_CALL) continue;
+        int first = L->n;
         IrFunc *inner = bor_call_target(mod, d);
         if (inner) bor_collect_loans(B, mod, d, inner, L, depth+1);
+        if (bor_holds_ref(arg->type, 0)) continue;
+        int kept = first;                                       // a plain value: only what was changed counts
+        for (int o = first; o < L->n; o++) if ((L->l[o].mut && !L->l[o].ro) || L->l[o].mv) L->l[kept++] = L->l[o];
+        L->n = kept;
     }
 }
 

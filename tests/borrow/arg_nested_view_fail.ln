@@ -1,0 +1,16 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: conflicting borrows of the same value
+// The nested call only read v, and its result is a view of it: that is lent beside v.
+type V { n i32, d i32[4] }
+func len(v V) i32 { return v.n }
+func view(v V) i32[] { return v.d[0..4] }
+func fill(var v V, s i32[]) i32 {
+    if s.len < 1 { return 0 }
+    a = s[0]
+    v.d[0] = 77
+    return a +% s[0]
+}
+func main() i32 {
+    var v = V(2, [5, 6, 7, 8])
+    return fill(var v, view(v))
+}

@@ -1,0 +1,20 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: conflicting borrows of the same value
+// The outer call goes through a function value.
+type V { n i32, d i32[4] }
+func push(var v V, x i32) {
+    if v.n >= 0 and v.n < 4 { v.d[v.n] = x }
+    v.n = v.n +% 1
+}
+func pop(var v V) i32 {
+    v.n = v.n -% 1
+    if v.n >= 0 and v.n < 4 { return v.d[v.n] }
+    return 0
+}
+func sum(v V) i32 { return v.n *% 1000 +% v.d[0] *% 100 +% v.d[1] *% 10 +% v.d[2] }
+func main() i32 {
+    var v = V(2, [5, 6, 7, 8])
+    f = push
+    f(var v, pop(var v))
+    return sum(v) % 251
+}

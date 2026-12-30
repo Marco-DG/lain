@@ -1,0 +1,16 @@
+// `bytes_at(p, strlen(p))`: C's strlen declares its parameter without `var`, so it only reads p. Exits 0.
+extern func strlen(s *u8) usize effects io
+func bytes_at(var p V, n usize) usize {
+    p.n = n
+    return p.n
+}
+type V { s u8[:0], n usize }
+func length(v V) usize effects io { return strlen(v.s.data) }
+func shift(p *u8, n usize) *u8 { return p }
+func main() i32 effects io {
+    var v = V("abc", 0)
+    if bytes_at(var v, length(v)) != 3 { return 1 }
+    q = shift(v.s.data, strlen(v.s.data))
+    if strlen(q) != 3 { return 2 }
+    return 0
+}

@@ -1,0 +1,18 @@
+// EXPECT: [E002]
+// EXPECT-TEXT: this value is moved twice
+// The nested call takes the receiver away.
+type B { mov p *u8, n i32 }
+extern func libc_malloc(n usize) mov *u8 effects io, alloc
+extern func libc_free(p mov *u8) effects io
+func mk(n i32) B effects io, alloc { return B(libc_malloc(4), n) }
+func drop(mov b B) i32 effects io {
+    n = b.n
+    libc_free(mov b.p)
+    return n
+}
+func put(var b B, x i32) { b.n = x }
+func main() i32 effects io, alloc {
+    var b = mk(3)
+    put(var b, drop(mov b))
+    return drop(mov b)
+}

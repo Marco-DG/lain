@@ -1,0 +1,13 @@
+// The nested call reads v, returns an i32, and has finished before `scale` is lent v. Exits 0.
+type Vec {
+    x i32
+    y i32
+}
+func length(v Vec) i32 { return v.x }
+func scale(var v Vec, factor i32) { v.x = v.x *% factor }
+func main() i32 {
+    var v = Vec(2, 3)
+    scale(var v, length(v))
+    if v.x != 4 { return 1 }
+    return 0
+}

@@ -206,7 +206,7 @@ output.
 \lain{f32}         & \texttt{float}      & IEEE 754 \\
 \lain{f64}         & \texttt{double}     & IEEE 754 \\
 \lain{bool}        & \texttt{\_Bool}     & C99 bool (1 byte), 0 or 1 (\S\,\ref{sec:types.bool}) \\
-shared struct \lain{T} & \texttt{T * restrict} & a parameter \\
+shared struct \lain{T} & \texttt{T * restrict} & a parameter; \texttt{T}, by value, in an \lain{extern} \\
 \lain{var} struct \lain{T} & \texttt{T * restrict} & a parameter \\
 \lain{mov} struct \lain{T} & \texttt{T}   & by value \\
 \lain{T[]}         & \texttt{struct \{ T* data; size\_t len; \}} & passed as two parameters, the length first; an \lain{extern} may neither take nor return one~(\diagcode{E131}) \\

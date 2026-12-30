@@ -1,0 +1,16 @@
+// ...and beside one that only reads s, and has finished before `two` is lent it. Exits 0.
+type S { v i32, w i32 }
+func rd(s S) i32 {
+    return s.v
+}
+func id1(k i32) i32 {
+    return k
+}
+func two(var t S, k i32) i32 {
+    t.v = k
+    return t.w
+}
+func main() i32 {
+    var s = S(1, 2)
+    return two(var s, id1(id1(id1(rd(s))))) -% 2
+}

@@ -404,31 +404,19 @@ func main() i32 {
 \index{two-phase borrow}
 
 \pnum
-During argument evaluation for a function call, borrows of the receiver
-object are placed in the \textit{RESERVED} phase.  A RESERVED borrow
-allows concurrent shared reads of the same owner but blocks mutable writes
-and moves.  After all arguments have been evaluated, RESERVED borrows are
-promoted to the \textit{ACTIVE} phase.
+The arguments of a call are evaluated from left to right, and what they
+borrow is lent when the call begins, after all of them have been evaluated.  A
+value argument is a copy, made when the argument is evaluated.  So
+\lain{x.f(x.field)} is \wellformed{}, although \lain{f} takes \lain{x} as
+\lain{var}: the field was read before \lain{x} was lent.
 
 \pnum
-This mechanism enables UFCS calls of the form \lain{x.f(x.field)} where
-the first argument (the receiver) requires a mutable borrow of \lain{x}
-while the second argument reads a field of \lain{x}.
-
-\begin{longtable}{@{}lll@{}}
-\toprule
-\textbf{Phase} & \textbf{Allows on owner} & \textbf{Blocks on owner} \\
-\midrule
-\endfirsthead
-\toprule
-\textbf{Phase} & \textbf{Allows on owner} & \textbf{Blocks on owner} \\
-\midrule
-\endhead
-\bottomrule
-\endlastfoot
-RESERVED & shared reads & mutable writes, moves \\
-ACTIVE   & (nothing)    & all other access \\
-\end{longtable}
+A call that computes an argument has returned before the outer call begins, and
+what it only read is free again: \lain{x.f(x.g())} is \wellformed{} when \lain{g}
+takes \lain{x} as shared.  A place that such a call writes, or takes with
+\lain{mov}, still counts as an argument of the outer call that is written, and
+the co-argument constraint applies to it~(\diagcode{E004}).  If the value it
+returns refers to \lain{x}, that value is an argument that reaches \lain{x}.
 
 \begin{example}
 \begin{laincode}

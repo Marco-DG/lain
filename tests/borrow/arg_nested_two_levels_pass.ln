@@ -1,0 +1,10 @@
+// The nested calls may be deeper. Exits 0.
+type V { n i32, d i32[4] }
+func len(v V) i32 { return v.n }
+func push(var v V, x i32) { v.n = x }
+func pair(a i32, b i32) i32 { return a *% 10 +% b }
+func main() i32 {
+    var v = V(3, [0, 1, 2, 0])
+    push(var v, pair(len(v), len(v)))
+    return v.n -% 33
+}
