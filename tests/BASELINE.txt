@@ -411,6 +411,25 @@ ty=Blk struct
 ty=Q struct
 ty=Slice_u8 scalar
 ty=W struct
+### tests/borrow/payload_of_a_lent_place_pass.ln
+rc=0
+out=
+at=nonnull 20
+at=pure 2
+ty=E struct
+ty=Opt scalar
+ty=S struct
+ty=Slice_u8 scalar
+ty=V8 struct
+### tests/borrow/payload_of_a_lent_place_read_first_pass.ln
+rc=0
+out=5 8 8 1 16 6 6 4
+at=nonnull 18
+at=pure 2
+ty=Blk struct
+ty=Num struct
+ty=Opt scalar
+ty=Slice_u8 scalar
 ### tests/borrow/raw_write_beside_a_ref_of_another_pass.ln
 rc=0
 out=

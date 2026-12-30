@@ -3085,6 +3085,67 @@ ignored; moving it out is `[E020]`, because `s` still owns it. The loan is on th
 at, so it is the same for a field (`case &p.s`) and an element (`case &a[i]`), and a slice taken from the
 payload in an arm keeps `s` lent for as long as the slice is used.
 
+Without the `&`, a `case` on something the function does not own takes nothing out of it either: a `var`
+parameter, a part of one, what a reference or an owned pointer leads to. A payload that owns something is
+then lent for as long as it is used, not to the end of the match:
+
+```lain
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+
+type Block { n i32 }
+
+type Slot {
+    Used { mov p *var Block }
+    Free
+}
+
+func fill() mov Slot effects io, alloc {
+    unsafe {
+        p = malloc(4) as mov *var Block
+        p.n = 5
+        return Slot.Used(mov p)
+    }
+}
+
+func drop(mov s Slot) effects io {
+    case s {
+        Used(p): unsafe { free(mov p as mov *void) }
+        Free: return
+    }
+}
+
+func refill(var s Slot) effects io, alloc {
+    old = mov s
+    drop(mov old)
+    s = fill()
+}
+
+func size(p *var Block) i32 { unsafe { return p.n } }
+
+func f(var s Slot) i32 effects io, alloc {
+    case s {
+        Used(p):
+            n = size(p)
+            refill(var s)        // right: p is not used after this line
+            return n
+        Free: return 0
+    }
+}
+
+func g(var s Slot) i32 effects io, alloc {
+    case s {
+        Used(p):
+            refill(var s)        // ERROR [E004]: what p points to is released here
+            return size(p)
+        Free: return 0
+    }
+}
+```
+
+A payload that owns nothing is a copy, so an arm may replace what it was taken from:
+`case s { Num(n): s = State.Num(n + 1) }`.
+
 ### 6.6 Exhaustiveness Checking
 
 `case` statements must be **exhaustive**. The compiler verifies:

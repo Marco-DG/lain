@@ -1,0 +1,138 @@
+// spec: 11.10. A payload that owns something is lent only for as long as it is used, and one that owns nothing is a copy.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type V8 { d u8[8] }
+type Opt {
+    Full { mov p *var V8 }
+    Empty
+}
+type S { mov o Opt, k i32 }
+func mk(b u8) mov Opt effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var V8
+        q.d = [b, b, b, b, b, b, b, b]
+        return Opt.Full(mov q)
+    }
+}
+func rel(mov o Opt) effects io {
+    case o {
+        Full(p): unsafe { free(mov p as mov *void) }
+        Empty: return
+    }
+}
+func peek(p *var V8) i32 { unsafe { return p.d[1] as i32 } }
+func change(var o Opt) effects io, alloc {
+    old = mov o
+    rel(mov old)
+    o = mk(8)
+}
+func changed(var o Opt) i32 effects io, alloc {
+    change(var o)
+    return 0
+}
+type E {
+    Num { n i32 }
+    Txt { t u8[] }
+    None
+}
+func use_then_change(var o Opt) i32 effects io, alloc {
+    case o {
+        Full(p):
+            n = peek(p)
+            change(var o)
+            return n
+        Empty: return 0
+    }
+}
+func not_used(var o Opt) i32 effects io, alloc {
+    case o {
+        Full(_):
+            change(var o)
+            return 8
+        Empty: return 0
+    }
+}
+func other_arm(var o Opt) i32 effects io, alloc {
+    case o {
+        Full(p): return peek(p)
+        Empty:
+            change(var o)
+            return 0
+    }
+}
+func after_the_match(var s S) i32 effects io, alloc {
+    var n i32 = 0
+    case s.o {
+        Full(p): n = peek(p)
+        Empty: n = 0
+    }
+    change(var s.o)
+    return n
+}
+func another_place(var a Opt[2]) i32 effects io, alloc {
+    case a[0] {
+        Full(p):
+            change(var a[1])
+            return peek(p)
+        Empty: return 0
+    }
+}
+func every_turn(var o Opt) i32 effects io, alloc {
+    var n i32 = 0
+    for i in 0..3 {
+        case o {
+            Full(p):
+                n = peek(p)
+                if n == 5 { continue }
+            Empty: n = 0
+        }
+        change(var o)
+    }
+    return n
+}
+func taken_and_put_back(var o Opt) i32 effects io, alloc {
+    case o {
+        Full(p):
+            n = peek(p)
+            old = mov o
+            rel(mov old)
+            o = Opt.Empty
+            return n
+        Empty: return 0
+    }
+}
+func next(var e E) i32 {                    // a state machine: what is taken out owns nothing
+    case e {
+        Num(n):
+            e = E.Txt("abc")
+            return n
+        Txt(t):
+            e = E.None
+            if t.len == 0 { return 1 }
+            return t[0] as i32
+        None: return 0
+    }
+}
+func main() i32 effects io, alloc {
+    var bad i32 = 0
+    var o = mk(5)
+    if use_then_change(var o) != 5 { bad = 1 }
+    if not_used(var o) != 8 { bad = 2 }
+    if other_arm(var o) != 8 { bad = 3 }
+    if every_turn(var o) != 8 { bad = 4 }
+    if taken_and_put_back(var o) != 8 { bad = 5 }
+    if other_arm(var o) != 0 { bad = 6 }
+    rel(mov o)
+    var s = S(mk(6), 1)
+    if after_the_match(var s) != 6 { bad = 7 }
+    rel(mov s.o)
+    var a Opt[2] = [mk(3), mk(4)]
+    if another_place(var a) != 3 { bad = 8 }
+    rel(mov a[0])
+    rel(mov a[1])
+    var e = E.Num(7)
+    if next(var e) != 7 { bad = 9 }
+    if next(var e) != 97 { bad = 10 }
+    if next(var e) != 0 { bad = 11 }
+    return bad
+}

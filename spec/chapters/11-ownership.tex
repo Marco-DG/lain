@@ -491,6 +491,15 @@ made from it is a borrow of the scrutinee.  The same holds for a \lain{case}
 without \lain{\&} on a parameter that is borrowed as shared: nothing can change it
 before the function returns.
 
+\pnum
+A \lain{case} without \lain{\&} on a place that the function does not own (a
+parameter borrowed as \lain{var}, a part of one, or what a reference or an owned
+pointer leads to) does not consume it.  A payload that owns a resource is then a
+borrow of the scrutinee, which ends with the last use of the payload or of a value
+made from it.  Moving the scrutinee, storing over it, or lending it, or an object
+that it is a part of, as \lain{var} while that borrow lasts is
+\illformed{}~(\diagcode{E004}).  A payload that owns no resource is a copy.
+
 \begin{constraint}
   Inside a \lain{case \&expr} body, the scrutinee shall not be mutated
   or moved.  Attempting to do so violates the active shared

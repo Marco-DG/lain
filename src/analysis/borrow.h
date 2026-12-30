@@ -27,7 +27,7 @@
 // 4 a temporary made again, 5 a call given both the holder and what it views (`field`: the holder's only slice, `loop`:
 // it was left there a turn before), 6 an argument before this one (bor_check_earlier). `owner` and `holder` are the two names, where the program
 // gave them; `holds`: the holder is not the slice but a value that has it inside; `self`: it is the owner.
-typedef struct { isize line, col; int code; int view; bool holds, owns, self, addr, loop; IrName *owner, *holder, *field; } BorrowFinding;
+typedef struct { isize line, col; int code; int view; bool holds, owns, self, addr, pay, loop; IrName *owner, *holder, *field; } BorrowFinding;
 typedef struct { IrFunc *f; IrInstr **def; int nvar; BorrowFinding *finds; int nfinds, cap; } Borrow;
 
 static void bor_add(Borrow *B, isize line, isize col, int code) {

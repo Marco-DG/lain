@@ -1,0 +1,119 @@
+// spec: 11.10. What may be done with a payload that stays in its place: read before the change, or with another element changed.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Opt {
+    Full { mov p *var Blk }
+    Empty
+}
+
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func drop(mov o Opt) effects io {
+    case o {
+        Full(p): unsafe { free(mov p as mov *void) }
+        Empty: return
+    }
+}
+func peek(p *var Blk) i32 { unsafe { return p.d[1] as i32 } }
+func change(var o Opt) effects io, alloc {
+    old = mov o
+    drop(mov old)
+    o = Opt.Full(blk(8))
+}
+type Num {
+    One { n i32 }
+    None
+}
+func bump(var s Num) effects io { s = Num.One(9) }
+func read_first(var o Opt) i32 effects io, alloc {
+    case o {
+        Full(p):
+            n = peek(p)
+            change(var o)
+            return n
+        Empty: return 0
+    }
+}
+func change_after(var o Opt) i32 effects io, alloc {
+    var n i32 = 0
+    case o {
+        Full(p): n = peek(p)
+        Empty: n = 0
+    }
+    change(var o)
+    return n
+}
+func change_other(var a Opt[2]) i32 effects io, alloc {
+    case a[1] {
+        Full(p):
+            change(var a[0])
+            return peek(p)
+        Empty: return 0
+    }
+}
+func borrowed_other(var a Opt[2]) i32 effects io, alloc {
+    case &a[1] {
+        Full(p):
+            change(var a[0])
+            return peek(p)
+        Empty: return 0
+    }
+}
+func change_and_leave(var o Opt, k i32) i32 effects io, alloc {
+    case o {
+        Full(p):
+            if k > 3 {
+                change(var o)
+                return 1
+            }
+            return peek(p)
+        Empty: return 0
+    }
+}
+func a_number_is_a_copy(var s Num) i32 effects io {
+    case s {
+        One(n):
+            bump(var s)
+            return n
+        None: return 0
+    }
+}
+func look_again(var o Opt) i32 effects io, alloc {
+    var n i32 = 0
+    case o {
+        Full(p): n = peek(p)
+        Empty: n = 0
+    }
+    change(var o)
+    case o {
+        Full(p): n = n +% peek(p)
+        Empty: n = 0
+    }
+    return n
+}
+
+func main() i32 effects io, alloc {
+    var o = Opt.Full(blk(5))
+    libc_printf("%d ", read_first(var o))
+    libc_printf("%d ", change_after(var o))
+    libc_printf("%d ", change_and_leave(var o, 1))
+    libc_printf("%d ", change_and_leave(var o, 4))
+    libc_printf("%d ", look_again(var o))
+    drop(mov o)
+    var a Opt[2] = [Opt.Full(blk(5)), Opt.Full(blk(6))]
+    libc_printf("%d ", change_other(var a))
+    libc_printf("%d ", borrowed_other(var a))
+    drop(mov a[0])
+    drop(mov a[1])
+    var s = Num.One(4)
+    libc_printf("%d\n", a_number_is_a_copy(var s))
+    return 0
+}

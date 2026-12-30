@@ -744,6 +744,21 @@ static void vw_reach(Vw *w, IrValue *arg, const VwPath *path, VwMems *out) {
     vw_put(out, &r);
 }
 static void vw_ask_reach(Vw *w, IrValue *v, VwMems *out) { w->steps = 0; w->asking++; vw_reach(w, v, NULL, out); w->asking--; }
+// ★ THE PAYLOAD OF A SUM THAT STAYS WHERE IT IS (case_on_a_var_parameter, 30 December). `func g(var o Opt)`: in `case o { Full(p): change(var o)
+// return peek(p) }` p is a copy of the pointer that o owns, and change has freed what it points to. o keeps what it owns when it is not this
+// function's: a `var` parameter, a part of one, an element of a slice, what a reference refers to. (Of its own variable `case o` takes the
+// payload out, and p is the owner then; `case &x` takes nothing out.) So p is an address into o's buffer, as a reference to an element is (ea1): it may be used
+// until o is moved, or lent `var` to who may free it. A payload that owns nothing is a copy, and `case s.e { Num(n): s.e = E.Num(n + 1) }` is right.
+static bool vw_left_there(Vw *w, const IrInstr *i) {
+    if (i->op != IR_SUM_PAYLOAD || !i->result || !lin_has_release_obligation(i->result->type, 0)) return false;
+    IrInstr *d = vw_def(w, i->operands[0]);
+    for (int k = 0; d && d->op == IR_SUM_PAYLOAD && k < 64; k++) d = vw_def(w, d->operands[0]);      // a payload of a payload
+    if (!d || d->op != IR_LOAD) return false;
+    if (d->lent) return true;                                  // `case &x`: x keeps what it has, whose variable it is or not
+    IrPlace p = ir_place_of(w->def, w->nvar, d->operands[0]);
+    return !p.valid || p.base_kind != IRPB_LOCAL;
+}
+static void vw_ask_behind(Vw *w, IrValue *v, VwMems *out) { w->steps = 0; w->asking++; vw_behind_value(w, v, NULL, out); w->asking--; }
 static void vw_ask_mem(Vw *w, IrValue *v, VwMems *out)  { w->steps = 0; w->asking++; vw_mem(w, v, NULL, out); w->asking--; }
 static void vw_ask_held(Vw *w, IrValue *v, VwMems *out) { w->steps = 0; w->asking++; vw_held(w, v, NULL, 0, NULL, out); w->asking--; }
 static void vw_ask_held_at(Vw *w, IrValue *a, VwMems *out) { w->steps = 0; w->asking++; vw_held_at(w, a, NULL, 0, NULL, out); w->asking--; }
@@ -1011,7 +1026,7 @@ static bool vw_conflict(const Vw *w, const VwMem *x, const VwEvent *e) {
 }
 
 // ── what keeps a view alive ──────────────────────────────────────────────────────────────────
-typedef struct { IrValue *ssa; VwMem slot; bool exit_use, addr, lost; } VwCarrier;   // addr: an address, not a slice (ea1); lost: it is not known where the slice was stored, so anything may read it
+typedef struct { IrValue *ssa; VwMem slot; bool exit_use, addr, lost, pay; } VwCarrier;   // addr: an address, not a slice (ea1); pay: a payload left in its sum, or made from one (vw_left_there); lost: it is not known where the slice was stored, so anything may read it
 
 static bool vw_reads(const VwCarrier *c, const VwMems *rd) {
     for (int i = 0; i < rd->n; i++) {
@@ -1023,9 +1038,22 @@ static bool vw_reads(const VwCarrier *c, const VwMems *rd) {
     }
     return rd->top;
 }
+// Is a pointer read out of the place `at`, or the place handed to someone who can?
+static bool vw_uses_place(Vw *w, const IrInstr *i, const IrPlace *at) {
+    if (i->op == IR_FIELD_PTR || i->op == IR_ELEM_PTR || i->op == IR_CAST || i->op == IR_CONSUME || i->op == IR_BORROW || i->op == IR_BORROW_END) return false;
+    if (i->op == IR_LOAD && !(i->result && vw_points(i->result->type))) return false;                 // `b.k`, a number
+    for (int o = i->op == IR_STORE ? 1 : 0; o < i->n_operands; o++) {
+        const IrType *t = i->operands[o] ? i->operands[o]->type : NULL;
+        if (!t || (t->kind != IRT_PTR && t->kind != IRT_ARRAY)) continue;
+        IrPlace p = ir_place_of(w->def, w->nvar, i->operands[o]);
+        if (p.valid && p.base_kind == at->base_kind && p.base_id == at->base_id && ir_place_overlaps(&p, at)) return true;
+    }
+    return false;
+}
 static bool vw_uses(Vw *w, int q, const VwCarrier *c) {
     IrInstr *i = w->ins[q].i;
     if (c->lost) return true;
+    if (c->pay && !c->ssa) return vw_uses_place(w, i, &c->slot.at);
     if (!c->ssa) return vw_reads(c, &w->ins[q].rd);
     for (int o = 0; o < i->n_operands; o++) if (i->operands[o] == c->ssa) return true;
     for (IrPhiArg *a = i->phi_args; a; a = a->next) if (a->value == c->ssa) return true;
@@ -1164,7 +1192,8 @@ static void vw_report(Borrow *B, Vw *w, const VwEvent *e, const VwCarrier *c, co
     int h; f->owner = vw_name(w, x ? x->at.base_id : -1, &h);
     f->holder = vw_name(w, c->ssa ? c->ssa->id : c->slot.at.base_id, &h);
     f->self = x && x->at.base_id == h;
-    f->addr = c->addr;
+    f->addr = c->addr; f->pay = c->pay;
+    if (c->pay && c->ssa && vw_def(w, c->ssa) && vw_def(w, c->ssa)->op == IR_SUM_PAYLOAD) f->holder = NULL;     // the payload itself, not what it was read through
     // read again only by the next turn of a loop (`for x in v.items`): no use of it follows the change in the text
     f->loop = c->ssa && !c->ssa->src_name;
     for (int k = e->q; k < w->n && f->loop; k++) if (vw_uses(w, k, c) || (k + 1 == w->last[w->ins[k].b->id] && w->ins[k].b->term.kind == IR_TERM_RET && c->ssa && w->ins[k].b->term.cond == c->ssa)) f->loop = false;
@@ -1204,7 +1233,8 @@ static void vw_check_creation(Borrow *B, Vw *w, int q, const VwCarrier *c, const
         // a call that changes the memory and is handed the slice too uses it: `work(var q)` after
         // `q.v = q.d[0..2]` gave work one place as two fields, and its proofs take two fields for two places
         // `f(mov o, s)`, s a slice of what o owns: f may release it, and then read s
-        bool handed = ((e->act == VW_LEND && !c->ssa) || e->taken) && vw_uses(w, e->q, c);
+        // `two(var o, p)`, p a payload of o: two may change o first and read p then
+        bool handed = ((e->act == VW_LEND && (!c->ssa || c->pay)) || e->taken) && vw_uses(w, e->q, c);
         if (!handed && !vw_walk(w, e->q, -1, c, q)) continue;
         if (e->via && vw_through(w, e->via, c, 0)) continue;
         vw_report(B, w, e, c, x);
@@ -1364,6 +1394,48 @@ static void vw_leaves(Borrow *B, isize line, isize col) {
     for (int k = 0; k < B->nfinds; k++) if (B->finds[k].line == line && B->finds[k].code == 10) return;
     bor_add(B, line, col, 10);
 }
+// ★ WHAT A PAYLOAD IS HANDED ON INTO. `q = same(p)`, `x = Pair(p, 1)`, `l.last = p`: q, x and l.last reach what p reaches. A call's result, by what the
+// callee gives back (bor_summary; C, or a function that is not known, anything that can hold a pointer); a local it is stored in, and what is
+// read from there; what is built of it. Not what `unsafe` reads THROUGH it: that is the block's to know.
+typedef struct { VwCarrier c; int q; } VwGiven;
+static void vw_give(Vw *w, VwGiven **g, int *n, int *cap, int q, IrValue *ssa, const IrPlace *at) {
+    for (int k = 0; k < *n; k++) {
+        const VwCarrier *c = &(*g)[k].c;
+        if (ssa ? c->ssa == ssa : (*g)[k].q == q && !c->ssa && c->slot.at.base_id == at->base_id) return;
+    }
+    if (*n == *cap) *g = vw_grow(*g, sizeof **g * (size_t)(*cap = *cap ? 2 * *cap : 16));
+    VwGiven *x = &(*g)[(*n)++]; memset(x, 0, sizeof *x); x->q = q; x->c.ssa = ssa; x->c.addr = x->c.pay = true;
+    if (!at) return;
+    x->c.slot = vw_of(VW_SELF, at); x->c.exit_use = at->base_kind != IRPB_LOCAL;          // the caller's place: it reads it at the return
+    (void)w;
+}
+static void vw_check_payload(Borrow *B, Vw *w, int q, IrValue *v, const VwMems *src, const VwEvent *ev, int nev) {
+    VwGiven *g = NULL; int n = 0, cap = 0; vw_give(w, &g, &n, &cap, q, v, NULL);
+    for (int j = 0; j < n; j++) {
+        VwCarrier c = g[j].c;
+        for (int k = 0; k < w->n; k++) {
+            IrInstr *i = w->ins[k].i;
+            if (!vw_uses(w, k, &c) || (i->op == IR_LOAD && c.ssa)) continue;
+            if (i->op == IR_STORE) { IrPlace p = ir_place_of(w->def, w->nvar, i->operands[0]); if (i->operands[1] && vw_points(i->operands[1]->type)) vw_give(w, &g, &n, &cap, k, NULL, &p); continue; }
+            uint64_t ret = ~(uint64_t)0, keep = 0; IrFunc *f = i->op == IR_CALL && i->aux.callee ? bor_find_func(w->mod, i->aux.callee) : NULL;
+            if (f) bor_summary(f, w->mod, &ret, &keep);
+            bool back = i->op != IR_CALL;
+            for (int o = 0; i->op == IR_CALL && o < i->n_operands; o++) {
+                VwCarrier one = c; IrInstr probe = *i; IrValue *op = i->operands[o]; probe.operands = &op; probe.n_operands = 1;
+                if (one.ssa ? op != one.ssa : !vw_uses_place(w, &probe, &one.slot.at)) continue;
+                back |= o >= 64 || ((ret >> o) & 1u);
+                for (int d = 0; d < i->n_operands && (o >= 64 || ((keep >> o) & 1u)); d++) {        // left in another argument
+                    const IrType *t = i->operands[d] ? i->operands[d]->type : NULL;
+                    if (d == o || !t || !((t->kind == IRT_PTR && t->ptr_mut) || t->kind == IRT_ARRAY) || !vw_points(t->elem)) continue;
+                    IrPlace p = ir_place_of(w->def, w->nvar, i->operands[d]); vw_give(w, &g, &n, &cap, k, NULL, &p);
+                }
+            }
+            if (back && i->result && vw_points(i->result->type)) vw_give(w, &g, &n, &cap, k, i->result, NULL);
+        }
+    }
+    for (int j = 0; j < n; j++) vw_check_creation(B, w, g[j].q, &g[j].c, src, ev, nev);
+    free(g);
+}
 static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
     vw_module(mod);
     Vw w; vw_open(&w, f, mod);
@@ -1414,6 +1486,7 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
             VwMems s = {0}; vw_ask_held(&w, i->result, &s);
             vw_check_creation(B, &w, q, &c, &s, ev, nev); vw_free(&s);
         }
+        if (vw_left_there(&w, i)) { VwMems s = {0}; vw_ask_behind(&w, i->result, &s); vw_check_payload(B, &w, q, i->result, &s, ev, nev); vw_free(&s); }
         bool kept = i->op == IR_STORE && i->n_operands >= 2 && i->operands[1] && vw_address(i->operands[1]->type) && i->operands[1]->type->kind == IRT_PTR;
         if (vw_makes_address(i) || kept) {       // an address into a buffer (ea1)
             VwMems s = {0}, b = {0}; vw_ask_mem(&w, kept ? i->operands[1] : i->result, &s);

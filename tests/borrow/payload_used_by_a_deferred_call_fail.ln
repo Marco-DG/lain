@@ -1,0 +1,49 @@
+// EXPECT: [E004]
+// spec: 11.10. The deferred call runs after the change.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type V8 { d u8[8] }
+type Opt {
+    Full { mov p *var V8 }
+    Empty
+}
+type S { mov o Opt, k i32 }
+func mk(b u8) mov Opt effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var V8
+        q.d = [b, b, b, b, b, b, b, b]
+        return Opt.Full(mov q)
+    }
+}
+func rel(mov o Opt) effects io {
+    case o {
+        Full(p): unsafe { free(mov p as mov *void) }
+        Empty: return
+    }
+}
+func peek(p *var V8) i32 { unsafe { return p.d[1] as i32 } }
+func change(var o Opt) effects io, alloc {
+    old = mov o
+    rel(mov old)
+    o = mk(8)
+}
+func changed(var o Opt) i32 effects io, alloc {
+    change(var o)
+    return 0
+}
+func note(n i32) effects io, alloc { if n == 5 { free(malloc(1)) } }
+func g(var o Opt) i32 effects io, alloc {
+    case o {
+        Full(p):
+            defer note(peek(p))
+            change(var o)
+            return 5
+        Empty: return 0
+    }
+}
+func main() i32 effects io, alloc {
+    var o = mk(5)
+    n = g(var o)
+    rel(mov o)
+    return n
+}

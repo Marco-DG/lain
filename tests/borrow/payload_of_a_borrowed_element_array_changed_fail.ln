@@ -1,0 +1,49 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 37, Col 13: this lends `a` as `var` while a payload of it is still used: do this before that use begins, or after it ends
+// spec: 11.10. The payload is looked at in `a[0]`, and `change_first` is lent all of `a`.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Opt {
+    Full { mov p *var Blk }
+    Empty
+}
+
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func drop(mov o Opt) effects io {
+    case o {
+        Full(p): unsafe { free(mov p as mov *void) }
+        Empty: return
+    }
+}
+func peek(p *var Blk) i32 { unsafe { return p.d[1] as i32 } }
+func change(var o Opt) effects io, alloc {
+    old = mov o
+    drop(mov old)
+    o = Opt.Full(blk(8))
+}
+func change_first(var a Opt[2]) effects io, alloc { change(var a[0]) }
+func g(var a Opt[2]) i32 effects io, alloc {
+    case &a[0] {
+        Full(p):
+            change_first(var a)
+            return peek(p)
+        Empty: return 0
+    }
+}
+
+func main() i32 effects io, alloc {
+    var a Opt[2] = [Opt.Full(blk(5)), Opt.Full(blk(6))]
+    n = g(var a)
+    drop(mov a[0])
+    drop(mov a[1])
+    return n
+}
