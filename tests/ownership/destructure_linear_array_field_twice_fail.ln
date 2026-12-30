@@ -1,0 +1,28 @@
+// EXPECT: [E001]
+// EXPECT-TEXT: Error Ln 23, Col 13: use of a value that was already moved
+// spec: §4.2 — an element of a destructured linear array, released after the whole array was.
+// Found 2026-12-21 writing a linearity fuzzer.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Box { mov p *void }
+type W { mov a Box[2], n i32 }
+func mk() Box effects io, alloc {
+    return Box(malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    free(mov p)
+    libc_printf("freed\n")
+}
+func rela(mov a Box[2]) effects io {
+    rel(mov a[0])
+    rel(mov a[1])
+}
+func g(mov {a, n} W) effects io {
+    rela(mov a)
+    rel(mov a[0])
+}
+func main() i32 effects io, alloc {
+    g(mov W([mk(), mk()], 5))
+    return 0
+}

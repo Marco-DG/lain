@@ -270,6 +270,38 @@ static void ir_env_add(LowerCtx *c, Id *name, IrValue *slot, IrValue *param) {
     l->param_at = -1; l->param_field = NULL;
     l->next = c->locals; c->locals = l;
 }
+// ★ A NAME BOUND TO A FIELD OF A DESTRUCTURED PARAMETER reads that field as `p.f` does. For an
+// ARRAY field the field's pointer IS the array (an array value is its base, ir_field_ptr), so the
+// name is an aggregate, as a local array is: read directly, never loaded. Loaded, `sum(a)` in
+// `g(mov {a, n} V)` passed the first ELEMENT as the array's pointer (`v5 = *v2; sum(v5)`): a
+// segfault at -O0 and -O2 in safe code, with only a gcc warning; `a[1]` was a false E085 (no
+// length known) and `sum(a)` for `a i32[]` emitted a call gcc refused.
+static void ir_env_add_field(LowerCtx *c, Id *name, IrValue *fp, IrType *fty) {
+    ir_env_add(c, name, fp, NULL);
+    if (fty && fty->kind == IRT_ARRAY) c->locals->aggregate = true;
+}
+// An owning copy of a linear AGGREGATE field taken out of a destructured parameter's slot, as
+// lm1's rule gives it (LANGUAGE 4.3). An array is copied element by element into an array
+// local, as `var b i32[4] = a` is: C has no array `=`, and a load of an array reads one element.
+static IrValue *ir_destructure_own_copy(LowerCtx *c, IrValue *fp, IrType *fty) {
+    if (fty && fty->kind == IRT_ARRAY && fty->array_len > 0) {
+        IrValue *own = ir_alloca_array(c->f, c->cur, fty);
+        own->owns = true;
+        IrType *ity = ir_type_int(c->a, 64, false);
+        for (int64_t q = 0; q < fty->array_len; q++) {
+            IrValue *idx = ir_const_int(c->f, c->cur, q, ity);
+            IrValue *sp  = ir_elem_ptr(c->f, c->cur, fp, idx, fty->elem);
+            IrValue *dp  = ir_elem_ptr(c->f, c->cur, own, idx, fty->elem);
+            ir_store(c->f, c->cur, dp, ir_load(c->f, c->cur, sp, fty->elem));
+        }
+        ir_init_fact(c->f, c->cur, own);
+        return own;
+    }
+    IrValue *own = ir_alloca(c->f, c->cur, fty);
+    own->owns = true;
+    ir_store(c->f, c->cur, own, ir_load(c->f, c->cur, fp, fty));
+    return own;
+}
 // A module-level immutable constant `NAME T = expr` (scalar) referenced by name.
 // sema qualifies a reference as `<defining_module>_<name>` (Q-018), while the decl
 // keeps the bare name — so match both the bare and the module-qualified spelling.
@@ -6936,7 +6968,7 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
                     IrType *fty = NULL;
                     int idx = ir_field_index(dt, nm->id, &fty);
                     if (idx < 0) { ir_incomplete(&cc, "destructure-field"); continue; }
-                    ir_env_add(&cc, nm->id, ir_field_ptr(f, cc.cur, bp, idx, fty), NULL); cc.locals->param_at = at; cc.locals->param_field = nm->id;
+                    ir_env_add_field(&cc, nm->id, ir_field_ptr(f, cc.cur, bp, idx, fty), fty); cc.locals->param_at = at; cc.locals->param_field = nm->id;
                 }
                 continue;
             }
@@ -6971,13 +7003,10 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
                 if (idx < 0) { ir_incomplete(&cc, "destructure-field"); continue; }
                 IrValue *fp = ir_field_ptr(f, cc.cur, slot, idx, fty);
                 if (pv->owns && fty && fty->linear) {
-                    IrValue *own = ir_alloca(f, cc.cur, fty);
-                    own->owns = true;
-                    ir_store(f, cc.cur, own, ir_load(f, cc.cur, fp, fty));
-                    ir_env_add(&cc, nm->id, own, NULL); cc.locals->param_at = at; cc.locals->param_field = nm->id;
+                    ir_env_add_field(&cc, nm->id, ir_destructure_own_copy(&cc, fp, fty), fty); cc.locals->param_at = at; cc.locals->param_field = nm->id;
                     continue;
                 }
-                ir_env_add(&cc, nm->id, fp, NULL); cc.locals->param_at = at; cc.locals->param_field = nm->id;
+                ir_env_add_field(&cc, nm->id, fp, fty); cc.locals->param_at = at; cc.locals->param_field = nm->id;
             }
             // An owned field the pattern does NOT name holds its obligation all the same:
             // `one(mov {a} Two)` that releases a must not drop b on the floor. It gets an owning
@@ -6990,9 +7019,7 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
                     for (IdList *nm = p->decl->as.destruct_decl.names; nm && !named; nm = nm->next)
                         named = ir_field_index(dt, nm->id, NULL) == q;
                     if (named) continue;
-                    IrValue *own = ir_alloca(f, cc.cur, qt);
-                    own->owns = true;
-                    ir_store(f, cc.cur, own, ir_load(f, cc.cur, ir_field_ptr(f, cc.cur, slot, q, qt), qt));
+                    ir_destructure_own_copy(&cc, ir_field_ptr(f, cc.cur, slot, q, qt), qt);
                 }
             }
             continue;

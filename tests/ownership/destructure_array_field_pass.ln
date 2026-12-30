@@ -1,0 +1,49 @@
+// spec: §4.7 — a destructured parameter's ARRAY field is an array, as `v.a` is: it can be passed to
+// an array or slice parameter, indexed, and copied. `sum(a)` in `g(mov {a, n} V)` passed the first
+// ELEMENT as the array's pointer (a segfault at -O0 and -O2; gcc only warned), `a[1]` was a false
+// E085, and `sum2(a)` for a slice parameter emitted a call gcc refused.
+// Found 2026-12-21 writing a linearity fuzzer.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type V { a i32[2], n i32 }
+type U { n i32, a u8[4] }
+func sum(a i32[2]) i32 {
+    return a[0] +% a[1]
+}
+func sum2(a i32[]) i32 {
+    if a.len < 2 {
+        return 0
+    }
+    return a[0] +% a[1]
+}
+func total(a u8[4]) i32 {
+    return (a[0] as i32) + (a[3] as i32)
+}
+func bump(var a i32[2]) {
+    a[1] = a[1] +% 1
+}
+func g(mov {a, n} V) i32 {
+    return sum(a) +% n
+}
+func h(mov {a, n} V) i32 {
+    return a[1]
+}
+func k(mov {a, n} V) i32 {
+    return sum2(a)
+}
+func m(mov {a, n} V) i32 {
+    var b = a
+    bump(var b)
+    return b[1]
+}
+func t(mov {n, a} U) i32 {
+    return total(a)
+}
+func peek({a, n} V) i32 {
+    return sum(a)
+}
+func main() i32 effects io {
+    var v = V([3, 4], 10)
+    libc_printf("%d %d %d %d %d %d\n", g(mov V([3, 4], 0)), h(mov V([3, 4], 0)), k(mov V([3, 4], 0)),
+                m(mov V([3, 4], 0)), t(mov U(0, [1, 2, 3, 9])), peek(v))
+    return 0
+}

@@ -1,0 +1,46 @@
+// spec: §4.3, §4.7 — taking a struct apart passes a linear ARRAY field's obligation to its name:
+// the array is released whole or element by element, and a shared destructure reads it. Its
+// owning copy was a load of the array (one element) into a slot: C that gcc refused, and releasing
+// both elements was a false E003.
+// Found 2026-12-21 writing a linearity fuzzer.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Box { mov p *void }
+type W { mov a Box[2], n i32 }
+func mk() Box effects io, alloc {
+    return Box(malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    free(mov p)
+    libc_printf("freed\n")
+}
+func rela(mov a Box[2]) effects io {
+    rel(mov a[0])
+    rel(mov a[1])
+}
+func cnt(a Box[2]) i32 {
+    return 2
+}
+func g(mov {a, n} W) effects io {
+    rela(mov a)
+    libc_printf("%d\n", n)
+}
+func e(mov {a, n} W) effects io {
+    rel(mov a[1])
+    rel(mov a[0])
+}
+func peek({a, n} W) i32 {
+    return cnt(a) +% n
+}
+func relw(mov {a, n} W) effects io {
+    rela(mov a)
+}
+func main() i32 effects io, alloc {
+    g(mov W([mk(), mk()], 5))
+    e(mov W([mk(), mk()], 6))
+    var w = W([mk(), mk()], 5)
+    libc_printf("%d\n", peek(w))
+    relw(mov w)
+    return 0
+}

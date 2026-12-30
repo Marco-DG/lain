@@ -1,0 +1,32 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: Error Ln 22, Col 9: cannot move out of a borrow
+// spec: §4.4 — a shared destructure lends its array field: moving an element out is E020.
+// Found 2026-12-21 writing a linearity fuzzer.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Box { mov p *void }
+type W { mov a Box[2], n i32 }
+func mk() Box effects io, alloc {
+    return Box(malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    free(mov p)
+    libc_printf("freed\n")
+}
+func rela(mov a Box[2]) effects io {
+    rel(mov a[0])
+    rel(mov a[1])
+}
+func peek({a, n} W) effects io {
+    rel(mov a[0])
+}
+func relw(mov {a, n} W) effects io {
+    rela(mov a)
+}
+func main() i32 effects io, alloc {
+    var w = W([mk(), mk()], 5)
+    peek(w)
+    relw(mov w)
+    return 0
+}

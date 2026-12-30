@@ -1,0 +1,26 @@
+// EXPECT: [E003]
+// EXPECT-TEXT: Error Ln 22, Col 5: a linear value is not consumed before it goes out of scope
+// spec: §4.3 — a linear array field the pattern does not name still holds its obligation.
+// Found 2026-12-21 writing a linearity fuzzer.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Box { mov p *void }
+type W { mov a Box[2], n i32 }
+func mk() Box effects io, alloc {
+    return Box(malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    free(mov p)
+    libc_printf("freed\n")
+}
+func rela(mov a Box[2]) effects io {
+    rel(mov a[0])
+    rel(mov a[1])
+}
+func g(mov {n} W) i32 {
+    return n
+}
+func main() i32 effects io, alloc {
+    return g(mov W([mk(), mk()], 5)) - 5
+}

@@ -2981,6 +2981,17 @@ rc=0
 out=
 at=access 4
 ty=Slice_i32 scalar
+### tests/ownership/destructure_array_field_pass.ln
+rc=0
+out=7 4 7 5 10 7
+at=access 2
+at=const 10
+at=nonnull 8
+at=pure 8
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+ty=U struct
+ty=V struct
 ### tests/ownership/destructure_borrowed_read_pass.ln
 rc=0
 out=3
@@ -2999,6 +3010,21 @@ ty=Buf struct
 ty=Fd struct
 ty=Slice_u8 scalar
 ty=Two struct
+### tests/ownership/destructure_linear_array_field_pass.ln
+rc=0
+out=freed
+out=freed
+out=5
+out=freed
+out=freed
+out=7
+out=freed
+out=freed
+at=nonnull 6
+at=pure 4
+ty=Box struct
+ty=Slice_u8 scalar
+ty=W struct
 ### tests/ownership/destructure_linear_fields_pass.ln
 rc=0
 out=1
