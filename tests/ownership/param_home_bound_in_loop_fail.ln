@@ -1,0 +1,21 @@
+// EXPECT: [E002]
+// EXPECT-TEXT: Error Ln 14, Col 20: this value is moved twice
+// spec: §4.4 — an owned parameter moved into a binding is gone. Every owned linear
+// parameter now has a home slot, as a struct parameter had, and `mov p` consumes it; a
+// pointer or sum parameter was its own incoming value, untracked once any store of it existed.
+// Here: the parameter moved into a binding on every trip of a loop, freed each time.
+// ported from rust-lang/rust tests/ui/moves/issue-72649-uninit-in-loop.rs (MIT/Apache-2.0);
+// the Lain program is written from scratch.
+// ported from rust-lang/rust tests/ui/moves/issue-72649-uninit-in-loop.rs (moved_loop_1, value a `mov` parameter) at 361f5fb (MIT/Apache-2.0); `loop` becomes `for i in 0..3`; the Lain twin is ours. rustc: E0382
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+func f(mov value *void) effects io {
+    for i in 0..3 {
+        var used = mov value
+        libc_free(mov used)
+    }
+}
+func main() i32 effects io, alloc {
+    f(libc_malloc(8))
+    return 0
+}

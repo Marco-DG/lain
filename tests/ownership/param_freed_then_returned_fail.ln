@@ -1,5 +1,5 @@
 // EXPECT: [E002]
-// EXPECT-TEXT: Error Ln 31, Col 5: this value is moved twice
+// EXPECT-TEXT: Error Ln 31, Col 12: this value is moved twice
 // spec: §4.4 — a `mov` parameter released and then returned, `libc_free(mov p); return mov p`: the
 // caller received a freed block (-O0 abort). The `ret` is no instruction operand, and its escape of
 // the home-less parameter was dropped.

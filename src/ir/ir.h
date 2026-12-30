@@ -611,7 +611,10 @@ typedef struct IrBlock {
 
 // is_var: declared `var`. A pointer type says so itself; an array or a slice travels as it is, and
 // nothing else in the IR tells `var p u8[4]` from `p u8[4]`.
-typedef struct IrParam { IrValue *value; struct IrParam *next; bool is_var; } IrParam;
+// homed: lowering spilled the value into a slot in the entry block, and the body names the slot
+// (a struct, an array, a destructure, every owned linear parameter: lm5). Linearity tracks an
+// owned parameter only through its home, and refuses one without (a compiler bug).
+typedef struct IrParam { IrValue *value; struct IrParam *next; bool is_var; bool homed; } IrParam;
 
 typedef enum { IR_FUNC_PURE, IR_FUNC_PROC } IrFuncKind;
 

@@ -1,0 +1,75 @@
+// spec: §4.4 — every owned linear parameter has a home: `mov p` moves the parameter once, into a
+// binding, a constructor or a call, and the binding then carries the obligation. A pointer, a sum
+// and a generic parameter moved into a binding and released through it; a local array moved
+// whole into another, `var b = mov a`, of linear elements and of plain ones (both were E001 at
+// the move itself).
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Box { mov p *void }
+type OptP {
+    Some { mov p *void }
+    None
+}
+func noop() {
+    var z = 0
+}
+func mk() Box effects io, alloc {
+    return Box(malloc(16))
+}
+func rel(mov {p} Box) effects io {
+    free(mov p)
+    libc_printf("freed box\n")
+}
+func relo(mov o OptP) effects io {
+    case o {
+        Some(p): free(mov p)
+        None: noop()
+    }
+    libc_printf("freed opt\n")
+}
+func rela(mov a Box[2]) effects io {
+    rel(mov a[0])
+    rel(mov a[1])
+}
+func ptr(mov p *void) effects io {
+    var q = mov p
+    free(mov q)
+    libc_printf("freed ptr\n")
+}
+func sum(mov x OptP) effects io {
+    var y = mov x
+    relo(mov y)
+}
+func pick(mov x *void, mov y *void, c i32) mov *void effects io {
+    if c == 1 {
+        free(mov y)
+        return mov x
+    }
+    free(mov x)
+    return mov y
+}
+func keep(T type, mov x T) T {
+    var y = mov x
+    return mov y
+}
+func arr(mov a Box[2]) effects io {
+    rela(mov a)
+}
+func main() i32 effects io, alloc {
+    ptr(malloc(8))
+    sum(OptP.Some(malloc(8)))
+    q = pick(malloc(8), malloc(8), 1)
+    free(mov q)
+    libc_printf("freed pick\n")
+    o = keep(OptP, OptP.Some(malloc(8)))
+    relo(mov o)
+    var a Box[2] = [mk(), mk()]
+    var b = mov a
+    rela(mov b)
+    arr([mk(), mk()])
+    var u u8[4] = [1, 2, 3, 4]
+    var w = mov u
+    libc_printf("%d\n", w[2] + w[0])
+    return 0
+}

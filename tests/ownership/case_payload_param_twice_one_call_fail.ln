@@ -1,5 +1,5 @@
 // EXPECT: [E002]
-// EXPECT-TEXT: Error Ln 48, Col 5: this value is moved twice
+// EXPECT-TEXT: Error Ln 48, Col 18: this value is moved twice
 // spec: §4.4 — a `mov` parameter handed over twice by one call, `free2(mov p, mov p)`: E002 (the
 // borrow conflict was all that was reported).
 // Found 2026-12-21 porting Austral's linearity tests (010-forget-case, 011-consume-twice-case);

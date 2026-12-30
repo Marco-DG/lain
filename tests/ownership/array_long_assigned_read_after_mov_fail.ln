@@ -1,0 +1,12 @@
+// EXPECT: [E001]
+// spec: 11.2: the same where it moves into an array that was there.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+extern func malloc(n usize) mov *u8 effects io, alloc
+extern func free(p mov *u8) effects io
+func main() i32 effects io {
+    a i32[40] = [i as% i32 for i in 0..40]
+    var c i32[40] = [0 for i in 0..40]
+    c = mov a
+    libc_printf("%d %d\n", c[39], a[2])
+    return 0
+}

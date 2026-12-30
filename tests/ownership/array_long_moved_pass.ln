@@ -1,0 +1,40 @@
+// spec: 11.2: an array of more than 16 elements moves whole, into a new binding or an old one; one of owners moves each
+// element, and each is released once.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+extern func malloc(n usize) mov *u8 effects io, alloc
+extern func free(p mov *u8) effects io
+type Box { mov p *u8 }
+func drop(mov {p} Box) effects io { free(mov p) }
+func last(mov a i32[40]) i32 {
+    b = mov a
+    return b[39]
+}
+func main() i32 effects io, alloc {
+    n i32[40] = [i as% i32 for i in 0..40]
+    m = mov n
+    var c i32[40] = [0 for i in 0..40]
+    d i32[40] = [7 for i in 0..40]
+    c = mov d
+    libc_printf("%d %d %d %d\n", m[0], c[39], last(mov m), c[0])
+    a = [Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4))]
+    b = mov a
+    drop(mov b[0])
+    drop(mov b[1])
+    drop(mov b[2])
+    drop(mov b[3])
+    drop(mov b[4])
+    drop(mov b[5])
+    drop(mov b[6])
+    drop(mov b[7])
+    drop(mov b[8])
+    drop(mov b[9])
+    drop(mov b[10])
+    drop(mov b[11])
+    drop(mov b[12])
+    drop(mov b[13])
+    drop(mov b[14])
+    drop(mov b[15])
+    drop(mov b[16])
+    drop(mov b[17])
+    return 0
+}

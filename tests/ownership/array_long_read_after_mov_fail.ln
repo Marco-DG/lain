@@ -1,0 +1,11 @@
+// EXPECT: [E001]
+// spec: 11.2: a long array is copied in one step, and is gone after it.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+extern func malloc(n usize) mov *u8 effects io, alloc
+extern func free(p mov *u8) effects io
+func main() i32 effects io {
+    a i32[40] = [i as% i32 for i in 0..40]
+    b = mov a
+    libc_printf("%d %d\n", b[39], a[2])
+    return 0
+}

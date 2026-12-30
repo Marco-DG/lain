@@ -1,5 +1,5 @@
 // EXPECT: [E002]
-// EXPECT-TEXT: Error Ln 26, Col 12: this value is moved twice
+// EXPECT-TEXT: Error Ln 26, Col 27: this value is moved twice
 // spec: §4.4 — the same through a generic: `mov x T` at T = a linear sum is home-less, and
 // `Pair(T, mov x, mov x)` handed it over twice.
 extern func libc_malloc(size usize) mov *void effects io, alloc

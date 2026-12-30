@@ -2551,6 +2551,13 @@ at=pure 2
 ty=Box struct
 ty=Slice_Box scalar
 ty=Slice_u8 scalar
+### tests/ownership/array_long_moved_pass.ln
+rc=0
+out=0 7 39 7
+at=nonnull 2
+at=pure 2
+ty=Box struct
+ty=Slice_u8 scalar
 ### tests/ownership/array_whole_move_pass.ln
 rc=0
 out=
@@ -3089,6 +3096,22 @@ out=Point(11, 21)
 out=Moved Point(11, 21)
 at=nonnull 4
 ty=Point struct
+ty=Slice_u8 scalar
+### tests/ownership/param_home_moves_pass.ln
+rc=0
+out=freed ptr
+out=freed opt
+out=freed pick
+out=freed opt
+out=freed box
+out=freed box
+out=freed box
+out=freed box
+out=4
+at=const 2
+at=nonnull 4
+ty=Box struct
+ty=OptP scalar
 ty=Slice_u8 scalar
 ### tests/ownership/plain_union_from_call_pass.ln
 rc=0

@@ -1,0 +1,26 @@
+// EXPECT: [E001]
+// EXPECT-TEXT: Error Ln 21, Col 16: use of a value that was already moved
+// spec: §4.4 — an owned parameter moved into a binding is gone. Every owned linear
+// parameter now has a home slot, as a struct parameter had, and `mov p` consumes it; a
+// pointer or sum parameter was its own incoming value, untracked once any store of it existed.
+// Here: a READ of the parameter after it moved into a binding (classAssignToVar5OwnedArg2).
+// ported from swiftlang/swift test/SILOptimizer/moveonly_objectchecker_diagnostics.swift
+// (Apache-2.0); the Lain program is written from scratch.
+// ported from swiftlang/swift test/SILOptimizer/moveonly_objectchecker_diagnostics.swift (classAssignToVar5OwnedArg2) at 62b03e7 (Apache-2.0); a class reference becomes an owned pointer; the Lain twin is ours. Swift: error: used after consume
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+func consume_val(mov p *void) effects io {
+    libc_free(mov p)
+}
+func borrow_val(p *void) {
+    var z = 0
+}
+func f(mov x2 *void) effects io {
+    var x3 = mov x2
+    consume_val(mov x3)
+    borrow_val(x2)
+}
+func main() i32 effects io, alloc {
+    f(libc_malloc(8))
+    return 0
+}

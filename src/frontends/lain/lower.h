@@ -259,6 +259,9 @@ static IrType *ir_ref_binding_ptr(const IrLocal *l) {
     IrType *sv = (l && l->slot && !l->aggregate && l->slot->type) ? l->slot->type->elem : NULL;
     return (sv && sv->kind == IRT_PTR && sv->ptr_mut && sv->borrowed && sv->elem) ? sv : NULL;
 }
+static void ir_param_mark_homed(IrFunc *f, IrValue *pv) {
+    for (IrParam *q = f ? f->params : NULL; q; q = q->next) if (q->value == pv) q->homed = true;
+}
 static void ir_env_add(LowerCtx *c, Id *name, IrValue *slot, IrValue *param) {
     // the slot's source name, for diagnostics and dumps only (never an analysis key)
     if (slot && name && !slot->src_name) slot->src_name = ir_intern(c->a, name->name, name->length);
@@ -3124,12 +3127,24 @@ static IrValue *ir_eq_at(LowerCtx *c, IrValue *pa, IrValue *pb, IrType *t, int d
 // every analysis. The judge keeps a cell per element up to the same length (JELEM_MAXN), and past it one
 // for the greatest.
 enum { IR_COPY_ELEMS = 16 };
+//
+// ★ `var b = mov a` OF AN ARRAY LOCAL READS IT BEFORE IT IS GONE. The local is its base address, so `mov a`
+// emitted its CONSUME before the reads here copied it, and each read was a use of the moved array: E001 at the
+// move itself. An element that is LINEAR is read, consumed and stored, as `mov a[k]` is, at any length; a plain
+// array is copied and then consumed whole, so a later `a[2]` is the use after move (it has no leaves an
+// element's consume could name).
 static bool ir_copy_array(LowerCtx *c, IrValue *dst, Expr *e, IrType *at) {
+    Expr *mv = e->kind == EXPR_MOVE ? e->as.move_expr.expr : NULL;
+    IrLocal *ml = mv && mv->kind == EXPR_IDENTIFIER ? ir_env_find(c, mv->as.identifier_expr.id) : NULL;
+    bool moved = ml && ml->slot && ml->aggregate && !ml->param && !ir_ref_binding_ptr(ml);
+    bool each = moved && at->elem && at->elem->linear;
+    if (moved) e = mv;
     bool place = e->kind == EXPR_IDENTIFIER || e->kind == EXPR_MEMBER || e->kind == EXPR_INDEX || e->kind == EXPR_DEREF;
-    if (at->array_len > IR_COPY_ELEMS) {
-        IrValue *v = ir_lower_expr(c, e);
+    if (at->array_len > IR_COPY_ELEMS && !each) {
+        IrValue *a = ir_lower_expr(c, e), *v = a;
         if (v && place) v = ir_load(c->f, c->cur, v, at);        // an array's place lowers to its address: read it, once
         if (!v) return false;
+        if (moved) ir_consume(c->f, c->cur, a);
         ir_store(c->f, c->cur, dst, v);
         return true;
     }
@@ -3140,8 +3155,11 @@ static bool ir_copy_array(LowerCtx *c, IrValue *dst, Expr *e, IrType *at) {
         IrValue *idx = ir_const_int(c->f, c->cur, q, ity);
         IrValue *sp  = ir_elem_ptr(c->f, c->cur, src, idx, at->elem);
         IrValue *dp  = ir_elem_ptr(c->f, c->cur, dst, idx, at->elem);
-        ir_store(c->f, c->cur, dp, ir_load(c->f, c->cur, sp, at->elem));
+        IrValue *ev  = ir_load(c->f, c->cur, sp, at->elem);
+        if (each) ir_consume(c->f, c->cur, sp);
+        ir_store(c->f, c->cur, dp, ev);
     }
+    if (moved && !each) ir_consume(c->f, c->cur, src);
     return true;
 }
 static IrValue *ir_lower_addr(LowerCtx *c, Expr *e) {
@@ -6765,6 +6783,13 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
     // and each parameter's own declaration is where an obligation on it originates.
     if (fn->line) { ir_cur_line = fn->line; ir_cur_col = fn->col; }
     f->ret_type = ir_lower_borrow_binding_type(&cc, fn->as.function_decl.return_type);
+    // the owned linear parameters given a home below, whose stores wait for the entry assumes
+    int nparams = 0;
+    for (DeclList *p = fn->as.function_decl.params; p; p = p->next) nparams++;
+    IrValue **home_slot = nparams ? arena_push_many_aligned(a, IrValue*, nparams) : NULL;
+    IrValue **home_pv   = nparams ? arena_push_many_aligned(a, IrValue*, nparams) : NULL;
+    Decl    **home_decl = nparams ? arena_push_many_aligned(a, Decl*, nparams) : NULL;
+    int nhome = 0;
     int at = -1;
     for (DeclList *p = fn->as.function_decl.params; p; p = p->next) {
         at++;
@@ -6818,6 +6843,7 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
             // disposal, the spec's own `close_it` example.
             slot->owns = false;
             ir_store(f, cc.cur, slot, pv);
+            ir_param_mark_homed(f, pv);
             for (IdList *nm = p->decl->as.destruct_decl.names; nm; nm = nm->next) {
                 IrType *fty = NULL;
                 int idx = ir_field_index(dt, nm->id, &fty);
@@ -6910,11 +6936,32 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
             pv->owns = slot->owns = p_owns;         // the home slot inherits the binding's mode
             ir_store(f, cc.cur, slot, pv);
             ir_env_add(&cc, pnm, slot, NULL); cc.locals->param_at = at;
+            ir_param_mark_homed(f, pv);
+        } else if (p_owns && pt->linear && pt->kind != IRT_ARRAY && home_slot && nhome < nparams) {
+            // ★ AN OWNED LINEAR PARAMETER HAS A HOME (holes 17 and 18). A pointer, a sum, a linear
+            // scalar or a slice of linear elements was the incoming value itself: `mov p` named it
+            // with no CONSUME, so the IR never said it moved, and linearity tracked it as its own
+            // slot only while no store of it into a slot existed anywhere. `var q = mov p;
+            // libc_free(mov q); libc_free(mov p)` made one, and the parameter was tracked no more:
+            // a double free in safe code (-O0 abort, -O2 silent);
+            // `Two(mov x, mov x)` and `return mov p` after a release went the same way. Now it is
+            // spilled at entry, as a struct parameter is, and every `mov` of it is a load and a
+            // CONSUME of the slot. The store waits for the entry assumes on the incoming value
+            // (its refinement, a dependent length), so the slot holds the refined value; gcc
+            // removes the spill. (An ARRAY parameter is its own home: its value is the base address
+            // that `a[k]`, `mov a[k]` and `mov a` name, so every move of it is already in the IR.)
+            IrValue *pv = ir_add_param(f, pt, pin);
+            IrValue *slot = ir_alloca(f, cc.cur, pt);
+            pv->owns = slot->owns = true;
+            ir_env_add(&cc, pnm, slot, NULL); cc.locals->param_at = at;
+            ir_param_mark_homed(f, pv);
+            home_slot[nhome] = slot; home_pv[nhome] = pv; home_decl[nhome] = p->decl; nhome++;
         } else {
             IrValue *pv = ir_add_param(f, pt, pin);
             pv->owns = p_owns;
             if (pty && pty->mode == MODE_MUTABLE) ir_param_set_var(f, pv);
             ir_env_add(&cc, pnm, NULL, pv); cc.locals->param_at = at;
+            if (p_owns && pt->kind == IRT_ARRAY) ir_param_mark_homed(f, pv);   // its own base address
         }
     }
     cc.params = cc.locals;
@@ -6925,12 +6972,17 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
         Type *pty = p->decl->as.variable_decl.type;
         IrLocal *l = ir_env_find(&cc, p->decl->as.variable_decl.name);
         IrValue *pv = l ? l->param : NULL;
+        for (int h = 0; !pv && h < nhome; h++) if (home_decl[h] == p->decl) pv = home_pv[h];
         if (pv && pv->type && pv->type->kind==IRT_INT)
             ir_lower_param_refinements(&cc, pv, pty, p->decl, l->param_at);
         if (pv && pty && pty->kind==TYPE_ARRAY && pty->array_len<0 && pty->size_expr) {
             ir_lower_slice_len_refinement(&cc, pv, pty, l ? l->param_at : -1);
             ir_lower_region_shape(&cc, pv, pty);      // S2: rank-N shape when len is a product
         }
+    }
+    for (int h = 0; h < nhome; h++) {                 // the homes, holding the refined values
+        if (home_decl[h]->line) { ir_cur_line = home_decl[h]->line; ir_cur_col = home_decl[h]->col; }
+        ir_store(f, cc.cur, home_slot[h], home_pv[h]);
     }
     // B5: record only the SIGNATURE fact — this function returns a reference, so its result
     // borrows something of the caller's. WHICH parameter is a body fact, inferred later by

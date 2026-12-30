@@ -39,10 +39,12 @@ typedef struct {
     bool       *linsl;      // linsl[slot] = the slot holds a LEAK-relevant resource (owned ptr/slice)
     bool       *movesl;     // movesl[slot] = the slot holds a LINEAR value (move-tracked)
     IrInstr   **def;        // def[value] = the instruction defining it
+    bool       *sum_taken;  // sum_taken[value] = a payload is projected out of this sum somewhere
     IrType    **slot_ty;    // element type per tracked slot (for the "all linear fields" rule)
     LinPath   **slot_leaf;  // slot -> its obligation leaves (the location tree, A.2)
     int        *slot_nleaf; // how many; -1 = the type needs more than can be represented
-    bool       *load_clean; // load_clean[value] = its LOAD read a place nothing had consumed yet
+    bool       *load_clean; // load_clean[value] = its LOAD read a place nothing had consumed
+                            // yet; a CAST carries its operand's, or a tracked value's own state
     // HOLD: leaves that currently HOLD a resource on some path — set by a store, cleared by a
     // consume or an escape, union at joins. It is not derivable from the consumption state:
     // "consumed on some path" and "initialised on some path" may be different paths.
@@ -592,8 +594,17 @@ static void lin_escape(Lin *L, IrValue *v, uint64_t *st, bool dup, bool report, 
             // the second escape. The program was accepted and double-freed under ASan (so did
             // `Two(x, mov x)`). The guard is right exactly when this value's own load fed the
             // consume, or when the load itself was already reported as a use after move.
+            // ★ KEYED ON THE VALUE, NOT ON ITS BEING A LOAD. `Two8(mov p as *u8, mov p as *u8)` on
+            // a `case` payload hands over two CASTS of the payload value: neither is a load, so
+            // load_clean said nothing and the second escape was dropped as the `mov` lowering's
+            // (accepted, a double free). A cast now carries whether what it converts was read
+            // clean, and the `mov` test looks through it to the load.
+            IrValue *v0 = v;
+            for (int k = 0; k < 8 && v0 && v0->id>=0 && v0->id<L->nvar && L->def[v0->id] &&
+                            L->def[v0->id]->op==IR_CAST && L->def[v0->id]->n_operands>=1; k++)
+                v0 = L->def[v0->id]->operands[0];
             if (dup && report && L->load_clean && v && v->id>=0 && v->id<L->nvar &&
-                L->load_clean[v->id] && !lin_load_then_consume(L, v))
+                L->load_clean[v->id] && !lin_load_then_consume(L, v0))
                 lin_add(L, sl, line, col, 2);
             return;
         }
@@ -653,6 +664,14 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
                 lin_add(L, sl, ins->line, ins->col, 1);
         }
         if (report && (ins->op==IR_STORE || ins->op==IR_STRUCT_NEW || ins->op==IR_SUM_NEW)) lin_check_dropped(L, ins);
+        if (ins->op==IR_CAST && ins->result && o0 && L->load_clean && ins->result->id>=0 &&
+            ins->result->id<L->nvar && o0->id>=0 && o0->id<L->nvar) {
+            IrInstr *od = L->def[o0->id];
+            if (od && (od->op==IR_LOAD || od->op==IR_CAST))
+                L->load_clean[ins->result->id] = L->load_clean[o0->id];
+            else if (L->movesl[o0->id])                 // a payload value, an array parameter
+                L->load_clean[ins->result->id] = !st[o0->id];
+        }
         if (ins->op==IR_STORE) {                         // store re-initializes the target slot
             if (o0) {
                 IrValue *o1 = ins->n_operands>=2 ? ins->operands[1] : NULL;
@@ -781,6 +800,12 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
                 if (lin_handed_twice(L, ins, k, NULL)) { if (report) lin_add(L, ins->operands[k]->id, ins->line, ins->col, 2); continue; }
                 lin_escape(L, ins->operands[k], st, true, report, ins->line, ins->col);
             }
+        } else if (ins->op==IR_SUM_TAG && o0 && o0->id>=0 && o0->id<L->nvar && !L->sum_taken[o0->id]) {
+            // ★ A TEST TAKES NOTHING. `if p { r = 1 }` reads which variant p holds and no payload,
+            // and p stays whole: `q = p else d` after it was a false E001. (A parameter escaped it
+            // only while it had no slot.) A tag read is still a use: of a payload already moved it
+            // is E001 here, and of a moved slot at the slot's load.
+            if (report && L->movesl[o0->id] && st[o0->id]) lin_add(L, o0->id, ins->line, ins->col, 1);
         } else if (ins->op==IR_SUM_TAG || ins->op==IR_SUM_PAYLOAD) {
             // DESTRUCTURING an owned sum moves the resource OUT of it: after `case b`, `b` no
             // longer owns anything — each arm's payload binding does, and carries its own
@@ -949,6 +974,7 @@ static Lin *lin_analyze(IrFunc *f) {
     L->load_clean = calloc(L->nvar,sizeof(bool));
     L->lent   = calloc(L->nvar,sizeof(bool));
     L->def    = calloc(L->nvar,sizeof(IrInstr*));
+    L->sum_taken = calloc(L->nvar,sizeof(bool));
     L->slot_ty= calloc(L->nvar,sizeof(IrType*));
     L->slot_leaf  = calloc(L->nvar,sizeof(LinPath*));
     L->slot_nleaf = calloc(L->nvar,sizeof(int));
@@ -962,6 +988,9 @@ static Lin *lin_analyze(IrFunc *f) {
         for (IrInstr *ins=b->instrs; ins; ins=ins->next) {
             if (ins->result && ins->result->id>=0 && ins->result->id<L->nvar)
                 L->def[ins->result->id] = ins;
+            if (ins->op==IR_SUM_PAYLOAD && ins->n_operands>=1 && ins->operands[0] &&
+                ins->operands[0]->id>=0 && ins->operands[0]->id<L->nvar)
+                L->sum_taken[ins->operands[0]->id] = true;
             if (ins->op==IR_ALLOCA && ins->result && ins->aux.alloca_ty && ins->aux.alloca_ty->linear) {
                 L->movesl[ins->result->id] = true;
                 L->slot_ty[ins->result->id] = ins->aux.alloca_ty;
@@ -988,39 +1017,36 @@ static Lin *lin_analyze(IrFunc *f) {
                 L->slot_ty[ins->result->id] = ins->result->type;
                 lin_build_leaves(L, ins->result->id, ins->result->type);
             }
-    // An OWNED parameter (`mov r R`) is a resource the callee must consume before returning.
-    // Track it only when it has NO HOME SLOT: a struct param is materialised as
-    // `%s = alloca; store %s, %p`, and `mov r` consumes the SLOT, not the incoming value —
-    // tracking both reported the same resource twice and flagged a correctly-consumed
-    // parameter as leaked.
+    // An OWNED parameter (`mov r R`) is a resource the callee must consume before returning. Every
+    // owned linear parameter but an array is spilled into an owning HOME SLOT in the entry block
+    // (lower.h) and `mov r` consumes the slot, which is tracked like any local above. An ARRAY
+    // parameter is its own home: the base address its element moves name. A pointer or a sum
+    // parameter used to be tracked as its incoming value, and only while no store of it into a
+    // slot existed ANYWHERE in the function: `var q = mov p` is such a store, so the parameter was
+    // then tracked by nothing, and `libc_free(mov q); libc_free(mov p)` was accepted (hole 17). A
+    // parameter reaching no home would be untracked again: it is refused as the compiler bug it
+    // is (exit 70), never accepted.
     for (IrParam *p=f->params; p; p=p->next) {
         IrValue *pv = p->value;
         if (!pv || !pv->owns || !pv->type || !pv->type->linear) continue;
         if (!lin_has_release_obligation(pv->type,0)) continue;   // nothing to release ⇒ no leak
         if (pv->id<0 || pv->id>=L->nvar) continue;
-        // The discharge rule reads slot_ty to ask "which sub-obligations does this place
-        // have" — all linear fields of a struct, all elements of an array. It was only ever
-        // set for allocas, so an OWNED PARAMETER had no type there: `proc drain(mov a R[2])`
-        // releasing both elements still reported a leak, because the rule could not see that
-        // `a` was an array of two in the first place. A parameter is a place like any other.
-        // ⚠ Only a POINTER is stripped. Writing `pv->type->elem ? ... : pv->type` took the
-        // ELEMENT type of an array parameter, so the discharge rule ran the STRUCT branch and
-        // one released element satisfied the whole array — a callee that took `mov a R[2]`
-        // and released only `a[0]` was ACCEPTED, leaking the other. A weaker check that
-        // happens to make the target program pass is worse than the refusal it replaced.
-        if (!L->slot_ty[pv->id])
-            L->slot_ty[pv->id] = (pv->type->kind == IRT_PTR && pv->type->elem)
-                               ? pv->type->elem : pv->type;
-        lin_build_leaves(L, pv->id, L->slot_ty[pv->id]);
-        bool has_home = false;
-        for (IrBlock *b=f->blocks; b && !has_home; b=b->next)
-            for (IrInstr *i=b->instrs; i; i=i->next)
-                if (i->op==IR_STORE && i->n_operands>=2 && i->operands[1]==pv
-                    && i->operands[0] && L->def[i->operands[0]->id]
-                    && L->def[i->operands[0]->id]->op==IR_ALLOCA) { has_home = true; break; }
-        if (has_home) continue;                       // the home slot carries the obligation
-        L->movesl[pv->id] = true;
-        L->linsl[pv->id]  = true;
+        if (p->homed && pv->type->kind == IRT_ARRAY) {
+            // an ARRAY parameter is its own home: the base address every element access and every
+            // `mov` of it names. Its type gives the discharge rule its elements (an array of two,
+            // not one struct: a callee releasing only `a[0]` of `mov a R[2]` must be refused).
+            if (!L->slot_ty[pv->id]) L->slot_ty[pv->id] = pv->type;
+            lin_build_leaves(L, pv->id, L->slot_ty[pv->id]);
+            L->movesl[pv->id] = true;
+            L->linsl[pv->id]  = true;
+            continue;
+        }
+        if (!p->homed) {
+            fprintf(stderr, "internal error: an owned linear parameter of %.*s has no home slot, "
+                    "so linearity cannot track it. This is a compiler bug (lower.h).\n",
+                    f->name ? (int)f->name->length : 1, f->name ? f->name->name : "?");
+            exit(70);
+        }
     }
     for (IrParam *p = f->params; p; p = p->next) if (p->value && p->value->id >= 0 && p->value->id < L->nvar) lin_lend(L, p->value);
     uint64_t *out = malloc(L->nvar*sizeof(uint64_t)), *tmp = malloc(L->nvar*sizeof(uint64_t));
@@ -1268,7 +1294,7 @@ static void lin_free(Lin *L){
     for(int i=0;i<L->nvar;i++) free(L->slot_leaf[i]);
     free(L->slot_leaf); free(L->slot_nleaf); free(L->slot_ty);
     if (L->hold_in) { for(int i=0;i<L->nb;i++) free(L->hold_in[i]); free(L->hold_in); }
-    free(L->linsl); free(L->movesl); free(L->load_clean); free(L->lent); free(L->def); free(L->finds); free(L); }
+    free(L->linsl); free(L->movesl); free(L->load_clean); free(L->lent); free(L->def); free(L->sum_taken); free(L->finds); free(L); }
 
 // A finding's diagnostic: its code and its message. report.h prints linearity.h's findings with
 // it, and the ownership kernel's enforcement (own_shadow.h) its refusals, so one class of error

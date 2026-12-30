@@ -1,0 +1,36 @@
+// EXPECT: [E002]
+// EXPECT-TEXT: Error Ln 31, Col 10: this value is moved twice
+// spec: §4.4 — an owned parameter moved into a binding is gone. Every owned linear
+// parameter now has a home slot, as a struct parameter had, and `mov p` consumes it; a
+// pointer or sum parameter was its own incoming value, untracked once any store of it existed.
+// Here: a sum parameter bound and released, then passed `mov` again.
+// ported from swiftlang/swift test/SILOptimizer/moveonly_objectchecker_diagnostics.swift
+// (Apache-2.0); the Lain program is written from scratch.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Box { mov p *void }
+type OptP {
+    Some { mov p *void }
+    None
+}
+func rel(mov {p} Box) effects io {
+    libc_free(mov p)
+}
+func relo(mov o OptP) effects io {
+    case o {
+        Some(p): libc_free(mov p)
+        None: noop()
+    }
+}
+func noop() {
+    var z = 0
+}
+func f(mov x2 OptP) effects io {
+    var x3 = mov x2
+    relo(mov x3)
+    relo(mov x2)
+}
+func main() i32 effects io, alloc {
+    f(OptP.Some(libc_malloc(16)))
+    return 0
+}

@@ -1,0 +1,29 @@
+// EXPECT: [E003]
+// spec: 11.2: the last of 18 owners is not released.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+extern func malloc(n usize) mov *u8 effects io, alloc
+extern func free(p mov *u8) effects io
+type Box { mov p *u8 }
+func drop(mov {p} Box) effects io { free(mov p) }
+func main() i32 effects io, alloc {
+    a = [Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4)), Box(malloc(4))]
+    b = mov a
+    drop(mov b[0])
+    drop(mov b[1])
+    drop(mov b[2])
+    drop(mov b[3])
+    drop(mov b[4])
+    drop(mov b[5])
+    drop(mov b[6])
+    drop(mov b[7])
+    drop(mov b[8])
+    drop(mov b[9])
+    drop(mov b[10])
+    drop(mov b[11])
+    drop(mov b[12])
+    drop(mov b[13])
+    drop(mov b[14])
+    drop(mov b[15])
+    drop(mov b[16])
+    return 0
+}

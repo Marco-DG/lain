@@ -1,0 +1,13 @@
+// EXPECT: [E002]
+// EXPECT-TEXT: Error Ln 9, Col 18: this value is moved twice
+// spec: §11 — the parameter twin of move_in_loop_fail: an owned parameter consumed inside a loop is
+// moved twice, E002 as on a local (it was E001, "use after move", before parameters had a home).
+import std.mem.{mem_alloc, mem_free}
+func t(mov r *u8) effects alloc, diverge, io {
+    var i = 0
+    while i < 3 {
+        mem_free(mov r)
+        i = i +% 1
+    }
+}
+func main() i32 { return 0 }

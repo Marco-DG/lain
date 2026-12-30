@@ -16,6 +16,13 @@ static IrName *nm(const char *s){ return ir_intern(&A, s, (isize)strlen(s)); }
 static int failures=0;
 
 // count findings of a given code (1=E001, 2=E002) after analysing f.
+// An owned linear parameter is spilled into an owning slot in the entry block, and the body reads
+// the slot, as lower.h does: linearity tracks the slot.
+static IrValue *home_param(IrFunc *f, IrBlock *e, IrType *ty, IrValue *pv, IrValue **slot) {
+    for (IrParam *q = f->params; q; q = q->next) if (q->value == pv) q->homed = true;
+    *slot = ir_alloca(f, e, ty); ir_store(f, e, *slot, pv);
+    return *slot;
+}
 static int count(IrFunc *f, int code){
     Lin *L=lin_analyze(f); int c=0;
     for (int i=0;i<L->nfinds;i++) if (L->finds[i].code==code) c++;
@@ -240,7 +247,8 @@ int main(void){
       // consumed on the arm that binds it ⇒ clean, and the EMPTY arm reports nothing
       { IrFunc *f=ir_func_new(&A,nm("sumok"),unit,IR_FUNC_PROC);
         IrBlock *e=f->entry, *full=ir_new_block(f), *empty=ir_new_block(f), *j=ir_new_block(f);
-        IrValue *b=ir_add_param(f,box,nm("b")); b->owns=true;
+        IrValue *b0=ir_add_param(f,box,nm("b")); b0->owns=true;
+        IrValue *hb; home_param(f,e,box,b0,&hb); IrValue *b=ir_load(f,e,hb,box);
         IrValue *tg=ir_sum_tag(f,e,b);
         ir_set_br_cond(e, ir_icmp(f,e,IR_CMP_EQ,tg,ir_const_int(f,e,0,i32)), full, empty);
         IrValue *pl=ir_sum_payload(f,full,b,0,0,lp);
@@ -251,7 +259,8 @@ int main(void){
       // the arm binds it and drops it ⇒ E003 on the PAYLOAD (the leak the old rule missed)
       { IrFunc *f=ir_func_new(&A,nm("sumleak"),unit,IR_FUNC_PROC);
         IrBlock *e=f->entry, *full=ir_new_block(f), *empty=ir_new_block(f), *j=ir_new_block(f);
-        IrValue *b=ir_add_param(f,box,nm("b")); b->owns=true;
+        IrValue *b0=ir_add_param(f,box,nm("b")); b0->owns=true;
+        IrValue *hb; home_param(f,e,box,b0,&hb); IrValue *b=ir_load(f,e,hb,box);
         IrValue *tg=ir_sum_tag(f,e,b);
         ir_set_br_cond(e, ir_icmp(f,e,IR_CMP_EQ,tg,ir_const_int(f,e,0,i32)), full, empty);
         ir_sum_payload(f,full,b,0,0,lp);             // bound, never released
@@ -260,16 +269,30 @@ int main(void){
 
       // never destructured at all ⇒ the SCRUTINEE leaks
       { IrFunc *f=ir_func_new(&A,nm("sumnever"),unit,IR_FUNC_PROC); IrBlock *e=f->entry;
-        IrValue *b=ir_add_param(f,box,nm("b")); b->owns=true;
+        IrValue *b0=ir_add_param(f,box,nm("b")); b0->owns=true;
+        IrValue *hb; home_param(f,e,box,b0,&hb);
         ir_set_ret(e,NULL);
         lin_expect("an undestructured owned sum leaks", count(f,3), 1); }
 
       // destructured TWICE ⇒ use-after-move: the second `case` reads a moved-from value
       { IrFunc *f=ir_func_new(&A,nm("sumtwice"),unit,IR_FUNC_PROC); IrBlock *e=f->entry;
-        IrValue *b=ir_add_param(f,box,nm("b")); b->owns=true;
-        ir_sum_tag(f,e,b); ir_sum_tag(f,e,b);
+        IrValue *b0=ir_add_param(f,box,nm("b")); b0->owns=true;
+        IrValue *hb; home_param(f,e,box,b0,&hb);
+        for (int k = 0; k < 2; k++) {
+            IrValue *v=ir_load(f,e,hb,box); ir_sum_tag(f,e,v); IrValue *pl=ir_sum_payload(f,e,v,0,0,lp);
+            IrValue *hs=ir_alloca(f,e,lp); ir_store(f,e,hs,pl); ir_consume(f,e,hs);
+        }
         ir_set_ret(e,NULL);
         lin_expect("destructuring an owned sum twice is E001", count(f,1), 1); }
+
+      // tested twice and never taken apart: a test takes nothing, so nothing is moved and the sum leaks
+      { IrFunc *f=ir_func_new(&A,nm("sumtest"),unit,IR_FUNC_PROC); IrBlock *e=f->entry;
+        IrValue *b0=ir_add_param(f,box,nm("b")); b0->owns=true;
+        IrValue *hb; home_param(f,e,box,b0,&hb);
+        ir_sum_tag(f,e,ir_load(f,e,hb,box)); ir_sum_tag(f,e,ir_load(f,e,hb,box));
+        ir_set_ret(e,NULL);
+        lin_expect("two tests of an owned sum move nothing", count(f,1), 0);
+        lin_expect("an owned sum only tested leaks", count(f,3), 1); }
     }
 
     printf(failures? "LINEARITY: %d WRONG\n" : "LINEARITY: all expectations met\n", failures);

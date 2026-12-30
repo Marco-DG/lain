@@ -1,0 +1,33 @@
+// EXPECT: [E002]
+// EXPECT-TEXT: Error Ln 25, Col 22: this value is moved twice
+// spec: §4.4 — one `case` payload handed over twice by one constructor, through two casts:
+// `Two8(mov p as *u8, mov p as *u8)` freed one block twice, unseen by linearity. A cast is not a
+// load, so the check that drops the `mov` lowering's own escape could not tell this from it.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+extern func free8(ptr mov *u8) effects io
+type Two8 { mov a *u8, mov b *u8 }
+type OptP {
+    Some { mov p *void }
+    None
+}
+func noop() {
+    var z = 0
+}
+func rel8(mov {a, b} Two8) effects io {
+    free8(mov a)
+    free8(mov b)
+}
+func f(mov o OptP) effects io {
+    case o {
+        Some(p):
+            unsafe {
+                rel8(Two8(mov p as *u8, mov p as *u8))
+            }
+        None: noop()
+    }
+}
+func main() i32 effects io, alloc {
+    f(OptP.Some(libc_malloc(8)))
+    return 0
+}

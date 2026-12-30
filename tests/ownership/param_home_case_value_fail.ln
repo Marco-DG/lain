@@ -1,0 +1,31 @@
+// EXPECT: [E001]
+// EXPECT-TEXT: Error Ln 24, Col 11: use of a value that was already moved
+// spec: §4.4 — an owned parameter moved into a binding is gone. Every owned linear
+// parameter now has a home slot, as a struct parameter had, and `mov p` consumes it; a
+// pointer or sum parameter was its own incoming value, untracked once any store of it existed.
+// Here: two parameters as the values of a `case` expression, then read: the one not chosen leaked.
+// ported from rust-lang/rust tests/ui/moves/moves-based-on-type-exprs.rs (MIT/Apache-2.0);
+// the Lain program is written from scratch.
+// ported from rust-lang/rust tests/ui/moves/moves-based-on-type-exprs.rs (f30/f40, x and y `mov` parameters) at 361f5fb (MIT/Apache-2.0); the Lain twin is ours. rustc: E0382 (borrow of moved value)
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Foo { mov f *void }
+func rel_foo(mov {f} Foo) effects io {
+    libc_free(mov f)
+}
+func touch(p *void) {
+    var z = 0
+}
+func f(mov x *void, mov y *void, c i32) effects io {
+    var z = case c {
+        1: mov x
+        else: mov y
+    }
+    touch(x)
+    touch(y)
+    libc_free(mov z)
+}
+func main() i32 effects io, alloc {
+    f(libc_malloc(8), libc_malloc(8), 1)
+    return 0
+}
