@@ -560,10 +560,38 @@ static bool ok_ind_writes(OkK *K, const IrType *ft, int j) {
             }
     return false;
 }
+// TWO FIELDS OF ONE STRUCT ARE TWO PLACES, whoever owns the struct: `put(var x.v, x.buf[0..4])`, x a `var` parameter. Of what a
+// parameter points to only the parameter is kept (OKT_PARAM0), so its parts are told apart by how the two addresses are formed.
+// The same address: one SSA value, or the same field of the same address.
+static bool ok_same_addr(const OkK *K, const IrValue *a, const IrValue *b, int d) {
+    if (a == b) return a != NULL;
+    if (!a || !b || a->id < 0 || a->id >= K->nv || b->id < 0 || b->id >= K->nv || d > 8) return false;
+    const IrInstr *x = K->def[a->id], *y = K->def[b->id];
+    return x && y && x->op == IR_FIELD_PTR && y->op == IR_FIELD_PTR && x->aux.field_idx == y->aux.field_idx && ok_same_addr(K, x->operands[0], y->operands[0], d + 1);
+}
+// One step from an address toward what it is a part of. A step stays inside the part: a field, an element (in bounds: the judge's),
+// a slice of an array. A cast ends it, for past one the size is another; so do a load, whose value points elsewhere, and `unsafe`.
+static const IrInstr *ok_part_of(const OkK *K, const IrValue *v) {
+    const IrInstr *x = v && v->id >= 0 && v->id < K->nv ? K->def[v->id] : NULL;
+    return x && !x->in_unsafe && x->n_operands >= 1 && (x->op == IR_FIELD_PTR || x->op == IR_ELEM_PTR || x->op == IR_MAKE_SLICE) ? x : NULL;
+}
+static bool ok_two_fields(OkK *K, const IrValue *a, const IrValue *b) {
+    int i = 0, j;
+    for (const IrInstr *x = ok_part_of(K, a); x && i < 16; x = ok_part_of(K, x->operands[0]), i++) {
+        const IrType *s = x->op == IR_FIELD_PTR && x->operands[0] && x->operands[0]->type ? x->operands[0]->type->elem : NULL;
+        if (!ok_agg(s)) continue;
+        j = 0;
+        for (const IrInstr *y = ok_part_of(K, b); y && j < 16; y = ok_part_of(K, y->operands[0]), j++) {
+            if (!ok_work(K, 1)) return false;
+            if (y->op == IR_FIELD_PTR && y->aux.field_idx != x->aux.field_idx && ok_same_addr(K, x->operands[0], y->operands[0], 0)) return true;
+        }
+    }
+    return false;
+}
 // R-COARG for a direct call (g), or a call through a function value of type ft.
 static void ok_coarg(OkK *K, const IrInstr *x, const IrFunc *g, const IrType *ft) {
     enum { NA = 16 };
-    OkP pr[NA]; bool mu[NA]; int32_t ids[NA]; int n = 0;
+    OkP pr[NA]; bool mu[NA]; int32_t ids[NA]; const IrValue *av[NA]; int n = 0;
     const IrParam *pp = g ? g->params : NULL;
     int k0 = x->aux.callee ? 0 : 1;
     for (int k = k0; k < x->n_operands && (pp || !g); k++, pp = pp ? pp->next : NULL) {
@@ -576,13 +604,13 @@ static void ok_coarg(OkK *K, const IrInstr *x, const IrFunc *g, const IrType *ft
         if (n == NA) { ok_fail(K, x, 0, "R-COARG", "more reference arguments than the kernel compares", -1); return; }
         pr[n] = ok_vprov(K, x->operands[k], 0);
         mu[n] = g ? ok_writes(K, g, k - k0, pt) : ok_ind_writes(K, ft, k - k0);
-        ids[n] = x->operands[k] ? x->operands[k]->id : -1;
+        ids[n] = x->operands[k] ? x->operands[k]->id : -1; av[n] = x->operands[k];
         n++;
     }
     if (!ok_work(K, (uint64_t)(n * n))) return;
     for (int i = 0; i < n; i++)
         for (int j = i + 1; j < n; j++)
-            if ((mu[i] || mu[j]) && ok_poverlap(pr[i], pr[j])) {
+            if ((mu[i] || mu[j]) && ok_poverlap(pr[i], pr[j]) && !ok_two_fields(K, av[i], av[j])) {
                 ok_fail(K, x, 0, "R-COARG (11.3 E004)", "two arguments may reach the same storage, and the callee may write through one", ids[j]);
                 return;
             }

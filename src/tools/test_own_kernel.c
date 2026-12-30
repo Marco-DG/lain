@@ -436,6 +436,26 @@ int main(void) {
       #undef ICALL
     }
 
+    printf("── two fields of a lent struct (kf1) ──\n");
+    { IrType *vt = ir_type_new(&A, IRT_STRUCT); vt->n_fields = 2; vt->fields = arena_push_many_aligned(&A, IrType *, 2); vt->fields[0] = vt->fields[1] = i32;
+      IrType *xt = ir_type_new(&A, IRT_STRUCT); xt->n_fields = 2; xt->fields = arena_push_many_aligned(&A, IrType *, 2); xt->fields[0] = vt; xt->fields[1] = vt;
+      IrType *vx = ir_type_new(&A, IRT_PTR); vx->elem = xt; vx->ptr_mut = true; vx->borrowed = true;
+      enum { APART, INNER, SAME, WHOLE, PAST_CAST, PAST_UNSAFE, OTHER_BASE, NF };
+      static const struct { const char *what, *rule; } F[NF] = {
+        { "x.a.0 and x.b.0, x lent", NULL }, { "x.a.0 and x.a.1, x.a formed twice", NULL }, { "x.a.0 and x.a.0", "R-COARG" }, { "x.a and x.a.1", "R-COARG" },
+        { "x.a and, past a cast, x.b", "R-COARG" }, { "x.a and, formed in `unsafe`, x.b", "R-COARG" }, { "x.a and y.b, y a cast of x", "R-COARG" } };
+      for (int k = 0; k < NF; k++) {
+        char fname[32]; snprintf(fname, sizeof fname, "fields_%d", k);
+        IrFunc *f = fn(fname, unit, false); IrBlock *e = f->entry; IrValue *x = param(f, vx, false, "x"), *y = x, *p, *q;
+        if (k == OTHER_BASE) { IrInstr *c = ir_instr(f, IR_CAST, vx, 1); c->operands[0] = x; ir_emit(e, c); y = c->result; }
+        p = ir_field_ptr(f, e, x, 0, vt); q = ir_field_ptr(f, e, y, k == APART || k >= PAST_CAST ? 1 : 0, vt);
+        if (k == PAST_UNSAFE) e->instrs_tail->in_unsafe = true;
+        if (k == PAST_CAST) { IrInstr *c = ir_instr(f, IR_CAST, rptr, 1); c->operands[0] = q; ir_emit(e, c); q = c->result; }
+        if (k <= SAME) p = ir_field_ptr(f, e, p, 0, i32);
+        if (k <= WHOLE) q = ir_field_ptr(f, e, q, k == INNER || k == WHOLE ? 1 : 0, i32);
+        call(f, e, wr, p, q); ir_set_ret(e, NULL);
+        ok_expect(F[k].what, f, F[k].rule);
+      } }
     printf("── witnesses the check must refuse ──\n");
     { IrFunc *f = fn("witnessed", unit, false);
       IrValue *c = param(f, boolt, false, "c");
