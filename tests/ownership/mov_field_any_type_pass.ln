@@ -1,0 +1,49 @@
+// Every way to be rid of a `mov` field of an enum, a struct or a sum. Two such fields are two leaves: moving the second
+// after the first was E001, and so was a use of the struct after its field had been given away and filled again.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type State { Free, Held }
+type Range { lo i32, hi i32 }
+type Job {
+    Read { n i32 }
+    Idle
+}
+type Lock { id i32, mov held State }
+type Two { mov a Range, mov b Job }
+func end_state(mov s State) i32 {
+    return case s {
+        Held: 10
+        Free: 20
+    }
+}
+func end_range(mov r Range) i32 { return r.hi }
+func end_job(mov j Job) i32 {
+    return case j {
+        Read(n): n
+        Idle: 0
+    }
+}
+func open(k i32) Lock { return Lock(k, State.Held) }
+func look(l Lock) i32 { return l.id }
+func close(mov l Lock) i32 { return end_state(mov l.held) }
+func close_apart(mov {id, held} Lock) i32 { return id +% end_state(mov held) }
+func take_out(mov l Lock) mov State { return mov l.held }
+func one_path(mov l Lock, k i32) i32 {
+    if k > 0 { return close(mov l) }
+    return end_state(mov l.held)
+}
+func main() i32 effects io {
+    a = open(1)
+    s = look(a)
+    unsafe { libc_printf("%d %d\n", s, close(mov a)) }
+    unsafe { libc_printf("%d\n", close_apart(open(2))) }
+    unsafe { libc_printf("%d %d\n", end_state(take_out(open(3))), one_path(open(4), 0)) }
+    t = Two(Range(3, 4), Job.Read(5))
+    x = end_range(mov t.a)
+    y = end_job(mov t.b)
+    unsafe { libc_printf("%d %d\n", x, y) }
+    var r = open(6)
+    z = end_state(mov r.held)
+    r.held = State.Free
+    unsafe { libc_printf("%d %d\n", z, close(mov r)) }
+    return 0
+}

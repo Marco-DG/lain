@@ -1,0 +1,16 @@
+// EXPECT: [E003]
+// The same with a sum, inside the payload of another one.
+type State { Free, Held }
+type Range { lo i32, hi i32 }
+type Job {
+    Read { n i32 }
+    Idle
+}
+type Owner {
+    Has { mov j Job }
+    None
+}
+func main() i32 {
+    o = Owner.Has(Job.Read(3))
+    return 0
+}

@@ -1,0 +1,39 @@
+// KERNEL: given accepts
+// KERNEL: twice refuses R-MOVE
+// KERNEL: dropped refuses R-LEAK
+// KERNEL: one_path refuses R-LEAK
+// A payload is an owner when its FIELD is written `mov`, whatever its type (an enum owes nothing by itself).
+type State { Free, Held }
+type Slot {
+    Full { mov held State, n i32 }
+    Empty
+}
+extern func put(s mov State) effects io
+func given(mov s Slot) effects io {
+    case s {
+        Full(h, n): put(mov h)
+        Empty: return
+    }
+}
+func twice(mov s Slot) effects io {
+    case s {
+        Full(h, n):
+            put(mov h)
+            put(mov h)
+        Empty: return
+    }
+}
+func dropped(mov s Slot) i32 {
+    case s {
+        Full(h, n): return n
+        Empty: return 0
+    }
+}
+func one_path(mov s Slot, c bool) effects io {
+    case s {
+        Full(h, n):
+            if c { put(mov h) }
+        Empty: return
+    }
+}
+func main() i32 { return 0 }

@@ -68,6 +68,11 @@ typedef struct {
 // ★ PAST THE CAP, THE SAFE ANSWER. A cap's answer past it is the conservative one for its
 // own question; an accepted program never reaches a type cap, since types nest at most
 // LAIN_TYPE_NEST_MAX levels by value (E100), a quarter of it.
+static bool lin_has_release_obligation(const IrType *t, int depth);
+// A FIELD written `mov` is owed whatever its type (mf1): `type Lock { mov held State }`, State an enum, was dropped
+// without a word, and so was a `mov` field of a plain struct, a sum or an array. The flag is the field's own: the
+// lowering copies the type for a `mov` use (ir_lower_type, I.93), so it charges no other value of that type.
+static bool lin_field_owed(const IrType *t, int depth) { return t && (t->linear || lin_has_release_obligation(t, depth)); }
 static bool lin_has_release_obligation(const IrType *t, int depth) {
     if (!t) return false;
     if (depth > 64) return true;                             // it was `false` past 8 (hole 23)
@@ -90,7 +95,7 @@ static bool lin_has_release_obligation(const IrType *t, int depth) {
         // an unclosed file was not a leak. For a leak check the safe direction is to report.
         if (t->n_fields <= 0 || !t->fields) return t->linear;
         for (int i=0;i<t->n_fields;i++)
-            if (lin_has_release_obligation(t->fields[i], depth+1)) return true;
+            if (lin_field_owed(t->fields[i], depth+1)) return true;
     }
     if (t->kind==IRT_ARRAY) return lin_has_release_obligation(t->elem, depth+1);
     // A sum owns a resource if ANY variant's payload does — `Box{ Full{ptr mov *u8}, Empty }`
@@ -178,9 +183,14 @@ static bool lin_leaves(const IrType *t, LinPath *cur, LinPath *out, int *n) {
     }
     if (t->kind == IRT_STRUCT) {
         for (int i=0;i<t->n_fields;i++) {
-            if (!t->fields[i] || !lin_has_release_obligation(t->fields[i],0)) continue;
+            if (!t->fields[i] || !lin_field_owed(t->fields[i],0)) continue;
             if (cur->n >= LIN_MAX_PATH) return false;
             LinPath sub = *cur; sub.step[sub.n++] = (int16_t)i;
+            if (!lin_has_release_obligation(t->fields[i],0)) {         // owed by its `mov` alone: one leaf, the whole field
+                if (*n >= LIN_MAX_LEAVES) return false;
+                out[(*n)++] = sub;
+                continue;
+            }
             if (!lin_leaves(t->fields[i], &sub, out, n)) return false;
         }
         return true;
@@ -457,6 +467,13 @@ static bool lin_value_lent(Lin *L, IrValue *v) {
     return false;
 }
 
+// The field a sum_payload reads, as its variant declares it: the `mov` is the field's.
+static const IrType *lin_payload_field(const IrInstr *x) {
+    const IrType *s = x->operands[0] ? x->operands[0]->type : NULL; int v = x->aux.sum.variant, i = x->aux.sum.field;
+    const IrType *vt = s && s->kind == IRT_SUM && s->fields && v >= 0 && v < s->n_fields ? s->fields[v] : NULL;
+    return vt && vt->kind == IRT_STRUCT && vt->fields && i >= 0 && i < vt->n_fields ? vt->fields[i] : x->result->type;
+}
+
 // Is every use of the slice `mk` builds an argument of a direct call, for a parameter that does not
 // own? (Uses are looked for in its own block, where the call that lends it sits.)
 static bool lin_slice_only_lent(IrBlock *b, IrInstr *mk) {
@@ -704,7 +721,10 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
                   // resource (LeakSanitizer). The store re-initialised the leaves and nothing
                   // asked what they held. Only a leak-relevant place is judged: overwriting a
                   // linear value that owns nothing releasable loses nothing.
-                  if (report && o1 && lin_value_is_linear(o1) && !into_ref) {
+                  // mf1: not a pointer (pv1 judges what may be stored), nor a slice, whose new view replaces the old (view.h)
+                  const IrType *pt = o0->type && o0->type->kind==IRT_PTR ? o0->type->elem : NULL;
+                  bool owed_place = pt && pt->linear && pt->kind!=IRT_PTR && pt->kind!=IRT_SLICE;
+                  if (report && o1 && (lin_value_is_linear(o1) || owed_place) && !into_ref) {
                       if (lin_through_borrow(L, o0)) lin_add(L, -1, ins->line, ins->col, 22);
                       else if (L->hold && sl>=0 && sl<L->nvar && (L->linsl[sl] || L->lent[sl]) && (L->hold[sl] & m))
                           lin_add(L, sl, ins->line, ins->col, L->lent[sl] ? 23 : 21);
@@ -1010,8 +1030,8 @@ static Lin *lin_analyze(IrFunc *f) {
         for (IrInstr *ins=b->instrs; ins; ins=ins->next)
             if (ins->op==IR_SUM_PAYLOAD && ins->result && ins->result->id>=0
                 && ins->result->id<L->nvar && ins->result->type
-                && lin_has_release_obligation(ins->result->type,0)
-                && ins->n_operands>=1 && ins->operands[0] && !lin_value_lent(L, ins->operands[0])) {
+                && ins->n_operands>=1 && lin_field_owed(lin_payload_field(ins),0)
+                && ins->operands[0] && !lin_value_lent(L, ins->operands[0])) {
                 L->movesl[ins->result->id] = true;
                 L->linsl [ins->result->id] = true;
                 L->slot_ty[ins->result->id] = ins->result->type;

@@ -1,0 +1,8 @@
+// EXPECT: [E021]
+// EXPECT-TEXT: Error Ln 7, Col 42: this assignment overwrites a linear value through a borrow — the resource there is the owner's, it cannot be consumed here, and it would be lost
+// A `mov` field of an enum, in one of the locks a caller lends: the state it holds would be lost, whichever lock i names.
+type State { Free, Held }
+type Lock { id i32, mov held State }
+type Rack { mov a Lock[2], n i32 }
+func free_one(var t Rack, i usize < 2) { t.a[i].held = State.Free }
+func main() i32 { return 0 }

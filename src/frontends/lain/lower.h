@@ -867,7 +867,8 @@ static IrType *ir_lower_type(LowerCtx *c, Type *t) {
                     IrType *pay = ir_type_new(c->a, nf[0]->kind); *pay = *nf[0];
                     if (pay->kind == IRT_STRUCT && pay->n_fields == 1 && pay->fields && pay->fields[0]) {
                         IrType **pf = arena_push_many_aligned(c->a, IrType*, 1);
-                        IrType *v = ir_type_new(c->a, pay->fields[0]->kind); *v = *pay->fields[0]; v->linear = true;
+                        IrType *v = ir_type_new(c->a, pay->fields[0]->kind); *v = *pay->fields[0];
+                        if (v->kind != IRT_STRUCT && v->kind != IRT_SUM && v->kind != IRT_ARRAY) v->linear = true;
                         pf[0] = v; pay->fields = pf;
                     }
                     pay->linear = true;

@@ -1,0 +1,15 @@
+// KERNEL: over_index refuses R-OVERWRITE
+// KERNEL: over_index_nested refuses R-OVERWRITE
+// KERNEL: plain_beside accepts
+// KERNEL: main accepts
+// A field written `mov` is owed whatever its type, so a store of a plain value may hit an owned leaf: a store at an
+// index the kernel cannot name, into a place lent `var`, is judged by what the address points to. It was judged by the
+// value alone, and the kernel accepted the first two; `id`, a plain field beside it, may be written.
+type State { Free, Held }
+type Lock { id i32, mov held State }
+type Rack { mov a Lock[2], n i32 }
+type Room { mov r Rack[2], n i32 }
+func over_index(var t Rack, i usize < 2) { t.a[i].held = State.Free }
+func over_index_nested(var t Room, i usize < 2, j usize < 2) { t.r[i].a[j].held = State.Free }
+func plain_beside(var t Rack, i usize < 2) { t.a[i].id = 3 }
+func main() i32 { return 0 }

@@ -1282,7 +1282,9 @@ visible in its own declaration, at every level. A linear value must be consumed 
 
 The rule holds **whatever the field's type**. A `mov` field of type `i32` makes its struct linear
 exactly as a pointer would: an `i32` can perfectly well be a resource, a POSIX file descriptor being
-the obvious one, so the compiler does not guess from the type whether a value needs releasing.
+the obvious one, so the compiler does not guess from the type whether a value needs releasing. A
+`mov` field may be an enum (`mov held State`), a struct or a sum that owns nothing itself: it is
+given away whole, once.
 
 ```lain
 type Fd { mov handle i32 }

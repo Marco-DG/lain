@@ -1,0 +1,46 @@
+// spec: 11 (ownership), LANGUAGE 4.3: a payload written `mov` is owned whatever its type. Bound by a `case`, an enum was not an owner for
+// the ownership kernel: giving it back, returning it and storing it on were refused (E020).
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type State { Free, Held }
+type Lock { id i32, mov held State }
+type Slot {
+    Full { mov held State, n i32 }
+    Empty
+}
+func take(id i32) Lock { return Lock(id, State.Held) }
+func give(mov l Lock) mov State { return mov l.held }
+func done(mov l Lock) effects io {
+    libc_printf("done %d\n", l.id)
+    end(mov l)
+}
+func end(mov {id, held} Lock) { sink(mov held) }
+func sink(mov s State) { return }
+func pass_on(mov s Slot) Slot {                       // stored on
+    case s {
+        Full(h, n): return Slot.Full(mov h, n +% 1)
+        Empty: return Slot.Empty
+    }
+}
+func unwrap(mov s Slot) mov State {                   // returned
+    case s {
+        Full(h, n): return mov h
+        Empty: return State.Free
+    }
+}
+func back(mov s Slot) i32 effects io {                // given to a function that ends it
+    case s {
+        Full(h, n):
+            done(Lock(n, mov h))
+            return n
+        Empty: return 0
+    }
+}
+func main() i32 effects io {
+    l = take(1)
+    a = pass_on(Slot.Full(give(mov l), 4))
+    r = back(mov a)
+    h = unwrap(Slot.Full(give(take(2)), 6))
+    done(Lock(9, mov h))
+    libc_printf("%d\n", r)
+    return 0
+}

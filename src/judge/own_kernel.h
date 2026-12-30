@@ -79,7 +79,9 @@ enum { OK_U = 1, OK_L = 2, OK_M = 4, OK_VSHIFT = 3, OK_VARIANTS = 29 };
 // lfull: L and every variant. cap: the leaf stands for a whole value past a limit (OK_DEPTH,
 // OK_MAX_LEAVES, OK_ROOT_CAP) that owes a release somewhere inside: updated weakly, it fails closed,
 // and a refusal over it is reported as the limit it is (own_shadow.h), not as a rule broken.
-typedef struct { const IrType *ty; uint8_t res, owned, ref, cap; OkS lfull; } OkLeaf;
+// owe: owed by the `mov` of the field it is or lies under, whose type owes nothing itself (an enum, a plain struct):
+// live is owed then, and no variant changes that.
+typedef struct { const IrType *ty; uint8_t res, owned, ref, cap, owe; OkS lfull; } OkLeaf;
 // PROVENANCE (R-COARG, ob1): what a REFERENCE (a borrowed pointer that is not raw, or a slice) may
 // point into. t >= 0: leaves lo .. lo+n-1 of this function's root t. Otherwise one of the targets
 // below; a borrowed parameter k is OKT_PARAM0 - k. A raw pointer is not a reference: the spec lets
@@ -139,7 +141,7 @@ static bool ok_res(const IrType *t, int d);
 static bool ok_lres(const OkK *K, int32_t i, OkS s) {
     const OkLeaf *l = &K->leaf[i];
     if (!(s & OK_L) || !l->res) return false;
-    if (l->lfull == OK_L) return true;
+    if (l->owe || l->lfull == OK_L) return true;
     for (int k = 0; k < l->ty->n_fields; k++)
         if (((s >> (OK_VSHIFT + k)) & 1u) && ok_res(l->ty->fields[k], 1)) return true;
     return false;
@@ -149,12 +151,13 @@ static bool ok_lres(const OkK *K, int32_t i, OkS s) {
 // A release obligation (a RESOURCE): a linear non-aggregate (a `mov` pointer, slice or scalar:
 // LANGUAGE 4.3, "whatever the field's type"), an aggregate holding one, and an aggregate whose
 // fields the IR does not show (fail-closed: what cannot be seen is assumed to own).
+static bool ok_fres(const IrType *t, int d) { return t && (t->linear || ok_res(t, d)); }      // a FIELD of type t
 static bool ok_res(const IrType *t, int d) {
     if (!t) return false;
     if (d > OK_DEPTH) return true;
     if (t->kind == IRT_STRUCT || t->kind == IRT_SUM) {
         if (t->n_fields <= 0 || !t->fields) return t->linear;
-        for (int i = 0; i < t->n_fields; i++) if (ok_res(t->fields[i], d + 1)) return true;
+        for (int i = 0; i < t->n_fields; i++) if (ok_fres(t->fields[i], d + 1)) return true;
         return false;
     }
     if (t->kind == IRT_ARRAY) return ok_res(t->elem, d + 1);
@@ -196,10 +199,16 @@ static bool ok_summary(const IrType *t) { return t && t->kind == IRT_ARRAY && t-
 static bool ok_one(const IrType *t, int d) {
     return t && d <= OK_DEPTH && t->kind == IRT_ARRAY && t->array_len == 1 && ok_count(t, d) == 1;
 }
+static void ok_lay(OkK *K, const IrType *t, int d, uint8_t owned, int32_t *at);
+static void ok_lay_field(OkK *K, const IrType *t, int d, uint8_t owned, int32_t *at) {
+    int32_t lo = *at;
+    ok_lay(K, t, d, owned, at);
+    if (t && t->linear && !ok_res(t, d)) for (; lo < *at; lo++) K->leaf[lo].res = K->leaf[lo].owe = 1;
+}
 static void ok_lay(OkK *K, const IrType *t, int d, uint8_t owned, int32_t *at) {
     if (ok_one(t, d)) { ok_lay(K, t->elem, d + 1, owned, at); return; }
     if (t && d <= OK_DEPTH && ok_agg(t)) {
-        for (int i = 0; i < t->n_fields; i++) ok_lay(K, t->fields[i], d + 1, owned, at);
+        for (int i = 0; i < t->n_fields; i++) ok_lay_field(K, t->fields[i], d + 1, owned, at);
         return;
     }
     if (t && d <= OK_DEPTH && t->kind == IRT_ARRAY && t->array_len > 0 && !ok_summary(t) && ok_count(t, d) > 1) {
@@ -207,13 +216,18 @@ static void ok_lay(OkK *K, const IrType *t, int d, uint8_t owned, int32_t *at) {
         return;
     }
     OkLeaf *l = &K->leaf[(*at)++];
-    l->ty = t; l->res = (uint8_t)ok_res(t, d); l->owned = owned; l->lfull = OK_L; l->ref = (uint8_t)ok_isref(t);
+    l->ty = t; l->owe = 0; l->res = (uint8_t)ok_res(t, d); l->owned = owned; l->lfull = OK_L; l->ref = (uint8_t)ok_isref(t);
     l->cap = (uint8_t)(l->res && t && (((ok_agg(t) || t->kind == IRT_ARRAY) && d > OK_DEPTH) || ok_summary(t)));
     if (t && t->kind == IRT_SUM && t->fields && t->n_fields > 0 && t->n_fields <= OK_VARIANTS)
         l->lfull |= (((OkS)1 << t->n_fields) - 1) << OK_VSHIFT;
 }
 // Lay out root v of type t. `destruct`: R-DESTRUCT — only the leaves under a depth-1 field that is
 // itself an aggregate stay owned.
+static const IrType *ok_payload_field(const IrInstr *x) {           // the field a sum_payload reads, as the variant declares it
+    const IrType *s = x->operands[0] ? x->operands[0]->type : NULL; int v = x->aux.sum.variant, i = x->aux.sum.field;
+    const IrType *vt = s && s->kind == IRT_SUM && s->fields && v >= 0 && v < s->n_fields ? s->fields[v] : NULL;
+    return vt && ok_agg(vt) && i >= 0 && i < vt->n_fields ? vt->fields[i] : x->result ? x->result->type : NULL;
+}
 static bool ok_root(OkK *K, int32_t v, const IrType *t, uint8_t kind, bool owned, bool destruct) {
     if (v < 0 || v >= K->nv || K->root[v].kind) return true;
     int64_t n = ok_count(t, 0);
@@ -231,12 +245,12 @@ static bool ok_root(OkK *K, int32_t v, const IrType *t, uint8_t kind, bool owned
     }
     OkLeaf *nl = K->leaf;
     int32_t at = K->nleaf;
-    if (whole) { nl[at].ty = t; nl[at].res = (uint8_t)ok_res(t, 0); nl[at].owned = owned; nl[at].lfull = OK_L; nl[at].ref = 0;
+    if (whole) { nl[at].ty = t; nl[at].owe = 0; nl[at].res = (uint8_t)ok_res(t, 0); nl[at].owned = owned; nl[at].lfull = OK_L; nl[at].ref = 0;
                  nl[at].cap = nl[at].res; at++; }
     else if (destruct && ok_agg(t)) {
         for (int i = 0; i < t->n_fields; i++) {
             const IrType *ft = t->fields[i];
-            ok_lay(K, ft, 1, (uint8_t)(ft && (ft->kind == IRT_STRUCT || ft->kind == IRT_SUM || ft->kind == IRT_ARRAY)), &at);
+            ok_lay_field(K, ft, 1, (uint8_t)(ft && (ft->kind == IRT_STRUCT || ft->kind == IRT_SUM || ft->kind == IRT_ARRAY)), &at);
         }
     } else ok_lay(K, t, 0, owned, &at);
     K->nleaf = at;
@@ -659,9 +673,10 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                 }
                 if (!ok_work(K, (uint64_t)p.n)) break;
                 OkP sp = p.n == 1 ? ok_vprov(K, val, 0) : OK_PTOP;   // a whole aggregate: not followed
-                // `v.a[i].k = 3`: some plain part of it. A typed store of a plain value misses every owned leaf; through a
-                // cast in `unsafe` it could hit one, and the unsafe code answers for that.
-                if (!lin && p.weak && K->root[p.root].kind == OKR_LENT) {
+                // `v.a[i].k = 3`: some plain part of it. A typed store into a plain place misses every owned leaf; through a
+                // cast in `unsafe` it could hit one, and the unsafe code answers for that. The address says what it points to, not the
+                // value's alone: a field written `mov` is owed whatever its type.
+                if (!lin && p.weak && K->root[p.root].kind == OKR_LENT && !(o0 && o0->type && ok_lin(o0->type->elem))) {
                     for (int32_t i = p.lo; i < p.lo + p.n; i++) if (K->leaf[i].ref) pv[i] = OK_PTOP;
                     break;
                 }
@@ -744,7 +759,7 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                 const IrType *st_ = o0 ? o0->type : NULL; int vk = x->aux.sum.variant;
                 const IrType *vt = (st_ && st_->kind == IRT_SUM && st_->fields && vk >= 0 && vk < st_->n_fields) ? st_->fields[vk] : NULL;
                 for (int fi = 0; vt && ok_agg(vt) && fi < vt->n_fields && fi < 64; fi++) {
-                    if (!ok_res(vt->fields[fi], 1)) continue;
+                    if (!ok_fres(vt->fields[fi], 1)) continue;
                     bool taken = false;
                     for (const IrInstr *y = b->instrs; y && !taken; y = y->next)
                         taken = !y->ghost && y->op == IR_SUM_PAYLOAD && y->n_operands >= 1 && y->operands[0] == o0 &&
@@ -864,10 +879,14 @@ static bool ok_setup(OkK *K, const IrFunc *f, const IrFunc *mod, JMem *m, uint64
                 // any other). Outside `unsafe` a value cast into ownership has no owner the kernel
                 // knows (R-ESCAPE): forging is the type checker's to refuse (pv1, hole 15).
                 if (!ok_root(K, r, x->result->type, OKR_OWNER, true, false)) return false;
-            } else if (x->op == IR_SUM_PAYLOAD && x->n_operands >= 1 && ok_res(x->result->type, 0)) {
+            } else if (x->op == IR_SUM_PAYLOAD && x->n_operands >= 1 && ok_fres(ok_payload_field(x), 1)) {
                 OkPlace p; int k = ok_vsrc(K, x->operands[0], &p, 0);    // a payload of an OWNED sum is owned
                 bool owned = p.k == OKP_LOCAL && K->root[p.root].kind != OKR_LENT && (k == OKV_OWNER || (k == OKV_VIEW && K->leaf[p.lo].owned));
                 if (owned && !ok_root(K, r, x->result->type, OKR_OWNER, true, false)) return false;
+                if (owned && !ok_res(x->result->type, 0)) {              // owed by the field's `mov`, not by its type (ok_lay_field)
+                    for (int32_t i = K->root[r].first; i < K->root[r].first + K->root[r].n; i++) K->leaf[i].res = K->leaf[i].owe = 1;
+                    K->root[r].hasres = 1;
+                }
             }
         }
     memset(K->pl_done, 0, (size_t)K->nv);       // roots made after a place was first asked: ask again

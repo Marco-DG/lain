@@ -1,0 +1,11 @@
+// EXPECT: [E003]
+// A `mov` field is owed whatever its type (LANGUAGE 4.3): this one is an enum, and the struct was dropped without a word.
+type State { Free, Held }
+type Range { lo i32, hi i32 }
+type Job {
+    Read { n i32 }
+    Idle
+}
+type Lock { id i32, mov held State }
+func spend(mov l Lock) i32 { return l.id }
+func main() i32 { return spend(Lock(1, State.Held)) }

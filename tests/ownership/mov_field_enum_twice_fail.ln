@@ -1,0 +1,15 @@
+// EXPECT: [E002]
+// It is a leaf of its own: given away twice.
+type State { Free, Held }
+type Range { lo i32, hi i32 }
+type Job {
+    Read { n i32 }
+    Idle
+}
+type Lock { id i32, mov held State }
+func release(mov s State) i32 { return 1 }
+func spend(mov l Lock) i32 {
+    a = release(mov l.held)
+    return release(mov l.held)
+}
+func main() i32 { return spend(Lock(1, State.Held)) }

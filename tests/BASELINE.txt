@@ -3206,6 +3206,22 @@ rc=0
 out=
 at=nonnull 2
 ty=R struct
+### tests/ownership/mov_field_any_type_pass.ln
+rc=0
+out=1 10
+out=12
+out=10 10
+out=4 5
+out=10 20
+at=const 16
+at=nonnull 2
+at=pure 2
+ty=Job struct
+ty=Lock struct
+ty=Range struct
+ty=Slice_u8 scalar
+ty=State scalar
+ty=Two struct
 ### tests/ownership/mov_local_pointer_pass.ln
 link=no acquire release
 ### tests/ownership/mov_param_type_not_shared_pass.ln
@@ -3213,6 +3229,16 @@ rc=1
 out=
 at=const 2
 ty=Counter struct
+### tests/ownership/mov_payload_enum_pass.ln
+rc=0
+out=done 5
+out=done 9
+out=5
+at=const 8
+ty=Lock struct
+ty=Slice_u8 scalar
+ty=Slot struct
+ty=State scalar
 ### tests/ownership/mov_return_typed_pass.ln
 rc=0
 out=

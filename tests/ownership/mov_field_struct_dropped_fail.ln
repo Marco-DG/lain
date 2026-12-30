@@ -1,0 +1,16 @@
+// EXPECT: [E003]
+// The same with a struct that owns nothing itself, one level down, on one path only.
+type State { Free, Held }
+type Range { lo i32, hi i32 }
+type Job {
+    Read { n i32 }
+    Idle
+}
+type Slot { mov r Range }
+type Page { n i32, mov s Slot }
+func give(mov r Range) i32 { return r.lo }
+func spend(mov p Page, k i32) i32 {
+    if k > 0 { return give(mov p.s.r) }
+    return 0
+}
+func main() i32 { return spend(Page(1, Slot(Range(0, 1))), 1) }

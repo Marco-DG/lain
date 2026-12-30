@@ -1,0 +1,18 @@
+// EXPECT: [E021]
+// A store over one that is still held loses it.
+type State { Free, Held }
+type Range { lo i32, hi i32 }
+type Job {
+    Read { n i32 }
+    Idle
+}
+type Lock { id i32, mov held State }
+func release(mov l Lock) i32 {
+    unsafe { _ = mov l.held as State }
+    return l.id
+}
+func main() i32 {
+    var l = Lock(1, State.Held)
+    l.held = State.Free
+    return release(mov l)
+}

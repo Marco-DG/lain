@@ -1,0 +1,16 @@
+// EXPECT: [E003]
+// EXPECT-TEXT: Error Ln 12, Col 21: a linear value is not consumed before it goes out of scope
+// spec: 11 (ownership), LANGUAGE 4.3. ...and binding it and dropping it is a leak.
+type State { Free, Held }
+type Slot {
+    Full { mov held State, n i32 }
+    Empty
+}
+extern func put(s mov State) effects io
+func f(mov s Slot) i32 {
+    case s {
+        Full(h, n): return n
+        Empty: return 0
+    }
+}
+func main() i32 { return 0 }
