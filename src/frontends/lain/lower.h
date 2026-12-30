@@ -911,6 +911,7 @@ static void ir_refuse_len(const Type *t, const char *where, isize line, isize co
     diagnostic_show_line(line, col);
     exit(1);
 }
+static void ir_field_facts(LowerCtx *c, IrType *r);
 static IrType *ir_lower_type_impl(LowerCtx *c, Type *t) {
     if (!t) return ir_type_new(c->a, IRT_UNIT);
     // `T | m1 | m2` — an error union. It had NO case here at all, so it silently lowered to
@@ -1084,6 +1085,7 @@ static IrType *ir_lower_type_impl(LowerCtx *c, Type *t) {
                     r->field_names[i] = fnm ? ir_intern(c->a, fnm->name, fnm->length) : NULL;
                     i++;
                 }
+                ir_field_facts(c, r);
                 return r;
             }
             return ir_type_new(c->a, IRT_STRUCT);   // unresolved named type — opaque
@@ -1297,8 +1299,22 @@ static bool ir_tok_cmp(TokenKind op, bool sgn, IrCmp *out) {
 // ASSERTED where it could stop holding — construction, and a write to EITHER field — and
 // ASSUMED where it is read. A `var` reference to either field is refused in the front end,
 // because a write through one is not a write this lowering sees.
-typedef struct { IrCmp cmp; int other; bool is_len; } IrFieldRel;
-static int ir_field_relations(LowerCtx *c, IrType *sty, int fidx, IrFieldRel *out, int max) {
+// Which contract states an assume or an assert (IrInstr.ct): its kind, and its place in it.
+#define IR_CT_REQ 1
+#define IR_CT_ENS 2
+#define IR_CT_RES 3
+#define IR_CT_REF 4      /* a parameter refinement: index = parameter << 8 | constraint */
+#define IR_CT_FIELD 7    /* a relation of a struct's fields, at a read or before a write (fi1): verify.h, TV-FIELD */
+#define IR_CT_INV 8      /* a loop's invariant: asserted at the entry and at each trip's end (E146) */
+#define IR_CT_LEN 5      /* a dependent length: index = parameter, conjunct 0 len <= e, 1 len >= e, 2 len relop e */
+#define IR_CT_POS(kind, i) ((int32_t)(((kind) << 24) | (((i) & 0xffff) << 8)))
+typedef struct { IrCmp cmp; int other; bool is_len; Expr *con; } IrFieldRel;
+static void ir_assume_field(LowerCtx *c, IrValue *cond) {
+    ir_ct_mark = IR_CT_POS(IR_CT_FIELD, 0); ir_assume(c->f, c->cur, cond); ir_ct_mark = 0;
+}
+// All of them, however many: a ninth was neither asserted nor assumed (fi1).
+static int ir_field_relations(LowerCtx *c, IrType *sty, int fidx, IrFieldRel **out) {
+    *out = NULL;
     if (!sty || sty->kind!=IRT_STRUCT || fidx<0 || fidx>=sty->n_fields || !sty->field_names || !sty->sname) return 0;
     Id sn; sn.name = sty->sname->name; sn.length = sty->sname->length;
     Decl *sd = ir_find_struct_decl(c, &sn);
@@ -1312,8 +1328,10 @@ static int ir_field_relations(LowerCtx *c, IrType *sty, int fidx, IrFieldRel *ou
     if (!fd) return 0;
     IrType *ft = sty->fields[fidx];
     bool sgn = ft && ft->kind==IRT_INT && ft->is_signed;
-    int n = 0;
-    for (ExprList *cn = fd->as.variable_decl.constraints; cn && n < max; cn = cn->next) {
+    int n = 0, max = 0;
+    for (ExprList *cn = fd->as.variable_decl.constraints; cn; cn = cn->next) max++;
+    if (max) *out = arena_push_many_aligned(c->a, IrFieldRel, max);
+    for (ExprList *cn = fd->as.variable_decl.constraints; cn; cn = cn->next) {
         Expr *con = cn->expr;
         if (!con || con->kind != EXPR_BINARY) continue;
         Expr *rhs = con->as.binary_expr.right;
@@ -1328,7 +1346,7 @@ static int ir_field_relations(LowerCtx *c, IrType *sty, int fidx, IrFieldRel *ou
         }
         IrCmp cmp;
         if (oj < 0 || oj == fidx || !ir_tok_cmp(con->as.binary_expr.op, sgn, &cmp)) continue;
-        out[n].cmp = cmp; out[n].other = oj; out[n].is_len = is_len; n++;
+        (*out)[n].cmp = cmp; (*out)[n].other = oj; (*out)[n].is_len = is_len; (*out)[n].con = con; n++;
     }
     return n;
 }
@@ -1364,7 +1382,36 @@ static void ir_field_len_bound_fact(LowerCtx *c, IrType *sty, int fidx, IrValue 
     IrValue *len  = ir_slice_len(c->f, c->cur, sv);
     IrValue *cond = ir_icmp(c->f, c->cur, cmp, len, ir_const_int(c->f, c->cur, k, len->type));
     if (assert_it) ir_assert_coded(c->f, c->cur, cond, 121);
-    else           ir_assume(c->f, c->cur, cond);
+    else           { ir_ct_mark = IR_CT_POS(IR_CT_FIELD, 0); ir_assume(c->f, c->cur, cond); ir_ct_mark = 0; }
+}
+// What holds between the fields of struct type r, on the type, for the IR check: the same relations, read by the same functions.
+static void ir_field_facts(LowerCtx *c, IrType *r) {
+    int n = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        n = 0;
+        for (int f = 0; f < r->n_fields; f++) {
+            IrFieldRel *rels = NULL; IrCmp cmp; int64_t k;
+            int nr = r->fields[f] && r->fields[f]->kind == IRT_INT ? ir_field_relations(c, r, f, &rels) : 0;
+            for (int q = 0; q < nr; q++) {                     // a bound that compares with no integer was dropped in silence (fi1)
+                const IrType *ot = r->fields[rels[q].other];
+                if (ot && (rels[q].is_len ? ot->kind == IRT_SLICE || ot->kind == IRT_ARRAY : ot->kind == IRT_INT)) continue;
+                long ln = (long)rels[q].con->line, cl = (long)rels[q].con->col;
+                fprintf(stderr, "[E012] Error Ln %li, Col %li: field '%.*s' is bounded by %sfield '%.*s', which is no %s: a bound compares with an "
+                        "integer, or with the length of a slice or an array.\n", ln, cl, (int)r->field_names[f]->length, r->field_names[f]->name,
+                        rels[q].is_len ? "the length of " : "", (int)r->field_names[rels[q].other]->length, r->field_names[rels[q].other]->name,
+                        rels[q].is_len ? "slice or array" : "integer");
+                diagnostic_show_line(ln, cl);
+                exit(1);
+            }
+            for (int q = 0; q < nr; q++, n++) if (pass) r->facts[n] = (IrFieldFact){ f, rels[q].other, (int)rels[q].cmp, rels[q].is_len, 0 };
+            if (r->fields[f] && r->fields[f]->kind == IRT_SLICE && ir_field_len_bound(c, r, f, &cmp, &k)) {
+                if (pass) r->facts[n] = (IrFieldFact){ f, -1, (int)cmp, false, k };
+                n++;
+            }
+        }
+        if (!pass && n) r->facts = arena_push_many_aligned(c->a, IrFieldFact, n);
+    }
+    r->n_facts = n;
 }
 // The relation's right-hand side, from the OTHER field's value: that value itself, or its length.
 static IrValue *ir_field_rel_rhs(LowerCtx *c, IrValue *ov, IrType *oty, bool is_len, IrType *ity) {
@@ -1433,12 +1480,6 @@ static IrValue *ir_lower_refinement_rhs_at(LowerCtx *c, Expr *rhs) {
 
 // A contract's position, as IrInstr.ct records it on each of its statements (src/ir/verify.h,
 // TV-CONTRACT): kind << 24 | index << 8 | conjunct.
-#define IR_CT_REQ 1
-#define IR_CT_ENS 2
-#define IR_CT_RES 3
-#define IR_CT_REF 4      /* a parameter refinement: index = parameter << 8 | constraint */
-#define IR_CT_LEN 5      /* a dependent length: index = parameter, conjunct 0 len <= e, 1 len >= e, 2 len relop e */
-#define IR_CT_POS(kind, i) ((int32_t)(((kind) << 24) | (((i) & 0xffff) << 8)))
 static bool ir_contract_const(Expr *e, int64_t *v);
 // A length bound with each constant part as its value, folded by what folds it at the call (ir_contract_const, in
 // ir_len_at_call): `u8[>= n + (1 + 3)]` was `n + 4` there and `n + (1 + 3)` here, and the two statements of one
@@ -2277,7 +2318,7 @@ static void ir_ct_state(LowerCtx *c, IrCtEnv *E, Expr *e, int code, bool owe_wd)
         if (ir_ct_pos) { ir_ct_mark = ir_ct_pos | (j & 0xff); ir_ct_mark_call = ir_ct_pos_call; }
         if (code > 0) ir_assert_coded(c->f, c->cur, v, code);
         else if (code < 0) ir_assume_trusted(c->f, c->cur, v);          // the programmer's `assume`
-        else ir_assume(c->f, c->cur, v);
+        else { if (!ir_ct_mark) ir_ct_mark = IR_CT_POS(IR_CT_INV, 0); ir_assume(c->f, c->cur, v); }
         ir_ct_mark = 0; ir_ct_mark_call = NULL;
         ir_ghost_mode--;
         gd[j].e = cj[j]; gd[j].holds = true;
@@ -4807,12 +4848,12 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 IrValue *v = ir_load(c->f, c->cur, addr, fty ? fty : ty);
                 ir_field_len_bound_fact(c, sty, fidx, v, false);      // a slice's length bound, consumed
                 // ...and a RELATIONAL field invariant, consumed the same way.
-                { IrFieldRel rels[8];
-                  int nr = (v->type && v->type->kind==IRT_INT) ? ir_field_relations(c, sty, fidx, rels, 8) : 0;
+                { IrFieldRel *rels = NULL;
+                  int nr = (v->type && v->type->kind==IRT_INT) ? ir_field_relations(c, sty, fidx, &rels) : 0;
                   IrValue *base = nr ? own : NULL;
                   for (int q = 0; base && q < nr; q++) {
                       IrValue *rv = ir_field_rel_rhs_at(c, base, sty, &rels[q], v->type);
-                      if (rv) ir_assume(c->f, c->cur, ir_icmp(c->f, c->cur, rels[q].cmp, v, rv));
+                      if (rv) ir_assume_field(c, ir_icmp(c->f, c->cur, rels[q].cmp, v, rv));
                   } }
                 return v;
             }
@@ -4893,8 +4934,8 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 for (int fi=0; fi<n && fi<ty->n_fields; fi++) ir_field_len_bound_fact(c, ty, fi, fs[fi], true);
                 // A RELATIONAL field invariant is established here too, from the operands.
                 for (int fi=0; fi<n && fi<ty->n_fields; fi++) {
-                    IrFieldRel rels[8];
-                    int nr = ir_field_relations(c, ty, fi, rels, 8);
+                    IrFieldRel *rels = NULL;
+                    int nr = ir_field_relations(c, ty, fi, &rels);
                     for (int q = 0; q < nr; q++) {
                         int oj = rels[q].other;
                         if (oj >= n || !fs[fi] || !fs[oj]) continue;
@@ -5810,26 +5851,26 @@ static void ir_lower_field_invariant_asserts(LowerCtx *c, IrInstr *fp, IrValue *
     // relation held before the store — every write that could break it is asserted — so it is
     // assumed on the old values first: that is what proves `b.len = b.len + 1` under
     // `if b.len < b.cap`, and `l.pos = l.pos + 1` under `if l.pos < l.src.len`.
-    { IrFieldRel rels[8];
-      int nr = (ft && ft->kind == IRT_INT) ? ir_field_relations(c, sty, fi, rels, 8) : 0;
+    { IrFieldRel *rels = NULL;
+      int nr = (ft && ft->kind == IRT_INT) ? ir_field_relations(c, sty, fi, &rels) : 0;
       for (int q = 0; q < nr; q++) {
           IrValue *rv = ir_field_rel_rhs_at(c, base, sty, &rels[q], ft);
           if (!rv) continue;
           IrValue *old = ir_load(c->f, c->cur, ir_field_ptr(c->f, c->cur, base, fi, ft), ft);
-          ir_assume(c->f, c->cur, ir_icmp(c->f, c->cur, rels[q].cmp, old, rv));
+          ir_assume_field(c, ir_icmp(c->f, c->cur, rels[q].cmp, old, rv));
           if (v->type->kind == IRT_INT)
               ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur, rels[q].cmp, v, rv), 121);
       } }
     for (int j = 0; j < sty->n_fields; j++) {
         if (j == fi) continue;
-        IrFieldRel rels[8];
+        IrFieldRel *rels = NULL;
         IrType *jt = sty->fields[j];
-        int nr = (jt && jt->kind == IRT_INT) ? ir_field_relations(c, sty, j, rels, 8) : 0;
+        int nr = (jt && jt->kind == IRT_INT) ? ir_field_relations(c, sty, j, &rels) : 0;
         for (int q = 0; q < nr; q++) {
             if (rels[q].other != fi) continue;
             IrValue *jv = ir_load(c->f, c->cur, ir_field_ptr(c->f, c->cur, base, j, jt), jt);
             IrValue *orv = ir_field_rel_rhs_at(c, base, sty, &rels[q], jt);
-            if (orv) ir_assume(c->f, c->cur, ir_icmp(c->f, c->cur, rels[q].cmp, jv, orv));
+            if (orv) ir_assume_field(c, ir_icmp(c->f, c->cur, rels[q].cmp, jv, orv));
             IrValue *nrv = ir_field_rel_rhs(c, v, sty->fields[fi], rels[q].is_len, jt);
             if (nrv) ir_assert_coded(c->f, c->cur, ir_icmp(c->f, c->cur, rels[q].cmp, jv, nrv), 121);
         }

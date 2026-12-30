@@ -6534,6 +6534,12 @@ out=3 5 2 2
 ty=Counter struct
 ty=Q struct
 ty=Slice_u8 scalar
+### tests/vra/invariant/field_nine_relations_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=S struct
 ### tests/vra/invariant/position_invariant_lexer_pass.ln
 rc=0
 out=

@@ -1,0 +1,8 @@
+// EXPECT: [E121]
+// ...nor at a store into the field it names
+type S { len i32 >= 0 and <= a0 and <= a1 and <= a2 and <= a3 and <= a4 and <= a5 and <= a6 and <= a7 and <= a8, a0 i32 >= 0 and <= 4, a1 i32 >= 0 and <= 4, a2 i32 >= 0 and <= 4, a3 i32 >= 0 and <= 4, a4 i32 >= 0 and <= 4, a5 i32 >= 0 and <= 4, a6 i32 >= 0 and <= 4, a7 i32 >= 0 and <= 4, a8 i32 >= 0 and <= 4 }
+func main() i32 {
+    var s = S(3, 4, 4, 4, 4, 4, 4, 4, 4, 4)
+    s.a8 = 1
+    return s.len
+}

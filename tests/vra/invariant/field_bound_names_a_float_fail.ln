@@ -1,0 +1,7 @@
+// EXPECT: [E012]
+// A field's bound compares with an integer: this one was dropped in silence
+type C { on f64, n i64 >= on }
+func main() i32 {
+    c = C(2.5, 1)
+    return 0
+}

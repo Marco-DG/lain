@@ -452,6 +452,43 @@ int main(void) {
             else printf("  ok   sentinel: %s%s%s\n", W[k], good ? "" : ": ", good ? "" : want);
         }
     }
+    // TV-FIELD (fi1): `type S { cap, len <= cap }`. One relation, and each way to say it wrong
+    {
+        IrType *S = ir_type_new(&A, IRT_STRUCT), **sf = arena_push_many_aligned(&A, IrType*, 2); sf[0] = sf[1] = i32;
+        static IrFieldFact fact = { 1, 0, IR_CMP_SLE, false, 0 }; IrName **fnm = arena_push_many_aligned(&A, IrName*, 2); fnm[0] = nm("cap"); fnm[1] = nm("len");
+        S->fields = sf; S->n_fields = 2; S->field_names = fnm; S->sname = nm("SF"); S->facts = &fact; S->n_facts = 1;
+        enum { MAKE, STLEN, STCAP, READ, UNMARKED, MNONE, MOTHER, MCMP, SNONE, SOTHER, SPLACE, SLATE, CAPNONE, RPLACE, RCMP, RLATE, NKIND };
+        static const char *W[NKIND] = { "made with its assert", "len stored with it", "cap stored with it", "assumed of one place", "an assumption without a contract",
+            "made without it", "made, the assert of another value", "made, the assert of another order", "len stored without it", "len stored, the assert of another value",
+            "len stored, cap of another place", "len stored, a write since cap was read", "cap stored without it", "assumed of two places", "assumed in another order", "assumed, a write since the read" };
+        for (int k = 0; k < NKIND; k++) {
+            IrFunc *f = ir_func_new(&A, nm("ff"), i32, IR_FUNC_PURE); IrBlock *e = f->entry;
+            IrValue *p = ir_add_param(f, ptr_to(S), nm("p")), *q = ir_add_param(f, ptr_to(S), nm("q")), *x = ir_add_param(f, i32, nm("x")), *y = ir_add_param(f, i32, nm("y"));
+            if (k == MAKE || (k >= MNONE && k <= MCMP)) {
+                if (k != MNONE) ir_assert_coded(f, e, ir_icmp(f, e, k == MCMP ? IR_CMP_SGE : IR_CMP_SLE, k == MOTHER ? x : y, x), 121);
+                IrValue *o[2] = { x, y }; (void)ir_struct_new(f, e, S, o, 2);
+            } else if (k == STLEN || (k >= SNONE && k <= SLATE)) {
+                IrValue *cap = ir_load(f, e, ir_field_ptr(f, e, k == SPLACE ? q : p, 0, i32), i32);
+                if (k == SLATE) ir_store(f, e, ir_field_ptr(f, e, q, 0, i32), x);
+                if (k != SNONE) ir_assert_coded(f, e, ir_icmp(f, e, IR_CMP_SLE, k == SOTHER ? x : y, cap), 121);
+                if (k == SLATE) { IrValue *c2 = ir_load(f, e, ir_field_ptr(f, e, q, 1, i32), i32); ir_assert_coded(f, e, ir_icmp(f, e, IR_CMP_SLE, c2, x), 121); }
+                ir_store(f, e, ir_field_ptr(f, e, p, 1, i32), y);
+            } else if (k == STCAP || k == CAPNONE) {
+                IrValue *len = ir_load(f, e, ir_field_ptr(f, e, p, 1, i32), i32);
+                if (k == STCAP) ir_assert_coded(f, e, ir_icmp(f, e, IR_CMP_SLE, len, x), 121);
+                ir_store(f, e, ir_field_ptr(f, e, p, 0, i32), x);
+            } else {
+                IrValue *len = ir_load(f, e, ir_field_ptr(f, e, p, 1, i32), i32), *cap = ir_load(f, e, ir_field_ptr(f, e, k == RPLACE ? q : p, 0, i32), i32);
+                if (k == RLATE) { IrInstr *o = ir_instr(f, IR_OPAQUE, i32, 0); o->aux.opaque.writes = true; ir_emit(e, o); }
+                ir_assume(f, e, ir_icmp(f, e, k == RCMP ? IR_CMP_SLT : IR_CMP_SLE, len, cap));
+                e->instrs_tail->ct = k == UNMARKED ? 0 : 7 << 24;
+            }
+            ir_set_ret(e, x); ir_finalize_cfg(f); tv_last_rule = NULL;
+            int n = ir_type_verify(f, f, true); bool good = k <= READ, ok = good ? n == 0 : n >= 1 && tv_last_rule && !strcmp(tv_last_rule, "TV-FIELD"); cases++;
+            if (!ok) { fails++; printf("  FAIL a relation of fields: %s: %d violations, last %s\n", W[k], n, tv_last_rule ? tv_last_rule : "none"); }
+            else printf("  ok   a relation of fields: %s%s\n", W[k], good ? "" : ": TV-FIELD");
+        }
+    }
     printf("%d of %d cases\n", cases - fails, cases);
     return fails ? 1 : 0;
 }

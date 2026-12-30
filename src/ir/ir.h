@@ -223,7 +223,12 @@ typedef struct IrType {
     struct IrType **fields; // lowered field types / variant payloads, in declaration order
     IrName **field_names;   // field / variant names
     int   n_fields;         // field count, or VARIANT count for IRT_SUM
+    // IRT_STRUCT: what holds between the fields of every value of it (fi1): what lowering asserts at each write that could break it and assumes
+    // at a read, said once here so that the IR check can compare (verify.h, TV-FIELD).
+    struct IrFieldFact *facts; int n_facts;
 } IrType;
+// A relation of a struct: field `f` cmp field `other`, or its length (`len`), or its constant length; other -1: the LENGTH of slice field f cmp k.
+typedef struct IrFieldFact { int f, other; int cmp; bool len; int64_t k; } IrFieldFact;
 
 // The integer interval [lo,hi] implied by an IRT_INT type — seeds the numeric domain
 // and gates overflow/narrowing. Returns false for non-integer types, and for a WIDE one.

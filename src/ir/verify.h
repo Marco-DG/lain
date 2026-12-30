@@ -361,6 +361,101 @@ static void tv_sentinel_rule(TvCtx *T, const IrInstr *x) {
     }
     TV_NEED(from && from->kind == IRT_SLICE && from->sentinel, "TV-SENTINEL", "a slice said to end in a 0 whose source does not say it", t, from);
 }
+// ── TV-FIELD (fi1): the relations of a struct's fields ─────────────────────────────────────────────
+// `len <= cap` holds of every value of a struct: it is ASSUMED at a read of len, and that is safe only if every write that could break it was
+// ASSERTED. Lowering does both; this reads the IR alone, against the relations written on the struct's type:
+//   an ASSUME of the compiler's own says which contract states it (IrInstr.ct), and one of fields is a relation of that type between two fields
+//     read from ONE place (`a[f()].len` was compared with another element's cap, h87);
+//   a STRUCT_NEW is preceded, in its block, by the assert of each relation over its operands;
+//   a STORE into a field by the assert of each relation the field is part of, over the value stored and the other field of the same place,
+//     read with no write since;
+//   the address of such a field goes to no `var` parameter.
+static bool tvf_field(const TvCtx *T, const IrValue *v, const IrValue **base, int *f, const IrInstr **ld) {   // v is what a field of a place held
+    const IrInstr *l = tv_def(T, v), *p = l && l->op == IR_LOAD && l->n_operands >= 1 ? tv_def(T, l->operands[0]) : NULL;
+    if (!p || p->op != IR_FIELD_PTR || p->n_operands < 1) return false;
+    *base = p->operands[0]; *f = p->aux.field_idx; *ld = l; return true;
+}
+static const IrType *tvf_struct(const IrValue *base) {
+    const IrType *t = tv_t(base);
+    if (t && t->kind == IRT_PTR) t = t->elem;
+    return t && t->kind == IRT_STRUCT ? t : NULL;
+}
+// Is v the right-hand side of fact q, where field q->other has the value `whole` (from base when NULL)?
+static bool tvf_side(const TvCtx *T, const IrType *st, const IrFieldFact *q, const IrValue *v, const IrValue *whole, const IrValue *base, const IrInstr **ld) {
+    int64_t k; const IrValue *b; int f; const IrType *ot = q->other >= 0 && q->other < st->n_fields ? st->fields[q->other] : NULL;
+    if (q->other < 0) return tv_const(T, v, &k) && k == q->k;
+    if (q->len && ot && ot->kind == IRT_ARRAY) return tv_const(T, v, &k) && k == (int64_t)ot->array_len;
+    if (q->len) { const IrInstr *l = tv_def(T, v); if (!l || l->op != IR_SLICE_LEN || l->n_operands < 1) return false; v = l->operands[0]; }
+    if (whole) return v == whole;
+    return tvf_field(T, v, &b, &f, ld) && b == base && f == q->other;
+}
+static bool tvf_left(const TvCtx *T, const IrFieldFact *q, const IrValue *v, const IrValue *whole, const IrValue *base, const IrInstr **ld) {
+    const IrValue *b; int f;
+    if (q->other < 0) { const IrInstr *l = tv_def(T, v); if (!l || l->op != IR_SLICE_LEN || l->n_operands < 1) return false; v = l->operands[0]; }
+    if (whole) return v == whole;
+    return tvf_field(T, v, &b, &f, ld) && b == base && f == q->f;
+}
+static bool tvf_quiet(const IrInstr *from, const IrInstr *to) {          // no write between: from's block, to included in it
+    for (const IrInstr *i = from; i != to; i = i->next) if (!i || !ir_op_writes_nothing(i->op)) return false;
+    return true;
+}
+// Does the block of x assert fact q before x, field q->f being `lv` and q->other `rv` (each NULL: what base holds)?
+static bool tvf_asserted(const TvCtx *T, const IrBlock *b, const IrInstr *x, const IrType *st, const IrFieldFact *q, const IrValue *lv, const IrValue *rv, const IrValue *base) {
+    for (const IrInstr *i = b->instrs; i && i != x; i = i->next) {
+        const IrInstr *c = i->op == IR_ASSERT && i->n_operands >= 1 ? tv_def(T, i->operands[0]) : NULL, *l1 = NULL, *l2 = NULL;
+        if (c && c->op == IR_ICMP && c->n_operands == 2 && (int)c->aux.cmp == q->cmp && tvf_left(T, q, c->operands[0], lv, base, &l1) &&
+            tvf_side(T, st, q, c->operands[1], rv, base, &l2) && (!l1 || tvf_quiet(l1, x)) && (!l2 || tvf_quiet(l2, x))) return true;
+    }
+    return false;
+}
+static void tv_field_rule(TvCtx *T, const IrBlock *b, const IrInstr *x) {
+    if (x->op == IR_ASSUME && x->aux.imm == 0) {
+        TV_NEED(x->ct, "TV-FIELD", "an assumption of the compiler's own that names no contract", NULL, NULL);
+        if (x->ct >> 24 != 7) return;
+        const IrInstr *c = x->n_operands >= 1 ? tv_def(T, x->operands[0]) : NULL, *l1 = NULL, *l2 = NULL; const IrValue *base = NULL, *v; int f = -1;
+        TV_NEED(c && c->op == IR_ICMP && c->n_operands == 2, "TV-FIELD", "a relation of fields that is no comparison", NULL, NULL);
+        v = c->operands[0];
+        const IrInstr *l = tv_def(T, v); if (l && l->op == IR_SLICE_LEN && l->n_operands >= 1) v = l->operands[0];
+        TV_NEED(tvf_field(T, v, &base, &f, &l1), "TV-FIELD", "a relation of fields assumed of what no field held", NULL, NULL);
+        const IrType *st = tvf_struct(base);
+        for (int q = 0; st && q < st->n_facts; q++)
+            if (st->facts[q].f == f && st->facts[q].cmp == (int)c->aux.cmp && tvf_left(T, &st->facts[q], c->operands[0], NULL, base, &l1) &&
+                tvf_side(T, st, &st->facts[q], c->operands[1], NULL, base, &l2) && tvf_quiet(l1, x) && (!l2 || tvf_quiet(l2, x))) return;
+        tv_fail(T, x, 0, "TV-FIELD", "a relation assumed that the struct's type does not state of this one place", st, NULL); return;
+    }
+    if (x->op == IR_STRUCT_NEW && x->result && x->result->type && x->result->type->kind == IRT_STRUCT) {
+        const IrType *st = x->result->type;
+        for (int q = 0; q < st->n_facts; q++) {
+            const IrFieldFact *a = &st->facts[q];
+            TV_NEED(a->f < x->n_operands && a->other < x->n_operands, "TV-FIELD", "a struct made without a field one of its relations names", st, NULL);
+            TV_NEED(tvf_asserted(T, b, x, st, a, x->operands[a->f], a->other >= 0 ? x->operands[a->other] : NULL, NULL), "TV-FIELD",
+                    "a struct made without the assert of a relation of its fields", st, NULL);
+        }
+        return;
+    }
+    if (x->op == IR_STORE && x->n_operands >= 2) {
+        const IrInstr *p = tv_def(T, x->operands[0]); const IrType *st = p && p->op == IR_FIELD_PTR && p->n_operands >= 1 ? tvf_struct(p->operands[0]) : NULL;
+        for (int q = 0; st && q < st->n_facts; q++) {
+            const IrFieldFact *a = &st->facts[q]; int fi = p->aux.field_idx;
+            if (a->f != fi && a->other != fi) continue;
+            TV_NEED(tvf_asserted(T, b, x, st, a, a->f == fi ? x->operands[1] : NULL, a->other == fi ? x->operands[1] : NULL, p->operands[0]), "TV-FIELD",
+                    "a field stored without the assert of a relation it is part of", st, NULL);
+        }
+        return;
+    }
+    if (x->op != IR_CALL) return;
+    const IrFunc *g = x->aux.callee ? tv_callee(T, x->aux.callee) : NULL; const IrParam *pp = g ? g->params : NULL;
+    const IrType *ft = !x->aux.callee && x->n_operands >= 1 ? tv_t(x->operands[0]) : NULL;
+    if (ft && ft->kind == IRT_PTR) ft = ft->elem;
+    for (int k = x->aux.callee ? 0 : 1; k < x->n_operands; k++, pp = pp ? pp->next : NULL) {
+        const IrInstr *p = tv_def(T, x->operands[k]); const IrType *st = p && p->op == IR_FIELD_PTR && p->n_operands >= 1 ? tvf_struct(p->operands[0]) : NULL;
+        bool var = g ? pp && pp->is_var : !ft || ft->kind != IRT_FUNC || ir_fn_param_mode(ft, k - 1) == IR_PMODE_VAR;
+        for (int q = 0; var && st && q < st->n_facts; q++) {
+            const IrFieldFact *a = &st->facts[q]; int fi = p->aux.field_idx; const IrType *t = fi >= 0 && fi < st->n_fields ? st->fields[fi] : NULL;
+            TV_NEED(!((a->f == fi || a->other == fi) && t && t->kind == IRT_INT), "TV-FIELD", "a field of a relation lent as `var`", st, NULL);
+        }
+    }
+}
 static void tv_rule(TvCtx *T, const IrInstr *x) {
     const IrValue *r = x->result;
     const IrValue *a = x->n_operands >= 1 ? x->operands[0] : NULL, *b = x->n_operands >= 2 ? x->operands[1] : NULL;
@@ -662,7 +757,7 @@ static int ir_type_verify(const IrFunc *f, const IrFunc *mod, bool report_only) 
             tv_fail(&T, NULL, f->blocks && f->blocks->instrs ? f->blocks->instrs->line : 0, "TV-AGG-PARAM",
                     "an aggregate parameter is a value, not an address", NULL, pp->value->type);
     for (const IrBlock *b = f->blocks; b; b = b->next) {
-        for (const IrInstr *x = b->instrs; x; x = x->next) { tv_rule(&T, x); tv_refined_rule(&T, x); tv_sentinel_rule(&T, x); }
+        for (const IrInstr *x = b->instrs; x; x = x->next) { tv_rule(&T, x); tv_refined_rule(&T, x); tv_sentinel_rule(&T, x); tv_field_rule(&T, b, x); }
         tv_term(&T, b, b->id >= 0 && b->id < nb && seen[b->id]);
     }
     free(T.def); free(seen); free(work);
