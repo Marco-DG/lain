@@ -1,9 +1,12 @@
+extern func close(fd mov i32) i32 effects io
+
 type Fd { mov handle i32 }
 type Conn { mov fd Fd, port u16 }
 
-func close_fd(mov {handle} Fd) {
+func close_fd(mov {handle} Fd) effects io {
+    close(mov handle)
 }
 
-func close_conn(mov {fd, port} Conn) {
+func close_conn(mov {fd, port} Conn) effects io {
     close_fd(mov fd)
 }

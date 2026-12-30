@@ -1,0 +1,12 @@
+import std.c.{printf}
+import geom
+
+func area(side i32) i32 {
+    return side *% side
+}
+
+func main() i32 effects io {
+    r = geom.Rect(3, 4)
+    printf("%d %d\n", area(5), geom.area(r))
+    return 0
+}

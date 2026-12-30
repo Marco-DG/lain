@@ -200,7 +200,7 @@
                     ]
                   ]
                 },
-                "A linear value is consumed by destructuring it. The parameter of `close_file` is written `mov {handle} File`, which takes the value apart into its field `handle`; the handle is then passed to C's `fclose`, which is itself declared to take its argument with `mov`. A struct that contains a linear value is linear as well, and the field that holds it must also be declared `mov`.",
+                "A linear value is consumed by taking it apart, and the function then owes each `mov` field it held. The parameter of `close_file` is written `mov {handle} File`, which leaves the function with the field `handle`. It passes the handle to C's `fclose`, which is itself declared to take its argument with `mov`. A struct that contains a linear value is linear as well, and the field that holds it must also be declared `mov`.",
                 {
                   "h": "Run-time cost"
                 },
@@ -621,7 +621,7 @@
                   "program": "di_fill.ln",
                   "from": 3
                 },
-                "With `0..3` the loop writes three of the four elements. A loop that fills only part of an array counts as initialising none of it, so even `sq[0]`, which the loop wrote, is rejected with E005.",
+                "With `0..3` the loop writes three of the four elements. When a loop fills only a part, the compiler does not count single elements, so even `sq[0]`, which the loop wrote, is rejected with E005.",
                 {
                   "h": "Run-time cost"
                 },
@@ -1114,16 +1114,16 @@
                   "program": "da_add.ln",
                   "from": 1
                 },
-                "In the C each array parameter becomes two, a length followed by a pointer, and the declaration of `add` states three things about the pointers. They are `restrict`, because the borrow checker rejects every call in which `out` could share memory with `a` or `b` (Exclusive borrows). They are `nonnull`, because a borrow is never null. Each `access` attribute pairs a pointer with the parameter that holds its length, and says whether the function only reads the array, `read_only`, or may also write it, `read_write`; which arrays a function writes is computed from its body.",
+                "In the C each array parameter becomes two, a length followed by a pointer, and the declaration of `add` states two things about the pointers. They are `restrict`, because the borrow checker rejects every call in which `out` could share memory with `a` or `b` (Exclusive borrows). Each `access` attribute pairs a pointer with the parameter that holds its length, and says whether the function only reads the array, `read_only`, or may also write it, `read_write`; which arrays a function writes is computed from its body.",
                 "Compiled with -O3, gcc vectorizes the loop of `add` as it is. When `restrict` is removed from the same C, gcc reports that the loop is versioned for vectorization because of possible aliasing, and it emits a test of whether the arrays overlap, followed by a second loop for the case where they do.",
                 {
                   "h": "Raw pointers"
                 },
-                "A raw pointer is not followed by the borrow checker, and it may point into any array, whatever its type. When a parameter is a raw pointer, or holds one, no parameter of the function is declared `restrict`, and the function is not declared `nonnull`. The second version of `add` takes a raw pointer `p` that it never uses, and its declaration has neither attribute.",
+                "A raw pointer is not followed by the borrow checker, and it may point into any array, whatever its type. When a parameter is a raw pointer, or holds one, no parameter of the function is declared `restrict`. The second version of `add` takes a raw pointer `p` that it never uses, and `restrict` is gone from its declaration.",
                 {
                   "h": "Pure and const functions"
                 },
-                "A function is declared `pure` when its effect row is empty and it writes nothing through its parameters. Its result then depends only on its arguments and on the memory they point to, and gcc may reuse the result of one call for a second call with the same arguments when no memory is written between them. `get` reads an element of an array and is `pure`; the version with `effects io` prints the element, and is declared with neither attribute. It also has no `restrict`, and its array is `read_write`: the compiler does not follow the address of the text given to `printf`, and assumes that a call that receives it may write any array.",
+                "A function is declared `pure` when its effect row is empty and it writes nothing through its parameters. Its result then depends only on its arguments and on the memory they point to, and gcc may reuse the result of one call for a second call with the same arguments when no memory is written between them. `get` reads an element of an array and is `pure`; the version with `effects io` prints the element, and is declared with neither attribute. What `printf` receives is the address of a text and a number, so the array of `get` stays `restrict` and `read_only`.",
                 {
                   "program": "get.ln",
                   "from": 1
@@ -2913,7 +2913,7 @@
                 "field"
               ],
               "prose": [
-                "A struct that holds a linear value is itself linear, and the field that holds it must be declared `mov`, so that a type's linearity is always visible in its declaration. `Conn` holds an `Fd`, and its field is written `mov fd Fd`; without `mov` the declaration is rejected with E083. Consuming a `Conn` means taking it apart and consuming the `Fd` it contains."
+                "A struct that holds a linear value is itself linear, and the field that holds it must be declared `mov`, so that a type's linearity is always visible in its declaration. `Conn` holds an `Fd`, and its field is written `mov fd Fd`; without `mov` the declaration is rejected with E083. Consuming a `Conn` means taking it apart and consuming the `Fd` it contains, and `close_fd` takes the `Fd` apart in turn and passes its descriptor to `close`."
               ],
               "specimens": [
                 {
@@ -2952,7 +2952,9 @@
               "id": "two-phase-borrows",
               "title": "Two-phase borrows",
               "prose": [
-                "In `v.push_n(v.cap)` the receiver `v` is borrowed exclusively, and the argument reads `v.cap`. The exclusive borrow is only reserved while the arguments are evaluated, and becomes active when the call begins, so the read is allowed. During the reserved phase only reads are permitted: an argument that modifies `v`, such as `grow(var v)`, is rejected with E004."
+                "`push_n` takes `v` as `var`. In `v.push_n(v.cap)` the arguments are evaluated first, from left to right, and `v` is lent when the call begins. So `v.cap` is read before the loan, and is copied.",
+                "A call in an argument has ended by then, even one that was lent `v` itself: `v.push_n(grow(var v))` first runs `grow`, and `push_n` gets `v` as `grow` left it.",
+                "What a result still views is not free. `view(b)` returns a slice of `b`, so `fill(var b, view(b))` would lend `b` twice, and it is rejected with E004."
               ],
               "specimens": [
                 {
@@ -2962,6 +2964,11 @@
                 },
                 {
                   "label": "`v.push_n(grow(var v))`",
+                  "file": "own_twophase_call.ln",
+                  "expect": "pass"
+                },
+                {
+                  "label": "`fill(var b, view(b))`",
                   "file": "own_twophase_bad.ln",
                   "expect": "E004"
                 }
@@ -3013,7 +3020,7 @@
                 "parameter"
               ],
               "prose": [
-                "A `mov` parameter may be destructured in the signature. `mov {a, b} Pair` takes the argument apart and binds its fields to `a` and `b`; for a linear type, this is how a value is consumed. The names must be fields of the type, and `mov {a, c} Pair` is rejected with E128."
+                "A `mov` parameter may be destructured in the signature. `mov {a, b} Pair` takes the argument apart and binds its fields to `a` and `b`; for a linear type, this consumes the value, and each `mov` field is then owed in turn. The names must be fields of the type, and `mov {a, c} Pair` is rejected with E128."
               ],
               "specimens": [
                 {
@@ -4004,31 +4011,50 @@
               ]
             },
             {
-              "id": "flat-namespace-and-c-names",
-              "title": "Flat namespace and C names",
+              "id": "names-of-two-modules",
+              "title": "Names of two modules",
               "prose": [
-                "All the modules of a program share one namespace, so two modules may not declare the same name. `geom` declares `area`, and a second `area` in the importing module is rejected with E013. In the emitted C every function is `static` and its name begins with `lain_f_`: `area` becomes `lain_f_area`, which no function of a C library is called."
+                "The names a module declares are its own. `geom` declares `area`, and a program that imports `geom` may declare another: there `area(5)` calls the program's function, and `geom.area(r)` the module's.",
+                "Importing `area` by name and declaring it as well is rejected with E013, because `area` alone would then mean both.",
+                "In the C, every function but `main` has the prefix `lain_f_`. In this program, the module's `area` is called `lain_f_geom__area` and the program's own `lain_f_area`."
               ],
               "specimens": [
                 {
-                  "label": "`geom.area` in C",
-                  "file": "geom.ln",
+                  "label": "Two functions called `area`",
+                  "file": "mod_names.ln",
                   "expect": "pass",
+                  "with": [
+                    "geom.ln"
+                  ],
                   "modes": [
                     {
-                      "kind": "c",
-                      "fn": [
-                        "area"
-                      ]
+                      "kind": "run"
                     }
                   ]
                 },
                 {
-                  "label": "A second `area`",
-                  "file": "mod_flat.ln",
+                  "label": "`import geom.{area}`, and an `area`",
+                  "file": "mod_names_both.ln",
                   "expect": "E013",
                   "with": [
                     "geom.ln"
+                  ]
+                },
+                {
+                  "label": "Both functions in C",
+                  "file": "mod_names.ln",
+                  "expect": "pass",
+                  "with": [
+                    "geom.ln"
+                  ],
+                  "modes": [
+                    {
+                      "kind": "c",
+                      "fn": [
+                        "geom__area",
+                        "lain_f_area"
+                      ]
+                    }
                   ]
                 }
               ]
@@ -4259,7 +4285,7 @@
               "id": "what-unsafe-waives",
               "title": "What unsafe waives",
               "prose": [
-                "`unsafe` allows the operations whose safety the compiler cannot check: a read or a write through a raw pointer, a cast between a pointer and an integer, the difference of two pointers, and a variant's field read without a `case`. In `first`, `*p` is accepted, and the compiler believes that `p` points at a `u8`. Every other check stays on inside the block. In `pick`, `a[i]` still needs a proof that `i` is within `a`, and is rejected with E085; moving a value twice is still rejected with E002."
+                "`unsafe` allows the operations whose safety the compiler cannot check: a read or a write through a raw pointer, a cast between a pointer and an integer, a cast that changes who owns a slice, the difference of two pointers, and a variant's field read without a `case`. In `first`, `*p` is accepted, and the compiler believes that `p` points at a `u8`. Every other check stays on inside the block. In `pick`, `a[i]` still needs a proof that `i` is within `a`, and is rejected with E085; moving a value twice is still rejected with E002."
               ],
               "specimens": [
                 {
@@ -4708,7 +4734,7 @@
               "id": "mem",
               "title": "mem",
               "prose": [
-                "`std.mem` allocates heap memory as an owned `mov *u8`, which must be released with `mem_free` exactly once.",
+                "`std.mem` allocates heap memory as an owned `mov *u8`, which must be released with `mem_free` exactly once. When there is no memory `mem_alloc` returns the marker `none`, and the pointer can only be used after `else` or a test has dealt with it.",
                 {
                   "excerpt": "std/mem.ln",
                   "parts": [

@@ -1,7 +1,7 @@
 import std.mem
 
-func main() i32 effects io, alloc {
-    buf = mem.mem_alloc(1024)
+func main() i32 effects io, raises, alloc {
+    buf = mem.mem_alloc(8) else panic("memory")
     mem.mem_free(mov buf)
     return 0
 }
