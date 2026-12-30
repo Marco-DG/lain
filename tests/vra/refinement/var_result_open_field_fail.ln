@@ -1,0 +1,17 @@
+// A `var` result is read and written under two types, the result's and its place's, so they are the same set:
+// the same with a field of a struct.
+// EXPECT: [E012]
+// EXPECT-TEXT: a `var` result is refined differently from the place returned
+type Half = u64 <= 9223372036854775807
+type P { h Half, k i32 }
+func get(var p P) var u64 { return var p.h }
+func pick(x Half) i32 {
+    t i32[2] = [7, 7]
+    return t[x / 4611686018427387904]
+}
+func main() i32 {
+    var p = P(5, 0)
+    var r = get(var p)
+    r = 18446744073709551615
+    return pick(p.h)
+}

@@ -2413,8 +2413,7 @@ static void sema_check_returned(Expr **slot, long line, long col) {
                      ? current_function_decl->as.function_decl.return_constraints : NULL;
         bool ir = sema_refine_of(current_return_type, rc, &rr);
         bool ip = sema_refine_of((*slot)->type, NULL, &rp);
-        if (ir && ip && !(rr.lo == rp.lo && rr.hi == rp.hi && rr.has_ne == rp.has_ne &&
-                          (!rr.has_ne || rr.ne == rp.ne))) {
+        if (ir && ip && !sema_refine_same(&rr, &rp)) {
             char rb[96], pb[96];
             sema_refine_text(&rr, rb, sizeof rb); sema_refine_text(&rp, pb, sizeof pb);
             Expr *rv = (*slot);

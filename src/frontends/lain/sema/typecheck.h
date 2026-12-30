@@ -913,6 +913,12 @@ static bool sema_refine_within(const SemaRefine *strong, const SemaRefine *weak)
         strong->lo <= weak->ne && (strong->open || weak->ne <= strong->hi)) return false;
     return true;
 }
+// ★ THE SAME SET (rq1, hole 129): what a place that is lent, returned or pointed to must be on both sides. It was written out
+// at four places, and the one for a `var` result left out `open`: a plain u64 has hi = INT64_MAX and no upper end, so it was
+// `u64 <= 9223372036854775807`, and the caller wrote 2^64 - 1 into a place whose owner read at most 2^63 - 1.
+static bool sema_refine_same(const SemaRefine *a, const SemaRefine *b) {
+    return a->lo == b->lo && a->hi == b->hi && a->open == b->open && a->has_ne == b->has_ne && (!a->has_ne || a->ne == b->ne);
+}
 static void sema_refine_text(const SemaRefine *r, char *buf, size_t cap) {
     int o = snprintf(buf, cap, "[%lld, %llu]", (long long)r->lo, r->open ? (unsigned long long)UINT64_MAX : 0ULL);
     if (!r->open) o = snprintf(buf, cap, "[%lld, %lld]", (long long)r->lo, (long long)r->hi);
@@ -934,7 +940,7 @@ static bool types_equal_refined(Type *a, Type *b) {
     SemaRefine ra, rb;
     bool ia = sema_refine_of(a, NULL, &ra), ib = sema_refine_of(b, NULL, &rb);
     if (!ia || !ib) return ia == ib;
-    return ra.lo == rb.lo && ra.hi == rb.hi && ra.open == rb.open && ra.has_ne == rb.has_ne && (!ra.has_ne || ra.ne == rb.ne);
+    return sema_refine_same(&ra, &rb);
 }
 
 // Strict structural type equality (NO widening, NO decay). Used where variance
@@ -2924,7 +2930,7 @@ static bool lent_same(Type *a, Type *b, int depth) {
     while (b && b->kind == TYPE_COMPTIME) b = b->element_type;
     if (!a || !b || depth > 64) return !a && !b;
     SemaRefine ra, rb; bool ia = sema_refine_of(a, NULL, &ra), ib = sema_refine_of(b, NULL, &rb);
-    if (ia != ib || (ia && !(ra.lo == rb.lo && ra.hi == rb.hi && ra.open == rb.open && ra.has_ne == rb.has_ne && (!ra.has_ne || ra.ne == rb.ne)))) return false;
+    if (ia != ib || (ia && !sema_refine_same(&ra, &rb))) return false;
     a = resolve_type_alias(a); b = resolve_type_alias(b);
     if (!a || !b) return false;
     if (a->kind == TYPE_UNION) a = union_lower(a);                    // `T | m`, written out or by the name it was given
@@ -2986,8 +2992,7 @@ static void sema_check_var_refined_arg(Type *ptype, ExprList *constraints, Expr 
     SemaRefine rp, ra;
     bool ip = sema_refine_of(pr, constraints, &rp);
     bool ia = sema_refine_of(parg->type, NULL, &ra);
-    if (ip && ia && !(rp.lo == ra.lo && rp.hi == ra.hi && rp.open == ra.open && rp.has_ne == ra.has_ne &&
-                      (!rp.has_ne || rp.ne == ra.ne))) {
+    if (ip && ia && !sema_refine_same(&rp, &ra)) {
         char pb[96], ab[96];
         sema_refine_text(&rp, pb, sizeof pb); sema_refine_text(&ra, ab, sizeof ab);
         fprintf(stderr,

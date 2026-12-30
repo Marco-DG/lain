@@ -1,0 +1,17 @@
+// The place and the `var` result name one set, bounded or not: accepted. Returns 7.
+type Half = u64 <= 9223372036854775807
+func get(var x Half) var Half { return var x }
+func pick(x Half) i32 {
+    t i32[2] = [7, 7]
+    return t[x / 4611686018427387904]
+}
+func any(var x u64) var u64 { return var x }
+func main() i32 {
+    var u u64 = 1
+    var w = any(var u)
+    w = 18446744073709551615
+    var h Half = 5
+    var r = get(var h)
+    r = 8
+    return pick(h)
+}

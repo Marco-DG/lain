@@ -1,0 +1,16 @@
+// A `var` result is read and written under two types, the result's and its place's, so they are the same set:
+// the same with an element of an array.
+// EXPECT: [E012]
+// EXPECT-TEXT: a `var` result is refined differently from the place returned
+type Half = u64 <= 9223372036854775807
+func get(var a Half[2]) var u64 { return var a[1] }
+func pick(x Half) i32 {
+    t i32[2] = [7, 7]
+    return t[x / 4611686018427387904]
+}
+func main() i32 {
+    var a Half[2] = [5, 5]
+    var r = get(var a)
+    r = 18446744073709551615
+    return pick(a[1])
+}
