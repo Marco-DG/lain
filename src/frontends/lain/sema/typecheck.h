@@ -2819,8 +2819,8 @@ static Type *fnptr_type_of_decl(Decl *d) {
     if (d->kind != DECL_FUNCTION && d->kind != DECL_EXTERN_FUNCTION) return NULL;
     TypeList *pts = NULL, *tail = NULL;
     for (DeclList *p = d->as.function_decl.params; p; p = p->next) {
-        Type *pt = (p->decl && p->decl->kind == DECL_VARIABLE)
-                   ? p->decl->as.variable_decl.type : NULL;
+        Type *pt = p->decl && p->decl->kind == DECL_VARIABLE ? p->decl->as.variable_decl.type
+                 : p->decl && p->decl->kind == DECL_DESTRUCT ? p->decl->as.destruct_decl.type : NULL;      // ol1
         TypeList *node = type_list(sema_arena, pt);
         if (!pts) pts = node; else tail->next = node;
         tail = node;

@@ -850,12 +850,17 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
         } else if (ins->op==IR_CALL) {
             IrFunc *callee = lin_find_func(ins->aux.callee);
             IrParam *p = callee ? callee->params : NULL;
+            // A call through a function value: the value's type says the mode of each parameter, and a function of
+            // other modes is not one of that type (E122), so an argument it is LENT stays with the caller (ol1). A
+            // lent one was taken to move: `g(var c)` and then `drop(mov c)` was "moved twice".
+            const IrType *ft = !ins->aux.callee && ins->n_operands >= 1 && ins->operands[0] ? ins->operands[0]->type : NULL;
             for (int k=0;k<ins->n_operands;k++) {
-                // No callee (unresolved / indirect): a by-value LINEAR argument is taken to
+                // No callee and no type that says (unresolved): a by-value LINEAR argument is taken to
                 // move. That is the strict side for the memory-safety property (use after
                 // move) and the permissive side for leaks, which is the right trade when the
                 // callee cannot be seen at all.
-                bool owned = p ? (p->value && p->value->owns) : true;
+                bool owned = p ? (p->value && p->value->owns)
+                           : ft && ft->kind == IRT_FUNC && k >= 1 ? ir_fn_param_mode(ft, k - 1) == IR_PMODE_MOV : true;
                 if (owned && lin_handed_twice(L, ins, k, callee)) {
                     if (report) lin_add(L, ins->operands[k]->id, ins->line, ins->col, 2);
                 } else if (owned) lin_escape(L, ins->operands[k], st, true, report, ins->line, ins->col);

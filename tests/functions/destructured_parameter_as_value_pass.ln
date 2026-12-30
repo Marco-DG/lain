@@ -1,0 +1,9 @@
+// A function whose parameter is taken apart is a value of the type its parameter has. Exits 7.
+type C { a i32, n i32 }
+func sum({a, n} C) i32 { return a -% n }
+func apply(f *func(C) i32, c C) i32 { return f(c) }
+func main() i32 {
+    r = sum
+    if r(C(9, 2)) != 7 { return 1 }
+    return apply(sum, C(9, 2))
+}

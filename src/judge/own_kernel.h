@@ -707,15 +707,19 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                 const IrFunc *g = ok_callee(K, x);
                 const IrParam *pp = g ? g->params : NULL;
                 if (g) ok_coarg(K, x, g);
+                // Through a function value: its type has each parameter's type and mode, and every function that
+                // becomes a value of the type has those (E122). The call is judged by them, as by a callee's (ol1).
+                const IrType *ft = !x->aux.callee && o0 && o0->type && o0->type->kind == IRT_FUNC ? o0->type : NULL;
                 for (int k = x->aux.callee ? 0 : 1; k < x->n_operands; k++) {
                     IrValue *a = x->operands[k];
-                    bool owned = pp && pp->value && pp->value->owns, handed = false;
-                    const IrType *ptype = pp && pp->value ? pp->value->type : NULL;
+                    bool typed = ft && k - 1 < ft->n_fields && k - 1 < 64, handed = false;
+                    bool owned = typed ? ir_fn_param_mode(ft, k - 1) == IR_PMODE_MOV : pp && pp->value && pp->value->owns;
+                    const IrType *ptype = typed ? ft->fields[k - 1] : pp && pp->value ? pp->value->type : NULL;
                     for (int h = 0; h < nh; h++) handed |= hand[h] == a;
                     if (pp) pp = pp->next;
                     if (owned && handed) continue;                        // `consume %a; call f(%a)` (D-35)
                     OkPlace tmp;
-                    if (!g && ok_vsrc(K, a, &tmp, 0) != OKV_NOTLIN) { ok_fail(K, x, 0, "R-CALL", "a linear argument to a call the kernel cannot see", a ? a->id : -1); break; }
+                    if (!g && !typed && ok_vsrc(K, a, &tmp, 0) != OKV_NOTLIN) { ok_fail(K, x, 0, "R-CALL", "a linear argument to a call the kernel cannot see", a ? a->id : -1); break; }
                     if (owned) ok_moved_again(K, st, a, x);
                     ok_use(K, st, a, x);
                     if (owned && ok_hand_array(K, st, ptype, a, x)) continue;   // `rela([mk(), mk()])`

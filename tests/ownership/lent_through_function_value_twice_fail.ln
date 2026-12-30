@@ -1,0 +1,19 @@
+// EXPECT: [E002]
+extern func libc_malloc(n usize) mov *void effects io, alloc
+extern func libc_free(p mov *void) effects io
+type C { mov p *void, n i32 }
+func touch(var c C) i32 {
+    c.n = c.n +% 1
+    return c.n
+}
+func look(c C) i32 { return c.n }
+func peek(p *void) i32 { return 1 }
+func drop(mov {p, n} C) effects io { libc_free(mov p) }
+func main() i32 effects io, alloc {
+    var c = C(libc_malloc(8), 4)
+    g = touch
+    a = g(var c)
+    drop(mov c)
+    drop(mov c)
+    return a
+}
