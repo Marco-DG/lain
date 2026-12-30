@@ -1,0 +1,13 @@
+// Exits 0. The length is counted in bytes, an escape as the one it stands for.
+K u8[3] = "xyz"
+func last(b u8[4]) i32 { return b[3] as i32 }
+func main() i32 {
+    a u8[4] = "ab\0\0"
+    if a[1] != 'b' or a[2] != 0 or a[3] != 0 { return 1 }
+    b u8[4] = "a\n\x41d"
+    if b[1] != 10 or b[2] != 65 or b[3] != 'd' { return 2 }
+    if last("wxyz") != 'z' as i32 or K[2] != 'z' { return 3 }
+    s u8[] = "any length"
+    if s.len != 10 { return 4 }
+    return 0
+}

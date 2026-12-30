@@ -1324,14 +1324,6 @@ void sema_resolve_stmt(Stmt *s) {
         }
     }
     
-    // A text fills its fixed array: `a u8[4] = "abcdefgh"` kept four bytes and said nothing (kl1b).
-    if (ty && ty->kind == TYPE_ARRAY && ty->array_len >= 0 && rhs && rhs->kind == EXPR_STRING && rhs->as.string_expr.length != ty->array_len) {
-        Id *vn = s->as.var_stmt.name;
-        fprintf(stderr, "[E012] Error Ln %li, Col %li: the type of '%.*s' holds %lld elements and the text has %lld.\n", (long)s->line, (long)s->col,
-                vn ? (int)vn->length : 1, vn ? vn->name : "?", (long long)ty->array_len, (long long)rhs->as.string_expr.length);
-        diagnostic_show_line(s->line, s->col);
-        exit(1);
-    }
     // If there is an annotation, resolve it first
     if (ty) {
         // We assume types are already resolved or simple enough?

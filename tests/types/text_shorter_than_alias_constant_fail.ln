@@ -1,0 +1,5 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: the text has 2 bytes but the initialization of constant G has fixed length 4
+type Word = u8[4]
+G Word = "ab"
+func main() i32 { return G[3] as i32 }

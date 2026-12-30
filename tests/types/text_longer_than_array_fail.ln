@@ -1,0 +1,7 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: the text has 8 bytes but the initialization of variable g has fixed length 4
+// The last four letters were dropped in silence.
+func main() i32 {
+    g u8[4] = "abcdefgh"
+    return g[3] as i32
+}

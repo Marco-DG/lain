@@ -2185,6 +2185,22 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
             return;
         }
     }
+    // A TEXT given to a fixed array has its length, as an array literal has (tl2): `g u8[4] = "abcdefgh"` kept
+    // four bytes and `= "ab"` was padded with zeros, both in silence. An argument that is too short is E087.
+    if (src_expr && src_expr->kind == EXPR_STRING && src_expr->type && to) {
+        Type *tt = to; while (tt && tt->kind == TYPE_COMPTIME) tt = tt->element_type;
+        tt = tt ? resolve_type_alias(tt) : NULL;
+        long long n = (long long)src_expr->type->array_len, want = tt && tt->kind == TYPE_ARRAY ? (long long)tt->array_len : -1;
+        bool arg = ctx && !strncmp(ctx, "argument", 8);
+        if (want >= 0 && n != want && !(arg && n < want)) {
+            fprintf(stderr, "[E012] Error Ln %li, Col %li: the text has %lld byte%s but the %s%s%s has fixed length %lld. ", (long)line, (long)col,
+                    n, n == 1 ? "" : "s", ctx ? ctx : "destination", label && *label ? " " : "", label ? label : "", want);
+            if (n < want) fprintf(stderr, "Write the zeros that fill it: `\\0`, %lld time%s, at the end of the text.\n", want - n, want - n == 1 ? "" : "s");
+            else fprintf(stderr, "Give it %lld bytes, or let it view the text: `u8[]`.\n", want);
+            diagnostic_show_line(line, col);
+            exit(1);
+        }
+    }
     if (src_expr && src_expr->kind == EXPR_ARRAY_LITERAL && to) {
         Type *tt = to;
         while (tt && tt->kind == TYPE_COMPTIME) tt = tt->element_type;

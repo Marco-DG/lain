@@ -5935,6 +5935,12 @@ ty=Vec2 struct
 rc=0
 out=
 ty=Slice_u8 scalar
+### tests/types/text_of_the_arrays_length_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
 ### tests/types/type_nesting_16_levels_pass.ln
 rc=0
 out=

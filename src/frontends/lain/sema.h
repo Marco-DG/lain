@@ -3932,13 +3932,6 @@ static void sema_fold_field_lengths(DeclList *decls) {
             }
             mt->array_len = (isize)v; mt->size_expr = NULL; mt->size_relop = 0;
         }
-        Expr *mi = mt ? d->as.variable_decl.init : NULL;
-        if (mt && mt->kind == TYPE_ARRAY && mt->array_len >= 0 && mi && mi->kind == EXPR_STRING && mi->as.string_expr.length != mt->array_len) {
-            fprintf(stderr, "[E012] Error Ln %li, Col %li: this constant's type holds %lld elements and the text has %lld.\n",
-                    (long)d->line, (long)d->col, (long long)mt->array_len, (long long)mi->as.string_expr.length);
-            diagnostic_show_line(d->line, d->col);
-            exit(1);
-        }
         for (Variant *vr = d && d->kind == DECL_ENUM ? d->as.enum_decl.variants : NULL; vr; vr = vr->next)
             for (DeclList *f = vr->fields; f; f = f->next) {
                 Type *pt = f->decl && f->decl->kind == DECL_VARIABLE ? f->decl->as.variable_decl.type : NULL;

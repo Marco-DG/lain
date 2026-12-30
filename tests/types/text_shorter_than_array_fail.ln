@@ -1,0 +1,6 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Write the zeros that fill it: `\0`, 2 times, at the end of the text
+func main() i32 {
+    g u8[4] = "ab"
+    return g[3] as i32
+}
