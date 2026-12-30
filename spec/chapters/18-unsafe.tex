@@ -46,6 +46,10 @@ Inside an \lain{unsafe} block, the following operations are permitted:
         \lain{case} arm.  Outside \lain{unsafe} this is
         \illformed{}~(\diagcode{E125}); the safe idiom is to destructure with
         \lain{case}.
+  \item \textbf{Order of two pointers in one object}: \lain{p < q}, and the same with \lain{<=}, \lain{>}
+        and \lain{>=}.  Inside the block the program states that both point into one object, or to one past
+        its last element, and if they do not it is undefined.  Outside \lain{unsafe} it states nothing,
+        and the result is the order of the two addresses (\S\,\ref{sec:expr.compare}).
   \item \textbf{Difference of two pointers}: \lain{q - p}, the number of elements between them, an
         \lain{isize}.  Inside the block it owes no proof: the program states that both point into one
         object, a whole number of elements apart, and if they do not it is undefined.  Outside
@@ -259,6 +263,8 @@ incorrect}:
         rest of \lain{s}.
   \item The difference of two pointers that are not in one object, or not a whole number of elements
         apart.
+  \item The order, by \lain{<}, \lain{<=}, \lain{>} or \lain{>=} written inside \lain{unsafe}, of two pointers
+        that are not in one object, one past its last element included.
   \item Accessing a field of an ADT through a tag that does not match
         the active variant.
   \item Writing into an enumeration's storage a value that is none of its

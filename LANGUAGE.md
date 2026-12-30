@@ -4928,6 +4928,12 @@ is read there. A pointer to bytes, `(&s) as *u8`, may step over all the `@sizeof
 hash them (a struct has to be `[ordered]` for that cast, §2.7). From `(&s.a[0]) as *u8` it may step over the
 array `a`, and not over the rest of `s`. `&p.f` on a raw `p` is written inside `unsafe` as well (`[E060]`).
 
+**Comparing two pointers.** `p == q` is true where both hold one address, whatever they were made from: one
+past the end of an array may equal the start of the next. `<`, `<=`, `>` and `>=` give the order of the two
+addresses. Inside `unsafe` these four state in addition that both pointers are in **one** object, one past its
+end included, as `q - p` does: `while p < end` is then as fast as in C, and with pointers into two objects it
+is undefined behaviour.
+
 **An access through a raw pointer copies bytes.** `*p` through a `*T` reads the `@sizeof(T)` bytes
 at the address, and `*p = v` writes them, whatever the memory held. The address need not be a
 multiple of `@alignof(T)`, and bytes written as one type may be read as another, with no

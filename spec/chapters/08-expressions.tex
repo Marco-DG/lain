@@ -163,6 +163,12 @@ An integer comparison compares the exact values of its operands: a plain \lain{+
 (\S\,\ref{sec:types.rank}).  \lain{x - 1 < y} on \lain{u64} at \lain{x = 0} compares \(-1\)
 with \lain{y}, and \lain{w * h <= cap} compares the true product.
 
+\pnum
+Two pointers compare by their addresses, as unsigned integers, whatever objects they were made from:
+they are equal if and only if the addresses are.  Inside an \lain{unsafe} block \lain{<}, \lain{<=},
+\lain{>} and \lain{>=} require in addition that both point into one object
+(\S\,\ref{sec:18-unsafe}).
+
 \begin{constraint}
   Operands of a comparison operator shall have compatible types
   (\S\,\ref{sec:types.compat}).

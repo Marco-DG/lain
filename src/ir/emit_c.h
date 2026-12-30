@@ -621,6 +621,10 @@ static bool ir_c_over_16(const IrType *t, int d) {
     for (int k = 0; t->fields && k < t->n_fields; k++) if (ir_c_over_16(t->fields[k], d + 1)) return true;
     return false;
 }
+// ★ EVERY VALUE GETS A VARIABLE OF ITS OWN TYPE, AND NONE IS FOLDED INTO A LARGER EXPRESSION. `(a - b) == c` on u8 is 8 bits wide
+// in Lain; written as one C expression the difference is an int, and -1 is not 255. The assignment to a uint8_t is what cuts it.
+// gcc and clang make registers of the variables, so it costs nothing. A result written straight to its place has to keep this,
+// and if two values ever share one slot, the loans say where the first one ends, not the names.
 static void ir_emit_instr_c(IrInstr *i, FILE *o) {
     switch (i->op) {
         case IR_CONST:
@@ -1067,6 +1071,14 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
                 // U predicate compared signed in C and unsigned in the IR's meaning: the two
                 // disagreed on `for i in -3..2`, and the analysis sided with the IR.
                 fprintf(o, "(uint64_t)v%d %s (uint64_t)v%d);\n", i->operands[0]->id, ir_cmp_c(i->aux.cmp), i->operands[1]->id);
+            } else if (lt && rt2 && lt->kind == IRT_PTR && rt2->kind == IRT_PTR &&
+                       (i->aux.cmp == IR_CMP_EQ || i->aux.cmp == IR_CMP_NE || !i->in_unsafe)) {
+                // ★ TWO POINTERS COMPARE BY THEIR ADDRESSES. In C one past the end of one array may or may not equal the start of
+                // the next (gcc answers "no" from -O1 on where it sees both arrays), and `<` between two objects is undefined.
+                // Safe code may write both. Only inside `unsafe` does `<` keep C's form: the program states there that the two are
+                // in one object. As numbers gcc -O3 puts a second loop, for a pointer that passes the end of memory, before each
+                // loop that runs up to an end.
+                fprintf(o, "(uintptr_t)v%d %s (uintptr_t)v%d);\n", i->operands[0]->id, ir_cmp_c(i->aux.cmp), i->operands[1]->id);
             } else {
                 const IrValue *s = ir_c_eq_sign(i);
                 if (s) fprintf(o, i->aux.cmp == IR_CMP_EQ ? "v%d >= 0 && " : "v%d < 0 || ", s->id);
