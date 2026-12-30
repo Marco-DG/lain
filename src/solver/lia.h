@@ -621,6 +621,114 @@ static LSi lmax_eval(LSol *S, const JTerm *t, int32_t nt, const JModel *m) {
     return s;
 }
 
+// THE CLIMB. A model x lies in one LEAF of the hypotheses: the conjunctive ones and, of each
+// disjunction, the first disjunct x satisfies. The leaf is a polytope, so a primal simplex finds
+// obj's rational maximum M over it, and it starts AT x: with every variable of the VC nonbasic at
+// x's value, each slack is within its bounds already, so no pivot is spent on feasibility. Bland's
+// rule both ways (the first variable that improves obj enters, the first of the tightest rows
+// leaves), so it ends. LS_TOP: x is now the leaf's best integer point, and obj's value there is *lo
+// (the optimum is integral, or x's own value was floor(M)). LS_RAY: obj has no maximum over the
+// leaf, so none over the hypotheses (x moves along a rational ray by integer points as far as
+// asked). LS_SHORT: the optimum is fractional and floor(M) is above x's value; LS_LOST: a budget or
+// a number stopped it. Both leave x as it was, and the search goes on as without a climb.
+// It is advice only: the bound's certificate is lia_solve's, and the caller checks x's value.
+typedef enum { LS_TOP, LS_RAY, LS_SHORT, LS_LOST } LTop;
+static LTop ls_climb(const JVc *hyps, const JTerm *obj, int32_t nt, JInt *x, LSi *lo, JWork limit, void *mem, size_t size, JWork *used) {
+    LSol S; memset(&S, 0, sizeof S);
+    S.lo = (char *)mem; S.hi = (char *)mem + size; S.limit = limit; S.nv = hyps->nvars;
+    LSteps L; memset(&L, 0, sizeof L);                       // the gcd test's steps: not an answer
+    int32_t m = 0;
+    for (int32_t h = 0; h < hyps->nhyps; h++) {
+        const JHyp *H = &hyps->hyps[h];
+        int32_t most = 1;
+        if (H->disj) for (int32_t d = 0; d < H->ndis; d++) if (H->dis[d].nc > most) most = H->dis[d].nc;
+        m += most;
+    }
+    LCon *cons = (LCon *)ls_scratch(&S, sizeof(LCon), (int64_t)m + 1);
+    LSi *at = (LSi *)ls_scratch(&S, sizeof(LSi), S.nv);
+    if (!cons || !at) return LS_LOST;
+    for (int32_t v = 0; v < S.nv; v++) at[v] = ls_from_j(&S, &x[v]);
+    m = 0;
+    for (int32_t h = 0; h < hyps->nhyps; h++) {
+        const JHyp *H = &hyps->hyps[h];
+        const JCons *c = &H->cons; int32_t n = 1;
+        if (H->disj) {
+            int32_t d = 0;
+            for (; d < H->ndis; d++) {
+                bool all = true;
+                for (int32_t q = 0; q < H->dis[d].nc && all; q++) all = ls_holds(&S, &H->dis[d].c[q], at);
+                if (all) break;
+            }
+            if (d == H->ndis) return LS_LOST;                // x is no model
+            c = H->dis[d].c; n = H->dis[d].nc;
+        }
+        for (int32_t q = 0; q < n; q++, m++)
+            if (!ls_con(&S, &c[q], ls_ref(J_REF_H, h + 1, 0), &cons[m]) || ls_tighten(&S, &L, &cons[m]) != 0) return LS_LOST;
+    }
+    JCons oc; memset(&oc, 0, sizeof oc);                     // the last row is obj, and has no bound
+    oc.op = J_LE; oc.t = (JTerm *)obj; oc.nt = nt;
+    LTab t;
+    if (!ls_con(&S, &oc, ls_ref(J_REF_G, 0, 0), &cons[m]) || !lt_build(&S, &t, cons, m + 1)) return LS_LOST;
+    int32_t ob = t.n + m;
+    t.hhi[ob] = t.hlo[ob] = false;
+    for (int32_t v = 0; v < t.n; v++) t.val[v] = lq_int(at[v]);
+    for (int32_t r = 0; r <= m; r++) {
+        LSi s = 0;
+        for (int32_t v = 0; v < t.n; v++) if (cons[r].a[v] != 0) s = ls_add(&S, s, ls_mul(&S, cons[r].a[v], at[v]));
+        t.val[t.n + r] = lq_int(s);
+    }
+    LTop k = LS_LOST;
+    while (!S.cap) {
+        const LQ *O = &t.T[(int64_t)m * t.w];
+        int32_t c = 0; bool up = false;
+        for (; c < t.w; c++) {
+            if (t.row[c] >= 0 || O[c].n == 0) continue;
+            up = O[c].n > 0;
+            if (up ? !t.hhi[c] || lq_cmp(&S, t.val[c], t.hi[c]) < 0 : !t.hlo[c] || lq_cmp(&S, t.val[c], t.lo[c]) > 0) break;
+        }
+        if (c == t.w) { k = LS_TOP; break; }
+        LQ room = lq_int(0); int32_t r = -1; bool lim = false;
+        if (up ? t.hhi[c] : t.hlo[c]) { room = up ? lq_sub(&S, t.hi[c], t.val[c]) : lq_sub(&S, t.val[c], t.lo[c]); lim = true; }
+        for (int32_t q = 0; q < m; q++) {
+            LQ e = t.T[(int64_t)q * t.w + c];
+            if (e.n == 0) continue;
+            int32_t b = t.bas[q]; bool inc = (e.n > 0) == up;
+            if (!(inc ? t.hhi[b] : t.hlo[b])) continue;
+            LQ g = inc ? lq_sub(&S, t.hi[b], t.val[b]) : lq_sub(&S, t.val[b], t.lo[b]);
+            if (e.n < 0) e = lq_neg(&S, e);
+            g = lq_div(&S, g, e);
+            int cmp = lim ? lq_cmp(&S, g, room) : -1;
+            if (cmp < 0 || (cmp == 0 && r >= 0 && b < t.bas[r])) { room = g; r = q; lim = true; }
+        }
+        if (S.cap) break;
+        if (!lim) { k = LS_RAY; break; }
+        if (S.used.pivot >= S.limit.pivot || (ls_meter_on && ls_meter_left == 0)) break;
+        S.used.pivot++;
+        uint64_t ops = (uint64_t)t.m;
+        if (r >= 0) {
+            int32_t b = t.bas[r]; bool inc = (t.T[(int64_t)r * t.w + c].n > 0) == up;
+            ops = lt_pivot(&S, &t, r, c, inc ? t.hi[b] : t.lo[b]);
+        } else {                                             // its own bound comes first: it stays nonbasic, there
+            LQ by = up ? room : lq_neg(&S, room);
+            for (int32_t q = 0; q < t.m; q++) {
+                LQ e = t.T[(int64_t)q * t.w + c];
+                if (e.n != 0) t.val[t.bas[q]] = lq_add(&S, t.val[t.bas[q]], lq_mul(&S, e, by));
+            }
+            t.val[c] = up ? t.hi[c] : t.lo[c];
+        }
+        if (ls_meter_on) { ls_meter_left = ops >= ls_meter_left ? 0 : ls_meter_left - ops; ls_meter_spent += ops; }
+    }
+    used->pivot += S.used.pivot;
+    if (S.cap || k == LS_LOST) return LS_LOST;
+    if (k == LS_RAY) return k;
+    LSi top = ls_floordiv(t.val[ob].n, t.val[ob].d);
+    if (top <= *lo) return LS_TOP;
+    for (int32_t v = 0; v < t.n; v++) if (t.val[v].d != 1) return LS_SHORT;
+    for (int32_t v = 0; v < t.n; v++) ls_to_j(t.val[v].n, &x[v]);
+    *lo = top;
+    return LS_TOP;
+}
+
 // `hyps` supplies the variables and hypotheses (its goal is not read). `obj` is a canonical sum
 // over its variables: ascending, each once, coefficients nonzero.
 // A WINDOW (lia_maximize_seed; NULL: none): seed[0] a value the caller expects the maximum to be
@@ -679,9 +787,20 @@ static LMax lia_maximize_in(const JVc *hyps, const JTerm *obj, int32_t nt, JWork
     const LSi lim = (LSi)1 << 120;
     q.goal.t = (JTerm *)obj; q.goal.nt = nt;
     int seeded = seed ? 0 : 2;                               // the window's values asked so far
+    bool top = false;
+    #define LMAX_CLIMB() do {                                                                  \
+        JWork cu; memset(&cu, 0, sizeof cu);                                                    \
+        LTop lt = ls_climb(hyps, obj, nt, best, &lo, left, wrk, wsz, &cu);                      \
+        R.used.pivot += cu.pivot; left.pivot = ls_left(limit.pivot, R.used.pivot);              \
+        if (lt == LS_RAY) { R.k = LIA_MAX_NONE; R.model = bm; return R; }                       \
+        top = lt == LS_TOP;                                                                     \
+    } while (0)
+    LMAX_CLIMB();
     while (!N.cap) {
         LSi ask;
-        if (seeded < 2) {                                    // the caller's values first, once each
+        if (have_hi && lo == hi) break;
+        if (top) ask = lo;                                   // the climb's: is there more in another leaf?
+        else if (seeded < 2) {                                    // the caller's values first, once each
             LSi sv = ls_from_j(&N, &seed[seeded++]);
             if (N.cap) break;
             if (sv <= lo || (have_hi && sv >= hi)) continue;
@@ -707,10 +826,12 @@ static LMax lia_maximize_in(const JVc *hyps, const JTerm *obj, int32_t nt, JWork
             memcpy(best, A.model.val, sizeof(JInt) * (size_t)nv);
             if (!have_hi && ask > lo + step) step = 1;       // past a seed: doubling starts again from there
             lo = v;
+            LMAX_CLIMB();
             if (have_hi && lo > hi) { N.cap = true; break; }
         } else { R.k = LIA_MAX_STOP; R.stop = A.k; return R; }
     }
     #undef LMAX_ASK
+    #undef LMAX_CLIMB
     if (N.cap || !have_kept) { R.k = LIA_MAX_STOP; R.stop = J_ANS_CAPACITY; return R; }
     ls_to_j(hi, &q.goal.rhs);                                // the certificate of `obj <= hi`, kept
     R.k = LIA_MAX_BOUND; ls_to_j(hi, &R.b); R.vc = q; R.cert = kept.cert; R.model = bm;
