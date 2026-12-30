@@ -1,0 +1,63 @@
+// What an argument reaches in two and three steps, used rightly: read before its memory ends, or it shows other memory.
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type V8 { d u8[8] }
+type Box { mov p *var V8, k i32 }
+type S { s u8[] }
+type W { r S[] }
+func mk() Box effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var V8
+        q.d = [7, 7, 7, 7, 7, 7, 7, 7]
+        return Box(mov q, 0)
+    }
+}
+func close(mov o Box) effects io { unsafe { free(mov o.p as mov *void) } }
+func view(o Box) u8[] { unsafe { return o.p.d[0..8] } }
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func give(w W) u8[] {
+    if w.r.len == 0 { return "" }
+    return w.r[0].s
+}
+type T {
+    Leaf { s u8[] }
+    Node { kids T[] }
+}
+func here(t T) u8[] {
+    case t {
+        Leaf(s): return s
+        Node(k): return ""
+    }
+}
+func below(t T) u8[] {
+    case t {
+        Leaf(s): return s
+        Node(k): if k.len > 0 { return here(k[0]) }
+    }
+    return ""
+}
+func leaf(t T) u8[] {                                   // two steps down a type that holds slices of itself
+    case t {
+        Leaf(s): return s
+        Node(k): if k.len > 0 { return below(k[0]) }
+    }
+    return ""
+}
+func main() i32 effects io, alloc {
+    o = mk()
+    c u8[2] = [5, 6]
+    arr S[1] = [S(view(o))]
+    libc_printf("%d\n", first(give(W(arr[0..1]))))     // 7: read while o lives
+    a1 T[1] = [T.Leaf(c[0..2])]
+    a2 T[1] = [T.Node(a1[0..1])]
+    v = leaf(T.Node(a2[0..1]))
+    ar2 S[1] = [S(c[1..2])]
+    u = give(W(ar2[0..1]))
+    close(mov o)
+    libc_printf("%d %d\n", first(v), first(u))         // 5 6: both show c
+    return 0
+}

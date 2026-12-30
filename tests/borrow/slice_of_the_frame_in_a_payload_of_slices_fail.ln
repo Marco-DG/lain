@@ -1,0 +1,18 @@
+// The same out of a payload.
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 11, Col 30: this reference would outlive the value it borrows
+type S { s u8[] }
+type W { A { r S[] }, B }
+func get(n usize) u8[] {
+    xs u8[4] = [1, 2, 3, 4]
+    arr S[1] = [S(xs[0..2])]
+    w = W.A(arr[0..1])
+    case w {
+        A(r): if r.len > 0 { return r[0].s }
+        B: return ""
+    }
+    return ""
+}
+func main() i32 { s = get(1)
+    if s.len == 0 { return 0 }
+    return s[0] as i32 }

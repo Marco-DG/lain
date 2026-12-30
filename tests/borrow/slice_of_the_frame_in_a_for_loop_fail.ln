@@ -1,0 +1,17 @@
+// The same as the element of a `for`.
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 10, Col 20: this reference would outlive the value it borrows
+type S { s u8[] }
+type W { r S[] }
+func get(n u8) u8[] {
+    xs u8[4] = [n, n, n, n]
+    arr S[1] = [S(xs[0..2])]
+    w = W(arr[0..1])
+    for q in w.r { return q.s }
+    return ""
+}
+func main() i32 {
+    s = get(7)
+    if s.len == 0 { return 0 }
+    return s[0] as i32
+}

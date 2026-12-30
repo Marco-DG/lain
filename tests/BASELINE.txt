@@ -550,6 +550,21 @@ ty=Box struct
 ty=Buf struct
 ty=Pair struct
 ty=Slice_u8 scalar
+### tests/borrow/slice_some_steps_away_pass.ln
+rc=0
+out=7
+out=5 6
+at=access 2
+at=nonnull 4
+at=pure 12
+ty=Box struct
+ty=S struct
+ty=Slice_S scalar
+ty=Slice_T scalar
+ty=Slice_u8 scalar
+ty=T struct
+ty=V8 struct
+ty=W struct
 ### tests/borrow/slice_view_legal_pass.ln
 rc=0
 out=loop_read_first 18

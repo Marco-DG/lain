@@ -1,0 +1,21 @@
+// The same where a function made the enum.
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 12, Col 33: this reference would outlive the value it borrows
+type S { s u8[] }
+type W { Some { r S[] }, None }
+func mk(a S[]) W { return W.Some(a) }
+func get(n u8) u8[] {
+    xs u8[4] = [n, n, n, n]
+    arr S[1] = [S(xs[0..2])]
+    w = mk(arr[0..1])
+    case w {
+        Some(r): if r.len > 0 { return r[0].s }
+        None: return ""
+    }
+    return ""
+}
+func main() i32 {
+    s = get(7)
+    if s.len == 0 { return 0 }
+    return s[0] as i32
+}

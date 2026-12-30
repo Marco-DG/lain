@@ -1,0 +1,22 @@
+// One call gets the buffer as `var`, and through w a slice that shows it.
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 21, Col 12: conflicting borrows of the same value
+type S { s u8[] }
+type W { r S[] }
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func give(w W) u8[] {
+    if w.r.len == 0 { return "" }
+    return w.r[0].s
+}
+func change(w W, var b u8[4]) i32 {
+    b[0] = 9
+    return first(give(w))
+}
+func main() i32 {
+    var b u8[4] = [7, 7, 7, 7]
+    arr S[1] = [S(b[0..4])]
+    return change(W(arr[0..1]), var b)
+}

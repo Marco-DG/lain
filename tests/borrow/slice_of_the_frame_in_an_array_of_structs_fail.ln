@@ -1,0 +1,17 @@
+// The same with an array of such structs.
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 11, Col 5: this reference would outlive the value it borrows
+type S { s u8[] }
+type W { r S[] }
+func get(n u8) u8[] {
+    xs u8[4] = [n, n, n, n]
+    arr S[1] = [S(xs[0..2])]
+    ws W[1] = [W(arr[0..1])]
+    if ws[0].r.len == 0 { return "" }
+    return ws[0].r[0].s
+}
+func main() i32 {
+    s = get(7)
+    if s.len == 0 { return 0 }
+    return s[0] as i32
+}

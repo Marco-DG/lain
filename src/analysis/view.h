@@ -43,7 +43,7 @@ typedef struct { VwMem *m; int n, cap; bool top; } VwMems;
 typedef struct { int d, k; unsigned bits; } VwKeep;            // the callee stores a view of k into d
 #define VW_B_MEM  1u                                           // the memory the argument itself points into
 #define VW_B_PTR  2u                                           // memory a pointer inside it reaches
-#define VW_B_HELD 4u                                           // what slices inside it view
+#define VW_B_HELD 4u                                           // what slices inside it view, and slices in that, to any depth: vw_reach
 typedef struct { IrFunc *f; unsigned char ret[64]; VwKeep *keep; int nkeep, ckeep; bool top; } VwSum;
 
 typedef struct {
@@ -136,6 +136,17 @@ static bool vw_points_in(const IrType *t, VwSeen *s) {
     return false;
 }
 static bool vw_points(const IrType *t) { VwSeen s; s.n = 0; s.full = false; return vw_points_in(t, &s); }
+// Does a slice in a value of this type view memory that holds slices again? Then what it reaches is more than what it holds.
+static bool vw_nested_in(const IrType *t, VwSeen *s) {
+    while (t && (t->kind == IRT_ARRAY || (t->kind == IRT_PTR && t->linear))) t = t->elem;
+    if (!t) return false;
+    if (t->kind == IRT_SLICE) return vw_holds(t->elem);
+    if ((t->kind != IRT_STRUCT && t->kind != IRT_SUM) || !t->fields) return false;
+    if (!vw_first(s, t)) return s->full;
+    for (int k = 0; k < t->n_fields; k++) if (t->fields[k] && vw_nested_in(t->fields[k], s)) return true;
+    return false;
+}
+static bool vw_nested(const IrType *t) { VwSeen s; s.n = 0; s.full = false; return vw_nested_in(t, &s); }
 // An address the program holds, or an owned slice read from its owner: not a slice of its own (vw_holds).
 static bool vw_address(const IrType *t) {
     return t && ((t->kind == IRT_PTR && !t->is_raw && !t->linear) || (t->kind == IRT_SLICE && t->linear));
@@ -194,6 +205,7 @@ static void vw_mem(Vw *w, IrValue *v, const VwPath *path, VwMems *out);
 static void vw_held(Vw *w, IrValue *v, const int *rest, int nrest, const VwPath *path, VwMems *out);
 static void vw_held_at(Vw *w, IrValue *addr, const int *rest, int nrest, const VwPath *path, VwMems *out);
 static void vw_behind_value(Vw *w, IrValue *v, const VwPath *path, VwMems *out);
+static void vw_reach(Vw *w, IrValue *arg, const VwPath *path, VwMems *out);
 static void vw_put(VwMems *out, VwMems *a);
 static const VwSum *vw_summary(IrFunc *g, IrFunc *mod);
 
@@ -233,7 +245,7 @@ static void vw_behind_value(Vw *w, IrValue *v, const VwPath *path, VwMems *out) 
     if (!v || out->top || !vw_points(v->type) || vw_in_path(path, v->id)) return;
     if (++w->steps > VW_STEPS) { out->top = true; return; }
     if (vw_holds(v->type)) {                                   // `W { xs Raw[] }`: pointers in what its slices view
-        VwMems h = {0}; vw_held(w, v, NULL, 0, path, &h); vw_behind(w, &h, path, out); vw_free(&h);
+        VwMems h = {0}; vw_reach(w, v, path, &h); vw_behind(w, &h, path, out); vw_free(&h);
     }
     IrInstr *d = vw_def(w, v); VwPath here = { v->id, path }; VwMems h = {0};
     if (v->type->kind == IRT_PTR || v->type->kind == IRT_SLICE) { vw_mem(w, v, path, out); return; }
@@ -271,12 +283,11 @@ static void vw_apply(Vw *w, IrValue *arg, unsigned bits, const VwPath *path, VwM
         if (bits & VW_B_PTR) vw_behind(w, &a, path, out);
         vw_free(&a);
         const IrType *el = arg->type->elem;                    // `rslice(w.xs)` in the callee, w lent
-        if ((bits & VW_B_PTR) && vw_holds(el) && vw_points(el)) { vw_held_at(w, arg, NULL, 0, path, &a); vw_behind(w, &a, path, out); vw_free(&a); }
+        if ((bits & VW_B_PTR) && vw_holds(el) && vw_points(el)) { vw_reach(w, arg, path, &a); vw_behind(w, &a, path, out); vw_free(&a); }
     }
     if (!ref && (bits & VW_B_PTR)) vw_behind_value(w, arg, path, out);
     if ((bits & VW_B_HELD) || (!ref && bits)) {
-        VwMems a = {0};
-        if (ref) vw_held_at(w, arg, NULL, 0, path, &a); else vw_held(w, arg, NULL, 0, path, &a);
+        VwMems a = {0}; vw_reach(w, arg, path, &a);
         if (a.top) out->top = true;
         for (int i = 0; i < a.n; i++) { a.m[i].loose = true; vw_add(out, &a.m[i]); }
         vw_free(&a);
@@ -510,14 +521,12 @@ static const VwMems *vw_target(Vw *w, int q) {
     w->before = before;
     return &x->to;
 }
-// The slices stored in the memory at `addr`, field `rest`.
+// The slices stored in the memories a, field `rest`. `now`: see vw_held_at.
 static bool vw_lasts(Vw *w, int from, int to, const IrPlace *at);
-static void vw_held_at(Vw *w, IrValue *addr, const int *rest, int nrest, const VwPath *path, VwMems *out) {
-    int now = w->before ? w->held_q : -1; w->held_q = -1;      // asked of the place itself, not of what was read there
-    VwMems a = {0}; vw_mem(w, addr, path, &a);
-    if (a.top) out->top = true;
-    for (int i = 0; i < a.n && !out->top; i++) {
-        const VwMem *m = &a.m[i]; int full[2 * VW_FIELDS + IR_PLACE_MAX_PROJ], nf = 0;
+static void vw_held_in(Vw *w, const VwMems *a, const int *rest, int nrest, int now, const VwPath *path, VwMems *out) {
+    if (a->top) out->top = true;
+    for (int i = 0; i < a->n && !out->top; i++) {
+        const VwMem *m = &a->m[i]; int full[2 * VW_FIELDS + IR_PLACE_MAX_PROJ], nf = 0;
         if (m->kind == VW_VIEW) { VwMem x = *m; x.loose = x.deep = true; x.behind = false; vw_add(out, &x); continue; }
         if (m->kind == VW_PTR || m->at.base_kind == IRPB_PARAM) {
             VwMem x = vw_of(VW_VIEW, &m->at); x.loose = m->kind == VW_PTR || m->loose; x.deep = x.loose;
@@ -568,7 +577,12 @@ static void vw_held_at(Vw *w, IrValue *addr, const int *rest, int nrest, const V
             }
         }
     }
-    vw_free(&a);
+}
+// The slices stored in the memory at `addr`.
+static void vw_held_at(Vw *w, IrValue *addr, const int *rest, int nrest, const VwPath *path, VwMems *out) {
+    int now = w->before ? w->held_q : -1; w->held_q = -1;      // asked of the place itself, not of what was read there
+    VwMems a = {0}; vw_mem(w, addr, path, &a);
+    vw_held_in(w, &a, rest, nrest, now, path, out); vw_free(&a);
 }
 // What the slices inside `v`, field `rest`, view.
 static void vw_held(Vw *w, IrValue *v, const int *rest, int nrest, const VwPath *path, VwMems *out) {
@@ -632,6 +646,21 @@ static void vw_held(Vw *w, IrValue *v, const int *rest, int nrest, const VwPath 
     }
 }
 
+// All that the slices in an argument reach: what they view, what the slices lying there view, and so on, until nothing new
+// comes. A CALLEE'S RECORD SAYS "HELD IN IT" OF ANY DEPTH, so whoever reads the record asks this, and not vw_held, which is one
+// step: `first(W(arr[0..1]))` gives back arr[0].s, a slice of what o owns (hole 120). In one body the steps are taken by the loads.
+static void vw_reach(Vw *w, IrValue *arg, const VwPath *path, VwMems *out) {
+    const IrType *t = arg->type; bool ref = vw_ptrish(t); VwMems r = {0};
+    if (ref) vw_held_at(w, arg, NULL, 0, path, &r); else vw_held(w, arg, NULL, 0, path, &r);
+    bool more = vw_nested(ref ? t->elem : t);
+    for (int i = 0; more && i < r.n && !r.top; i++) {
+        if (++w->steps > VW_STEPS) { r.top = true; break; }
+        VwMem m = r.m[i]; VwMems one = { &m, 1, 1, false };    // a copy: r grows
+        vw_held_in(w, &one, NULL, 0, -1, path, &r);
+    }
+    vw_put(out, &r);
+}
+static void vw_ask_reach(Vw *w, IrValue *v, VwMems *out) { w->steps = 0; w->asking++; vw_reach(w, v, NULL, out); w->asking--; }
 static void vw_ask_mem(Vw *w, IrValue *v, VwMems *out)  { w->steps = 0; w->asking++; vw_mem(w, v, NULL, out); w->asking--; }
 static void vw_ask_held(Vw *w, IrValue *v, VwMems *out) { w->steps = 0; w->asking++; vw_held(w, v, NULL, 0, NULL, out); w->asking--; }
 static void vw_ask_held_at(Vw *w, IrValue *a, VwMems *out) { w->steps = 0; w->asking++; vw_held_at(w, a, NULL, 0, NULL, out); w->asking--; }
@@ -1128,6 +1157,11 @@ static bool vw_rival(Vw *w, int q, IrValue *arg, bool own, bool inside, const Vw
     if (inside) { VwMems h = {0}; w->held_q = ref ? q : -1; if (ref) vw_ask_held_at(w, arg, &h); else vw_ask_held(w, arg, &h); vw_put(&m, &h); }
     bool hit = m.top || e->m.top;
     for (int j = 0; j < m.n && !hit; j++) hit = vw_conflict(w, &m.m[j], e);
+    if (!hit && inside && vw_nested(ref ? arg->type->elem : arg->type)) {
+        VwMems h = {0}; vw_ask_reach(w, arg, &h); hit = h.top;
+        for (int j = 0; j < h.n && !hit; j++) hit = vw_conflict(w, &h.m[j], e);
+        vw_free(&h);
+    }
     vw_free(&m);
     return hit;
 }
@@ -1266,6 +1300,9 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
             for (int k = 0; k < i->n_operands; k++, p = p ? p->next : NULL) {
                 IrValue *arg = i->operands[k];
                 const IrType *pt = p ? (p->value ? p->value->type : NULL) : g || k < vw_arg0(i) ? NULL : arg ? arg->type : NULL;
+                if (arg && arg->type && vw_nested(vw_ptrish(arg->type) ? arg->type->elem : arg->type)) {     // through the slices in it too
+                    VwMems h = {0}; vw_ask_reach(&w, arg, &h); vw_put(&w.ins[q].rd, &h);
+                }
                 if (!arg || !pt || !vw_ptrish(arg->type)) continue;
                 const IrType *el = arg->type->elem;
                 if (vw_holds(el) || (el && (el->kind == IRT_STRUCT || el->kind == IRT_SUM))) vw_ask_mem(&w, arg, &w.ins[q].rd);

@@ -1,0 +1,37 @@
+// One step more: ts shows aw, aw[0] shows arr, and arr[0] shows what o owns.
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 35, Col 11: this moves `o` while `v`, a slice of it, is still used: end the use of `v` first, or copy the value
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type V8 { d u8[8] }
+type Box { mov p *var V8, k i32 }
+type S { s u8[] }
+type W { r S[] }
+func mk() Box effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var V8
+        q.d = [7, 7, 7, 7, 7, 7, 7, 7]
+        return Box(mov q, 0)
+    }
+}
+func close(mov o Box) effects io { unsafe { free(mov o.p as mov *void) } }
+func view(o Box) u8[] { unsafe { return o.p.d[0..8] } }
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func deep(ts W[]) u8[] {
+    if ts.len == 0 { return "" }
+    r = ts[0].r
+    if r.len == 0 { return "" }
+    return r[0].s
+}
+func main() i32 effects io, alloc {
+    o = mk()
+    arr S[1] = [S(view(o))]
+    aw W[1] = [W(arr[0..1])]
+    v = deep(aw[0..1])
+    close(mov o)              // the bytes that arr[0].s shows end here
+    return first(v)
+}

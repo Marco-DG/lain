@@ -1,0 +1,18 @@
+// The array lies in the payload itself.
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 10, Col 15: this reference would outlive the value it borrows
+type S { s u8[] }
+type W { A { r S[1] }, B }
+func get(n u8) u8[] {
+    xs u8[4] = [n, n, n, n]
+    w = W.A([S(xs[0..2])])
+    case w {
+        A(r): return r[0].s
+        B: return ""
+    }
+}
+func main() i32 {
+    s = get(7)
+    if s.len == 0 { return 0 }
+    return s[0] as i32
+}
