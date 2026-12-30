@@ -1,0 +1,58 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 54, Col 9: this moves `o` while `t`, which holds a slice of it, is still used: end the use of `t` first and release it before `o`, or copy the value
+// However deep the owner lies.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[8] }
+type Q { mov p *var Blk, cur u8[], k i32 }
+func fresh(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        p = malloc(8) as mov *var Blk
+        p.d = [b, b, b, b, b, b, b, b]
+        return mov p
+    }
+}
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func bytes(q Q) u8[] { unsafe { return q.p.d[0..8] } }
+func end(mov q Q) effects io { unsafe { free(mov q.p as mov *void) } }
+[ordered]
+type Node { s u8[], k i32 }
+type NB { mov p *var Node }
+func node(s u8[]) mov NB effects io, alloc {
+    unsafe {
+        q = malloc(24) as mov *var Node
+        q.s = s
+        q.k = 0
+        return NB(mov q)
+    }
+}
+func look(n NB) i32 { unsafe { return first(n.p.s) } }
+func endn(mov n NB) effects io { unsafe { free(mov n.p as mov *void) } }
+type T {
+    One { mov p *var Node }
+    None
+}
+func sum(t T) i32 {
+    case t {
+        One(p): unsafe { return first(p.s) }
+        None: return 0
+    }
+}
+func endt(mov t T) effects io {
+    case t {
+        One(p): unsafe { free(mov p as mov *void) }
+        None: return
+    }
+}
+func main() i32 effects io, alloc {
+    o = Q(fresh(7), "", 0)
+    n = node(bytes(o))
+    t = T.One(mov n.p)
+    end(mov o)
+    x = sum(t)
+    endt(mov t)
+    return x
+}

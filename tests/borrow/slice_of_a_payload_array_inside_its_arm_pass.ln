@@ -1,0 +1,28 @@
+type E {
+    S { v u32[2] }
+    N { x u64 }
+}
+func at(s u32[]) i32 {
+    if s.len > 0 {
+        if s[0] == 1 { return 1 }
+        return 2
+    }
+    return 0
+}
+func main() i32 {
+    var e = E.S([1, 1])
+    z u32[2] = [2, 2]
+    var t u32[] = z[0..2]
+    var r = 0
+    for i in 0..2 {
+        t = z[0..2]                 // given another slice before the next `case`
+        case e {
+            S(v):
+                t = v[0..2]
+                for j in 0..2 { r = at(t) }
+            N(x): r = r *% 10 +% at(t)
+        }
+        e = E.N(4000000000)
+    }
+    return r -% 12                  // 1 in the first turn, 2 in the second
+}

@@ -1,0 +1,28 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 21, Col 9: the array in a payload of `e` is a copy that is there only inside its arm of the `case`, and `h`, which holds a slice of it, is still used after the arm: use the slice inside the arm, or copy the value
+// Kept in a struct. The second turn read 4000000000 where 1 had been stored.
+type E {
+    S { v u32[2] }
+    N { x u64 }
+}
+func at(s u32[]) i32 {
+    if s.len > 0 {
+        if s[0] == 1 { return 1 }
+        return 2
+    }
+    return 0
+}
+type H { s u32[], k i32 }
+func main() i32 {
+    var e = E.S([1, 1])
+    z u32[2] = [2, 2]
+    var h = H(z[0..2], 0)
+    for i in 0..2 {
+        case e {
+            S(v): h = H(v[0..2], 1)
+            N(x): return at(h.s)
+        }
+        e = E.N(4000000000)
+    }
+    return 0
+}

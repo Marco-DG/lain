@@ -1,0 +1,30 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 21, Col 13: the array in a payload of `e` is a copy that is there only inside its arm of the `case`, and a slice of it is still used after the arm: use the slice inside the arm, or copy the value
+// The slice leaves the arm as the value of the `case`. The second turn writes over v, and t still shows it.
+type E {
+    S { v u32[2] }
+    N { x u64 }
+}
+func at(s u32[]) i32 {
+    if s.len > 0 {
+        if s[0] == 1 { return 1 }
+        return 2
+    }
+    return 0
+}
+func main() i32 {
+    var e = E.S([1, 1])
+    z u32[2] = [2, 2]
+    var last u32[] = z[0..2]
+    var r = 0
+    for i in 0..2 {
+        t = case e {
+            S(v): v[0..2]
+            N(x): last
+        }
+        last = t
+        e = E.N(4000000000)
+        r = at(t)
+    }
+    return r
+}

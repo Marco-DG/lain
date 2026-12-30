@@ -1,5 +1,5 @@
 // EXPECT: [E004]
-// EXPECT-TEXT: Error Ln 16, Col 9: this makes the array again while `s`, a slice of it, is still used: end the use of `s` first, or copy the value
+// EXPECT-TEXT: Error Ln 16, Col 9: the array in a payload of `us` is a copy that is there only inside its arm of the `case`, and `s`, a slice of it, is still used after the arm: use the slice inside the arm, or copy the value
 // spec: a slice is a borrow of what it views: an array payload, which each turn of the loop makes again. Was accepted.
 func rd(s u8[]) i32 {
     if s.len > 0 { return s[0] as i32 }

@@ -76,9 +76,10 @@ static bool vw_first(VwSeen *s, const IrType *t) {
     if (s->n == 64) { s->full = true; return false; }
     s->t[s->n++] = t; return true;
 }
-// Can a value of this type yield a plain slice? A pointer is not followed: what it reaches is its owner's.
+// Can a value of this type yield a plain slice? What an owned pointer or an owned slice reaches is the value's own, however
+// deep it lies: `NB { mov p *var Node }`, Node with a slice (hole 108). A plain pointer is not followed: that is its owner's.
 static bool vw_holds_in(const IrType *t, VwSeen *s) {
-    for (; t && (t->kind == IRT_ARRAY || t->kind == IRT_SLICE); t = t->elem) if (t->kind == IRT_SLICE && !t->linear) return true;
+    for (; t && (t->kind == IRT_ARRAY || t->kind == IRT_SLICE || (t->kind == IRT_PTR && t->linear)); t = t->elem) if (t->kind == IRT_SLICE && !t->linear) return true;
     if (!t || (t->kind != IRT_STRUCT && t->kind != IRT_SUM) || !t->fields || !vw_first(s, t)) return s->full;
     for (int k = 0; k < t->n_fields; k++) if (t->fields[k] && vw_holds_in(t->fields[k], s)) return true;
     return false;
@@ -575,8 +576,9 @@ static void vw_held(Vw *w, IrValue *v, const int *rest, int nrest, const VwPath 
     if (++w->steps > VW_STEPS) { out->top = true; return; }
     const IrType *t = v->type; IrInstr *d = vw_def(w, v);
     if (t && t->kind == IRT_ARRAY) { vw_held_at(w, v, rest, nrest, path, out); return; }
-    // An owned slice views nothing, its elements may. What a call gives back, or the arms of a branch, says it below.
-    if (t && t->kind == IRT_SLICE && !(d && (d->op == IR_SUM_PAYLOAD || (t->linear && (d->op == IR_CALL || d->op == IR_PHI))))) {
+    // An owned slice or pointer views nothing, what it reaches may. What a call gives back, or the arms of a branch, says it below.
+    bool own = t && t->kind == IRT_PTR && t->linear; if (own) nrest = 0;
+    if (t && (t->kind == IRT_SLICE || own) && !(d && (d->op == IR_SUM_PAYLOAD || (t->linear && (d->op == IR_CALL || d->op == IR_PHI))))) {
         if (nrest) vw_held_at(w, v, rest[0] == VW_ANY ? rest + 1 : rest, rest[0] == VW_ANY ? nrest - 1 : nrest, path, out);
         else if (t->linear) vw_held_at(w, v, NULL, 0, path, out);
         else vw_mem(w, v, path, out);
@@ -702,7 +704,7 @@ static bool vw_sum_pass(VwSum *s, IrFunc *mod) {
         if (b->term.kind != IR_TERM_RET || !b->term.cond) continue;
         VwMems m = {0}; IrValue *v = b->term.cond;
         if (vw_holds(v->type)) vw_ask_held(&w, v, &m);
-        else if (v->type && v->type->kind == IRT_PTR) vw_ask_mem(&w, v, &m);
+        if (v->type && v->type->kind == IRT_PTR) { VwMems p = {0}; vw_ask_mem(&w, v, &p); vw_put(&m, &p); }
         if (m.top && !s->top) { s->top = true; ch = true; }
         for (int i = 0; i < m.n; i++) {
             int k = m.m[i].at.base_kind == IRPB_PARAM ? vw_pidx(s->f, m.m[i].at.base_id) : -1;
@@ -768,7 +770,7 @@ static const VwSum *vw_summary(IrFunc *g, IrFunc *mod) { (void)mod; return vw_fi
 
 // ── events: what changes memory ──────────────────────────────────────────────────────────────
 typedef enum { VW_WRITE, VW_LEND, VW_MOVE, VW_AGAIN } VwAct;
-typedef struct { int q; VwAct act; VwMems m; bool strong, written, taken; IrValue *via; } VwEvent;     // taken: see vw_owner
+typedef struct { int q; VwAct act; VwMems m; bool strong, written, taken, bare; IrValue *via; } VwEvent;     // taken: see vw_owner; bare: see vw_bare_move
 
 // ★ WHO RECEIVES AN OWNER ENDS IT (hole 103). `mov x` is an IR_CONSUME of x's slot, and some owners have none: an array
 // that is a parameter or a payload is the address it came as, and any owned parameter or payload may be the value itself.
@@ -819,6 +821,35 @@ static void vw_owner(Vw *w, IrValue *v, const IrInstr *by, VwMems *out) {
         }
     }
     if (!d && v && v->id >= 0 && v->id < w->nvar && w->par[v->id]) { IrPlace p = vw_root(IRPB_PARAM, v->id); VwMem m = vw_of(VW_SELF, &p); vw_add(out, &m); }
+}
+
+// ★ A MOVE WITHOUT THE WORD (hole 107). `return q`, `g = q`, `w.q = q`, `W(q, 1)`, `[q]` and a `case` that gives q move q as
+// `mov q` does. There is a load and no CONSUME; who receives what was loaded owns it. So the load is the move, whoever
+// receives, a `return` included, and what q held of itself is asked here for all of them. got: the values that are received.
+static char *vw_received(const Vw *w) {
+    char *got = calloc((size_t)w->nvar + 1, 1);
+    if (!got) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    for (IrBlock *b = w->f->blocks; b; b = b->next) {
+        IrInstr *i = b->instrs; int k = 0;
+        for (bool ret = b->term.kind == IR_TERM_RET; i || ret; ) {
+            IrValue *v = NULL;
+            if (!i) { v = b->term.cond; ret = false; }
+            else if (k >= i->n_operands) { i = i->next; k = 0; continue; }
+            else { if (vw_receives(w->mod, i, k)) v = i->operands[k]; k++; }
+            for (IrInstr *d; v && v->id >= 0 && v->id < w->nvar && !got[v->id]; v = d && d->op == IR_CAST && d->n_operands ? d->operands[0] : NULL) got[v->id] = 1, d = w->def[v->id];
+        }
+    }
+    return got;
+}
+static bool vw_bare_move(const Vw *w, const IrInstr *i, const char *got) {
+    if (i->op != IR_LOAD || !i->result || i->result->id < 0 || i->result->id >= w->nvar || !got[i->result->id] || !lin_has_release_obligation(i->result->type, 0)) return false;
+    IrPlace p = ir_place_of(w->def, w->nvar, i->operands[0]);
+    for (const IrInstr *c = i->next; c; c = c->next) {         // `mov q`: the CONSUME that follows says it
+        for (int k = 0; k < c->n_operands; k++) if (c->operands[k] == i->result) return true;
+        IrPlace m = c->op == IR_CONSUME && c->n_operands ? ir_place_of(w->def, w->nvar, c->operands[0]) : (IrPlace){0};
+        if (m.valid && p.valid && ir_place_overlaps(&m, &p)) return false;
+    }
+    return true;
 }
 
 // The type of the memory a slice kept in a parameter's place views, or NULL.
@@ -932,6 +963,37 @@ done:
     free(seen); free(st);
     return r;
 }
+// ★ THE ARRAY OF A PAYLOAD ENDS WITH ITS ARM (holes 84 and 106). `case e { S(v): t = v[0..2] ..}`: v is a copy, made with
+// the copy of all of e, before the arms part. So the next `case` writes over it whichever arm it takes, and a slice of v is good
+// inside the arm only. Is the carrier, made at `q`, used after the arm that begins with `home` has been left?
+static bool vw_outlives(Vw *w, int q, const IrBlock *home, const VwCarrier *c) {
+    int nb = w->nb, top = 0; char *in = calloc((size_t)nb + 1, 1), *seen = calloc((size_t)(2 * nb) + 2, 1); int *st = malloc(sizeof *st * (size_t)(2 * nb + 2));
+    if (!in || !seen || !st) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    IrBlock **at = calloc((size_t)nb + 1, sizeof *at); if (!at) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    for (IrBlock *b = w->f->blocks; b; b = b->next) if (b->id >= 0 && b->id < nb) { at[b->id] = b; in[b->id] = 1; }
+    if (w->f->entry != home) { in[w->f->entry->id] = 0; st[top++] = w->f->entry->id; }
+    while (top) {                                              // not in the arm: what the entry reaches past it
+        IrBlock *sc[4]; int ns = bor_succs(at[st[--top]], sc);
+        for (int k = 0; k < ns; k++) if (sc[k] && sc[k] != home && sc[k]->id >= 0 && sc[k]->id < nb && in[sc[k]->id]) { in[sc[k]->id] = 0; st[top++] = sc[k]->id; }
+    }
+    // Made outside, it was read from where a slice of v was put inside; that store is asked itself, and knows what came after it.
+    IrBlock *b = w->ins[q].b; int from = q + 1; bool out = false, r = false;
+    for (bool made = in[b->id]; made; ) {
+        bool stop = false;
+        for (int k = from; k < w->last[b->id] && !stop && !r; k++) { if (out && vw_uses(w, k, c)) r = true; else stop = vw_kills(w, k, c); }
+        if (r || (!stop && out && b->term.kind == IR_TERM_RET && (c->ssa ? b->term.cond == c->ssa : c->exit_use))) { r = true; break; }
+        IrBlock *sc[4]; int ns = stop ? 0 : bor_succs(b, sc);
+        for (int k = 0; k < ns; k++) {
+            if (!sc[k] || sc[k]->id < 0 || sc[k]->id >= nb) continue;
+            int s = 2 * sc[k]->id + (out || !in[sc[k]->id] || sc[k] == home);
+            if (!seen[s]) { seen[s] = 1; st[top++] = s; }
+        }
+        if (!top) break;
+        int s = st[--top]; b = at[s / 2]; out = s & 1; from = w->first[b->id];
+    }
+    free(in); free(seen); free(st); free(at);
+    return r;
+}
 // Does the access go through the carrier, or a slice taken from it? Then it is the view being used.
 static bool vw_through(Vw *w, IrValue *v, const VwCarrier *c, int depth) {
     if (!v || depth > 24) return false;
@@ -986,10 +1048,11 @@ static void vw_report(Borrow *B, Vw *w, const VwEvent *e, const VwCarrier *c, co
     f->addr = c->addr;
     // read again only by the next turn of a loop (`for x in v.items`): no use of it follows the change in the text
     f->loop = c->ssa && !c->ssa->src_name;
-    for (int k = e->q; k < w->n && f->loop; k++) if (vw_uses(w, k, c)) f->loop = false;
+    for (int k = e->q; k < w->n && f->loop; k++) if (vw_uses(w, k, c) || (k + 1 == w->last[w->ins[k].b->id] && w->ins[k].b->term.kind == IR_TERM_RET && c->ssa && w->ins[k].b->term.cond == c->ssa)) f->loop = false;
     IrInstr *hd = h >= 0 && h < w->nvar ? w->def[h] : NULL;
     const IrType *ht = hd && hd->op == IR_ALLOCA ? hd->aux.alloca_ty : c->ssa ? c->ssa->type : NULL;
     f->holds = !(ht && ht->kind == IRT_SLICE);
+    f->owns = f->holds && !f->self && lin_has_release_obligation(ht, 0);
 }
 
 // Is `v` the value the move at `q` takes? It was read from that place last before the move: it left the owner
@@ -1010,14 +1073,15 @@ static void vw_check_creation(Borrow *B, Vw *w, int q, const VwCarrier *c, const
     for (int k = 0; k < nev; k++) {
         const VwEvent *e = &ev[k]; const VwMem *x = NULL;
         if (c->addr && !(e->act == VW_MOVE || (e->act == VW_LEND && e->strong))) continue;
-        if (c->addr && c->ssa && e->act == VW_MOVE && vw_moved_out(w, e->q, c->ssa)) continue;
+        if (c->addr && c->ssa && e->act == VW_MOVE && (e->bare ? w->ins[e->q].i->result == c->ssa : vw_moved_out(w, e->q, c->ssa))) continue;
         for (int j = 0; j < src->n && !x; j++) if (vw_conflict(w, &src->m[j], e)) x = &src->m[j];
         if (!x && !((src->top || e->m.top) && e->act != VW_AGAIN)) continue;     // not known: of anything, to anything
+        if (e->act == VW_AGAIN) { if (vw_outlives(w, q, w->ins[e->q].b, c)) vw_report(B, w, e, c, x); continue; }
         if (e->act == VW_WRITE && !c->ssa && vw_kills(w, e->q, c)) continue;   // the holder given a new view
         // The change makes the carrier again: `d = part(var b)` in a loop. The uses that follow are of the new d; the
         // one of the turn before is gone, unless it was kept, and what keeps it is a carrier with a creation of its own.
-        if (c->ssa && vw_kills(w, e->q, c)) continue;
-        if (!vw_walk(w, q, e->q, c)) continue;
+        if (c->ssa && !e->bare && vw_kills(w, e->q, c)) continue;
+        if (!(e->bare && e->q == q) && !vw_walk(w, q, e->q, c)) continue;     // a bare move: what was loaded holds what q held
         // a call that changes the memory and is handed the slice too uses it: `work(var q)` after
         // `q.v = q.d[0..2]` gave work one place as two fields, and its proofs take two fields for two places
         // `f(mov o, s)`, s a slice of what o owns: f may release it, and then read s
@@ -1160,15 +1224,31 @@ static IrWriteFootprint vw_writes(IrFunc *mod, const IrInstr *c, IrFunc *sig) { 
     return w;
 }
 
+// ★ THE FRAME IS ONE MORE OWNER THAT ENDS. bor_escape_pass (E010) follows a reference itself: returned, stored in a place of the
+// caller's, or left there by a callee. It does not ask what lies behind an owned pointer that leaves: `return mkn(a[0..4])`, a of
+// this frame, mkn putting the slice in a node. Does m hold a slice of what ends with this frame?
+static bool vw_of_frame(Vw *w, const VwMems *m) {
+    for (int k = 0; k < m->n; k++) {
+        IrInstr *d = m->m[k].kind == VW_SELF && m->m[k].at.base_kind == IRPB_LOCAL && m->m[k].at.base_id >= 0 && m->m[k].at.base_id < w->nvar ? w->def[m->m[k].at.base_id] : NULL;
+        if (d && !(d->op == IR_ALLOCA && d->data)) return true;
+    }
+    return m->top;
+}
+static bool vw_in_param(const VwMems *to) { for (int k = 0; k < to->n; k++) if (to->m[k].at.base_kind == IRPB_PARAM) return true; return false; }
+static void vw_leaves(Borrow *B, isize line, isize col) {
+    for (int k = 0; k < B->nfinds; k++) if (B->finds[k].line == line && B->finds[k].code == 10) return;
+    bor_add(B, line, col, 10);
+}
 static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
     vw_module(mod);
     Vw w; vw_open(&w, f, mod);
-    VwEvent *ev = NULL; int nev = 0, cev = 0;
+    VwEvent *ev = NULL; int nev = 0, cev = 0; char *got = vw_received(&w);
 #define VW_EV(Q, A) (nev == cev ? (void)(cev = cev ? 2 * cev : 16, ev = vw_grow(ev, sizeof *ev * (size_t)cev)) : (void)0, \
                      memset(&ev[nev], 0, sizeof *ev), ev[nev].q = (Q), ev[nev].act = (A), &ev[nev++])
     for (int q = 0; q < w.n; q++) {
         IrInstr *i = w.ins[q].i;
         if (i->op == IR_LOAD && i->result && (vw_holds(i->result->type) || (vw_address(i->result->type) && i->result->type->borrowed))) vw_ask_mem(&w, i->operands[0], &w.ins[q].rd);
+        if (vw_bare_move(&w, i, got)) { VwEvent *e = VW_EV(q, VW_MOVE); e->bare = true; vw_ask_mem(&w, i->operands[0], &e->m); }
         for (int k = 0; k < i->n_operands; k++) {
             VwMems own = {0}; if (vw_receives(mod, i, k)) vw_owner(&w, i->operands[k], i, &own);
             if (own.n || own.top) { VwEvent *e = VW_EV(q, VW_MOVE); e->taken = true; e->via = i->operands[k]; e->m = own; }
@@ -1224,6 +1304,7 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
         if (i->op == IR_STORE && i->n_operands >= 2 && i->operands[1] && vw_holds(i->operands[1]->type)) {
             VwMems s = {0}; vw_ask_held(&w, i->operands[1], &s);
             const VwMems *to = vw_target(&w, q);
+            if (to->top || vw_in_param(to)) { if (vw_of_frame(&w, &s)) vw_leaves(B, i->line, i->col); }
             for (int j = 0; (s.n || s.top) && j < to->n; j++) {
                 VwCarrier c; memset(&c, 0, sizeof c); c.slot = to->m[j]; c.exit_use = to->m[j].at.base_kind == IRPB_PARAM;
                 vw_check_creation(B, &w, q, &c, &s, ev, nev);
@@ -1235,6 +1316,7 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
             for (VwKept z = {0}; vw_kept(mod, i, &z); ) {
                 VwMems dst = {0}, s = {0}; vw_ask_mem(&w, i->operands[z.d], &dst);
                 vw_apply(&w, i->operands[z.k], z.bits, NULL, &s);
+                if ((dst.top || vw_in_param(&dst)) && vw_of_frame(&w, &s)) vw_leaves(B, i->line, i->col);
                 for (int j = 0; j < dst.n; j++) {
                     VwCarrier c; memset(&c, 0, sizeof c); c.slot = dst.m[j]; c.exit_use = dst.m[j].at.base_kind == IRPB_PARAM;
                     vw_check_creation(B, &w, q, &c, &s, ev, nev);
@@ -1246,6 +1328,12 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
     }
 #undef VW_EV
     for (int k = 0; k < nev; k++) vw_free(&ev[k].m);
-    free(ev); vw_close(&w);
+    for (IrBlock *b = f->blocks; b; b = b->next) {
+        IrValue *v = b->term.kind == IR_TERM_RET ? b->term.cond : NULL; if (!v || !vw_holds(v->type)) continue;
+        VwMems s = {0}; vw_ask_held(&w, v, &s);
+        if (vw_of_frame(&w, &s)) vw_leaves(B, b->term.line ? b->term.line : v->line, b->term.line ? b->term.col : v->col);
+        vw_free(&s);
+    }
+    free(ev); free(got); vw_close(&w);
 }
 #endif // LAIN_VIEW_H

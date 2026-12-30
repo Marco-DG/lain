@@ -1,0 +1,33 @@
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[8] }
+type Q { mov p *var Blk, cur u8[], k i32 }
+func fresh(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        p = malloc(8) as mov *var Blk
+        p.d = [b, b, b, b, b, b, b, b]
+        return mov p
+    }
+}
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func bytes(q Q) u8[] { unsafe { return q.p.d[0..8] } }
+func end(mov q Q) effects io { unsafe { free(mov q.p as mov *void) } }
+type W { mov q Q, n i32 }
+func make() Q effects io, alloc {
+    var q = Q(fresh(3), "", 0)
+    n = first(bytes(q))             // read, and done with
+    q.k = n
+    return q
+}
+func wrap(mov q Q) W { return W(q, 1) }
+func main() i32 effects io, alloc {
+    r = make()
+    g = r
+    w = wrap(mov g)
+    n = w.q.k
+    end(mov w.q)
+    return n -% 3
+}

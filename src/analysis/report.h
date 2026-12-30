@@ -578,7 +578,14 @@ static int ir_report_findings(IrFunc *f, IrFunc *mod, const char *file, bool num
                 snprintf(hold, sizeof hold, "it holds a slice of itself"); snprintf(use, sizeof use, "give that slice another value first");
                 snprintf(vmsg, sizeof vmsg, "this %s %s%s while %s: %s, or copy the value",
                          fi->view == 1 ? "changes" : fi->view == 2 ? "lends" : "moves", own, fi->view == 2 ? " as `var`" : "", hold, use);
-            } else if (fi->view == 4) snprintf(vmsg, sizeof vmsg, "this makes the array again while %s is still used: %s, or copy the value", hold, use);
+            } else if (fi->view == 4) {                       // an array in a payload: a copy that ends with its arm
+                if (!fi->holder) snprintf(hold, sizeof hold, "a slice of it");
+                else             snprintf(hold, sizeof hold, "`%.*s`, %s,", (int)fi->holder->length, fi->holder->name, fi->holds ? "which holds a slice of it" : "a slice of it");
+                snprintf(vmsg, sizeof vmsg, "the array in a payload of %s is a copy that is there only inside its arm of the `case`, and %s is still used after the arm: "
+                         "use the slice inside the arm, or copy the value", fi->owner ? own : "this value", hold);
+            } else if (fi->view == 3 && fi->owns && fi->holder && fi->owner)       // the one that looks ends before the one it looks at
+                snprintf(vmsg, sizeof vmsg, "this moves %s while %s is still used: end the use of `%.*s` first and release it before %s, or copy the value",
+                         own, hold, (int)fi->holder->length, fi->holder->name, own);
             else snprintf(vmsg, sizeof vmsg, "this %s %s%s while %s is still used: %s, or copy the value",
                           fi->view == 1 ? "changes" : fi->view == 2 ? "lends" : "moves", own, fi->view == 2 ? " as `var`" : "", hold, use);
             if (fi->view == 6)

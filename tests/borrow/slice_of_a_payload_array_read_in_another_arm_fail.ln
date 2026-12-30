@@ -1,0 +1,26 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 17, Col 17: the array in a payload of `e` is a copy that is there only inside its arm of the `case`, and `t`, a slice of it, is still used after the arm: use the slice inside the arm, or copy the value
+// `v` is a copy, made with the copy of all of e before the arms part. So the second turn writes over
+// it, though it takes the other arm, and t[0] was 4000000000: k[t[0]] read far outside of k.
+type E {
+    S { v u32[2] }
+    N { x u64 }
+}
+func main() i32 {
+    var e = E.S([1, 1])
+    z u32[2] = [0, 0]
+    k u8[4] = [10, 11, 12, 13]
+    var t u32[] = z[0..2]
+    for i in 0..2 {
+        if t.len > 0 {
+            if t[0] < 4 {
+                case e {
+                    S(v): t = v[0..2]
+                    N(x): return k[t[0]] as i32
+                }
+            }
+        }
+        e = E.N(4000000000)
+    }
+    return 0
+}

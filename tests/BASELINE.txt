@@ -389,6 +389,16 @@ ty=G struct
 ty=H struct
 ty=Slice_H scalar
 ty=Slice_u8 scalar
+### tests/borrow/owner_moved_without_the_word_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 6
+ty=Blk struct
+ty=Q struct
+ty=Slice_u8 scalar
+ty=W struct
 ### tests/borrow/raw_write_beside_a_ref_of_another_pass.ln
 rc=0
 out=
@@ -475,6 +485,17 @@ at=nonnull 4
 at=pure 4
 ty=H struct
 ty=Slice_u8 scalar
+### tests/borrow/slice_behind_an_owned_pointer_ends_first_pass.ln
+rc=0
+out=
+at=access 4
+at=nonnull 4
+at=pure 6
+ty=Blk struct
+ty=NB struct
+ty=Node struct
+ty=Q struct
+ty=Slice_u8 scalar
 ### tests/borrow/slice_bindings_disjoint_halves_pass.ln
 rc=0
 out=
@@ -496,6 +517,13 @@ out=
 at=access 4
 ty=Slice_u8 scalar
 ty=V struct
+### tests/borrow/slice_of_a_payload_array_inside_its_arm_pass.ln
+rc=0
+out=
+at=access 2
+at=pure 2
+ty=E struct
+ty=Slice_u32 scalar
 ### tests/borrow/slice_of_a_payload_read_first_pass.ln
 link=no count same
 at=access 2

@@ -1,0 +1,43 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 36, Col 5: this reference would outlive the value it borrows
+// The node outlives the frame, and a, which its slice shows, does not.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[8] }
+type Q { mov p *var Blk, cur u8[], k i32 }
+func fresh(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        p = malloc(8) as mov *var Blk
+        p.d = [b, b, b, b, b, b, b, b]
+        return mov p
+    }
+}
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func bytes(q Q) u8[] { unsafe { return q.p.d[0..8] } }
+func end(mov q Q) effects io { unsafe { free(mov q.p as mov *void) } }
+[ordered]
+type Node { s u8[], k i32 }
+type NB { mov p *var Node }
+func node(s u8[]) mov NB effects io, alloc {
+    unsafe {
+        q = malloc(24) as mov *var Node
+        q.s = s
+        q.k = 0
+        return NB(mov q)
+    }
+}
+func look(n NB) i32 { unsafe { return first(n.p.s) } }
+func endn(mov n NB) effects io { unsafe { free(mov n.p as mov *void) } }
+func f() mov NB effects io, alloc {
+    var a u8[4] = [7, 7, 7, 7]
+    return node(a[0..4])
+}
+func main() i32 effects io, alloc {
+    n = f()
+    x = look(n)
+    endn(mov n)
+    return x
+}
