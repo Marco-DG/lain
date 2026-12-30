@@ -592,6 +592,18 @@ static void ir_c_value_only(const IrType *t, const char *what) {
     fprintf(stderr, "internal error: the C backend has no %s of a value of type kind %d\n", what, t ? (int)t->kind : -1);
     exit(70);
 }
+// ★ `==` AND `!=` ARE EXACT TOO. C compares -1 and 4294967295 as two u32, equal; the IR, the judge and the interpreter compare
+// the numbers. A bound `n u32 != a` is a hint for the C compiler, and there the hint was false in a right program. The operand
+// that has to be asked for its sign: the signed one, unless C's own conversion keeps it or it is a constant not below 0.
+static const IrValue *ir_c_eq_sign(const IrInstr *i) {
+    const IrType *a = i->operands[0]->type, *b = i->operands[1]->type;
+    if ((i->aux.cmp != IR_CMP_EQ && i->aux.cmp != IR_CMP_NE) || !a || !b || a->kind != IRT_INT || b->kind != IRT_INT || a->is_signed == b->is_signed) return NULL;
+    const IrValue *s = i->operands[a->is_signed ? 0 : 1], *u = i->operands[a->is_signed ? 1 : 0];
+    int su = u->type->bits > 64 ? 128 : ir_c_stdbits(u->type->bits), ss = s->type->bits > 64 ? 128 : ir_c_stdbits(s->type->bits);
+    if (su < 32 || ss > su) return NULL;
+    const IrInstr *d = ir_wc_def(s, i);
+    return d && d->op == IR_CONST && d->aux.imm >= 0 ? NULL : s;
+}
 static void ir_emit_instr_c(IrInstr *i, FILE *o) {
     switch (i->op) {
         case IR_CONST:
@@ -1035,6 +1047,8 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
                 // disagreed on `for i in -3..2`, and the analysis sided with the IR.
                 fprintf(o, "(uint64_t)v%d %s (uint64_t)v%d);\n", i->operands[0]->id, ir_cmp_c(i->aux.cmp), i->operands[1]->id);
             } else {
+                const IrValue *s = ir_c_eq_sign(i);
+                if (s) fprintf(o, i->aux.cmp == IR_CMP_EQ ? "v%d >= 0 && " : "v%d < 0 || ", s->id);
                 fprintf(o, "v%d %s v%d);\n", i->operands[0]->id, ir_cmp_c(i->aux.cmp), i->operands[1]->id);
             }
             break;
