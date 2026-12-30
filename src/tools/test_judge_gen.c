@@ -6075,6 +6075,12 @@ int main(void) {
             CHECK(jfw_makes_view(fs[0], fs[0]) == (c >= 1 && c <= 3), "106 reach %d: %s: %s", c, W[c], c >= 1 && c <= 3 ? "taken as making one" : "makes none");
         }
     }
+    for (int c = 0; c < 3; c++) {                             // a callee that is no function of the module: only `panic` is known
+        static const char *N[3] = { "panic", "panics", "panik" };
+        IrFunc *f = ir_func_new(&A, nm("ends106"), i32t, IR_FUNC_PURE); IrInstr *k = ir_instr(f, IR_CALL, i32t, 0);
+        k->aux.callee = nm(N[c]); ir_emit(f->entry, k); ir_set_ret(f->entry, ir_const_int(f, f->entry, 0, i32t));
+        CHECK(jfw_makes_view(f, f) == (c > 0), "106 %s: %s", N[c], c ? "a callee nobody knows" : "writes a text and ends the program");
+    }
     printf("  an address made from an integer, here or in a callee: by each instruction, and through every call\n");
 
     // 103. typed.h (vt1): the integer types some view of the program may lay over another. One instruction
@@ -6160,6 +6166,7 @@ int main(void) {
     {
         IrType *q = type_of_two(&A, IRT_PTR, u32t), *pq = type_of_two(&A, IRT_PTR, q), *ppq = type_of_two(&A, IRT_PTR, pq), *pn = type_of_two(&A, IRT_PTR, u64t), *ppn = type_of_two(&A, IRT_PTR, pn);
         IrType *sq = type_of_two(&A, IRT_SLICE, q), *sn = type_of_two(&A, IRT_SLICE, u64t), *aq = type_of_two(&A, IRT_ARRAY, q), *an = type_of_two(&A, IRT_ARRAY, u64t), *v2 = type_of_two(&A, IRT_VECTOR, u64t);
+        IrType *v1 = type_of_two(&A, IRT_VECTOR, u64t), *vq = type_of_two(&A, IRT_VECTOR, q); v1->array_len = 1;
         IrType *paq = type_of_two(&A, IRT_PTR, aq);
         IrType *sf[2] = { u64t, q }, *hf[2] = { q, q }, *af[1] = { q }, *nf[1] = { u64t }, *uf[3];
         IrType *St = ir_type_new(&A, IRT_STRUCT), *Ht = ir_type_new(&A, IRT_STRUCT), *Pa = ir_type_new(&A, IRT_STRUCT), *Pn = ir_type_new(&A, IRT_STRUCT), *Ut = ir_type_new(&A, IRT_SUM);
@@ -6192,6 +6199,8 @@ int main(void) {
             {"payload: unchecked, a u64", IR_SUM_PAYLOAD, Ut, NULL, u64t, 1, false},
             {"struct: a u64 for the pointer", IR_STRUCT_NEW, u64t, u64t, St, 0, true},   {"struct: S", IR_STRUCT_NEW, u64t, q, St, 0, false},
             {"struct: more values than fields", IR_STRUCT_NEW, u64t, u64t, Pn, 0, true},
+            {"lanes: of u64", IR_STRUCT_NEW, u64t, u64t, v2, 0, false},                  {"lanes: more than it has", IR_STRUCT_NEW, u64t, u64t, v1, 0, true},
+            {"lanes: of pointers, one a u64", IR_STRUCT_NEW, q, u64t, vq, 0, true},      {"lanes: of pointers", IR_STRUCT_NEW, q, q, vq, 0, false},
             {"array: of pointers, one a u64", IR_ARRAY_NEW, q, u64t, aq, 0, true},       {"array: of pointers", IR_ARRAY_NEW, q, q, aq, 0, false},
             {"array: of u64", IR_ARRAY_NEW, u64t, u64t, an, 0, false},
             {"sum: a u64 for the pointer", IR_SUM_NEW, u64t, NULL, Ut, 0, true},         {"sum: the pointer", IR_SUM_NEW, q, NULL, Ut, 0, false},

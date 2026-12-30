@@ -723,6 +723,7 @@ typedef struct IrFunc {
     IrRetainFootprint param_retains;           // which parameters' ADDRESSES may outlive the call
     bool              param_retains_done;
     bool       writes_loaded;                  // may write through an address loaded from memory (annot.h)
+    bool     makes_addr;          // it, or a function it reaches, makes an address of what is none, or gets one from C (annot.h, at1)
     bool       handed_loaded;                  // called with such an address beside another reference
     bool       param_writes_done;              // C5: which parameters this function may write
     IrWriteFootprint param_writes_reached;     // the same, a call through a value answered by the functions it can reach (view.h)

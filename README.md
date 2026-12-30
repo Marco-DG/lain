@@ -166,7 +166,7 @@ rests on it. All 17 obligations of `find`, its termination included, are proved:
 **Step 4. Emit C, keeping what was proved.**
 
 ```c
-__attribute__((pure)) __attribute__((nonnull))
+__attribute__((pure))
 size_t bytes_find(size_t __len_haystack, const uint8_t * restrict haystack, uint8_t target) {
     size_t i = 0;
     while (i < __len_haystack) {
@@ -179,7 +179,7 @@ size_t bytes_find(size_t __len_haystack, const uint8_t * restrict haystack, uint
 }
 ```
 
-Nothing in the Lain source asked for `pure`, `nonnull` or `restrict`, and nothing asked for the
+Nothing in the Lain source asked for `pure` or `restrict`, and nothing asked for the
 length to be passed separately. Each one is a fact the analyses established.
 
 Change `<` to `<=` and the fact becomes `%7 − %5 ≤ 0`. The index can now equal the length, so
@@ -528,7 +528,7 @@ local declarations left out. The slice arrives as its length and pointer, `v1` i
 is `i`:
 
 ```c
-static __attribute__((pure)) __attribute__((nonnull)) __attribute__((access(read_only, 2, 1)))
+static __attribute__((pure)) __attribute__((access(read_only, 2, 1)))
 int32_t lain_f_get(size_t __len_v0, int32_t* restrict __ptr_v0, uint64_t v1, uint64_t v2) {
   Slice_i32 v0 = { __ptr_v0, __len_v0 };
  L0: ;
@@ -1059,8 +1059,7 @@ This is the declaration it produces. Each array crosses the boundary as a length
 pointer:
 
 ```c
-static __attribute__((nonnull))
-__attribute__((access(read_write, 2, 1)))
+static __attribute__((access(read_write, 2, 1)))
 __attribute__((access(read_only, 4, 3)))
 __attribute__((access(read_only, 6, 5)))
 void lain_f_add(size_t, int32_t* restrict, size_t, int32_t* restrict,
@@ -1071,10 +1070,10 @@ None of these facts was written by the programmer:
 
 | C annotation | Derived from | What it is in C |
 |:---|:---|:---|
-| `restrict` | The borrow checker rejects any program where two reference parameters could name the same object. A raw pointer among the parameters takes it away from all of them | A claim the C compiler trusts. **UB if wrong** |
+| `restrict` | The borrow checker rejects any program where two reference parameters could name the same object. A raw pointer among the parameters, or inside one, takes it away from all of them, and so does an address the function makes from an integer or gets back from C | A claim the C compiler trusts. **UB if wrong** |
 | `access(read_only, p, n)`, `access(read_write, p, n)` | The declared length: parameter *n* holds the length of the array at *p*. Whether the function writes the array is computed from its body | A claim the C compiler trusts |
-| `pure` / `const` | An empty effect set and no write through a parameter: no I/O, no allocation, **no panic**. `const` when there is also no reference parameter | A claim the C compiler trusts. If it is wrong, calls that had to happen get deleted |
-| `nonnull` | A borrow can never be null | A claim the C compiler trusts |
+| `pure` / `const` | An empty effect set and no write through a parameter: no I/O, no allocation, **no panic**. `const` when no parameter holds an address either. Neither where the function makes an address from an integer | A claim the C compiler trusts. If it is wrong, calls that had to happen get deleted |
+| `nonnull`, `nonnull(p)` | A reference to a value can never be null. A slice is left out: an empty one may hold a null pointer | A claim the C compiler trusts |
 | `if (!c) __builtin_unreachable();` on entry | A refinement on a parameter, checked at every call | A claim the C compiler trusts |
 
 At -O3 gcc vectorizes the loop of `add` as it is; with `restrict` removed from the same C, it
@@ -1140,7 +1139,7 @@ ordinary work rather than a redesign.
   ```
 
   The emitted C for `total` contains no check, no trap and no branch on the index, and gcc
-  receives it as `__attribute__((pure)) __attribute__((nonnull))`. Widen `Small` to `<= 100000000`
+  receives it as `__attribute__((pure))`. Widen `Small` to `<= 100000000`
   and the same function is refused again — the bound is multiplied by the trip count, not merely
   noted. And the bound is enforced where the values are produced: storing `5000` into a `Small`
   element is `[E086]`, at construction, at a later store, and through a `var` parameter.

@@ -31,19 +31,24 @@
 #define LAIN_IR_ANNOT_H
 
 #include "ir.h"
+#include "forms_view.h"
 #include "../analysis/footprint.h"
 #include "../analysis/effects.h"
 
+#define IR_C_POS_MAX 256        // parameters named by position; past them nothing is said
 typedef struct {
     bool const_attr;    // __attribute__((const))  — result depends only on argument VALUES
     bool pure_attr;     // __attribute__((pure))   — no side effects; may read memory
 } IrCAnnot;
 
 // Does this parameter list contain anything the function could read memory through?
+static bool ir_type_holds(const IrType *t, bool any, int depth);     // below
 static bool ir_annot_reads_memory(IrFunc *f) {
+    // A parameter that HOLDS a way to memory counts as one that is one (at1): a pointer inside a sum
+    // passed by value was not seen, and `const` let gcc keep a result across a write to what it reads.
     for (IrParam *p=f->params; p; p=p->next) {
         IrType *t = p->value ? p->value->type : NULL;
-        if (t && (t->kind==IRT_PTR || t->kind==IRT_SLICE || t->kind==IRT_ARRAY)) return true;
+        if (!t || t->kind==IRT_ARRAY || ir_type_holds(t, true, 0)) return true;
     }
     // A function with no reference parameters can still read a global. The IR models globals
     // by folding their values in (there is no load-from-global op), so reaching one means an
@@ -74,6 +79,9 @@ static IrCAnnot ir_c_annot(IrFunc *f, IrFunc *mod) {
     // struct: `wr(l.src, 9)` was no write of `l`, the function was `pure`, and gcc deleted its calls
     // (9 at -O0, 1 at -O2) or folded two equal ones into one (wl1).
     if (f->writes_loaded) return a;
+    // Nor does anything a type says name the memory behind an address made of an integer (at1). `const` on
+    // `func peek(at usize) i32` let gcc keep its result across a write to that place.
+    if (f->makes_addr) return a;
     a.pure_attr  = true;
     // `const` on a proof too (wo1): no parameter was a reference, but a union passed by value held a slice, and an integer was
     // an address. `first(o)`, t[0] = 9, `first(o)` was one call at -O2.
@@ -104,25 +112,32 @@ static IrCAnnot ir_c_annot(IrFunc *f, IrFunc *mod) {
 // with -fno-strict-aliasing, because `restrict` is not type-based. A raw pointer's type says
 // nothing about what it reaches.
 static bool ir_is_borrow_ptr(const IrType *t) { return t && t->kind == IRT_PTR && t->borrowed && !t->is_raw; }
-// Could a value of type `t` carry a raw pointer, directly or in a field or element held by value?
-// past the cap, yes, so no `restrict` (it was `false` past 16, hole 24).
-static bool ir_carries_raw(const IrType *t, int depth) {
+// What does a value of type `t` hold, directly or in a field, an element or a lane: a raw pointer (`any` false), or
+// any way to memory at all? Every kind is named, so a new one does not compile until it is answered. A type
+// whose fields are not visible, or that is too deep, holds both. ★ A SLICE's elements are asked too (at1): `s Item[]`
+// with a raw pointer in Item gave the parameter beside it `restrict`, and `x[0]` was not read again after a
+// write through `s[0].p` (0 at -O0, 1 at -O2).
+static bool ir_type_holds(const IrType *t, bool any, int depth) {
     if (!t) return false;
-    if (depth > 64) return true;
+    if (depth > 16) return true;
     switch (t->kind) {
         case IRT_PTR:
             // A borrow is the checker's business, but what it points AT may hold raw pointers:
             // a struct parameter travels as a borrowed address, and `h.p` is still raw.
-            if (ir_is_borrow_ptr(t)) return ir_carries_raw(t->elem, depth + 1);
-            return true;
-        case IRT_ARRAY: return ir_carries_raw(t->elem, depth + 1);
+            return any || !ir_is_borrow_ptr(t) || ir_type_holds(t->elem, any, depth + 1);
+        case IRT_SLICE: return any || ir_type_holds(t->elem, any, depth + 1);
+        case IRT_ARRAY: case IRT_VECTOR: return ir_type_holds(t->elem, any, depth + 1);
         case IRT_STRUCT: case IRT_SUM:
+            if (t->n_fields > 0 && !t->fields) return true;
             for (int k = 0; k < t->n_fields; k++)
-                if (ir_carries_raw(t->fields[k], depth + 1)) return true;
+                if (ir_type_holds(t->fields[k], any, depth + 1)) return true;
             return false;
-        default: return false;
+        case IRT_INT: case IRT_BOOL: case IRT_FLOAT: case IRT_FUNC: case IRT_UNIT: case IRT_NEVER: case IRT_ZINT:
+            return false;                                 // an address kept in an integer: IrFunc.makes_addr
     }
+    return true;
 }
+static bool ir_carries_raw(const IrType *t, int depth) { return ir_type_holds(t, false, depth); }
 // ★ AND SO DOES A WRITE THROUGH A REFERENCE KEPT IN MEMORY (wl1). `clobber(l var Lx, s u8[4])` with
 // `src u8[]` in Lx: `l.src[0] = 9` writes through a pointer LOADED from *l. C does not count it as
 // based on `l`, and nothing at the call follows what l.src views, so `clobber(var l, text)` with
@@ -159,7 +174,10 @@ static bool ir_addr_loaded(IrFunc *f, IrInstr **def, int nvar, IrValue *v, bool 
         return v->type && v->type->kind != IRT_PTR && v->type->kind != IRT_SLICE &&   // a value that
                ir_holds_ref(v->type, false, 0);                                    // holds references
     switch (d->op) {
-        case IR_ALLOCA: return false;
+        // A slot of its own; a text or a function, which has an address of its own and is never written. `printf("done\n")`
+        // took `restrict` from every parameter of the function it stands in, and gcc could not vectorize its loops.
+        case IR_ALLOCA: case IR_STR_CONST: case IR_FUNC_REF: return false;
+        case IR_CONST: return d->aux.imm != 0;                               // the null pointer
         case IR_ELEM_PTR: case IR_FIELD_PTR: case IR_SLICE_DATA: case IR_MAKE_SLICE:
         case IR_SUBSLICE: case IR_CAST: case IR_SUM_PAYLOAD:
             return ir_addr_loaded(f, def, nvar, d->n_operands >= 1 ? d->operands[0] : NULL, fields, depth + 1);
@@ -185,6 +203,8 @@ static bool ir_addr_loaded(IrFunc *f, IrInstr **def, int nvar, IrValue *v, bool 
                 for (IrInstr *i = b->instrs; i; i = i->next)
                     for (int o = 0; o < i->n_operands; o++) {
                         if (ireff_own_slot(def, nvar, i->operands[o]) != slot) continue;
+                        if (!i->result && (i->op == IR_INIT || i->op == IR_SHAPE || i->op == IR_BORROW || i->op == IR_BORROW_END))
+                            continue;                                    // says something of the slot, and does nothing
                         if (i->op == IR_LOAD || i->op == IR_CONSUME || i->op == IR_ELEM_PTR || i->op == IR_FIELD_PTR ||
                             i->op == IR_SLICE_DATA || i->op == IR_MAKE_SLICE || i->op == IR_SUBSLICE) continue;
                         if (i->op == IR_STORE && o == 0) {
@@ -219,7 +239,24 @@ static int ir_call_refs(const IrInstr *c) {              // how many operands re
 // Fills IrFunc.writes_loaded and handed_loaded for the module: each body once, then through the call
 // graph until nothing changes. A callee with no body, or reached through a pointer, may write through any
 // reference it is handed.
+// Does f get an address from C, as an extern's result or in a place it is lent? forms_view.h believes an extern's types,
+// which is right for its question; here, C may have kept the address of any place it was given as `*T`
+// (spec 17), so what comes back may be a parameter's own place. An OWNED result aliases nothing (malloc, fopen).
+static bool ir_gets_c_address(IrFunc *f, IrFunc *mod) {
+    for (IrBlock *b = f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next) {
+            IrFunc *h = i->op == IR_CALL && i->aux.callee ? ireff_find(mod, i->aux.callee) : NULL;
+            if (!h || !h->is_extern) continue;
+            if (h->ret_type && !h->ret_type->linear && ir_type_holds(h->ret_type, true, 0)) return true;
+            for (IrParam *q = h->params; q; q = q->next) {
+                const IrType *t = q->value ? q->value->type : NULL;
+                if (!t || ((t->kind == IRT_PTR || t->kind == IRT_SLICE || t->kind == IRT_ARRAY) && ir_type_holds(t->elem, true, 0))) return true;
+            }
+        }
+    return false;
+}
 static void ir_mark_loaded_writes(IrFunc *mod) {
+    for (IrFunc *f = mod; f; f = f->next) f->makes_addr = !f->is_extern && (jfw_makes_view(f, mod) || ir_gets_c_address(f, mod));
     for (IrFunc *f = mod; f; f = f->next) f->writes_loaded = f->handed_loaded = false;
     for (IrFunc *f = mod; f; f = f->next) {
         if (f->is_extern) continue;
@@ -269,6 +306,7 @@ static void ir_mark_loaded_writes(IrFunc *mod) {
                     if (i->op != IR_CALL) continue;
                     IrFunc *g = ireff_find(mod, i->aux.callee);
                     if (!g) continue;
+                    if (!f->makes_addr && g->makes_addr) f->makes_addr = more = true;      // what a callee gets from C too
                     if (!f->writes_loaded && g->writes_loaded && ir_call_hands_refs(i)) f->writes_loaded = more = true;
                     if (f->handed_loaded && !g->handed_loaded && ir_call_refs(i) >= 2) g->handed_loaded = more = true;
                 }
@@ -278,6 +316,8 @@ static void ir_mark_loaded_writes(IrFunc *mod) {
 static bool ir_param_c_restrict_alone(IrValue *pv);
 static bool ir_param_c_restrict(IrFunc *f, IrValue *pv) {
     if (!ir_param_c_restrict_alone(pv)) return false;
+    // an address made of an integer, or got from C, may be the parameter's own place, and no argument says so (at1)
+    if (f && f->makes_addr) return false;
     // a function that writes nothing has nothing for `restrict` to be wrong about
     if (f && (f->writes_loaded || (f->handed_loaded && !(f->param_writes_done && !f->param_writes)))) return false;
     for (IrParam *q = f ? f->params : NULL; q; q = q->next)
@@ -316,24 +356,39 @@ static bool ir_param_c_restrict_alone(IrValue *pv) {
 // stated positively, and never the absence of `is_raw`. Same discipline as `restrict` above,
 // and for the same reason: a type nobody marked must fall on the safe side.
 //
-// Emitted as ONE `nonnull` with no argument list, which in gcc means "every pointer parameter
-// of this function". That is only correct when EVERY pointer parameter is a borrow, so the
-// predicate below requires exactly that and says nothing otherwise — the alternative
-// (`nonnull(1,3)`, listing positions) is more precise and needs the emitter to agree with the
-// analysis about C parameter numbering, which is where a slice that becomes two parameters
-// would quietly desynchronise them.
-static bool ir_func_c_nonnull(IrFunc *f) {
-    if (!f || f->is_extern || f->is_variadic) return false;
-    bool any = false;
-    for (IrParam *p=f->params; p; p=p->next) {
-        IrType *t = p->value ? p->value->type : NULL;
-        if (!t) return false;
-        bool is_ref = (t->kind==IRT_PTR || t->kind==IRT_SLICE || t->kind==IRT_ARRAY);
-        if (!is_ref) continue;                       // a scalar parameter is not our business
-        if (t->kind==IRT_PTR && !(t->borrowed && !t->is_raw)) return false;   // a raw pointer
-        any = true;
+// ★ A SLICE IS NOT ONE (at1). An empty slice may have a null data pointer: C hands (0, NULL), and memory C
+// zeroed holds one. `nonnull` with no list speaks of every pointer parameter, a slice's data pointer too, and
+// gcc deleted the null test of a function it was handed to. So the borrows are named by position, as
+// `nonnull(1, 4)`, and the short form is kept where every pointer parameter is a borrow.
+// ir_c_positions is the only walk that knows how C numbers them: a slice is two parameters.
+typedef struct { int pos; IrParam *p; int k; } IrCPos;               // the C position of parameter k (a slice: of its length)
+static int ir_c_positions(IrFunc *f, IrCPos *out, int max) {
+    int n = 0, c = 1, k = 0;
+    for (IrParam *p = f->params; p; p = p->next, k++) {
+        const IrType *t = p->value ? p->value->type : NULL;
+        if (n < max) out[n++] = (IrCPos){ c, p, k };
+        c += t && t->kind == IRT_SLICE ? 2 : 1;
     }
-    return any;
+    return n;
+}
+// Writes the attribute, or nothing. Returns whether it wrote one.
+static bool ir_c_nonnull(IrFunc *f, FILE *o) {
+    if (!f || f->is_extern || f->is_variadic) return false;
+    IrCPos c[IR_C_POS_MAX]; int n = ir_c_positions(f, c, IR_C_POS_MAX), refs = 0, other = 0;
+    bool is[IR_C_POS_MAX];
+    for (int q = 0; q < n; q++) {
+        const IrType *t = c[q].p->value ? c[q].p->value->type : NULL;
+        is[q] = t && ((t->kind == IRT_PTR && t->borrowed && !t->is_raw) || (t->kind == IRT_ARRAY && t->array_len > 0));
+        refs += is[q];
+        other += !t || (!is[q] && (t->kind == IRT_PTR || t->kind == IRT_SLICE || t->kind == IRT_ARRAY || t->kind == IRT_FUNC));
+    }
+    int all = 0; for (IrParam *p = f->params; p; p = p->next) all++;
+    if (!refs) return false;
+    if (!other && all == n) { fputs("__attribute__((nonnull)) ", o); return true; }
+    fputs("__attribute__((nonnull(", o);
+    for (int q = 0, w = 0; q < n; q++) if (is[q]) fprintf(o, "%s%d", w++ ? ", " : "", c[q].pos);
+    fputs("))) ", o);
+    return true;
 }
 
 // The return is a reference into the caller's storage — so it is a borrow, so it is not null.
@@ -366,22 +421,20 @@ typedef struct { int ptr_pos, len_pos; bool read_only; } IrCAccess;
 
 static int ir_c_access_list(IrFunc *f, IrFunc *mod, IrCAccess *out, int max) {
     if (!f || f->is_extern) return 0;
-    int n = 0, cpos = 1, k = 0;
+    int n = 0;
     IrWriteFootprint w = mod ? ir_param_writes(f, mod) : (IrWriteFootprint)~0ull;
-    for (IrParam *p=f->params; p; p=p->next, k++) {
-        IrType *t = p->value ? p->value->type : NULL;
+    IrCPos c[IR_C_POS_MAX]; int nc = ir_c_positions(f, c, IR_C_POS_MAX);
+    for (int q = 0; q < nc; q++) {
+        IrType *t = c[q].p->value ? c[q].p->value->type : NULL; int cpos = c[q].pos, k = c[q].k;
         if (t && t->kind == IRT_SLICE) {
             // not a SENTINEL slice (PE.16): its pointer also reaches the 0 at index len, which an
             // access size of len would make an overread to gcc and to UBSan's object-size check
             if (n < max && !t->sentinel) {
                 out[n].len_pos = cpos;          // the length comes first — see the emitter
                 out[n].ptr_pos = cpos + 1;
-                out[n].read_only = (k < 64) && !((w >> k) & 1ull) && !f->writes_loaded;
+                out[n].read_only = (k < 64) && !((w >> k) & 1ull) && !f->writes_loaded && !f->makes_addr;
                 n++;
             }
-            cpos += 2;
-        } else {
-            cpos += 1;
         }
     }
     return n;

@@ -1555,7 +1555,7 @@ static void ir_emit_func_body_c(IrFunc *f, IrFunc *mod, FILE *o, Arena *a) {
         ir_emit_decl_attrs(f, o);   // [cold] / [hot] / [allocator] / [noreturn]
         // A borrow can never be null, and gcc uses that to delete null tests and propagate
         // non-nullness into callers. Theorems, not promises — see annot.h.
-        if (ir_func_c_nonnull(f))         fputs("__attribute__((nonnull)) ", o);
+        ir_c_nonnull(f, o);
         if (ir_func_c_returns_nonnull(f)) fputs("__attribute__((returns_nonnull)) ", o);
         { IrCAccess ac[16]; int na = ir_c_access_list(f, mod, ac, 16);
           for (int q=0;q<na;q++)
@@ -1775,7 +1775,7 @@ static void ir_emit_proto_c(IrFunc *f, IrFunc *mod, FILE *o) {
     else if (an.pure_attr) fputs("__attribute__((pure)) ", o);
     // The PROTOTYPE must carry the same attributes as the definition — it is the only thing a
     // caller in another translation unit ever sees, and it is where these facts do their work.
-    if (ir_func_c_nonnull(f))         fputs("__attribute__((nonnull)) ", o);
+    ir_c_nonnull(f, o);
     if (ir_func_c_returns_nonnull(f)) fputs("__attribute__((returns_nonnull)) ", o);
     { IrCAccess ac[16]; int na = ir_c_access_list(f, mod, ac, 16);
       for (int q=0;q<na;q++)
