@@ -1,4 +1,5 @@
-// EXPECT: [VRA]
+// EXPECT: [E085]
+// EXPECT-TEXT: vector lane 7 is out of range for Vec(4
 // A constant SIMD lane outside [0, N) is UB in C, so it is rejected at compile
 // time — the vector's fixed lane count is a static bound.
 func main() i32 {

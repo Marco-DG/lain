@@ -1,14 +1,14 @@
-// EXPECT: sema error
-// A pure `func` cannot be self-recursive (would break termination).
+// EXPECT: [E011]
+// EXPECT-TEXT: this recursion is not provably terminating
+// A function may call itself when the calls are proved to end. These end only if n is 1 or more: from 0 it counts away from 1.
 
-func fact(n i32) i32 {
-    if n <= 1 {
+func count(n i32) i32 {
+    if n == 1 {
         return 1
     }
-    return n * fact(n - 1)   // recursion not allowed in func
+    return count(n -% 1)
 }
 
 func main() i32 {
-    _ = fact(5)
-    return 0
+    return count(5)
 }
