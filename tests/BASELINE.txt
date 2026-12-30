@@ -529,6 +529,14 @@ rc=0
 out=
 at=const 2
 ty=R struct
+### tests/codegen/comprehension_body_with_branches_pass.ln
+rc=0
+out=
+at=access 2
+at=const 8
+at=nonnull 4
+at=pure 4
+ty=Slice_i32 scalar
 ### tests/codegen/const_attr_pointer_reader_pass.ln
 rc=0
 out=

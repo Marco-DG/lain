@@ -1,0 +1,48 @@
+// spec: 7 (array comprehension): element k is the body's value for turn k, whatever the body is. A body that
+// branches (`and`, `or`, `case`, `else`) was stored before it was made. Exits 0, or the number of the wrong one.
+type I = usize < 4
+func least(x i32, y i32) i32 {
+    if x < y { return x }
+    return y
+}
+func inner() i32 {
+    b i32[3] = [case j { 0: 100, else: 1 } for j in 0..3]
+    return sum(b[0..3])
+}
+func big(i usize) bool { return i > 1 }
+func sum(s i32[]) i32 {
+    var t = 0
+    for x in s { t = t +% x }
+    return t
+}
+func at(t i32[4]) i32 {
+    a I[4] = [case i {
+        0: 3
+        else: 2
+    } for i in 0..4]
+    if t[a[0]] != 40 or t[a[1]] != 30 or t[a[2]] != 30 { return 1 }
+    return 0
+}
+func dirty(k u64) u64 {
+    var a u64[32] = [k for i in 0..32]
+    return a[(k & 31) as usize]
+}
+func main() i32 {
+    if dirty(4000000000000) == 1 { return 9 }
+    if at([10, 20, 30, 40]) != 0 { return 1 }
+    b = [i > 0 and i < 3 for i in 0..4]
+    if b[0] or !b[1] or !b[2] or b[3] { return 2 }
+    c = [i == 0 or i == 3 for i in 0..4]
+    if !c[0] or c[1] or c[2] or !c[3] { return 3 }
+    d i32[4] = [(i + 254) as? u8 else 9 for i in 0..4]
+    if d[0] != 254 or d[1] != 255 or d[2] != 9 or d[3] != 9 { return 4 }
+    e = [big(i) and i < 3 for i in 1..=4]
+    if e[0] or !e[1] or e[2] or e[3] { return 5 }
+    f i32[4] = [inner() +% (i as i32) for i in 0..4]        // one runs inside the other
+    if f[0] != 102 or f[1] != 103 or f[3] != 105 { return 6 }
+    g i32[3] = [least(case i { 1: 50, else: 7 }, 20) for i in 0..3]
+    if g[0] != 7 or g[1] != 20 or g[2] != 7 { return 7 }
+    h = [i < 2 for i in 0..3]
+    if !h[0] or !h[1] or h[2] { return 8 }
+    return 0
+}

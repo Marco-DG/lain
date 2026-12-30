@@ -5683,7 +5683,9 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                     // which `agg[x - lo]` never fit (inc[0] had no bound after the fill).
                     IrValue *pos=ir_load(c->f,bb,pcell,ity);
                     IrValue *bv = ir_coerce_repr(c, ir_lower_expr(c,bod), slot_ty->elem, bod);
-                    ir_store(c->f,bb, ir_elem_ptr(c->f,bb,agg,pos,slot_ty->elem), bv);
+                    // ★ WHERE THE BODY ENDED, not where it began: `and`, `or`, `case` and `else` open blocks, and a store left in `bb`
+                    // ran before its value was made. a[0] was never written, and a[k] held the value of turn k - 1.
+                    ir_store(c->f,c->cur, ir_elem_ptr(c->f,c->cur,agg,pos,slot_ty->elem), bv);
                     IrValue *ci=ir_load(c->f,c->cur,icell,ity);
                     ir_store(c->f,c->cur,icell, ir_binop(c->f,c->cur,IR_ADD,ci,ir_const_int(c->f,c->cur,1,ity),ity));
                     IrValue *cp=ir_load(c->f,c->cur,pcell,ity);
