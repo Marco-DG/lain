@@ -1,0 +1,57 @@
+// What is lent has one type on both sides: a function value with its bound, its row and its result, a struct, an enum, an optional, an
+// instance, a bound written out, an array and a text lent as slices. Returns 0.
+type Small = u8 <= 3
+type P { a i32, b i32 }
+type E { X, Y }
+type B(T type) { v T, n i32 }
+func pick(i Small) i32 {
+    t i32[4] = [4, 5, 6, 7]
+    return t[i]
+}
+func other(i Small) i32 { return 1 }
+func put(var f *func(Small) i32) { f = pick }
+func say(var f *func() effects io, g *func() effects io) { f = g }
+func quiet() effects io { }
+func swap(var a P, var b P) {
+    t = a
+    a = b
+    b = t
+}
+func flip(var e E) { e = E.Y }
+func clear(var o Small | none) { o = none }
+func count(var b B(i32)) { b.n = b.n +% 1 }
+func bump(var x u8 <= 3) { if x < 3 { x = x + 1 } }
+func fill(var s i32[]) { for i in 0..s.len { s[i] = 7 } }
+func at(var a P) var i32 { return var a.b }
+func gen(T type, var a T, b T) { a = b }
+func main() i32 effects io {
+    var f *func(Small) i32 = other
+    put(var f)
+    if f(3) != 7 { return 1 }
+    var s *func() effects io = quiet
+    say(var s, quiet)
+    s()
+    var p = P(1, 2)
+    var q = P(3, 4)
+    swap(var p, var q)
+    var r = at(var p)
+    r = 9
+    if p.a != 3 or p.b != 9 { return 2 }
+    var e = E.X
+    flip(var e)
+    one Small = 1
+    var o Small | none = one
+    clear(var o)
+    if e != E.Y { return 3 }
+    if o { return 4 }
+    var b = B(i32, 1, 2)
+    count(var b)
+    var x Small = 1
+    bump(var x)
+    var a i32[3] = [1, 2, 3]
+    fill(var a)
+    fill(var a[0..1])
+    gen(i32, var a[2], 5)
+    if b.n != 3 or x != 2 or a[1] != 7 or a[2] != 5 { return 5 }
+    return 0
+}

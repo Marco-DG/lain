@@ -2403,6 +2403,9 @@ static void sema_check_returned(Expr **slot, long line, long col) {
     if (rpl && rpl->kind == EXPR_MUT) rpl = rpl->as.mut_expr.expr;
     bool rplace = rpl && (rpl->kind == EXPR_IDENTIFIER || rpl->kind == EXPR_MEMBER ||
                           rpl->kind == EXPR_INDEX || rpl->kind == EXPR_DEREF || rpl->kind == EXPR_CALL);
+    if (rplace && current_return_type && current_return_type->mode == MODE_MUTABLE && (*slot)->type &&
+        lent_differs((*slot)->type, current_return_type))                       // any other kind of type (lt2)
+        lent_refuse((*slot)->type, current_return_type, "a `var` result", "the result", (long)(*slot)->line, (long)(*slot)->col);
     if (rplace && current_return_type && current_return_type->mode == MODE_MUTABLE &&
         (*slot)->type && is_integer_type(resolve_type_alias(current_return_type))) {
         SemaRefine rr, rp;

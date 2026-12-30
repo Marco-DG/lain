@@ -1,0 +1,14 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: has another type than the place
+// Whether a pointer is written through, inside the function's type.
+func rd(p *u8) i32 { return 0 }
+func wr(p *var u8) i32 {
+    unsafe { *p = 9 }
+    return 0
+}
+func put(var g *func(*var u8) i32) { g = wr }
+func main() i32 {
+    var g *func(*u8) i32 = rd
+    put(var g)
+    return 0
+}

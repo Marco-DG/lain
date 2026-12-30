@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: has another type than the place
+// C writes there as well.
+type Small = u8 <= 3
+extern func c_put(f var *func(Small) i32) effects io
+func any(i u8) i32 { return 0 }
+func main() i32 effects io {
+    var f *func(u8) i32 = any
+    c_put(var f)
+    return f(5)
+}

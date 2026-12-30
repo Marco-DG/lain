@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: has another type than the place
+// The result's bound: `big` gives 9, and the caller indexes with it.
+type Small = i32 >= 0 and <= 3
+func one() Small { return 1 }
+func big() i32 { return 9 }
+func put(var f *func() i32) { f = big }
+func main() i32 {
+    t i32[4] = [1, 2, 3, 4]
+    var f *func() Small = one
+    put(var f)
+    return t[f()]
+}

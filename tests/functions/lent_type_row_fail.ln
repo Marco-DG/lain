@@ -1,0 +1,15 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: has another type than the place
+// The effect row: total() has an empty one and never returned.
+func loops() i32 effects diverge {
+    while true { }
+    return 1
+}
+func quiet() i32 { return 0 }
+func put(var f *func() i32 effects diverge) { f = loops }
+func total() i32 {
+    var f *func() i32 = quiet
+    put(var f)
+    return f()
+}
+func main() i32 { return total() }

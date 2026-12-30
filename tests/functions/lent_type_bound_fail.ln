@@ -1,0 +1,15 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: has another type than the place
+// A place that holds any function of a u8 was given one that needs <= 3, and called with 5: a read outside t.
+type Small = u8 <= 3
+func pick(i Small) i32 {
+    t i32[4] = [0, 0, 0, 0]
+    return t[i]
+}
+func any(i u8) i32 { return 0 }
+func put(var f *func(Small) i32) { f = pick }
+func main() i32 {
+    var f *func(u8) i32 = any
+    put(var f)
+    return f(5)
+}

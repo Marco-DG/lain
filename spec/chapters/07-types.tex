@@ -222,6 +222,13 @@ the parameter or the result is~(\diagcode{E012}): the callee, or the caller of t
 and writes the place under that refinement, and the place's owner under its own.  A reference
 binding (\lain{var r = var d.v}) and an address (\lain{\&d.v}) have the place's type.
 
+\pnum
+So is a \lain{var} reference to a place of any other type: the place and the \lain{var} parameter, or the \lain{var} result,
+shall have the same type~(\diagcode{E012}).  For a function type that is each parameter with its mode and refinement, the
+result, and the effect row.  A value converts to a function type that asks less of it, as a function of every \lain{u8}
+does to one of a \lain{u8 <= 3}; a place does not, since the callee may store there a function that its owner calls with 5.
+An array or a text may be lent as a slice of the same element type.
+
 \begin{laincode}
 type Small = i32 >= 0 and <= 3
 

@@ -2904,8 +2904,74 @@ static bool fnptr_refines_ok(Type *to, Type *from, ExprList *from_ret, char *why
 // lent to `var x Small` was read as at most 10 and indexed past an array's end (both accepted).
 // A call through a pointer owes it too (vi1, hole 69): `f(var z)` through `*func(var Small) i32` lent an
 // i32 holding 0 to a function dividing by it. `label` names the parameter in the message.
+// ★ ONE TYPE ON BOTH SIDES OF A LEND, WHATEVER KIND OF TYPE (lt2, hole 109). The rule above stood for integers alone. A
+// function value converts to a type that asks less of it, which is right for a value and wrong for a place: `f *func(u8) i32`
+// was lent to `var f *func(Small) i32`, the callee stored a function that needs <= 3, and the caller called it with 5. So the
+// two types are compared as they are: base, refinement, row, mode, result, whether a pointer is written through, at every
+// depth. A type neither side can name is not the same. Two differences are allowed, and lent_differs names them.
+static bool lent_same(Type *a, Type *b, int depth) {
+    while (a && a->kind == TYPE_COMPTIME) a = a->element_type;
+    while (b && b->kind == TYPE_COMPTIME) b = b->element_type;
+    if (!a || !b || depth > 64) return !a && !b;
+    SemaRefine ra, rb; bool ia = sema_refine_of(a, NULL, &ra), ib = sema_refine_of(b, NULL, &rb);
+    if (ia != ib || (ia && !(ra.lo == rb.lo && ra.hi == rb.hi && ra.open == rb.open && ra.has_ne == rb.has_ne && (!ra.has_ne || ra.ne == rb.ne)))) return false;
+    a = resolve_type_alias(a); b = resolve_type_alias(b);
+    if (!a || !b) return false;
+    if (a->kind == TYPE_UNION) a = union_lower(a);                    // `T | m`, written out or by the name it was given
+    if (b->kind == TYPE_UNION) b = union_lower(b);
+    if (a == b) return true;
+    bool sa = a->kind == TYPE_ARRAY || a->kind == TYPE_SLICE, sb = b->kind == TYPE_ARRAY || b->kind == TYPE_SLICE;
+    if (sa && sb) {
+        isize la = a->kind == TYPE_SLICE ? -1 : a->array_len, lb = b->kind == TYPE_SLICE ? -1 : b->array_len;
+        return la == lb && a->has_sentinel == b->has_sentinel && lent_same(a->element_type, b->element_type, depth + 1);
+    }
+    if (a->kind != b->kind) return false;
+    switch (a->kind) {
+        case TYPE_SIMPLE:
+            return a->base_type && b->base_type && a->base_type->length == b->base_type->length &&
+                   strncmp(a->base_type->name, b->base_type->name, (size_t)a->base_type->length) == 0;
+        case TYPE_POINTER:
+            return a->pointee_mutable == b->pointee_mutable && a->pointee_volatile == b->pointee_volatile &&
+                   lent_same(a->element_type, b->element_type, depth + 1);
+        case TYPE_VECTOR: return a->array_len == b->array_len && lent_same(a->element_type, b->element_type, depth + 1);
+        case TYPE_FUNC: {
+            if (a->func_effects != b->func_effects) return false;
+            Type *qa = fnptr_ret(a), *qb = fnptr_ret(b);
+            if ((qa && qb && qa->mode != qb->mode) || !lent_same(qa, qb, depth + 1)) return false;
+            TypeList *x = a->func_params, *y = b->func_params;
+            for (; x && y; x = x->next, y = y->next)
+                if (!x->type || !y->type || x->type->mode != y->type->mode || !lent_same(x->type, y->type, depth + 1)) return false;
+            return !x && !y;
+        }
+        default: return false;
+    }
+}
+// Does the place's type differ from the one it is lent as? The two exceptions:
+//   1. an array or a text lent as a slice: what is lent is its elements, whose types are the same. The length is owed where it is asked.
+//   2. an integer: compared by the caller of this, which also has the clauses written on the parameter or the result itself.
+static bool lent_differs(Type *place, Type *as) {
+    while (place && place->kind == TYPE_COMPTIME) place = place->element_type;
+    while (as && as->kind == TYPE_COMPTIME) as = as->element_type;
+    Type *p = place ? resolve_type_alias(place) : NULL, *q = as ? resolve_type_alias(as) : NULL;
+    if (!p || !q || is_integer_type(q)) return false;
+    bool sp = p->kind == TYPE_ARRAY || p->kind == TYPE_SLICE, sq = q->kind == TYPE_ARRAY || q->kind == TYPE_SLICE;
+    if (sp && sq) return !lent_same(p->element_type, q->element_type, 1);
+    return !lent_same(p, q, 0);
+}
+static void lent_refuse(Type *place, Type *as, const char *what, const char *holds, long line, long col) {
+    char pb[192], qb[192]; type_describe(place, pb, sizeof pb); type_describe(as, qb, sizeof qb);
+    fprintf(stderr, "[E012] Error Ln %li, Col %li: %s has another type than the place: %s holds `%s` and the place holds `%s`. The "
+            "place is read and written as both, so what is stored through one would be used as the other; declare it with the "
+            "same type.\n", line, col, what, holds, qb, pb);
+    diagnostic_show_line(line, col);
+    exit(1);
+}
 static void sema_check_var_refined_arg(Type *ptype, ExprList *constraints, Expr *parg, const char *label) {
     Type *pr = ptype; while (pr && pr->kind == TYPE_COMPTIME) pr = pr->element_type;
+    if (pr && parg && pr->mode == MODE_MUTABLE && parg->type && lent_differs(parg->type, pr)) {
+        char what[208]; snprintf(what, sizeof what, "`var` parameter %s", label);
+        lent_refuse(parg->type, pr, what, "the parameter", (long)parg->line, (long)parg->col);
+    }
     if (!(pr && parg && pr->mode == MODE_MUTABLE && is_integer_type(resolve_type_alias(pr)) && parg->type)) return;
     SemaRefine rp, ra;
     bool ip = sema_refine_of(pr, constraints, &rp);

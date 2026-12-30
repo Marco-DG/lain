@@ -1702,6 +1702,19 @@ ty=Slice_u8 scalar
 rc=0
 out=
 ty=Slice_u8 scalar
+### tests/functions/lent_type_same_pass.ln
+rc=0
+out=
+at=access 2
+at=const 4
+at=nonnull 18
+at=pure 2
+at=returns_nonnull 2
+ty=B_i32 struct
+ty=E scalar
+ty=P struct
+ty=Slice_i32 scalar
+ty=__U_u8_r0_3_none scalar
 ### tests/functions/loop_advance_or_break_pass.ln
 rc=0
 out=
