@@ -3410,6 +3410,29 @@ static bool jb_bits_exact(JB *B, int32_t x, const IrInstr *d, int32_t id) {   //
     }
     return false;
 }
+// dr1: the PARTNER of a division or remainder by the constant c: the other of the pair (SDIV with
+// SREM, UDIV with UREM) of the same operand x by c, whose definition dominates d's (earlier in d's
+// block, or in a block that dominates it), so its value is current wherever d's is named. Its
+// result, or NULL. A truncating division is a function of x, so the pair is ONE (q, m) with x =
+// c*q + m: `(x / 7) * 7 + x % 7 == x` was refused after 60 s, the quotient of x % 7 a fresh
+// variable unrelated to x / 7's, and the identity owed a split over its values. |c| >= 2: by -1 a
+// signed quotient may overflow.
+static IrValue *jg_divrem_partner(JG *g, const IrInstr *d, __int128 c) {
+    IrOp want = d->op == IR_SDIV ? IR_SREM : d->op == IR_SREM ? IR_SDIV : d->op == IR_UDIV ? IR_UREM : IR_UDIV;
+    if ((c < 2 && c > -2) || !d->result || d->result->id < 0 || d->result->id >= g->nv) return NULL;
+    int32_t db = g->defblk[d->result->id], di = g->defidx[d->result->id];
+    if (db < 0) return NULL;
+    for (int32_t v = 0; v < g->nv; v++) {
+        IrInstr *p = g->def[v];
+        __int128 pc;
+        if (!p || p->op != want || p->n_operands < 2 || p->operands[0] != d->operands[0] || !p->result) continue;
+        if (!jg_const_of(g, p->operands[1], &pc) || pc != c) continue;
+        int32_t pb = g->defblk[v], pi = g->defidx[v];
+        if (pb < 0 || (pb == db ? pi >= di : !jg_dominates(g, pb, db))) continue;
+        return p->result;
+    }
+    return NULL;
+}
 static void jb_mul_mono(JB *B, int32_t x, const IrInstr *d, int32_t id) {
     JG *g = B->g;
     if (B->jS >= 0 || id < 0 || id >= g->nv || g->defblk[id] < 0) return;   // a disjunct holds no disjunction
@@ -4490,14 +4513,15 @@ static void jb_state(JB *B, int32_t x) {
             if (c == 0) break;
             int32_t xv = jb_val(B, d->operands[0]);
             JLT r[2];
+            IrValue *pv = jg_divrem_partner(g, d, c);           // the pair's other, current here (dr1)
             if (d->op == IR_SDIV || d->op == IR_UDIV) {          // x is q = x, remainder fresh
                 r[0].var = xv; r[0].c = 1; r[1].var = x; r[1].c = -c;
-                int32_t m = jb_fresh(B, "rem", id, r, 2, 1);
-                jb_divmod(B, xv, x, m, c, uns, false, jb_str(B, "def %%v%lld div", id, 0, 0));
+                int32_t m = pv ? jb_val(B, pv) : jb_fresh(B, "rem", id, r, 2, 1);
+                jb_divmod(B, xv, x, m, c, uns, false, jb_str(B, pv ? "def %%v%lld div.pair" : "def %%v%lld div", id, 0, 0));
             } else {                                             // x is the remainder, quotient fresh
                 r[0].var = xv; r[0].c = 1; r[1].var = x; r[1].c = -1;
-                int32_t q = jb_fresh(B, "quot", id, r, 2, c);
-                jb_divmod(B, xv, q, x, c, uns, false, jb_str(B, "def %%v%lld rem", id, 0, 0));
+                int32_t q = pv ? jb_val(B, pv) : jb_fresh(B, "quot", id, r, 2, c);
+                jb_divmod(B, xv, q, x, c, uns, false, jb_str(B, pv ? "def %%v%lld rem.pair" : "def %%v%lld rem", id, 0, 0));
             }
             break;
         }

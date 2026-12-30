@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// A division of x and a remainder of y by the same constant are no pair: were they one, y's quotient
+// would be x / 7 and r would be y. f(9, 3) is 7 + 3.
+func f(x i32 >= 0 and <= 1000, y i32 >= 0 and <= 1000) {
+    r = (x / 7) * 7 + y % 7
+    assert r == y
+}
+func main() i32 {
+    f(9, 3)
+    return 0
+}

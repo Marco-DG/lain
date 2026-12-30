@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// A division by 7 and a remainder by 8 of the same operand are no pair: x / 7 * 7 + x % 8 is not
+// x (x = 9: 7 + 1 = 8).
+func f(x i32 >= 0 and <= 1000) i32 {
+    r = (x / 7) * 7 + x % 8
+    assert r == x
+    return r
+}
+func main() i32 {
+    return f(9) - 8
+}

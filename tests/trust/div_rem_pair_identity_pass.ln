@@ -1,0 +1,35 @@
+// A truncating division and the remainder of the same operand by the same constant are ONE pair:
+// x = c*(x / c) + x % c. The judge used a fresh quotient for the remainder and a fresh remainder
+// for the division, unrelated, and the identity below was E012 after a minute's search. A
+// partner made earlier in the block, or in a block that dominates, is current wherever the other
+// is named (gen.h's jg_divrem_partner).
+func qr(x i32 >= -1000 and <= 1000) i32 {
+    r = (x / 7) * 7 + x % 7                 // the division first
+    assert r == x
+    return r
+}
+func rq(x i32 >= -1000 and <= 1000) i32 {
+    m = x % -9                               // the remainder first, a negative divisor
+    q = x / -9
+    assert q * -9 + m == x
+    return m
+}
+func uq(x u32 <= 100000) u32 {
+    q = x / 10
+    var s u32 = 0
+    if q > 3 {
+        s = x % 10                           // in a block the division dominates
+        assert q * 10 + s == x
+    }
+    return s
+}
+func main() i32 {
+    var bad = 0
+    for x in -1000..1001 {
+        if qr(x) != x { bad = bad + 1 }
+        if rq(x) != x % -9 { bad = bad + 1 }
+    }
+    if uq(12345) != 5 { bad = bad + 1 }
+    if uq(31) != 0 { bad = bad + 1 }
+    return bad
+}
