@@ -1,0 +1,20 @@
+// EXPECT: [E121]
+// EXPECT-TEXT: Error Ln 16, Col 14: a `var` reference to `n` can break the struct's invariant on `n` (it relates `n` to `cap`)
+// spec: §11.2 — struct field invariants stay fully active inside `unsafe`, and so does the rule
+// that refuses a `var` reference to a field one relates. It was skipped inside `unsafe`: `bump`
+// stored 100 into c.n, and `arr[c.n]` read past `arr`.
+type Counter {
+    cap i32 >= 0
+    n i32 >= 0 and <= cap
+}
+func bump(var v i32) {
+    v = 100
+}
+func main() i32 {
+    var c = Counter(4, 0)
+    unsafe {
+        bump(var c.n)
+    }
+    arr i32[5] = [1, 2, 3, 4, 5]
+    return arr[c.n]
+}

@@ -1,0 +1,38 @@
+// spec: §7, §18 — a `var` reference to a field an invariant relates is E121, but its address
+// is well-formed: only unsafe code writes through it, and a value that breaks the invariant is
+// undefined behaviour there. Every write here keeps it: through `&` of the whole struct (checked:
+// 3 <= cap), through `&` of a constrained field (2 <= 2), through `&` of a field with no bound,
+// and through `&` of a field of a NAMED refined type (`*var Count`: checked).
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Counter {
+    cap i32 >= 0
+    n i32 >= 0 and <= cap
+    k i32
+}
+type Count = i32 >= 0
+type Q {
+    x Count
+}
+func main() i32 effects io {
+    var c = Counter(4, 0, 9)
+    p = &c
+    unsafe {
+        p.n = 3
+    }
+    pk = &c.k
+    unsafe {
+        *pk = 5
+    }
+    var fixed = Counter(2, 1, 0)
+    pn = &fixed.n
+    unsafe {
+        *pn = 2
+    }
+    var q = Q(1)
+    px = &q.x
+    unsafe {
+        *px = 2
+    }
+    libc_printf("%d %d %d %d\n", c.n, c.k, fixed.n, q.x)
+    return 0
+}

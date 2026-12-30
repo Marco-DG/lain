@@ -6222,6 +6222,12 @@ out=
 at=nonnull 4
 at=pure 2
 ty=Buf struct
+### tests/vra/invariant/field_invariant_addr_pass.ln
+rc=0
+out=3 5 2 2
+ty=Counter struct
+ty=Q struct
+ty=Slice_u8 scalar
 ### tests/vra/invariant/position_invariant_lexer_pass.ln
 rc=0
 out=

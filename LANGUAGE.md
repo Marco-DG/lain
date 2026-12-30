@@ -756,8 +756,8 @@ func main() i32 {
 
 The length bound is what lets `pos` be a `u32`: without it, `src.len` is a `usize` and
 `l.pos + 1` could overflow over a source past 4 GB. A `var` reference to a field an invariant
-relates (`bump(var l.pos)`) is refused, since a write through it would escape the check; pass the
-struct (`var l`) instead.
+relates (`bump(var l.pos)`) is refused, inside `unsafe` too, since a write through it would escape
+the check; pass the struct (`var l`) instead.
 
 **Layout, and asserting it:**
 `@sizeof(T)` and `@alignof(T)` are the size and alignment of `T` as the C compiler lays it out

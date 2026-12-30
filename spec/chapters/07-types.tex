@@ -1200,8 +1200,11 @@ which every step keeps the relation: \lain{l.pos = 0}, then \lain{l.src = s}, th
 \begin{constraint}
   A \lain{var} reference to a field that a field invariant relates --- a \lain{var} argument
   (\lain{f(var s.pos)}) or a reference binding (\lain{var r = var s.pos}) --- is
-  \illformed{}~(\diagcode{E121}): a write through it would not be checked against the invariant.
-  Pass the whole struct as \lain{var} instead; writes to its fields are checked.
+  \illformed{}~(\diagcode{E121}), inside \lain{unsafe} as well: a write through it would not be
+  checked against the invariant. Pass the whole struct as \lain{var} instead; writes to its fields
+  are checked. The address of such a field (\lain{\&s.pos}) is well-formed: only unsafe code writes
+  through it, and a write that breaks the invariant is undefined behaviour
+  (\S\,\ref{sec:unsafe.ub}).
 \end{constraint}
 
 \begin{constraint}
