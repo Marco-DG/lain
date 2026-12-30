@@ -1,0 +1,10 @@
+// EXPECT: [E086]
+// With a up to 30000, s reaches 45000 and s * b 135000, past u16.
+func f(a u16 >= 3 and <= 30000, b u16 >= 1 and <= 3) u16 {
+    y = a / (1 << b)
+    s = a + y
+    return s * b
+}
+func main() i32 {
+    return f(3, 1) as i32 - 3
+}

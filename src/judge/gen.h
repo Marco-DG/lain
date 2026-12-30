@@ -244,6 +244,7 @@ typedef struct {
     int32_t *idom;                 // by block id; the entry's is itself
     int32_t *npred;
     IrInstr **def; int32_t *defblk, *defidx;   // by value id
+    JRange *srm; int8_t *srd;      // jg_static_range's last answer per value, and its depth (-1 none)
     // P2.1's cells: a ROOT (a local slot, or the pointee of a checked reference parameter) and a
     // constant field path inside it, whose leaf is an integer or a slice
     int32_t *cell, ncells;         // by value id: the leaf cell an address is, or -1
@@ -1871,7 +1872,21 @@ static bool jg_f2i(JG *g, int32_t blk, int32_t idx, IrValue *x, JRange *r, bool 
 // result's type narrowed by its refinement (jg_refine_from); a load of a store version, the stored
 // value's; else its type's (a refinement included, as every type fact). False where none is known.
 static bool jg_op_range(JG *g, const IrInstr *d, JRange *h, int depth);
+// sd1: eight deep (`s = a + a / (1 << b)` stored and loaded is seven), each answer kept per value
+// for the depth it was asked at, so a diamond of operands is walked once; the answer is a function
+// of the value and the depth alone, never of what was asked before.
+#define JG_SR_DEPTH 8
+static bool jg_static_range1(JG *g, IrValue *v, JRange *r, int depth);
 static bool jg_static_range(JG *g, IrValue *v, JRange *r, int depth) {
+    int32_t id = v && v->id >= 0 && v->id < g->nv ? v->id : -1;
+    if (id >= 0 && !g->srm && (g->srm = JG_NEW(g, JRange, g->nv)) && (g->srd = JG_NEW(g, int8_t, g->nv)))
+        memset(g->srd, -1, (size_t)g->nv);
+    if (id >= 0 && g->srd && g->srd[id] == depth) { *r = g->srm[id]; return true; }
+    if (!jg_static_range1(g, v, r, depth)) return false;
+    if (id >= 0 && g->srd) { g->srm[id] = *r; g->srd[id] = (int8_t)depth; }
+    return true;
+}
+static bool jg_static_range1(JG *g, IrValue *v, JRange *r, int depth) {
     __int128 c;
     if (jg_const_of(g, v, &c)) { r->lo = r->hi = c; r->has_ne = false; return true; }
     if (!v || !v->type || !jg_range(v->type, r)) return false;
@@ -1879,7 +1894,7 @@ static bool jg_static_range(JG *g, IrValue *v, JRange *r, int depth) {
     if (!d && jg_param_value(g->f, v->id) == v) jg_refine_from(g, g->f->entry ? g->f->entry->instrs : NULL, v, r);
     if (d && d->op == IR_CALL) jg_refine_from(g, d->next, v, r);
     // a CHECKED +, - or unary - of static ranges: the exact interval, within its type (it traps outside)
-    if (depth < 4 && d && (d->op == IR_ADD || d->op == IR_SUB || d->op == IR_NEG) && d->wrap == IR_WRAP_CHECK && !d->unchecked) {
+    if (depth < JG_SR_DEPTH && d && (d->op == IR_ADD || d->op == IR_SUB || d->op == IR_NEG) && d->wrap == IR_WRAP_CHECK && !d->unchecked) {
         JRange a, b;
         if (d->op == IR_NEG ? d->n_operands >= 1 && jg_static_range(g, d->operands[0], &a, depth + 1)
                             : d->n_operands >= 2 && jg_static_range(g, d->operands[0], &a, depth + 1) && jg_static_range(g, d->operands[1], &b, depth + 1)) {
@@ -1890,17 +1905,17 @@ static bool jg_static_range(JG *g, IrValue *v, JRange *r, int depth) {
         }
     }
     JRange h;                                                  // a product, quotient, shift, bit op: its hull
-    if (depth < 4 && d && jg_op_range(g, d, &h, depth)) {
+    if (depth < JG_SR_DEPTH && d && jg_op_range(g, d, &h, depth)) {
         if (h.lo > r->lo) r->lo = h.lo;
         if (h.hi < r->hi) r->hi = h.hi;
     }
     JRange s;
-    if (depth < 4 && d && d->op == IR_CAST && d->n_operands >= 1 && jg_is_int(d->operands[0]->type) &&
+    if (depth < JG_SR_DEPTH && d && d->op == IR_CAST && d->n_operands >= 1 && jg_is_int(d->operands[0]->type) &&
         jg_static_range(g, d->operands[0], &s, depth + 1) && s.lo >= r->lo && s.hi <= r->hi) *r = s;
     // a LOAD of a cell's STORE version (the one kind with a stored value, jg_part's piece of it): the
     // stored value's, where it lies in the loaded type (any landing keeps it), whichever execution
     // of that store the load reads (P2.1)
-    if (depth < 4 && d && d->op == IR_LOAD && g->loadver && g->loadver[v->id] >= 0 && g->ver[g->loadver[v->id]].stored &&
+    if (depth < JG_SR_DEPTH && d && d->op == IR_LOAD && g->loadver && g->loadver[v->id] >= 0 && g->ver[g->loadver[v->id]].stored &&
         jg_static_range(g, g->ver[g->loadver[v->id]].stored, &s, depth + 1) && s.lo >= r->lo && s.hi <= r->hi) *r = s;
     r->has_ne = false;
     return true;

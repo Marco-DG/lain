@@ -1,0 +1,23 @@
+// A product's operands' static ranges are followed eight deep (gen.h's jg_static_range): `s` below
+// is a load of a sum of a parameter and a quotient by a shift, seven steps from `b`, and its range
+// [3, 15000] bounds `s * b` in u16. Four deep, s had its type's range and the product was E086.
+func f(a u16 >= 3 and <= 10000, b u16 >= 1 and <= 3) u16 {
+    y = a / (1 << b)
+    s = a + y
+    return s * b
+}
+func g(a usize >= 3 and <= 1000, b usize >= 1 and <= 3) usize {
+    y = a / (1 << b)
+    s = a + y
+    return s * b
+}
+func main() i32 {
+    var bad = 0
+    if f(10000, 1) != 15000 { bad = bad + 1 }
+    if f(10000, 2) != 25000 { bad = bad + 1 }
+    if f(10000, 3) != 33750 { bad = bad + 1 }
+    if g(3, 1) != 4 { bad = bad + 1 }
+    if g(3, 3) != 9 { bad = bad + 1 }
+    if g(1000, 3) != 3375 { bad = bad + 1 }
+    return bad
+}
