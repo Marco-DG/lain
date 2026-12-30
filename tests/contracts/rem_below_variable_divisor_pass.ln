@@ -1,0 +1,27 @@
+// A remainder by a variable divisor is its dividend below it: 0 <= x < y gives x % y == x
+// (gen.h's rem.unit, beside r <= x). A constant divisor's split proved it; a parameter's did not.
+func smaller(p i64 >= 0 and < q, q i64 > 0 and < 1000) i64 >= p and <= p {
+    return p % q
+}
+func smaller_u(p u32 < q, q u32 > 0) u32 >= p {
+    return p % q
+}
+func inside(p i32 >= 0, q i32 >= 1) i32 {
+    r = p % q
+    if p < q {
+        assert r == p
+    }
+    return r
+}
+func main() i32 {
+    var bad = 0
+    for q in 1..40 {
+        for p in 0..q {
+            if smaller(p as i64, q as i64) != p as i64 { bad = bad + 1 }
+            if smaller_u(p as u32, q as u32) != p as u32 { bad = bad + 1 }
+        }
+        if inside(q + 5, q) != (q + 5) % q { bad = bad + 1 }
+        if inside(q - 1, q) != q - 1 { bad = bad + 1 }
+    }
+    return bad
+}

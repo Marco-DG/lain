@@ -4493,7 +4493,22 @@ static void jb_state(JB *B, int32_t x) {
                 // over y in [lo, hi], lo >= 1 (a divisor >= 0 is nonzero where it completes), x = q*y + r
                 // with 0 <= r <= y - 1 gives lo*q <= x <= hi*q + hi - 1
                 if (ra.lo < 0) break;
-                if (!dv) { t[0].var = x; t[0].c = 1; t[1].var = xv; t[1].c = -1; jb_atom(B, o, t, 2, J_LE, 0); break; }
+                if (!dv) {
+                    t[0].var = x; t[0].c = 1; t[1].var = xv; t[1].c = -1; jb_atom(B, o, t, 2, J_LE, 0);
+                    // ru1: below its divisor, a dividend >= 0 is its own remainder (its quotient is 0):
+                    // `y - x <= 0 | x - r <= 0`, VC-wide only, a divisor >= 1 (a signed one by its
+                    // range; an unsigned one where it completes). With r <= x above, `x % y == x` for
+                    // 0 <= x < y, which a constant divisor's split proved and a variable one did not
+                    if (B->jS < 0 && (d->op == IR_UREM || rb.lo >= 1)) {
+                        JCons cs[2]; JLT u[2];
+                        u[0].var = yv; u[0].c = 1; u[1].var = xv; u[1].c = -1;
+                        if (jb_cons(B, u, 2, J_LE, 0, &cs[0])) {
+                            u[0].var = xv; u[0].c = 1; u[1].var = x; u[1].c = -1;
+                            if (jb_cons(B, u, 2, J_LE, 0, &cs[1])) jb_orn(B, jb_str(B, "def %%v%lld rem.unit", id, 0, 0), cs, 2);
+                        }
+                    }
+                    break;
+                }
                 // and whether it is 0 (s29, B4: isqrt's `n / x` >= 1 where 1 <= x <= n), a divisor >= 0
                 // being >= 1 where it completes: `x <= y - 1 , q <= 0 | x >= y , q >= 1`, VC-wide only
                 if (rb.lo >= 0 && B->jS < 0) {

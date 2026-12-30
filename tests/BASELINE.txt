@@ -812,6 +812,10 @@ ty=Slice_u8 scalar
 rc=0
 out=
 at=const 2
+### tests/contracts/rem_below_variable_divisor_pass.ln
+rc=0
+out=
+at=const 6
 ### tests/contracts/requires_conjuncts_pass.ln
 rc=0
 out=1

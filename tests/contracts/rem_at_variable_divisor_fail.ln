@@ -1,0 +1,8 @@
+// EXPECT: [E086]
+// At its divisor a dividend is not its own remainder: p = q gives p % q = 0.
+func at_most(p i64 >= 0 and <= q, q i64 > 0 and < 1000) i64 >= p {
+    return p % q
+}
+func main() i32 {
+    return at_most(5, 5) as% i32
+}
