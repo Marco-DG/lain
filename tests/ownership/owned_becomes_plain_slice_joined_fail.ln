@@ -1,0 +1,27 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 24, Col 15: case arm '2' is owned (`mov`), and the value it joins is borrowed: a value must be released on every path or on none.
+// Where arms meet, an owned slice and one that views are a fault of the pair.
+extern func malloc(size usize) mov *u8 effects io, alloc
+extern func free(ptr mov *u8) effects io
+type Blk { d u8[4] }
+func buffer() mov u8[] effects io, alloc {
+    unsafe {
+        b = malloc(4) as *var Blk
+        b.d = [1, 2, 3, 4]
+        return b.d[0..4] as mov u8[]
+    }
+}
+type Kp { q *u8 }
+type Ks { s u8[] }
+type Pp { Full { q *u8 }, Gone }
+func peek(p *u8) i32 { return 0 }
+func count(s u8[]) usize { return s.len }
+func main() i32 effects io, alloc {
+    k = 1
+    s = buffer()
+    p u8[] = case k {
+        1: "ab"
+        else: buffer()
+    }
+    return 0
+}

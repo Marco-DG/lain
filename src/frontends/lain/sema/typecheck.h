@@ -1127,6 +1127,48 @@ static void reject_forged_owned_pointer(Type *f, Type *t, Expr *src_expr, isize 
     diagnostic_show_line(line, col);
     exit(1);
 }
+// ★ AND THE WAY BACK (ov2): an owned value that lands in a plain pointer or slice is released by nobody. `p *u8 = mk()`,
+// with mk returning `mov *u8`, lost the block in safe code without a word. What hands an owner over is a `mov`, a call,
+// an `else`, a `case`, and a bare read too: a binding, a field, a payload and an assignment MOVE what they are given
+// (`p *u8 = s` left s moved and p owing nothing). Only an argument lends: `f(s)`. The destination is the WHOLE one: the
+// member of an owned optional is written plain (`mov o *u8 | none`), so this is asked in check_conversion, not per member.
+static bool sema_union_is_owned(Type *t);
+static bool sema_hands_owner_over(Expr *e, bool lends) {
+    bool moved = false;
+    for (int d = 0; e && e->kind == EXPR_MOVE && d < 64; d++) { e = e->as.move_expr.expr; moved = true; }
+    if (!e) return false;
+    // by what it is, not by its type alone: `m.slots + i` has the type of m.slots, `mov` included, and owns nothing
+    bool place = e->kind == EXPR_IDENTIFIER || e->kind == EXPR_MEMBER || e->kind == EXPR_INDEX;
+    if (place ? lends && !moved : e->kind != EXPR_CALL && e->kind != EXPR_ELSE && e->kind != EXPR_TRY && e->kind != EXPR_MATCH &&
+                                  e->kind != EXPR_CAST) return false;
+    Type *t = e->type;
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    return t && (t->mode == MODE_OWNED || sema_union_is_owned(t));
+}
+static void reject_dropped_owner(Type *from, Type *to, Expr *src_expr, isize line, isize col,
+                                 const char *ctx, const char *label) {
+    Type *f = from, *t = to;
+    while (f && f->kind == TYPE_COMPTIME) f = f->element_type;
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    if (!f || !t) return;
+    f = resolve_type_alias(f); t = resolve_type_alias(t);
+    if (!t || t->mode == MODE_OWNED || (t->kind != TYPE_POINTER && !sema_is_slice(t))) return;
+    if (!f || (f->kind != TYPE_POINTER && !sema_is_slice(f)) || 
+        !sema_hands_owner_over(src_expr, ctx && strstr(ctx, "argument"))) return;
+    if (ctx && strncmp(ctx, "return", 6) == 0) return;          // E140 says it, with the function's result type
+    if (label && strcmp(label, "__payload") == 0) return;       // the constructor of `T | none`, asked with its union (sema.h)
+    char tb[128]; type_describe(t, tb, sizeof tb);
+    bool arg = ctx && strstr(ctx, "argument");                  // by name or through a function value
+    bool view = !arg && sema_is_slice(t) && src_expr->kind == EXPR_IDENTIFIER;
+    fprintf(stderr,
+        "[E012] Error Ln %li, Col %li: %s '%s' has incompatible type: cannot convert 'mov %s' to '%s': nobody would release "
+        "what it owns. %s%s; inside `unsafe`, `mov x as %s` says that somebody else releases it.\n",
+        (long)line, (long)col, ctx ? ctx : "this conversion", label ? label : "", tb, tb,
+        arg ? "Give the value a name, lend that, and release it afterwards" : "Declare what takes it `mov`, or release it",
+        view ? " (a part, `x[0..x.len]`, only views it)" : "", tb);
+    diagnostic_show_line(line, col);
+    exit(1);
+}
 static void reject_incompatible_conversion(Type *from, Type *to, Expr *src_expr,
                                            isize line, isize col,
                                            const char *ctx, const char *label) {
@@ -2043,6 +2085,7 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
     // boundary already comes through here.
     { Type *tt = to; while (tt && tt->kind == TYPE_COMPTIME) tt = tt->element_type;
       if (tt && tt->kind == TYPE_FUNC && src_expr) fnptr_assign_check(tt, src_expr, line, col); }
+    reject_dropped_owner(from, to, src_expr, line, col, ctx, label);
     // I.141: a wrapping operation whose every leaf is a literal takes the destination's type
     if (src_expr && src_expr->kind == EXPR_BINARY && sema_is_wrap_op(src_expr->as.binary_expr.op) && to) {
         Type *tt = to; while (tt && tt->kind == TYPE_COMPTIME) tt = tt->element_type;
@@ -3523,10 +3566,11 @@ static void sema_join(Type **joined, ExprList **lits, Expr *x, const char *ctx, 
     Range r = (x->kind == EXPR_LITERAL)
               ? (Range){ x->as.literal_expr.value, x->as.literal_expr.value, true }
               : (sema_ranges ? sema_eval_range(x, sema_ranges) : range_unknown());
-    check_conversion(x->type, *joined, r, x, x->line, x->col, ctx, label);
-    if (j && t && t->kind == TYPE_POINTER && j->kind == TYPE_POINTER &&
-        sema_type_is_linear(t) != sema_type_is_linear(j)) {
-        bool own = sema_type_is_linear(t);
+    bool ptrs = j && t && t->kind == TYPE_POINTER && j->kind == TYPE_POINTER, slices = sema_is_slice(j) && sema_is_slice(t);
+    bool arm_owns = (ptrs || slices) && t->mode == MODE_OWNED && j->mode != MODE_OWNED;
+    if (!arm_owns) check_conversion(x->type, *joined, r, x, x->line, x->col, ctx, label);
+    if (arm_owns || (ptrs && sema_type_is_linear(t) != sema_type_is_linear(j))) {
+        bool own = arm_owns || sema_type_is_linear(t);
         fprintf(stderr, "[E012] Error Ln %li, Col %li: %s '%s' is %s, and the value it joins is %s: a value "
                 "must be released on every path or on none.\n", (long)x->line, (long)x->col, ctx, label,
                 own ? "owned (`mov`)" : "borrowed", own ? "borrowed" : "owned (`mov`)");
@@ -3955,10 +3999,11 @@ static void sema_infer_expr_kind(Expr *e) {
           Range r = (arg->expr->kind == EXPR_LITERAL)
                     ? (Range){ arg->expr->as.literal_expr.value, arg->expr->as.literal_expr.value, true }
                     : (sema_ranges ? sema_eval_range(arg->expr, sema_ranges) : range_unknown());
+          char pos[16]; snprintf(pos, sizeof pos, "%d", ++nth);
           check_conversion(arg->expr->type, pt->type, r, arg->expr, arg->expr->line, arg->expr->col,
-                           "function-pointer argument", "");
+                           "function-pointer argument", pos);
           if (sema_walk_phase) {                     // where the direct call checks it (vi1)
-            char lbl[48]; snprintf(lbl, sizeof lbl, "%d of the function pointer", ++nth);
+            char lbl[48]; snprintf(lbl, sizeof lbl, "%d of the function pointer", nth);
             sema_check_var_refined_arg(pt->type, NULL, arg->expr, lbl); }
           pt = pt->next; arg = arg->next;
         }

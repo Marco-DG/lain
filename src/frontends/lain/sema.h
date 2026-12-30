@@ -318,6 +318,9 @@ static void sema_union_coerce(Expr **slot, Type *target) {
         char ub[128]; type_describe(target, ub, sizeof ub);
         check_conversion(e->type, type_with_mode(sema_arena, payload, MODE_OWNED), range_unknown(), e,
                          e->line, e->col, "the value of the owned union", ub);
+    } else if (payload->kind == TYPE_POINTER) {
+        char ub[128]; type_describe(target, ub, sizeof ub);
+        reject_dropped_owner(e->type, payload, e, e->line, e->col, "the value of the union", ub);
     }
     Expr *tgt = expr_type(sema_arena, uty); tgt->decl = U;
     Expr *pw = expr_member(sema_arena, tgt, sv->name);   // the payload variant, by its own name

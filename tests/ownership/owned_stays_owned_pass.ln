@@ -1,0 +1,31 @@
+// spec: what an owned pointer may do without `unsafe`: be declared `mov`, have its type left out, be lent by its name, have
+// an address computed from it, and enter an optional that owns it. Exits 0, with nothing leaked.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+extern func malloc(size usize) mov *u8 effects io, alloc
+extern func free(ptr mov *u8) effects io
+type Holder { mov q *u8, n i32 }
+func put(p *var u8, v u8) { unsafe { *p = v } }
+func get(p *u8) i32 { unsafe { return *p as i32 } }
+func maybe(ok bool) mov *u8 | none effects io, alloc {
+    if ok { return malloc(8) }
+    return none
+}
+func main() i32 effects io, alloc {
+    mov a *u8 = malloc(8)
+    b = malloc(8)
+    unsafe {
+        put(a as *var u8, 3)
+        put(b as *var u8 + 1, 4)
+    }
+    h = Holder(mov a, 1)
+    var n = get(h.q)
+    unsafe { n = n +% get(b + 1) }
+    mov o *u8 | none = maybe(true)
+    if o { free(mov o) }
+    mov c *u8 = maybe(false) else malloc(8)
+    libc_printf("%d\n", n)
+    free(mov h.q)
+    free(mov b)
+    free(mov c)
+    return 0
+}

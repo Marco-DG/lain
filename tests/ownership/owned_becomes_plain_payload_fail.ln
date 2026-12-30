@@ -1,0 +1,22 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 20, Col 17: enum variant field 'Full' has incompatible type: cannot convert 'mov *u8' to '*u8': nobody would release what it owns. Declare what takes it `mov`, or release it; inside `unsafe`, `mov x as *u8` says that somebody else releases it.
+// And in a variant.
+extern func malloc(size usize) mov *u8 effects io, alloc
+extern func free(ptr mov *u8) effects io
+type Blk { d u8[4] }
+func buffer() mov u8[] effects io, alloc {
+    unsafe {
+        b = malloc(4) as *var Blk
+        b.d = [1, 2, 3, 4]
+        return b.d[0..4] as mov u8[]
+    }
+}
+type Kp { q *u8 }
+type Ks { s u8[] }
+type Pp { Full { q *u8 }, Gone }
+func peek(p *u8) i32 { return 0 }
+func count(s u8[]) usize { return s.len }
+func main() i32 effects io, alloc {
+    k = Pp.Full(malloc(8))
+    return 0
+}

@@ -1542,6 +1542,16 @@ The ownership modes for pointer types are:
   \lain{unsafe} (\S\,\ref{sec:18-unsafe}), and it states that \lain{p} owns what it points to.
 \end{constraint}
 
+\begin{constraint}
+  An owned pointer or slice does not convert to a plain one.  Where a \lain{*T} or a \lain{T[]} is
+  expected, an owned value given to a binding, a constructor field, a payload or an assignment,
+  with \lain{mov} or without, is \illformed{}~(\diagcode{E012}), and so is the result of a call
+  given as an argument: what it owns would be released by nobody.  An argument that names an owned
+  value lends it.  A return is \diagcode{E140} (\S\,\ref{sec:11-ownership}).  The conversion is
+  written, \lain{mov p as *T}, only inside \lain{unsafe}, and it states that the value is released
+  elsewhere.
+\end{constraint}
+
 \section{Constrained types}
 \label{sec:types.constrained}
 \index{constrained type}

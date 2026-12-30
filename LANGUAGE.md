@@ -522,6 +522,20 @@ allocator makes its result. `mov s as T[]` says that somebody else releases it f
 is how the function that frees it gets at the address. Neither changes the length or claims a
 terminator. Without `mov`, `s as T[]` only views `s`, as `s[0..s.len]` does.
 
+An owned slice never becomes a plain one by itself either: a plain slice owes nothing, so nobody
+would release the storage. A binding, a field, a payload and an assignment take what they are given,
+with `mov` or without, and an argument lends a value that has a name:
+
+```lain
+func count(b u8[]) usize { return b.len }
+
+func pass(mov b u8[]) mov u8[] {
+    n = count(b)                // lent: b is still ours
+    p u8[] = b                  // ERROR [E012]: nobody would release it
+    return mov b
+}
+```
+
 **A slice is written through only if `var` was written where it was made.** `var a[0..3]` lends the
 array, so the slice can write it; so can a `var u8[]` parameter, and a `var u8[]` result. A plain
 `a[0..3]` reads. A slice does not say what it views, so one kept in a struct is always read-only: it
@@ -4907,6 +4921,12 @@ consumes an owned pointer frees it. `mem_free(&x)`, `Box(&x)` for a `mov` field,
 comes from a function that returns `mov *T` (`mem_alloc`, `fopen`), and a pointer cast keeps it owned
 (`libc_malloc(n) as *u8`). To adopt a raw pointer, say so: `p as mov *T`, a pointer cast and so
 written inside `unsafe`, states that `p` owns its block.
+
+Nor does an owned pointer become a raw one by itself. `p *u8 = mem_alloc(8)`, a `*u8` field given an
+owned pointer, and `count(mem_alloc(8))` for a `*u8` parameter are each `[E012]`: the block would be
+released by nobody. Declare what takes it `mov`, or leave out the type (`p = mem_alloc(8)` owns the
+block); a call borrows an owned pointer that has a name. `mov p as *T`, inside `unsafe`, states that
+somebody else releases it.
 
 ### 11.5 Nesting Rules
 

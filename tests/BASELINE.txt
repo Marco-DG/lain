@@ -2976,6 +2976,13 @@ ty=Blk struct
 ty=Bx struct
 ty=Sl struct
 ty=Slice_u8 scalar
+### tests/ownership/owned_stays_owned_pass.ln
+rc=0
+out=7
+at=pure 2
+ty=Holder struct
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
 ### tests/ownership/owner_reassign_after_release_pass.ln
 rc=99
 out=

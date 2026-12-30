@@ -1,5 +1,5 @@
-// EXPECT: [E003]
-// EXPECT-TEXT: Error Ln 27, Col 14: a linear value is not consumed before it goes out of scope
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 27, Col 14: argument to parameter 's' has incompatible type: cannot convert 'mov u8[]' to 'u8[]': nobody would release what it owns. Give the value a name, lend that, and release it afterwards; inside `unsafe`, `mov x as u8[]` says that somebody else releases it.
 // An owned slice nobody takes is lost, as an owned pointer is.
 extern func malloc(size usize) mov *void effects io, alloc
 extern func free(ptr mov *void) effects io
