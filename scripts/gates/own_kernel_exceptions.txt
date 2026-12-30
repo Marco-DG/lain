@@ -52,22 +52,6 @@ tests/ownership/linear_width_64_fail.ln analysis-only main   a limit of linearit
 # refuses any use of a place moved whole, as the move table says; the kernel follows the leaves that own.
 tests/ownership/lent_field_after_whole_move_fail.ln analysis-only g   a plain field of a place moved whole is written: nothing owned is touched, and the kernel follows leaves
 
-# ── an owned number given to a place that owns nothing ──────────────────────────────────────────
-# linearity.h asks what the type that receives the value owns (E012). To the kernel a store and a
-# constructor hand the value over, and it does not look at what they hand it to.
-tests/ownership/owned_number_assigned_fail.ln analysis-only main   the place that takes the number owns nothing; the kernel does not ask
-tests/ownership/owned_number_bool_fail.ln analysis-only main   the place that takes the number owns nothing; the kernel does not ask
-tests/ownership/owned_number_bound_fail.ln analysis-only main   the place that takes the number owns nothing; the kernel does not ask
-tests/ownership/owned_number_bound_from_name_fail.ln analysis-only main   the place that takes the number owns nothing; the kernel does not ask
-tests/ownership/owned_number_bound_with_mov_fail.ln analysis-only main   the place that takes the number owns nothing; the kernel does not ask
-tests/ownership/owned_number_cast_fail.ln analysis-only main   the place that takes the number owns nothing; the kernel does not ask
-tests/ownership/owned_number_cast_from_name_fail.ln analysis-only main   the place that takes the number owns nothing; the kernel does not ask
-tests/ownership/owned_number_in_constructor_fail.ln analysis-only main   the place that takes the number owns nothing; the kernel does not ask
-tests/ownership/owned_number_in_payload_fail.ln analysis-only main   the place that takes the number owns nothing; the kernel does not ask
-tests/ownership/owned_number_in_union_fail.ln analysis-only main   the place that takes the number owns nothing; the kernel does not ask
-tests/ownership/owned_number_stored_in_element_fail.ln analysis-only main   the place that takes the number owns nothing; the kernel does not ask
-tests/ownership/owned_number_stored_in_field_fail.ln analysis-only main   the place that takes the number owns nothing; the kernel does not ask
-
 # ── what a nested call changes counts against the outer call's arguments ─────────────────────────
 # A slice is lent beside a nested call that writes the array it views. The kernel compares the outer
 # call's own arguments: the nested call's result is a plain value. Not a safety rule here: the value the

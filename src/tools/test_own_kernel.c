@@ -174,6 +174,52 @@ int main(void) {
     { IrFunc *f = fn("returns_plain", pptr, false); IrBlock *e = f->entry;
       ir_set_ret(e, call(f, e, acquire, NULL, NULL));
       ok_expect("a resource returned as a plain pointer: R-RETURN", f, "R-RETURN"); }
+    // R-KEEP: `mov i32`, a number that owes; the ways to give or lend it to what owes nothing, and each beside its right form
+    { IrType *oi = ir_type_int(&A, 32, true); { IrType *c = ir_type_new(&A, IRT_INT); *c = *oi; c->linear = true; oi = c; }
+      IrType *ps = ir_type_new(&A, IRT_STRUCT); ps->n_fields = 1; ps->fields = arena_push_many_aligned(&A, IrType *, 1); ps->fields[0] = i32;
+      IrType *os = ir_type_new(&A, IRT_STRUCT); os->linear = true; os->n_fields = 1; os->fields = arena_push_many_aligned(&A, IrType *, 1); os->fields[0] = oi;
+      IrType *soi = ir_type_new(&A, IRT_SLICE); soi->elem = oi; soi->ptr_mut = true; soi->borrowed = true;
+      IrFunc *open = fn("open_n", oi, true), *cls = fn("close_n", unit, true); param(cls, oi, true, "n");
+      IrFunc *drop = fn("drop_os", unit, true); param(drop, os, true, "s");
+      IrFunc *over = fn("over_n", unit, true); param(over, rptr, false, "k"); over->params->is_var = true;
+      IrFunc *look = fn("look_n", unit, true); param(look, sptr, false, "k");
+      enum { TO_PLAIN, TO_OWED, CAST, CAST_UNSAFE, MAKE_PLAIN, MAKE_OWED, RET_PLAIN, RET_OWED, LEND, LEND_SHARED, LEND_UNSAFE, BIND, VIA_VIEW, VIA_VIEW_UNSAFE, NK };
+      static const struct { const char *what, *rule; } W[NK] = {
+        { "an owned number stored in a plain place", "R-KEEP" }, { "...in a place that owes", NULL }, { "...cast, then stored", "R-KEEP" },
+        { "...cast in `unsafe`", NULL }, { "...given to a plain field", "R-KEEP" }, { "...to a field that owes", NULL },
+        { "...returned as a plain number", "R-RETURN" }, { "...returned as one that owes", NULL }, { "...lent `var` as a plain number", "R-KEEP" },
+        { "...lent to be read", NULL }, { "...lent `var` in `unsafe`", NULL }, { "...bound by `var r = var n`", "R-KEEP" },
+        { "a plain number stored through a view of an owed one", "R-OVERWRITE" }, { "...in `unsafe`", NULL } };
+      for (int k = 0; k < NK; k++) {
+        char fname[32]; snprintf(fname, sizeof fname, "keep_%d", k);
+        IrFunc *f = fn(fname, k == RET_PLAIN ? i32 : k == RET_OWED ? oi : unit, false); IrBlock *e = f->entry; IrValue *ret = NULL;
+        if (k == VIA_VIEW || k == VIA_VIEW_UNSAFE) {
+          IrValue *p = ir_slice_data(f, e, param(f, soi, false, "s"), oi);
+          ir_store(f, e, p, ir_const_int(f, e, 3, i32)); e->instrs_tail->in_unsafe = k == VIA_VIEW_UNSAFE;
+        } else {
+          IrValue *n = ir_alloca(f, e, oi); n->owns = true;
+          ir_store(f, e, n, call(f, e, open, NULL, NULL));
+          if (k <= RET_OWED) {
+            IrValue *v = ir_load(f, e, n, oi); ir_consume(f, e, n);
+            if (k == TO_PLAIN || k == TO_OWED) {
+              IrValue *q = ir_alloca(f, e, k == TO_OWED ? oi : i32); q->owns = true; ir_store(f, e, q, v);
+              if (k == TO_OWED) { IrValue *w = ir_load(f, e, q, oi); ir_consume(f, e, q); call(f, e, cls, w, NULL); }
+            } else if (k == CAST || k == CAST_UNSAFE) {
+              IrInstr *c = ir_instr(f, IR_CAST, i32, 1); c->operands[0] = v; ir_emit(e, c); c->in_unsafe = k == CAST_UNSAFE;
+              IrValue *q = ir_alloca(f, e, i32); q->owns = true; ir_store(f, e, q, c->result);
+            } else if (k == MAKE_PLAIN || k == MAKE_OWED) {
+              IrValue *s = ir_struct_new(f, e, k == MAKE_OWED ? os : ps, &v, 1);
+              if (k == MAKE_OWED) call(f, e, drop, s, NULL);
+            } else ret = v;
+          } else {
+            if (k == BIND) { IrValue *r = ir_alloca(f, e, rptr); ir_store(f, e, r, n); }
+            else { call(f, e, k == LEND_SHARED ? look : over, n, NULL); e->instrs_tail->in_unsafe = k == LEND_UNSAFE; }
+            IrValue *w = ir_load(f, e, n, oi); ir_consume(f, e, n); call(f, e, cls, w, NULL);
+          }
+        }
+        ir_set_ret(e, ret);
+        ok_expect(W[k].what, f, W[k].rule);
+      } }
     { IrFunc *f = fn("loop_reacquires", unit, false);
       IrValue *c = param(f, boolt, false, "c");
       IrBlock *e = f->entry, *h = ir_new_block(f), *x = ir_new_block(f);

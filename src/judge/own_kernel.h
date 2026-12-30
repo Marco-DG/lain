@@ -37,6 +37,8 @@
 //                          the place whole. A path that does not return (a panic) owes nothing
 //   R-MATCH     15, LANGUAGE 4.3  reading a tag moves nothing; taking a payload that owes a release
 //                          out of an owned sum moves the sum (the payload is the owner now)
+//   R-KEEP      07 E012    a value that owes a release goes only where the taker owes it: into a place, a field, an
+//                          element or a payload whose type does; and a place that owes one is lent `var` only as one
 //   R-RETURN    11.3 E140  a value that owes a release is returned only under a return type that owes it
 //   R-LEAK      11.3 E003  at a return, no owned resource leaf may be L
 //   R-BRANCH    11.13 E016 at a return, no resource leaf (and no leaf of a linear root that holds
@@ -403,6 +405,44 @@ static void ok_move(OkK *K, OkS *st, const OkPlace *p, const IrInstr *at, isize 
         st[i] = p->weak ? (st[i] | OK_M) : (OkS)OK_M;
     }
 }
+// R-KEEP. Does a leaf of this place owe a release while it is live? Asked of the PLACE, not of the value's type: `mov n` of a plain number is
+// typed linear and owes nothing. A sum by the variants it may hold here.
+static bool ok_owes(const OkK *K, const OkS *st, const OkPlace *p) {
+    if (p->k != OKP_LOCAL) return false;
+    for (int32_t i = p->lo; i < p->lo + p->n; i++) if (ok_lres(K, i, (OkS)(st[i] | OK_L)) && (st[i] & OK_L)) return true;
+    return false;
+}
+// The one way out: a cast written inside `unsafe` says that somebody else releases it. (To go when the front end refuses that too, all but `_ = mov x as T`.)
+static bool ok_let_go(const OkK *K, const IrValue *v) {
+    for (int d = 0; v && v->id >= 0 && v->id < K->nv && d < 64; d++) {
+        const IrInstr *x = K->def[v->id];
+        if (!x || x->op != IR_CAST || x->n_operands < 1) return false;
+        if (x->in_unsafe) return true;
+        v = x->operands[0];
+    }
+    return false;
+}
+// v is given to a taker of type `to` (NULL: one the kernel cannot see).
+static void ok_keep(OkK *K, const OkS *st, IrValue *v, const IrType *to, const IrInstr *at, isize line, const char *rule, const char *why) {
+    OkPlace p; int k = ok_vsrc(K, v, &p, 0);
+    if ((k != OKV_OWNER && k != OKV_VIEW) || ok_fres(to, 0) || !ok_work(K, (uint64_t)p.n) || !ok_owes(K, st, &p) || ok_let_go(K, v)) return;
+    ok_fail(K, at, line, rule, why, p.root);
+}
+static OkP ok_vprov(OkK *K, IrValue *v, int d);
+// The address v is lent `var`, or bound, as one of a `to` (what the taker sees there; elements for an array or a slice).
+static void ok_keep_lent(OkK *K, const OkS *st, IrValue *v, const IrType *to, const IrInstr *at) {
+    if (at->in_unsafe || !v || v->id < 0 || v->id >= K->nv) return;
+    while (to && (to->kind == IRT_ARRAY || (to->kind == IRT_SLICE && !to->linear))) to = to->elem;
+    if (ok_fres(to, 0)) return;
+    OkPlace p = ok_place(K, v, 0);
+    if (p.k != OKP_LOCAL && v->type && v->type->kind == IRT_SLICE) {        // a slice of a place: what it views
+        OkP q = ok_vprov(K, v, 0);
+        if (q.t < 0) return;
+        memset(&p, 0, sizeof p); p.k = OKP_LOCAL; p.root = q.t; p.lo = q.lo; p.n = q.n;
+    }
+    if (p.k != OKP_LOCAL || !ok_work(K, (uint64_t)p.n) || !ok_owes(K, st, &p)) return;
+    ok_fail(K, at, 0, "R-KEEP (07 E012)", "a place that owes a release is lent `var` as one that owes none", p.root);
+}
 // A linear value handed to a new owner (a store, an owned argument, an aggregate, a return).
 static void ok_escape(OkK *K, OkS *st, IrValue *v, const IrInstr *at, isize line) {
     OkPlace p; int k = ok_vsrc(K, v, &p, 0);
@@ -628,6 +668,12 @@ static const IrType *ok_slot_type(const IrInstr *x, int k) {
     }
     return (t && ok_agg(t) && k < t->n_fields) ? t->fields[k] : NULL;
 }
+// ...the same, where the payload of a variant is one value and no struct.
+static const IrType *ok_part_type(const IrInstr *x, int k) {
+    const IrType *t = x->op == IR_SUM_NEW && x->result ? x->result->type : NULL; int v = x->op == IR_SUM_NEW ? x->aux.sum.variant : 0;
+    if (t && t->kind == IRT_SUM && t->fields && v >= 0 && v < t->n_fields && t->fields[v] && !ok_agg(t->fields[v])) return t->fields[v];
+    return ok_slot_type(x, k);
+}
 static const IrFunc *ok_callee(OkK *K, const IrInstr *c) {
     const IrName *n = c->aux.callee;
     if (!n) return NULL;
@@ -734,11 +780,17 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                 IrValue *val = x->n_operands >= 2 ? x->operands[1] : NULL;
                 ok_moved_again(K, st, val, x);
                 ok_use(K, st, val, x);
+                const IrType *into = o0 && o0->type && o0->type->kind == IRT_PTR ? o0->type->elem : NULL;
+                ok_keep(K, st, val, into, x, 0, "R-KEEP (07 E012)", "a value that owes a release is stored in a place that owes none");
+                if (into && into->kind == IRT_PTR && into->borrowed && into->ptr_mut && !into->is_raw)
+                    ok_keep_lent(K, st, val, into->elem, x);          // `var r = var f.fd`
                 ok_escape(K, st, val, x, 0);
                 OkPlace p = ok_place(K, o0, 0);
                 bool lin = val && ok_lin(val->type);
                 if (p.k != OKP_LOCAL) {
                     if (lin) ok_fail(K, x, 0, "R-BORROW (11.8 E021)", "a linear value stored into a place this function does not own", o0 ? o0->id : -1);
+                    else if (ok_res(into, 0) && !x->in_unsafe)        // a plain value over what somebody else's place may still hold
+                        ok_fail(K, x, 0, "R-OVERWRITE (11.8 E021)", "a store over a resource of a place this function does not own", o0 ? o0->id : -1);
                     break;
                 }
                 if (!ok_work(K, (uint64_t)p.n)) break;
@@ -786,6 +838,8 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                     bool owned = typed ? ir_fn_param_mode(ft, k - 1) == IR_PMODE_MOV : pp && pp->value && pp->value->owns;
                     const IrType *ptype = typed ? ft->fields[k - 1] : pp && pp->value ? pp->value->type : NULL;
                     for (int h = 0; h < nh; h++) handed |= hand[h] == a;
+                    bool lent = typed ? ir_fn_param_mode(ft, k - 1) == IR_PMODE_VAR : pp && pp->is_var;
+                    if (lent && ptype) ok_keep_lent(K, st, a, ptype->kind == IRT_PTR ? ptype->elem : ptype, x);
                     if (pp) pp = pp->next;
                     if (owned && handed) continue;                        // `consume %a; call f(%a)` (D-35)
                     OkPlace tmp;
@@ -807,6 +861,8 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                     ok_use(K, st, a, x);
                     const IrType *slot = x->op == IR_MAKE_SLICE ? NULL : ok_slot_type(x, k);
                     if (ok_hand_array(K, st, slot, a, x)) continue;   // an ARRAY goes in by its address
+                    ok_keep(K, st, a, x->op == IR_MAKE_SLICE ? (x->result ? x->result->type : NULL) : ok_part_type(x, k), x, 0, "R-KEEP (07 E012)",
+                            "a value that owes a release is given to a part that owes none");
                     ok_escape(K, st, a, x, 0);
                 }
                 break;
@@ -892,6 +948,7 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
         if (ok_res(rv->type, 0) && !ok_res(K->f->ret_type, 0))
             ok_fail(K, NULL, line, "R-RETURN (11.3 E140)", "a value that owes a release is returned as a plain one", rv->id);
         ok_use(K, st, rv, NULL);
+        if (!ok_res(rv->type, 0)) ok_keep(K, st, rv, K->f->ret_type, NULL, line, "R-RETURN (11.3 E140)", "a value that owes a release is returned as a plain one");
         ok_escape(K, st, rv, NULL, line);
     }
     for (int32_t v = 0; v < K->nv; v++) {                                 // the exit: R-LEAK, R-BRANCH
