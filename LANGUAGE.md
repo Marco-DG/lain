@@ -3565,26 +3565,6 @@ func bad_abs(x int) int >= 0 {
 }
 ```
 
-A named type (`type Pos = usize >= 1`) and a field of a struct or a variant carry a constraint in the
-same way. On `usize` and `u64` they have a limit, and so have a `var` parameter and a `var` result,
-but no other parameter or result: without an upper end, they stop at 2^63 - 1. A value that may be
-larger is refused (`[E086]`) even after `x >= 1`, so test the upper end too:
-
-```lain
-// VERIFY: exit 0
-type Pos = usize >= 1
-
-func at_least_one(x usize) Pos {
-    if x >= 1 and x <= 9223372036854775807 { return x }
-    return 1
-}
-
-func main() i32 {
-    if at_least_one(0) != 1 or at_least_one(5) != 5 { return 1 }
-    return 0
-}
-```
-
 ### 8.3 Membership (`in`): ranges and lists of constants
 
 **`in` means membership in a set.** The set is written either as a range — `lo..hi` excluding

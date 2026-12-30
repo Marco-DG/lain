@@ -137,14 +137,15 @@ static int ir_report_check(const char *file, Vra *V, VraCheck *c) {
                 ir_diag(file, c->line, c->col, "E086",
                         "signed left shift may overflow — a bit can reach the sign (`1 << 31` on an i32 is UB)");
             } else if (c->refine) {
-                char msg[200];
+                char msg[200], top[24];       // no upper end given: the width's, which an int64 does not hold
+                if (c->ref_open) snprintf(top, sizeof top, "%llu", (unsigned long long)UINT64_MAX);
+                else snprintf(top, sizeof top, "%lld", (long long)c->ref_hi);
                 if (c->refine == 2)
                     snprintf(msg, sizeof msg, "this value is not provably different from %lld, "
                              "which the refined type it lands in excludes", (long long)c->ref_ne);
                 else
-                    snprintf(msg, sizeof msg, "this value is not provably within [%lld, %lld]%s, "
-                             "the refinement of the type it lands in",
-                             (long long)c->ref_lo, (long long)c->ref_hi,
+                    snprintf(msg, sizeof msg, "this value is not provably within [%lld, %s]%s, "
+                             "the refinement of the type it lands in", (long long)c->ref_lo, top,
                              c->refine == 3 ? " (and not the excluded value)" : "");
                 ir_diag(file, c->line, c->col, "E086", msg);
             } else if (c->narrow) {

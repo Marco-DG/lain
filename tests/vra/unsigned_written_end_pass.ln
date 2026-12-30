@@ -1,0 +1,13 @@
+// Exits 0. An upper end of 2^63 - 1 that is WRITTEN is an end: tested by `as?`, clamped to by `as|`, and known to a reader.
+type Q = u64 <= 9223372036854775807
+func reads(x Q) i64 { return x as i64 }
+func tested(x u64) i64 {
+    y = x as? Q else 3
+    return reads(y)
+}
+func clamp(x u64) i64 { return reads(x as| Q) }
+func main() i32 {
+    if tested(9223372036854775808) != 3 or tested(9223372036854775807) != 9223372036854775807 { return 1 }
+    if clamp(18446744073709551615) != 9223372036854775807 or clamp(6) != 6 { return 2 }
+    return 0
+}

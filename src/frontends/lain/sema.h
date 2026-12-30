@@ -4285,12 +4285,12 @@ static Type *sema_inline_refine(DeclList *decls, DeclList **tail, Type *t, ExprL
         int64_t lo = rt->int_signed_cache ? (w == 64 ? INT64_MIN : -((int64_t)1 << (w - 1))) : 0;
         int64_t hi = rt->int_signed_cache ? (w == 64 ? INT64_MAX : ((int64_t)1 << (w - 1)) - 1)
                                           : (w >= 63 ? INT64_MAX : ((int64_t)1 << w) - 1);
-        int64_t ne = 0; bool hne = false;
+        int64_t ne = 0; bool hne = false, open = !rt->int_signed_cache && w == 64;
         for (int i = nch - 1; i >= 0; i--)
-            refine_apply_clauses(chain[i]->as.type_alias_decl.constraints, &lo, &hi, &hne, &ne);
-        int64_t lo2 = lo, hi2 = hi, ne2 = ne; bool hne2 = hne;
-        refine_apply_clauses(cs, &lo2, &hi2, &hne2, &ne2);
-        if (lo2 == lo && hi2 == hi && hne2 == hne && (!hne || ne2 == ne)) return t;
+            refine_apply_clauses(chain[i]->as.type_alias_decl.constraints, &lo, &hi, &open, &hne, &ne);
+        int64_t lo2 = lo, hi2 = hi, ne2 = ne; bool hne2 = hne, open2 = open;
+        refine_apply_clauses(cs, &lo2, &hi2, &open2, &hne2, &ne2);
+        if (lo2 == lo && hi2 == hi && open2 == open && hne2 == hne && (!hne || ne2 == ne)) return t;
     }
     isize len = (isize)strlen(nm);
     if (!sema_inline_alias_named(decls, nm, len)) {

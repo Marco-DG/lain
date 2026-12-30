@@ -191,12 +191,8 @@ and a \lain{x P}, \texttt{\textasciitilde{}x} is an \lain{i32}, and the bounds o
 \pnum
 Variables declared with a refinement type alias inherit its constraint.
 Assignments whose source value range violates the alias constraint are
-\illformed{}~(\diagcode{E086}).
-
-\pnum
-A refinement of \lain{u64} or \lain{usize} that states no upper bound has the upper bound $2^{63}-1$
-on an alias, a field, a \lain{var} parameter and a \lain{var} result.  On any other parameter or
-result it has none.
+\illformed{}~(\diagcode{E086}).  A refinement that states no upper bound has its base type's:
+\lain{usize >= 1} holds every \lain{usize} but 0, up to $2^{64}-1$.
 
 \begin{example}
 \begin{laincode}

@@ -1,0 +1,73 @@
+// Exits 0. A refinement that gives no upper end reaches its base type's: 2^64 - 1 for a u64 and a usize. It stopped at
+// 2^63 - 1, so a value was refused after `x >= 1`. As a parameter, a constant, an element, a field, a payload, a cast.
+type P = u64 >= 1
+type NZ = usize != 0
+type S { n usize >= 1 }
+type Packed { Some { v P }
+    None }
+type Tagged { Has { v P }
+    Never
+    Lost }
+type Box(T type) { v T }
+TOP P = 18446744073709551615
+ENDS P[2] = [1, 9223372036854775808]
+func f(x P) u64 { return x - 1 }
+func after_test(n u64) u64 {
+    if n >= 1 { return f(n) }
+    return 5
+}
+func nonzero(n usize) usize {
+    if n != 0 { z NZ = n
+        return 18446744073709551615 / z }
+    return 0
+}
+func packed(n u64) Packed {
+    if n >= 1 { return Packed.Some(n) }
+    return Packed.None
+}
+func open_packed(o Packed) u64 {
+    case o {
+        Some(v): return v
+        None: return 0
+    }
+}
+func tagged(n u64) Tagged {
+    if n >= 1 { return Tagged.Has(n) }
+    return Tagged.Lost
+}
+func open_tagged(o Tagged) u64 {
+    case o {
+        Has(v): return v
+        Never: return 7
+        Lost: return 9
+    }
+}
+func clamp(x u64) u64 { return x as| P }
+func tested(x u64) u64 {
+    y = x as? P else 3
+    return y
+}
+func real(x f64) u64 {
+    y = x as? P else 3
+    return y
+}
+func wrap(T type, x T) Box(T) { return Box(x) }
+func element(i usize < 2) P { return ENDS[i] }
+func main() i32 {
+    if f(9223372036854775808) != 9223372036854775807 { return 1 }
+    if after_test(18446744073709551615) != 18446744073709551614 or after_test(0) != 5 { return 2 }
+    if nonzero(9223372036854775808) != 1 or nonzero(0) != 0 { return 3 }
+    if TOP != 18446744073709551615 or element(1) != 9223372036854775808 { return 4 }
+    s = S(9223372036854775808)
+    if s.n != 9223372036854775808 { return 5 }
+    if open_packed(packed(9223372036854775808)) != 9223372036854775808 { return 6 }
+    if open_packed(packed(18446744073709551615)) != 18446744073709551615 or open_packed(packed(0)) != 0 { return 7 }
+    if open_tagged(tagged(18446744073709551615)) != 18446744073709551615 or open_tagged(tagged(0)) != 9 { return 8 }
+    if open_tagged(Tagged.Never) != 7 { return 9 }
+    if clamp(9223372036854775808) != 9223372036854775808 or clamp(0) != 1 { return 10 }
+    if tested(9223372036854775808) != 9223372036854775808 or tested(0) != 3 { return 11 }
+    if real(10000000000000000000.0) != 10000000000000000000 or real(0.5) != 3 or real(20000000000000000000.0) != 3 { return 12 }
+    var p P = 9223372036854775808
+    if wrap(p).v != 9223372036854775808 { return 13 }
+    return 0
+}

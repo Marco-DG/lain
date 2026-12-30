@@ -1,0 +1,6 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: constant 'K' is 18446744073709551615, outside the refinement of its type, [0, 10]
+// Refused only where it was used.
+type R = u64 <= 10
+K R = 18446744073709551615
+func main() i32 { return 0 }

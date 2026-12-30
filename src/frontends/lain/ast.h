@@ -1677,7 +1677,9 @@ Expr *expr_builtin_arg(Arena *arena, BuiltinKind kind, Expr *arg) {
 // and `Option_u8` in an expression because two readers saw two different facts. A clause whose
 // bound is not a literal is per-value, not the type's, and is skipped (F7 folds constants first).
 // Returns whether any clause applied.
-static bool refine_apply_clauses(ExprList *constraints, int64_t *lo, int64_t *hi,
+// `*open` says that nothing gave an UPPER end (ue2): hi is an int64, so for a u64 it holds 2^63 - 1 both where
+// `<= 9223372036854775807` is written and where nothing is. The caller starts it true for a 64-bit unsigned base.
+static bool refine_apply_clauses(ExprList *constraints, int64_t *lo, int64_t *hi, bool *open,
                                  bool *has_ne, int64_t *ne) {
     bool got = false;
     for (ExprList *cn = constraints; cn; cn = cn->next) {
@@ -1687,14 +1689,15 @@ static bool refine_apply_clauses(ExprList *constraints, int64_t *lo, int64_t *hi
         if (!r || r->kind != EXPR_LITERAL) continue;
         int64_t k = (int64_t)r->as.literal_expr.value;
         switch (e->as.binary_expr.op) {
-            case TOKEN_ANGLE_BRACKET_LEFT:        if (k-1 < *hi) { *hi = k-1; got = true; } break;
-            case TOKEN_ANGLE_BRACKET_LEFT_EQUAL:  if (k   < *hi) { *hi = k;   got = true; } break;
+            case TOKEN_ANGLE_BRACKET_LEFT:        if (k-1 < *hi || *open) { *hi = k-1; *open = false; got = true; } break;
+            case TOKEN_ANGLE_BRACKET_LEFT_EQUAL:  if (k   < *hi || *open) { *hi = k;   *open = false; got = true; } break;
             case TOKEN_ANGLE_BRACKET_RIGHT:       if (k+1 > *lo) { *lo = k+1; got = true; } break;
             case TOKEN_ANGLE_BRACKET_RIGHT_EQUAL: if (k   > *lo) { *lo = k;   got = true; } break;
             // `type Zero = i32 == 0` is the interval [0,0].
             case TOKEN_EQUAL_EQUAL:
                 if (k > *lo) *lo = k;
-                if (k < *hi) *hi = k;
+                if (k < *hi || *open) *hi = k;
+                *open = false;
                 got = true; break;
             case TOKEN_BANG_EQUAL:
                 *has_ne = true; *ne = k; got = true; break;

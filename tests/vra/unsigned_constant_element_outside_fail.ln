@@ -1,0 +1,5 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: an element of constant 'K' is 18446744073709551615
+type R = u64 <= 10
+K R[2] = [1, 18446744073709551615]
+func main() i32 { return 0 }

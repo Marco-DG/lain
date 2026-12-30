@@ -1,0 +1,8 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: not provably within [0, 9223372036854775807], the refinement
+type S { n u64 <= 9223372036854775807 }
+func main() i32 {
+    s = S(9223372036854775808)
+    if s.n == 0 { return 1 }
+    return 0
+}

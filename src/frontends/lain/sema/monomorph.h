@@ -322,7 +322,7 @@ static const char *mono_canonical_scalar(const Id *n) {
 // be returned as the other; and the refinement is the niche (200..255 is free). The interval and
 // the excluded value are read by refine_apply_clauses (ast.h), as lowering reads them, through a
 // chain of aliases (`type Tiny = Small < 100`), from the base scalar's range.
-static bool mono_alias_refinement(Id *n, Id **base, int64_t *lo, int64_t *hi,
+static bool mono_alias_refinement(Id *n, Id **base, int64_t *lo, int64_t *hi, bool *open,
                                   bool *has_ne, int64_t *ne, int depth) {
     if (!n || depth > 16 || n->length <= 0 || n->length >= 224) return false;
     char nb[224]; snprintf(nb, sizeof nb, "%.*s", (int)n->length, n->name);
@@ -333,15 +333,15 @@ static bool mono_alias_refinement(Id *n, Id **base, int64_t *lo, int64_t *hi,
     Id *bn = !bx ? NULL : bx->kind == EXPR_IDENTIFIER ? bx->as.identifier_expr.id
            : (bx->kind == EXPR_TYPE && bx->as.type_expr.type_value) ? bx->as.type_expr.type_value->base_type : NULL;
     if (!bn) return false;
-    if (!mono_alias_refinement(bn, base, lo, hi, has_ne, ne, depth + 1)) {
+    if (!mono_alias_refinement(bn, base, lo, hi, open, has_ne, ne, depth + 1)) {
         short w; bool sg;
         ast_parse_int_width(bn->name, bn->length, &w, &sg);
         if (w <= 0) return false;
         if (sg) { *lo = w >= 64 ? INT64_MIN : -(1LL << (w - 1)); *hi = w >= 64 ? INT64_MAX : (1LL << (w - 1)) - 1; }
         else    { *lo = 0;                                        *hi = w >= 64 ? INT64_MAX : (1LL << w) - 1; }
-        *base = bn;
+        *base = bn; *open = !sg && w == 64;
     }
-    refine_apply_clauses(d->as.type_alias_decl.constraints, lo, hi, has_ne, ne);
+    refine_apply_clauses(d->as.type_alias_decl.constraints, lo, hi, open, has_ne, ne);
     return true;
 }
 // ★ NO NAME IS WRITTEN PAST ITS BUFFER (I.172). Every caller did
@@ -368,14 +368,14 @@ static void mono_mangle_type(Type *t, char *buf, size_t cap) {
     if (!t) { mono_cat(buf, cap, &o, "?"); return; }
     switch (t->kind) {
         case TYPE_SIMPLE: {
-            Id *rb = NULL; int64_t rlo = 0, rhi = 0, rne = 0; bool rhas_ne = false;
-            if (!t->type_args && mono_alias_refinement(t->base_type, &rb, &rlo, &rhi, &rhas_ne, &rne, 0)) {
+            Id *rb = NULL; int64_t rlo = 0, rhi = 0, rne = 0; bool rhas_ne = false, ropen = false;
+            if (!t->type_args && mono_alias_refinement(t->base_type, &rb, &rlo, &rhi, &ropen, &rhas_ne, &rne, 0)) {
                 const char *bc = mono_canonical_scalar(rb);
                 if (bc) mono_cat(buf, cap, &o, "%s_r", bc);
                 else    mono_cat(buf, cap, &o, "%.*s_r", (int)rb->length, rb->name);
                 mono_cat_int(buf, cap, &o, rlo);
                 mono_cat(buf, cap, &o, "_");
-                mono_cat_int(buf, cap, &o, rhi);
+                if (ropen) mono_cat(buf, cap, &o, "up"); else mono_cat_int(buf, cap, &o, rhi);
                 if (rhas_ne) { mono_cat(buf, cap, &o, "_ne"); mono_cat_int(buf, cap, &o, rne); }
                 break;
             }
@@ -450,15 +450,15 @@ static bool mono_arg_same(Type *a, Type *b, int depth) {
     if (a->kind != b->kind) return false;
     switch (a->kind) {
         case TYPE_SIMPLE: {
-            Id *ab = NULL, *bb = NULL; int64_t al = 0, ah = 0, an = 0, bl = 0, bh = 0, bn = 0; bool ane = false, bne = false;
-            bool ar = !a->type_args && mono_alias_refinement(a->base_type, &ab, &al, &ah, &ane, &an, 0);
-            bool br = !b->type_args && mono_alias_refinement(b->base_type, &bb, &bl, &bh, &bne, &bn, 0);
+            Id *ab = NULL, *bb = NULL; int64_t al = 0, ah = 0, an = 0, bl = 0, bh = 0, bn = 0; bool ane = false, bne = false, ao = false, bo = false;
+            bool ar = !a->type_args && mono_alias_refinement(a->base_type, &ab, &al, &ah, &ao, &ane, &an, 0);
+            bool br = !b->type_args && mono_alias_refinement(b->base_type, &bb, &bl, &bh, &bo, &bne, &bn, 0);
             if (ar != br) return false;
             if (ar) {
                 const char *ac = mono_canonical_scalar(ab), *bc = mono_canonical_scalar(bb);
                 bool base_same = (ac && bc) ? strcmp(ac, bc) == 0
                                : (!ac && !bc && mono_id_eq(ab, bb));
-                return base_same && al == bl && ah == bh && ane == bne && (!ane || an == bn);
+                return base_same && al == bl && ah == bh && ao == bo && ane == bne && (!ane || an == bn);
             }
             const char *ac = mono_canonical_scalar(a->base_type), *bc = mono_canonical_scalar(b->base_type);
             if (ac || bc) {                   // `usize` is `u64`, as the name says
@@ -610,11 +610,12 @@ static uint32_t mono_hash_type(uint32_t h, Type *t, int depth) {      // what mo
     h = mono_hash_i64(h, (int64_t)t->kind);
     switch (t->kind) {
         case TYPE_SIMPLE: {
-            Id *rb = NULL; int64_t lo = 0, hi = 0, ne = 0; bool hne = false;
-            if (!t->type_args && mono_alias_refinement(t->base_type, &rb, &lo, &hi, &hne, &ne, 0)) {
+            Id *rb = NULL; int64_t lo = 0, hi = 0, ne = 0; bool hne = false, open = false;
+            if (!t->type_args && mono_alias_refinement(t->base_type, &rb, &lo, &hi, &open, &hne, &ne, 0)) {
                 const char *c = mono_canonical_scalar(rb);
                 h = c ? mono_hash_bytes(h, c, strlen(c)) : mono_hash_id(h, rb);
                 h = mono_hash_i64(mono_hash_i64(h, lo), hi);
+                if (open) h = mono_hash_i64(h, 1);
                 return hne ? mono_hash_i64(h, ne) : h;
             }
             const char *c = mono_canonical_scalar(t->base_type);

@@ -1,0 +1,13 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: cannot implicitly convert
+// Two instances: one generic type over an open end and over a written one.
+type P = u64 >= 1
+type Q = u64 >= 1 and <= 9223372036854775807
+type Box(T type) { v T }
+func wrap(T type, x T) Box(T) { return Box(x) }
+func f(b Box(Q)) i64 { return b.v as i64 }
+func main() i32 {
+    var p P = 9223372036854775808
+    if f(wrap(p)) < 0 { return 1 }
+    return 0
+}

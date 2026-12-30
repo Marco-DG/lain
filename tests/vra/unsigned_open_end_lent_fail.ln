@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: the parameter holds [1, 18446744073709551615] and the place lent holds [1, 9223372036854775807]
+type P = u64 >= 1
+type Q = u64 >= 1 and <= 9223372036854775807
+func g(var p P) { p = 18446744073709551615 }
+func main() i32 {
+    var q Q = 3
+    g(var q)
+    return 0
+}

@@ -1,0 +1,36 @@
+// Exits 0. `T | none` keeps `none` in a value T cannot hold. Where T gives no upper end, that is one below its lower
+// end, never one above 2^63 - 1: those are values of T, and `none` read there would be a value lost.
+type Pos = usize >= 1
+type Far = u64 >= 10
+func pos(n usize) Pos | none {
+    if n >= 1 { return n }
+    return none
+}
+func far(n u64) Far | none | lost {
+    if n >= 10 { return n }
+    if n == 3 { return lost }
+    return none
+}
+func value(n usize) usize {
+    r Pos | none = pos(n)
+    case r {
+        none: return 0
+        else: return r
+    }
+}
+func which(n u64) u64 {
+    r Far | none | lost = far(n)
+    case r {
+        none: return 1
+        lost: return 2
+        else: return r
+    }
+}
+func main() i32 {
+    if value(9223372036854775809) != 9223372036854775809 { return 1 }      // 2^63 + 1
+    if value(9223372036854775808) != 9223372036854775808 or value(18446744073709551615) != 18446744073709551615 { return 2 }
+    if value(9223372036854775807) != 9223372036854775807 or value(1) != 1 or value(0) != 0 { return 3 }
+    if which(9223372036854775809) != 9223372036854775809 or which(18446744073709551615) != 18446744073709551615 { return 4 }
+    if which(10) != 10 or which(9) != 1 or which(3) != 2 { return 5 }
+    return 0
+}

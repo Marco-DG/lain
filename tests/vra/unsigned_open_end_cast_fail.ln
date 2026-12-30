@@ -1,0 +1,6 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: this `as` may lose the value
+// The other side of an open end: a reader knows no more than the type says.
+type P = u64 >= 1
+func f(x P) i64 { return x as i64 }
+func main() i32 { return 0 }

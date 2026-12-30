@@ -1,0 +1,6 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: not provably within [0, 9223372036854775807], the refinement
+// 2^63 was accepted: the end written was read as no end.
+type Q = u64 <= 9223372036854775807
+func f(x Q) i32 { return 0 }
+func main() i32 { return f(9223372036854775808) }

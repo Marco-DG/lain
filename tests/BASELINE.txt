@@ -6480,6 +6480,24 @@ link=no get
 rc=0
 out=
 at=const 6
+### tests/vra/unsigned_no_upper_end_optional_pass.ln
+rc=0
+out=
+at=const 8
+ty=__U_u64_r10_up_none_lost scalar
+ty=__U_u64_r1_up_none scalar
+### tests/vra/unsigned_no_upper_end_pass.ln
+rc=0
+out=
+at=const 24
+ty=Box_u64_r1_up struct
+ty=Packed scalar
+ty=S struct
+ty=Tagged struct
+### tests/vra/unsigned_written_end_pass.ln
+rc=0
+out=
+at=const 6
 ### tests/vra/while_and_conjunct_pass.ln
 rc=0
 out=

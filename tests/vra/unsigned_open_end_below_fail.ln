@@ -1,0 +1,6 @@
+// EXPECT: [E086]
+// EXPECT-TEXT: not provably within [1, 18446744073709551615], the refinement
+type P = u64 >= 1
+func f(x P) i32 { return 0 }
+func g(n u64) i32 { return f(n) }
+func main() i32 { return g(1) }

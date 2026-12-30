@@ -348,17 +348,17 @@ static IrData *ir_data_for_global(LowerCtx *c, Decl *g, IrType *ty) {
     for (ExprList *el = init->as.array_literal_expr.elements; el; el = el->next, k++) {
         Expr *x = el->expr;
         __int128 v; bool lay = false;
-        if (!x || !sa_is_const(x, &lay) || lay || !sa_eval(x, &v) ||
-            v < (__int128)INT64_MIN || v > (__int128)INT64_MAX) return NULL;
+        if (!x || !sa_is_const(x, &lay) || lay || !sa_eval(x, &v)) return NULL;
         // A reader takes an element to be in its refinement (kt1). Static data has no store that owes it,
         // so it is refused here, a value computed at compile time included. `t[G[k]]` read t[90000] through `G Small[3]`.
         if (!ir_refinement_holds(ty->elem, v)) {
             char vb[128]; Id *vn = g->as.variable_decl.name; snprintf(vb, sizeof vb, "%.*s", vn ? (int)vn->length : 0, vn ? vn->name : "");
             __int128 lo = INT64_MIN, hi = INT64_MAX;
             if (ty->elem->has_refine) ir_int_ends(ty->elem, &lo, &hi);
-            SemaRefine r = { (int64_t)lo, (int64_t)hi, ty->elem->has_ne, ty->elem->refine_ne };
-            sema_const_outside(x, g, "an element of constant", vb, (long long)v, &r);
+            SemaRefine r = { (int64_t)lo, hi > INT64_MAX ? INT64_MAX : (int64_t)hi, ty->elem->has_ne, ty->elem->refine_ne, hi > INT64_MAX };
+            sema_const_outside(x, g, "an element of constant", vb, v, &r);
         }
+        if (v < (__int128)INT64_MIN || v > (__int128)INT64_MAX) return NULL;
         vals[k] = (int64_t)v;
     }
     IrData *d = arena_push_aligned(c->a, IrData);
@@ -725,11 +725,12 @@ static IrType *ir_refine_int_type_from(LowerCtx *c, IrType *base, ExprList *cons
     if (!irtype_int_range(base, &lo, &hi)) return base;
     int64_t nlo = lo, nhi = hi;
     bool ne = false; int64_t nek = 0;
-    bool got = refine_apply_clauses(constraints, &nlo, &nhi, &ne, &nek);   // ast.h: the one reader
+    bool open = ir_above_i64(base);
+    bool got = refine_apply_clauses(constraints, &nlo, &nhi, &open, &ne, &nek);   // ast.h: the one reader
     if (!got || nlo > nhi) return base;
     IrType *r = ir_type_new(c->a, IRT_INT);
     *r = *base;
-    ir_set_ends(r, nlo, nhi, false);
+    ir_set_ends(r, nlo, nhi, open);
     if (ne) { r->has_ne = true; r->refine_ne = nek; }
     return r;
 }
@@ -3617,9 +3618,7 @@ static void ir_fit_tests(LowerCtx *c, IrValue *sv, const IrType *t, IrBlock *bad
     __int128 hi = t->is_signed ? ((__int128)1 << (db-1)) - 1 : ((__int128)1 << db) - 1;
     __int128 rlo = lo, rhi = hi; ir_int_ends(t, &rlo, &rhi);
     lo = rlo;
-    // `u64 >= 5` has no upper end, and INT64_MAX stands for that: no one wrote it, so it is no test. The cast
-    // then owes an end this program cannot prove and is refused; tested, 2^63 went to `else` in silence.
-    if (!(!t->is_signed && db == 64 && rhi == INT64_MAX)) hi = rhi;
+    hi = rhi;
     struct { bool need; IrCmp cmp; __int128 k; } test[3] = {
         { lo > smin, S->is_signed ? IR_CMP_SLT : IR_CMP_ULT, lo },
         { hi < smax, S->is_signed ? IR_CMP_SGT : IR_CMP_UGT, hi },
@@ -5231,16 +5230,15 @@ static bool ir_const_through_casts(LowerCtx *c, IrValue *v, __int128 *k) {
 // v clamped to the range of the refined type t, whose base is v's type (`as|`, rf1). Each store owes the
 // refinement, and each is proved: the ends are constants, and v is stored where both tests put it inside.
 static IrValue *ir_clamp_refined(LowerCtx *c, IrValue *v, IrType *t) {
-    int64_t lo, hi;
-    __int128 k, tlo, thi;
-    if (!irtype_int_range(v->type, &lo, &hi) || !ir_int_ends(t, &tlo, &thi)) return v;
+    __int128 k, lo, hi, tlo, thi;
+    if (!ir_int_ends(v->type, &lo, &hi) || !ir_int_ends(t, &tlo, &thi)) return v;
     if (ir_const_through_casts(c, v, &k))                        // a constant's clamp is a constant
         return ir_const_int(c->f, c->cur, (int64_t)(k < tlo ? tlo : k > thi ? thi : k), t);
     IrValue *cell = ir_alloca(c->f, c->cur, t);
     IrBlock *join = ir_new_block(c->f);
     for (int top = 0; top < 2; top++) {
+        if (top ? thi >= hi : tlo <= lo) continue;            // the base's own end
         int64_t end = (int64_t)(top ? thi : tlo);
-        if (end == (top ? hi : lo)) continue;                 // the base's own end
         IrBlock *out = ir_new_block(c->f), *in = ir_new_block(c->f);
         IrCmp cc = top ? (v->type->is_signed ? IR_CMP_SGT : IR_CMP_UGT) : (v->type->is_signed ? IR_CMP_SLT : IR_CMP_ULT);
         ir_set_br_cond(c->cur, ir_icmp(c->f, c->cur, cc, v, ir_const_int(c->f, c->cur, end, v->type)), out, in);

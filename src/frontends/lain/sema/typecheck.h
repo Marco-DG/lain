@@ -883,7 +883,7 @@ static bool value_fits(Type *from, Range r, Type *to) {
 // first, over the base integer type's range. `extra` adds a function's literal return
 // constraints. False for a type that is not an integer. Used by type equality (I.190, I.191) and
 // by a function's conversion to a pointer type (I.187).
-typedef struct { int64_t lo, hi; bool has_ne; int64_t ne; } SemaRefine;
+typedef struct { int64_t lo, hi; bool has_ne; int64_t ne; bool open; } SemaRefine;   // open: no upper end (ast.h)
 static bool sema_refine_of(Type *t, ExprList *extra, SemaRefine *r) {
     extern Symbol *sema_lookup(const char *name);
     // the alias chain, outermost first; lowering refines the innermost first
@@ -900,20 +900,22 @@ static bool sema_refine_of(Type *t, ExprList *extra, SemaRefine *r) {
     long long lo, hi;
     if (!type_integer_range(t, &lo, &hi)) return false;
     r->lo = lo; r->hi = hi; r->has_ne = false; r->ne = 0;
+    { int bits = 0; bool sgn = false; r->open = parse_iN_uN(resolve_type_alias(t), &bits, &sgn) && bits == 64 && !sgn; }
     for (int i = n - 1; i >= 0; i--)
-        refine_apply_clauses(chain[i]->as.type_alias_decl.constraints, &r->lo, &r->hi, &r->has_ne, &r->ne);
-    if (extra) refine_apply_clauses(extra, &r->lo, &r->hi, &r->has_ne, &r->ne);
+        refine_apply_clauses(chain[i]->as.type_alias_decl.constraints, &r->lo, &r->hi, &r->open, &r->has_ne, &r->ne);
+    if (extra) refine_apply_clauses(extra, &r->lo, &r->hi, &r->open, &r->has_ne, &r->ne);
     return true;
 }
 // Does every value `strong` admits lie in `weak`: inside its interval, and not its excluded value?
 static bool sema_refine_within(const SemaRefine *strong, const SemaRefine *weak) {
-    if (strong->lo < weak->lo || strong->hi > weak->hi) return false;
+    if (strong->lo < weak->lo || (!weak->open && (strong->open || strong->hi > weak->hi))) return false;
     if (weak->has_ne && !(strong->has_ne && strong->ne == weak->ne) &&
-        strong->lo <= weak->ne && weak->ne <= strong->hi) return false;
+        strong->lo <= weak->ne && (strong->open || weak->ne <= strong->hi)) return false;
     return true;
 }
 static void sema_refine_text(const SemaRefine *r, char *buf, size_t cap) {
-    int o = snprintf(buf, cap, "[%lld, %lld]", (long long)r->lo, (long long)r->hi);
+    int o = snprintf(buf, cap, "[%lld, %llu]", (long long)r->lo, r->open ? (unsigned long long)UINT64_MAX : 0ULL);
+    if (!r->open) o = snprintf(buf, cap, "[%lld, %lld]", (long long)r->lo, (long long)r->hi);
     if (r->has_ne && o > 0 && (size_t)o < cap) snprintf(buf + o, cap - (size_t)o, " except %lld", (long long)r->ne);
 }
 
@@ -932,7 +934,7 @@ static bool types_equal_refined(Type *a, Type *b) {
     SemaRefine ra, rb;
     bool ia = sema_refine_of(a, NULL, &ra), ib = sema_refine_of(b, NULL, &rb);
     if (!ia || !ib) return ia == ib;
-    return ra.lo == rb.lo && ra.hi == rb.hi && ra.has_ne == rb.has_ne && (!ra.has_ne || ra.ne == rb.ne);
+    return ra.lo == rb.lo && ra.hi == rb.hi && ra.open == rb.open && ra.has_ne == rb.has_ne && (!ra.has_ne || ra.ne == rb.ne);
 }
 
 // Strict structural type equality (NO widening, NO decay). Used where variance
@@ -1395,19 +1397,20 @@ static bool sa_eval(Expr *e, __int128 *v) {
 // argument, a return), and a module constant never lands in one: it is folded into each use. So
 // `X u8 = 300` compiled with X == 44. It is a compile-time constant, so it is checked here, exactly.
 // ...and against its refinement (kt1): `G Small[3] = [1, 90000, 3]` is wrong where it is written, read or not.
-static void sema_const_outside(Expr *e, Decl *d, const char *what, const char *name, long long v, const SemaRefine *r) {
+static void sema_const_outside(Expr *e, Decl *d, const char *what, const char *name, __int128 v, const SemaRefine *r) {
     char rb[96]; sema_refine_text(r, rb, sizeof rb);
     isize ln = e->line ? e->line : d->line, cl = e->line ? e->col : d->col;
-    fprintf(stderr, "[E086] Error Ln %li, Col %li: %s '%s' is %lld, outside the refinement of its type, %s.\n",
-            (long)ln, (long)cl, what, name, v, rb);
+    char vb[32]; if (v > (__int128)INT64_MAX) snprintf(vb, sizeof vb, "%llu", (unsigned long long)v); else snprintf(vb, sizeof vb, "%lld", (long long)v);
+    fprintf(stderr, "[E086] Error Ln %li, Col %li: %s '%s' is %s, outside the refinement of its type, %s.\n",
+            (long)ln, (long)cl, what, name, vb, rb);
     diagnostic_show_line(ln, cl);
     exit(1);
 }
 static void sema_check_one_const_fits(Type *ty, Expr *e, Decl *d, const char *what, const char *name) {
     { __int128 k; bool ly = false; SemaRefine r;
-      if (ty && e && sa_is_const(e, &ly) && !ly && sa_eval(e, &k) && k >= (__int128)INT64_MIN && k <= (__int128)INT64_MAX &&
+      if (ty && e && sa_is_const(e, &ly) && !ly && sa_eval(e, &k) && k >= (__int128)INT64_MIN && k <= (__int128)UINT64_MAX &&
           alias_constraints_for(ty) && sema_refine_of(ty, NULL, &r) &&
-          (k < r.lo || k > r.hi || (r.has_ne && k == r.ne))) sema_const_outside(e, d, what, name, (long long)k, &r); }
+          (k < r.lo || (k > r.hi && !r.open) || (r.has_ne && k == r.ne))) sema_const_outside(e, d, what, name, k, &r); }
     int bits = 0; bool sgn = false, lay = false; __int128 v;
     Type *t = ty; while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
     if (!t || !e || !parse_iN_uN(t, &bits, &sgn) || bits < 1 || bits > 64) return;
@@ -2802,7 +2805,7 @@ static void sema_check_var_refined_arg(Type *ptype, ExprList *constraints, Expr 
     SemaRefine rp, ra;
     bool ip = sema_refine_of(pr, constraints, &rp);
     bool ia = sema_refine_of(parg->type, NULL, &ra);
-    if (ip && ia && !(rp.lo == ra.lo && rp.hi == ra.hi && rp.has_ne == ra.has_ne &&
+    if (ip && ia && !(rp.lo == ra.lo && rp.hi == ra.hi && rp.open == ra.open && rp.has_ne == ra.has_ne &&
                       (!rp.has_ne || rp.ne == ra.ne))) {
         char pb[96], ab[96];
         sema_refine_text(&rp, pb, sizeof pb); sema_refine_text(&ra, ab, sizeof ab);
@@ -5531,8 +5534,9 @@ static void sema_infer_expr_kind(Expr *e) {
         Type *base = resolve_type_alias(tgt_u);
         long long blo, bhi;
         if (sema_refine_of(tgt_u, NULL, &rr) && type_integer_range(base, &blo, &bhi)) {
-            bool hole = rr.has_ne && rr.lo <= rr.ne && rr.ne <= rr.hi;
-            bool narrow = hole || rr.lo != blo || rr.hi != bhi;
+            bool hole = rr.has_ne && rr.lo <= rr.ne && (rr.open || rr.ne <= rr.hi);
+            SemaRefine rb; bool own = sema_refine_of(base, NULL, &rb) && rb.open == rr.open;      // the base's own upper end
+            bool narrow = hole || rr.lo != blo || rr.hi != bhi || !own;
             char tb[128], bb[128]; type_describe(tgt_u, tb, sizeof tb); type_describe(base, bb, sizeof bb);
             if (narrow && e->as.cast_expr.kind == CAST_WRAPPING) {
                 fprintf(stderr, "[E012] Error Ln %li, Col %li: `as%%` wraps to a width, and '%s' is a refined type: "

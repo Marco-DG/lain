@@ -169,6 +169,7 @@ typedef struct {
     // "arithmetic is not provably free of overflow" was printed for `C(7)`, which has no arithmetic.
     int      refine;
     int64_t  ref_lo, ref_hi, ref_ne;
+    bool     ref_open;       // the refinement gives no upper end
     // A VRA_OVERFLOW check on a narrowing that is NOT arithmetic (I.180): 1 = a source `as`,
     // 2 = a value computed by no arithmetic (a parameter, constant, load or call result) landing
     // in a narrower slot. The target is nar_bits wide, signed or not. `(l.pos - start) as u16`
@@ -3690,7 +3691,9 @@ static bool vra_type_may_lose(const IrType *from, const IrType *to) {
     // ★ u64 HOLDS 2^63 .. 2^64−1, which the i64-based domain clamps away: irtype_int_range gives
     // u64 the range [0, INT64_MAX], and read literally that is inside i64 — so `y i64 = x` on a
     // u64 owed NOTHING, and f(2^64 − 1) returned −1. Only a u64 target holds those values.
-    if (!from->is_signed && from->bits >= 64 && fhi == INT64_MAX && !(!to->is_signed && to->bits >= 64))
+    // ...and not one whose refinement ends at 2^63 - 1 (ue2), nor is a source that ends there above it.
+    bool fclosed = from->has_refine && !ir_above_i64(from), tclosed = to->has_refine && !ir_above_i64(to);
+    if (!from->is_signed && from->bits >= 64 && fhi == INT64_MAX && !fclosed && !(!to->is_signed && to->bits >= 64 && !tclosed))
         return true;
     return !(tlo <= flo && fhi <= thi);       // the target does NOT contain the source's range
 }
@@ -3726,7 +3729,7 @@ static void vra_check_narrow(Vra *V, Octagon *W, IrValue *val, IrType *target,
     c.kind = VRA_OVERFLOW; c.at = at; c.line = line; c.col = col;
     c.ok = (vlo >= tlo) && (vhi <= thi);
     // A u64 read as INT64_MAX is UNBOUNDED, not at INT64_MAX (see vra_type_may_lose).
-    if (!val->type->is_signed && val->type->bits >= 64 && vhi == INT64_MAX) c.ok = false;
+    if (!val->type->is_signed && val->type->bits >= 64 && vhi == INT64_MAX && !(target->has_refine && ir_above_i64(target))) c.ok = false;
     if (c.ok && target->has_ne) {                          // the excluded value must be excluded
         bool from_ne = val->type->has_ne && val->type->refine_ne == target->refine_ne;
         if (!from_ne && vlo <= target->refine_ne && target->refine_ne <= vhi) c.ok = false;
@@ -3750,7 +3753,7 @@ static void vra_check_narrow(Vra *V, Octagon *W, IrValue *val, IrType *target,
     // overflow" even where there was no arithmetic at all (`C(7)`). Say what is not proven.
     if (!c.ok && !c.accum && !c.shift && (target->has_refine || target->has_ne)) {
         c.refine = (target->has_refine ? 1 : 0) | (target->has_ne ? 2 : 0);
-        c.ref_lo = tlo; c.ref_hi = thi; c.ref_ne = target->refine_ne;
+        c.ref_lo = tlo; c.ref_hi = thi; c.ref_ne = target->refine_ne; c.ref_open = target->has_refine && ir_above_i64(target);
     }
     // ...and NAME THE NARROWING (I.180). The obligation is the target's range; "arithmetic" is
     // right only when the value is an arithmetic result narrowed back to its declared type.
