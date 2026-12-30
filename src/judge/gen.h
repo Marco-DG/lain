@@ -1886,11 +1886,13 @@ static bool jg_static_range(JG *g, IrValue *v, JRange *r, int depth) {
     if (id >= 0 && g->srd) { g->srm[id] = *r; g->srd[id] = (int8_t)depth; }
     return true;
 }
+static bool jg_count_fits(const IrInstr *d);
 static bool jg_static_range1(JG *g, IrValue *v, JRange *r, int depth) {
     __int128 c;
     if (jg_const_of(g, v, &c)) { r->lo = r->hi = c; r->has_ne = false; return true; }
     if (!v || !v->type || !jg_range(v->type, r)) return false;
     IrInstr *d = v->id >= 0 && v->id < g->nv ? g->def[v->id] : NULL;
+    if (d && !jg_count_fits(d)) return false;
     if (!d && jg_param_value(g->f, v->id) == v) jg_refine_from(g, g->f->entry ? g->f->entry->instrs : NULL, v, r);
     if (d && d->op == IR_CALL) jg_refine_from(g, d->next, v, r);
     // a CHECKED +, - or unary - of static ranges: the exact interval, within its type (it traps outside)
@@ -1965,6 +1967,25 @@ static bool jg_width_range(const IrType *t, JRange *r) {
     return true;
 }
 static bool jr_in(const JRange *a, const JRange *t) { return a->lo >= t->lo && a->hi <= t->hi; }
+// gg1: is a quotient or remainder the exact one? Under CHECK, not in `unsafe`, it is owed to land in
+// its type (jg_div_result). In any other mode it settles there, and is the exact one where the type
+// holds the DIVIDEND's: |q| <= |x| and |r| <= |x|, on x's side, for an unsigned x over a divisor >= 0
+// (`y`: its range), and for a signed x over one that is not -1: MIN / -1 settles to MIN. 256 / 1 in a
+// u8 is 0, and 1 / -1 is 255. Lowering makes no such division; the facts do not rest on that.
+static bool jg_div_exact(const IrInstr *d, const JRange *y) {
+    if (d->wrap == IR_WRAP_CHECK && !d->unchecked) return true;
+    JRange xr, tr;
+    if (!d->result || !jg_width_range(d->operands[0]->type, &xr) || !jg_width_range(d->result->type, &tr) || !jr_in(&xr, &tr)) return false;
+    return xr.lo < 0 ? y->lo > -1 || y->hi < -1 : y->lo >= 0;
+}
+// gg1: does a bit count fit its result's type? One that may not is no value of the type's range
+static bool jg_count_fits(const IrInstr *d) {
+    if (d->op != IR_POPCOUNT && d->op != IR_CTZ && d->op != IR_CLZ) return true;
+    const IrType *m = d->n_operands >= 1 && d->operands[0] ? d->operands[0]->type : NULL;
+    int w = m && m->kind == IRT_INT ? m->bits : m && m->kind == IRT_BOOL ? 1 : 64;
+    JRange tr;
+    return d->result && jg_width_range(d->result->type, &tr) && tr.hi >= (d->op == IR_POPCOUNT ? w : w - 1);
+}
 // ★ bt1: a BITWISE operation is computed on patterns of its RESULT's width and read back in its
 // result's type T, so the rules below, which are the integers' (infinite two's complement), are its
 // only for operands T holds. `x & y` typed i64 with y u64 = 2^64 - 1 is x, -1 for x = -1; `y >= 0,
@@ -2273,6 +2294,7 @@ static bool jg_op_range(JG *g, const IrInstr *d, JRange *h, int depth) {
     int32_t rid = d->result->id, pb = depth < 0 && rid >= 0 && rid < g->nv ? g->defblk[rid] : -1, pi = pb >= 0 ? g->defidx[rid] : 0;
     if (pb >= 0 ? !jg_point_range(g, d->operands[0], pb, pi, &a) || !jg_point_range(g, d->operands[1], pb, pi, &b)
                 : !jg_static_range(g, d->operands[0], &a, depth + 1) || !jg_static_range(g, d->operands[1], &b, depth + 1)) return false;
+    if ((d->op == IR_UDIV || d->op == IR_UREM) && !jg_div_exact(d, &b)) return false;
     switch (d->op) {
         case IR_MUL: return jr_mul(&a, &b, h);
         case IR_SHL: return jr_shl(&a, &b, d->operands[0]->type && d->operands[0]->type->kind == IRT_INT ? d->operands[0]->type->bits : 0, h);
@@ -3476,6 +3498,8 @@ static IrValue *jg_divrem_partner(JG *g, const IrInstr *d, __int128 c) {
         __int128 pc;
         if (!p || p->op != want || p->n_operands < 2 || p->operands[0] != d->operands[0] || !p->result) continue;
         if (!jg_const_of(g, p->operands[1], &pc) || pc != c) continue;
+        JRange py; py.lo = py.hi = c; py.has_ne = false; py.ne = 0;
+        if (!jg_div_exact(p, &py)) continue;                  // gg1: settled into its type, it is no pair's
         int32_t pb = g->defblk[v], pi = g->defidx[v];
         if (pb < 0 || (pb == db ? pi >= di : !jg_dominates(g, pb, db))) continue;
         return p->result;
@@ -4345,7 +4369,7 @@ static void jb_state(JB *B, int32_t x) {
     if (jg_is_zint(v->type)) { jb_zint_def(B, x, d, id); return; }
     if (!jg_is_int(v->type)) return;
     // a constant's definition pins it; its range would say nothing more
-    if (id != B->self && d->op != IR_CONST) jb_type(B, x, v->type, "%v", id);
+    if (id != B->self && d->op != IR_CONST && jg_count_fits(d)) jb_type(B, x, v->type, "%v", id);
     JLT t[2];
     switch (d->op) {
         case IR_CONST:
@@ -4511,6 +4535,8 @@ static void jb_state(JB *B, int32_t x) {
             // `x = x /% 2`, had nothing stated for x and no ranking); `/|` and a variable divisor as before
             if (!uns && d->wrap != IR_WRAP_CHECK &&
                 (d->wrap != IR_WRAP_MODULAR || !jg_const_of(g, d->operands[1], &c) || c == 0 || c == -1)) break;
+            JRange dy;
+            if (!jg_static_range(g, d->operands[1], &dy, 0) || !jg_div_exact(d, &dy)) break;
             if (!jg_const_of(g, d->operands[1], &c)) {           // a variable divisor: between bounds
                 JRange h;
                 bool dv = d->op == IR_SDIV || d->op == IR_UDIV;
@@ -4817,7 +4843,8 @@ static void jb_state(JB *B, int32_t x) {
 // The comparison an ICMP states, true or false, over two variables; false if it is not stated
 // exactly (an unsigned predicate with a signed operand that may be negative: §2's Q row).
 // The operands of an unsigned comparison that are split on their sign (jb_cmpk): the signed ones
-// that are not a constant >= 0. Their count, or -1 where one is wider than 64 bits (refused).
+// that are not a constant >= 0. Their count, or -1 where one is wider than 64 bits, or one is split
+// beside a wider one (refused).
 static int jg_cmp_split(JG *g, const IrInstr *ic, int sk[2]) {
     IrCmp c = ic->aux.cmp;
     int ns = 0;
@@ -4830,6 +4857,9 @@ static int jg_cmp_split(JG *g, const IrInstr *ic, int sk[2]) {
         if (o->type->bits < 1 || o->type->bits > 64) return -1;
         sk[ns++] = k;
     }
+    // gg1: beside a wider operand the comparison is of the exact values (interp.h), and the split's
+    // 2^64 is not added to a negative one
+    for (int k = 0; k < 2 && ns; k++) if (ic->operands[k]->type->kind == IRT_INT && ic->operands[k]->type->bits > 64) return -1;
     return ns;
 }
 // A comparison as a fact; `cas` >= 0 picks ONE case of a fact that is a disjunction (`!=`, an
@@ -6186,8 +6216,14 @@ static bool jg_obligations(JG *g, JObls *L) {
                     }
                     if (!jg_is_int(i->operands[0]->type) || !jg_is_int(i->operands[1]->type)) break;
                     if (!jg_goal(g, L, i, b->id, k, -1, "divzero", 0, jgk_divzero, NULL)) return false;
-                    if (i->wrap != IR_WRAP_CHECK) break;             // `/%` and `/|` define the result
                     JDivOwe dw;
+                    if (i->wrap != IR_WRAP_CHECK) {                  // `/%` and `/|` define the result...
+                        // ...but not MIN % -1, on which C traps in any mode (I.185; gg1: lowering makes none)
+                        if (i->op != IR_SREM && i->op != IR_UREM) break;
+                        if (!jg_div_result(i, &dw)) { if (!jg_outside(g, L, i, b->id, k, "divovf", "a wrapping remainder whose result or operands are not integers of at most 64 bits")) return false; break; }
+                        if (dw.min && !jg_goal(g, L, i, b->id, k, -1, "divovf", 0, jgk_divovf, &dw.mval)) return false;
+                        break;
+                    }
                     if (!jg_div_result(i, &dw)) { if (!jg_outside(g, L, i, b->id, k, "divovf", "a division whose result or operands are not integers of at most 64 bits")) return false; break; }
                     if (dw.min && !jg_goal(g, L, i, b->id, k, -1, "divovf", 0, jgk_divovf, &dw.mval)) return false;
                     JNarrowArg dl = { dw.rlo, false, i->operands[0] }, dh = { dw.rhi, true, i->operands[0] };
@@ -6271,11 +6307,26 @@ static bool jg_obligations(JG *g, JObls *L) {
                         if (!jg_goal(g, L, i, b->id, k, -1, "shift", 1, jgk_narrow, &vhi)) return false;
                         break;
                     }
-                    if (vt->kind != IRT_INT || !jg_is_int(i->operands[1]->type)) break;
-                    int w = i->operands[0]->type && i->operands[0]->type->kind == IRT_INT ? i->operands[0]->type->bits : 64;
+                    // gg1: a bool shifted, or a shift read as a bool, owes its amount too, and an LSHR its
+                    // operand's sign (of a negative one it has no value, interp.h); lowering makes none
+                    if ((vt->kind != IRT_INT && vt->kind != IRT_BOOL) || !jg_is_int(i->operands[1]->type)) break;
+                    const IrType *st = i->operands[0]->type;
+                    int w = st && st->kind == IRT_INT ? st->bits : st && st->kind == IRT_BOOL ? 1 : 64;
+                    if (i->op == IR_LSHR && st && st->kind == IRT_INT && st->is_signed) {
+                        JNarrowArg sg = { 0, false, i->operands[0] };
+                        if (!jg_goal(g, L, i, b->id, k, -1, "shift", 2, jgk_narrow, &sg)) return false;
+                    }
                     JNarrowArg lo = { 0, false, i->operands[1] }, hi = { w - 1, true, i->operands[1] };
                     if (!jg_goal(g, L, i, b->id, k, -1, "shift", 0, jgk_narrow, &lo)) return false;
                     if (!jg_goal(g, L, i, b->id, k, -1, "shift", 1, jgk_narrow, &hi)) return false;
+                    // gg1: a right shift is between its operand and 0 or -1: in a type that does not hold
+                    // the operand's, the operand is owed in it, as a bitwise one's is (bt1, below)
+                    JRange zr, xr;
+                    if (i->op != IR_SHL && i->wrap == IR_WRAP_CHECK && st && jg_width_range(vt, &zr) && jg_width_range(st, &xr) && !jr_in(&xr, &zr)) {
+                        JNarrowArg xlo = { zr.lo, false, i->operands[0] }, xhi = { zr.hi, true, i->operands[0] };
+                        if (!jg_goal(g, L, i, b->id, k, -1, "narrow.lo", 1, jgk_narrow, &xlo)) return false;
+                        if (!jg_goal(g, L, i, b->id, k, -1, "narrow.hi", 1, jgk_narrow, &xhi)) return false;
+                    }
                     // SHL under CHECK may not lose a bit: its result settles into its type (ii_settle)
                     if (i->op == IR_SHL && i->wrap == IR_WRAP_CHECK) {
                         JRange rr;
@@ -6305,8 +6356,10 @@ static bool jg_obligations(JG *g, JObls *L) {
                     break;
                 }
                 case IR_CTZ: case IR_CLZ: {
-                    // of 0 they fail (interp.h:710, "proven nonzero"): an obligation, not a range
-                    if (i->unchecked || i->n_operands < 1 || !i->operands[0]->type || i->operands[0]->type->kind != IRT_INT) break;
+                    // of 0 they fail (interp.h:710, "proven nonzero"): an obligation, not a range. In `unsafe`
+                    // too: it is not among what a block waives (spec 18), and `@clz(0)` was 7 at -O0, 1 at -O2
+                    if (i->n_operands < 1 || !i->operands[0]->type ||
+                        (i->operands[0]->type->kind != IRT_INT && i->operands[0]->type->kind != IRT_BOOL)) break;
                     if (!jg_goal(g, L, i, b->id, k, -1, "nonzero", 0, jgk_nonzero, NULL)) return false;
                     break;
                 }

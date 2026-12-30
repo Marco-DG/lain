@@ -5990,6 +5990,8 @@ int main(void) {
         st->fields = fs; st->n_fields = 2; pst->elem = st;
         IrFunc *f = ir_func_new(&A, nm("loses105"), i32t, IR_FUNC_PURE);
         IrValue *q = ir_add_param(f, pu, nm("q")), *pp = ir_add_param(f, ppu, nm("pp")), *n = ir_add_param(f, u64t, nm("n")), *s = ir_add_param(f, pst, nm("s"));
+        IrType *us = ir_type_new(&A, IRT_SUM); us->fields = fs; us->n_fields = 2;
+        IrValue *u = ir_add_param(f, us, nm("u"));
         const struct { const char *what; IrOp op; IrValue *x; IrType *t; int fld; bool loses; } C[] = {
             {"an address cast to a u64", IR_CAST, q, u64t, 0, true},        {"to another pointer", IR_CAST, q, pn, 0, false},
             {"a pointer's place read as a u64", IR_LOAD, pp, u64t, 0, true}, {"as the pointer", IR_LOAD, pp, pu, 0, false},
@@ -5997,11 +5999,14 @@ int main(void) {
             {"pointers addressed as lanes", IR_ELEM_PTR, pp, pv, 0, true},   {"one of them", IR_ELEM_PTR, pp, ppu, 0, false},
             {"a pointer field addressed as a u64", IR_FIELD_PTR, s, pn, 0, true}, {"as the pointer", IR_FIELD_PTR, s, ppu, 0, false},
             {"the number beside it", IR_FIELD_PTR, s, pn, 1, false},
+            {"a sum that holds a pointer, read unchecked as its number", IR_SUM_PAYLOAD, u, u64t, 2, true},
+            {"under its tag", IR_SUM_PAYLOAD, u, u64t, 0, false},           {"unchecked, as the pointer", IR_SUM_PAYLOAD, u, pu, 2, false},
         };
         for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
             IrInstr *i = ir_instr(f, C[c].op, C[c].t, C[c].op == IR_ELEM_PTR ? 2 : 1);
             i->operands[0] = C[c].x; if (C[c].op == IR_ELEM_PTR) i->operands[1] = n;
             if (C[c].op == IR_FIELD_PTR) i->aux.field_idx = C[c].fld;
+            if (C[c].op == IR_SUM_PAYLOAD) i->unchecked = C[c].fld == 2;
             CHECK(jfw_loses_view(i) == C[c].loses, "105 case %d: %s %s a view", c, C[c].what, C[c].loses ? "is no longer" : "is not said to lose");
         }
     }
@@ -6227,6 +6232,98 @@ int main(void) {
     }
     printf("  ...by each instruction a value or a place can change type in, and by none that keeps it\n");
 
+    // 104. gg1: what a division, a bit count and an unsigned order say only of a result their type holds,
+    // and what a shift, a count and a wrapping remainder owe whatever their types. Lowering makes none of
+    // the refused ones; each has its twin, one type or one mode away, where the fact stands
+    {
+        IrType *bt = ir_type_bool(&A), *u4x = ir_type_int(&A, 4, false), *u5x = ir_type_int(&A, 5, false), *u128 = ir_type_int(&A, 128, false);
+        static const struct { const char *what, *has; bool fact, yes; } C[] = {
+            /* 0*/ {"a wrapping u32 / u32 in a u8", "div.hull", true, false},        {"in a u32", "div.hull", true, true},
+            /* 2*/ {"a wrapping u32 % u32 in a u8", "rem.hull", true, false},        {"in a u32", "rem.hull", true, true},
+            /* 4*/ {"a wrapping i32 / 2 in an i8", " div : ", true, false},          {"in an i32", " div : ", true, true},
+            /* 6*/ {"an unchecked u32 / 3 in a u8", " div : ", true, false},         {"in a u32", " div : ", true, true},
+            /* 8*/ {"a popcount of 32 bits in a u5", "type %v", true, false},        {"in a u8", "type %v", true, true},
+            /*10*/ {"a ctz of 32 bits in a u4", "type %v", true, false},             {"in a u5", "type %v", true, true},
+            /*12*/ {"x % 3 beside x / 3 wrapped into an i8", "rem.pair", true, false}, {"beside one in an i32", "rem.pair", true, true},
+            /*14*/ {"an i32 below a u128", "guard", true, false},                    {"an i32 below a u64", "guard", true, true},
+            /*16*/ {"a bool shifted", "shift 1", false, true},                       {"a u32 shifted right: no sign owed", "shift 2", false, false},
+            /*18*/ {"a signed value shifted right by lshr", "shift 2", false, true}, {"a ctz of a bool", "nonzero", false, true},
+            /*20*/ {"a wrapping i32 % y", "divovf 0", false, true},                  {"a wrapping i64 % y", "divovf 0", false, true},
+            /*22*/ {"a wrapping i8 % y: computed in an int", "divovf 0", false, false}, {"a wrapping i32 / y: defined", "divovf 0", false, false},
+            /*24*/ {"a u32 shifted right into a u8", "narrow.hi 1", false, true},    {"into a u32", "narrow.hi 1", false, false},
+            /*26*/ {"the square of a [300, 400] / [1, 2] wrapped into a u8", "<= -22500", true, false}, {"of one in a u32", "<= -22500", true, true},
+            /*28*/ {"a ctz in `unsafe`", "nonzero", false, true},                 {"a clz in `unsafe`", "nonzero", false, true},
+            /*30*/ {"a wrapping bool % bool", "divovf 0 outside", false, true},   {"a wrapping u8 % u8", "divovf", false, false},
+            /*32*/ {"i32's least / [-2, -1] by udiv, times [1, 2]", "<= -1073741500", true, false}, {"/ [-3, -2]: exact", "<= -715827666", true, true},
+            /*34*/ {"a u32 [1000, 2000] / an i32 [-2, -1], times [1, 2]", "<= -500", true, false}, {"/ [1, 2]: exact", "<= -500", true, true},
+        };
+        for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
+            bool two = c == 14 || c == 15;
+            IrFunc *f = ir_func_new(&A, nm("exact104"), i32t, IR_FUNC_PURE);
+            IrBlock *b0 = f->entry, *at = b0;
+            IrType *xt = c == 4 || c == 5 || (c >= 12 && c <= 15) || c == 18 || c == 20 || c == 23 ? i32t : c == 21 ? i64t : c == 22 ? i8t : c == 16 || c == 19 ? bt : u32t;
+            IrValue *x = ir_add_param(f, xt, nm("x")), *y = ir_add_param(f, c == 14 ? u128 : c == 15 ? u64t : xt->kind == IRT_INT ? xt : u32t, nm("y")), *r = NULL;
+            if (c < 2)        r = ir_binop(f, b0, IR_UDIV, x, y, c ? u32t : u8t);
+            else if (c < 4)   r = ir_binop(f, b0, IR_UREM, x, y, c == 3 ? u32t : u8t);
+            else if (c < 6)   r = ir_binop(f, b0, IR_SDIV, x, ir_const_int(f, b0, 2, i32t), c == 5 ? i32t : i8t);
+            else if (c < 8)   r = ir_binop(f, b0, IR_UDIV, x, ir_const_int(f, b0, 3, u32t), c == 7 ? u32t : u8t);
+            else if (c < 10)  r = ir_bitcount(f, b0, IR_POPCOUNT, x, c == 9 ? u8t : u5x);
+            else if (c < 12)  r = ir_bitcount(f, b0, IR_CTZ, x, c == 11 ? u5x : u4x);
+            else if (c < 14) {
+                IrValue *k = ir_const_int(f, b0, 3, i32t);
+                (void)ir_binop(f, b0, IR_SDIV, x, k, c == 13 ? i32t : i8t); g_last_instr(b0)->wrap = IR_WRAP_MODULAR;
+                r = ir_binop(f, b0, IR_SREM, x, k, i32t);
+            }
+            else if (two) {
+                IrBlock *b1 = ir_new_block(f), *b2 = ir_new_block(f);
+                ir_set_br_cond(b0, ir_icmp(f, b0, IR_CMP_ULT, x, y), b1, b2);
+                ir_set_ret(b2, ir_const_int(f, b2, 0, i32t));
+                at = b1; r = x;
+            }
+            else if (c == 16) r = ir_binop(f, b0, IR_SHL, x, y, bt);
+            else if (c < 19)  r = ir_binop(f, b0, IR_LSHR, x, ir_const_int(f, b0, 1, xt), xt);
+            else if (c == 19) r = ir_bitcount(f, b0, IR_CTZ, x, u8t);
+            else if (c < 24)  r = ir_binop(f, b0, c == 23 ? IR_SDIV : IR_SREM, x, y, xt);
+            else if (c < 26)  r = ir_binop(f, b0, IR_LSHR, x, ir_const_int(f, b0, 1, u32t), c == 25 ? u32t : u8t);
+            else if (c == 28 || c == 29) { r = ir_bitcount(f, b0, c == 28 ? IR_CTZ : IR_CLZ, x, u32t); g_last_instr(b0)->unchecked = true; }
+            else if (c >= 32) {                                                    // MIN / -1 wraps to MIN, 1000 / -1 to 2^32 - 1000
+                IrType *xr = ir_type_int(&A, 32, c < 34), *yr = ir_type_int(&A, 32, true), *zr = ir_type_int(&A, 32, true);
+                xr->has_refine = yr->has_refine = zr->has_refine = true; xr->refine_lo = c < 34 ? -2147483648LL : 1000; xr->refine_hi = c < 34 ? -2147483000LL : 2000;
+                yr->refine_lo = c == 33 ? -3 : c == 35 ? 1 : -2; yr->refine_hi = c == 33 ? -2 : c == 35 ? 2 : -1; zr->refine_lo = 1; zr->refine_hi = 2;
+                IrValue *h = ir_binop(f, b0, IR_UDIV, ir_add_param(f, xr, nm("xr")), ir_add_param(f, yr, nm("yr")), c < 34 ? i32t : u32t);
+                g_last_instr(b0)->wrap = IR_WRAP_MODULAR;
+                r = ir_binop(f, b0, IR_MUL, h, ir_add_param(f, zr, nm("zr")), i64t);
+            }
+            else if (c >= 30) { IrType *zt = c == 30 ? bt : u8t; r = ir_binop(f, b0, IR_UREM, ir_add_param(f, zt, nm("zx")), ir_add_param(f, zt, nm("zy")), zt); g_last_instr(b0)->wrap = IR_WRAP_MODULAR; }
+            else {                                                                 // 300 / 1 is 44 in a u8, not in [150, 255]
+                IrType *xr = ir_type_int(&A, 32, false), *yr = ir_type_int(&A, 32, false);
+                xr->has_refine = true; xr->refine_lo = 300; xr->refine_hi = 400; yr->has_refine = true; yr->refine_lo = 1; yr->refine_hi = 2;
+                IrValue *h = ir_binop(f, b0, IR_UDIV, ir_add_param(f, xr, nm("xr")), ir_add_param(f, yr, nm("yr")), c == 27 ? u32t : u8t);
+                g_last_instr(b0)->wrap = IR_WRAP_MODULAR;
+                r = ir_binop(f, b0, IR_MUL, h, h, u32t);
+            }
+            IrInstr *d = g_last_instr(b0);
+            if (c < 6 || (c >= 20 && c < 24)) d->wrap = IR_WRAP_MODULAR;
+            if (c == 6 || c == 7) d->unchecked = true;
+            char why[200] = "", key[64], *t = NULL; const char *where = "";
+            if (C[c].fact) {                                                       // read at a division by r
+                IrValue *q = ir_binop(f, at, r->type->is_signed ? IR_SDIV : IR_UDIV, ir_const_int(f, at, 7, r->type), r, r->type);
+                ir_set_ret(at, ir_const_int(f, at, 0, i32t)); ir_finalize_cfg(f);
+                t = gen_with(f, NULL, 0, JGEN_ALL, why);
+                snprintf(key, sizeof key, "bb%d.%d divzero", at->id, idx_of(at, q));
+                where = t ? vc_of(t, key) : "";
+                char want[64]; snprintf(want, sizeof want, c >= 8 && c < 12 ? "%s%d " : "%s", C[c].has, r->id);
+                CHECK(*where && !!strstr(where, want) == C[c].yes, "104 case %d: %s: `%s` %s (%s):\n%s", c, C[c].what, want, C[c].yes ? "is stated" : "may be false and is not stated", why, where);
+            } else {
+                snprintf(key, sizeof key, "bb%d.%d %s", b0->id, idx_of(b0, r), C[c].has);
+                ir_set_ret(b0, ir_const_int(f, b0, 0, i32t)); ir_finalize_cfg(f);
+                t = gen_ids(f, why);
+                CHECK(t && !!strstr(t, key) == C[c].yes, "104 case %d: %s: `%s` %s:\n%s", c, C[c].what, key, C[c].yes ? "is owed" : "is not owed", t ? t : why);
+            }
+            free(t);
+        }
+    }
+    printf("  divisions, bit counts and orders: stated where the type holds them, and their obligations in every type\n");
     // 108. jg_changes: `if *i < 4 { <what>; return 4 - *i }`, i a parameter lent to nobody. What may write by an
     // address it was handed as an integer makes *i fresh, known by name or not; what may not leaves the guard
     {

@@ -1,0 +1,11 @@
+// EXPECT: [E015]
+// A block waives what spec 18 lists, and the argument of @ctz is not there: it is owed non-zero.
+func low(x u32) i32 {
+    unsafe { return @ctz(x) as i32 }
+}
+func main() i32 {
+    var t i32[32] = [7 for i in 0..32]
+    k = low(0)
+    if k < 32 and k >= 0 { return t[k] }
+    return 1
+}

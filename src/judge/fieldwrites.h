@@ -162,6 +162,8 @@ static bool jfw_loses_view(const IrInstr *i) {
     const IrType *a = i->n_operands >= 1 && i->operands[0] ? i->operands[0]->type : NULL, *t = i->result ? i->result->type : NULL;
     if (!a || !t) return false;
     if (i->op == IR_CAST) return jfw_carries_view(a, 0) && !jfw_carries_view(t, 0);
+    // gg1: another variant's integer read, unchecked, from the storage a pointer variant was put in
+    if (i->op == IR_SUM_PAYLOAD) return i->unchecked && jfw_carries_view(a, 0) && !jfw_carries_view(t, 0);
     if (a->kind != IRT_PTR && a->kind != IRT_SLICE && a->kind != IRT_ARRAY) return false;
     const IrType *e = a->elem;                               // what the place holds
     if (i->op == IR_LOAD) return jfw_carries_view(e, 0) && !jfw_carries_view(t, 0);
