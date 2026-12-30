@@ -1,0 +1,14 @@
+// EXPECT: [E085]
+// The copy has what the source held at the copy, not what the source holds now.
+type Cur { text u8[], pos usize }
+func f(var c Cur) u8 {
+    e = c
+    c.pos = 0
+    if c.text.len == 0 { return 0 }
+    return e.text[e.pos]
+}
+func main() i32 {
+    m u8[2] = [1, 2]
+    var c = Cur(m[0..2], 5)
+    return f(var c) as i32
+}

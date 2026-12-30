@@ -1,0 +1,13 @@
+// EXPECT: [E085]
+// The copy's slice is another one after a store in it.
+type Cur { text u8[], pos usize }
+func f(c Cur, other u8[]) u8 {
+    if c.pos >= c.text.len { return 0 }
+    var e = c
+    e.text = other
+    return e.text[e.pos]
+}
+func main() i32 {
+    m u8[2] = [1, 2]
+    return f(Cur(m[0..2], 1), m[0..1]) as i32
+}

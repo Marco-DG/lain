@@ -6679,6 +6679,61 @@ int main(void) {
     }
     printf("  a join: a disjunct for every way in, or no fact\n");
 
+    // 116. jg_copy_field: `x = c`, two places of one struct type S {i32, u8[]}, is a load of c and a store of it: x.0 is
+    // then c.0 and x.1 is as long as c.1. The same through a constructor, `x.0 = S` of `x = O(load c, 1)`
+    {
+        IrType *u8t = ir_type_int(&A, 8, false), *sl = ir_type_new(&A, IRT_SLICE), *S = ir_type_new(&A, IRT_STRUCT), *S2 = ir_type_new(&A, IRT_STRUCT);
+        IrType *O = ir_type_new(&A, IRT_STRUCT), *OO = ir_type_new(&A, IRT_STRUCT), *two = ir_type_new(&A, IRT_STRUCT), *raw = ir_type_new(&A, IRT_PTR);
+        IrType *i64t = ir_type_int(&A, 64, true), *sl32 = ir_type_new(&A, IRT_SLICE); sl32->elem = i32t;
+        sl->elem = u8t;
+        IrType *sf[2] = { i32t, sl }, *of[2] = { S, i32t }, *oof[2] = { i32t, O }, *tf[2] = { S, S };
+        S->fields = S2->fields = sf; S->n_fields = S2->n_fields = 2; S->sname = nm("S116"); S2->sname = nm("Other116");
+        O->fields = of; O->n_fields = 2; O->sname = nm("O116"); OO->fields = oof; OO->n_fields = 2; OO->sname = nm("OO116");
+        two->fields = tf; two->n_fields = 2; two->sname = nm("Two116"); raw->elem = S; raw->is_raw = true;
+        IrType *var = ir_type_new(&A, IRT_PTR); var->elem = S; var->ptr_mut = true;
+        static const struct { const char *what; bool copy; } C[] = {
+            {"a load and a store of it", true}, {"a write of the source between them", false}, {"two fields of one struct", false},
+            {"a source no name reaches", false}, {"a source of another struct", false}, {"a target of another struct", false},
+            {"a store in the next block", false}, {"a constructor between them", true}, {"two constructors between them", true},
+            {"a constructor, and a write before it", false}, {"a constructor handed another struct", false}, {"a source field that is not named", false},
+            {"a field into a local", true}, {"a write of the source before the load", true}, {"a target read at another integer type", false},
+            {"a source written at another integer type", false}, {"a parameter whose fields no address names, handed to a call", true},
+        };
+        for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) for (int len = 0; len < 2; len++) {
+            IrFunc *f = ir_func_new(&A, nm("copy116"), i32t, IR_FUNC_PURE);
+            IrValue *n = ir_add_param(f, i32t, nm("n")), *r = ir_add_param(f, raw, nm("r")), *w = ir_add_param(f, sl, nm("w")), *lent = ir_add_param(f, var, nm("lent"));
+            IrBlock *b = f->entry;
+            IrType *xt = c == 5 ? S2 : c == 7 || c == 9 || c == 10 ? O : c == 8 ? OO : S;
+            IrValue *t2 = ir_alloca(f, b, two), *q = c == 3 ? r : c == 16 ? lent : c == 2 || c == 12 ? ir_field_ptr(f, b, t2, 0, S) : ir_alloca(f, b, c == 4 ? S2 : S);
+            IrValue *x = c == 2 ? ir_field_ptr(f, b, t2, 1, S) : ir_alloca(f, b, xt);
+            if (c != 3 && c != 11 && c != 16) { ir_store(f, b, ir_field_ptr(f, b, q, 0, c == 15 ? i64t : i32t), c == 15 ? ir_const_int(f, b, 7, i64t) : n); ir_store(f, b, ir_field_ptr(f, b, q, 1, c == 15 ? sl32 : sl), w); }
+            if (c == 13) { ir_store(f, b, ir_field_ptr(f, b, q, 0, i32t), ir_const_int(f, b, 9, i32t)); }
+            IrValue *l = ir_load(f, b, q, c == 10 ? S2 : S);
+            if (c == 1 || c == 9) { ir_store(f, b, ir_field_ptr(f, b, q, 0, i32t), ir_const_int(f, b, 9, i32t)); }
+            if (c == 6) { IrBlock *nb = ir_new_block(f); ir_set_br(b, nb); b = nb; }
+            for (int up = 0; up < (c == 8 ? 2 : xt == O); up++) {
+                IrInstr *sn = ir_instr(f, IR_STRUCT_NEW, up ? OO : O, 2); IrValue *one = ir_const_int(f, b, 1, i32t);
+                sn->operands[up] = l; sn->operands[1 - up] = one; ir_emit(b, sn); l = sn->result;
+            }
+            ir_store(f, b, x, l);
+            if (c == 16) { IrInstr *k = ir_instr(f, IR_CALL, NULL, 1); k->operands[0] = lent; k->aux.callee = nm("elsewhere116"); ir_emit(b, k); }
+            IrValue *at = c == 8 ? ir_field_ptr(f, b, x, 1, O) : x;
+            if (xt == O || xt == OO) at = ir_field_ptr(f, b, at, 0, S);
+            IrType *leaf = len ? c == 14 ? sl32 : sl : c == 14 ? i64t : i32t;
+            IrValue *got = ir_load(f, b, ir_field_ptr(f, b, at, len, leaf), leaf);
+            if (len) { IrInstr *si = ir_instr(f, IR_SLICE_LEN, u64t, 1); si->operands[0] = got; ir_emit(b, si); got = si->result; }
+            ir_assert(f, b, ir_icmp(f, b, IR_CMP_EQ, got, ir_const_int(f, b, 0, len ? u64t : leaf)));
+            ir_set_ret(b, n);
+            ir_finalize_cfg(f); gen_mod = f;
+            char *t = gen_with(f, NULL, 0, JGEN_ALL, NULL);
+            const char *v = t ? vc_of(t, " assert") : "";
+            CHECK(*v && !!strstr(v, " copy : ") == C[c].copy, "116: after %s %s is %s:\n%s", C[c].what, len ? "the length of x.1" : "x.0", C[c].copy ? "the source's" : "not known", *v ? v : t ? t : "");
+            free(t);
+        }
+        gen_mod = NULL;
+    }
+    printf("  a struct copied, or put into another: each field is the source's at the load, or fresh\n");
+
     printf("%s\n", failures ? "test_judge_gen: FAILED" : "test_judge_gen: all passed");
     return failures ? 1 : 0;
 }

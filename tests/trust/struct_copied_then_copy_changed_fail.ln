@@ -1,0 +1,13 @@
+// EXPECT: [E085]
+// A field of the copy that is written after the copy is no more the source's.
+type Cur { text u8[], pos usize }
+func f(c Cur) u8 {
+    if c.pos >= c.text.len { return 0 }
+    var e = c
+    e.pos = e.pos +% 1
+    return e.text[e.pos]
+}
+func main() i32 {
+    m u8[2] = [1, 2]
+    return f(Cur(m[0..2], 1)) as i32
+}

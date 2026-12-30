@@ -1,0 +1,9 @@
+// EXPECT: [E012]
+// Each operand goes into its own field: `Two(p, q)` has q's fields in the second.
+type Pair { a i32, b i32 }
+type Two { x Pair, y Pair }
+func same(t Two, a i32) i32
+    requires t.y.a <= a
+{ return 0 }
+func f(p Pair, q Pair) i32 { return same(Two(p, q), p.a) }
+func main() i32 { return f(Pair(3, 4), Pair(9, 9)) }

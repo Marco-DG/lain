@@ -1,0 +1,52 @@
+// A copy of a struct has the fields of what was copied, at the copy: what a test proved of one holds of the other. The
+// same where the struct is put into another by its constructor. Exits 0.
+type Src { text u8[], from usize }
+type Cur { src Src, pos usize }
+type Pair { a i32, b i32 }
+type Boxed { p Pair, z i32 }
+func at(c Cur) u8
+    requires c.pos < c.src.text.len
+{ return c.src.text[c.pos] }
+func same(r Boxed, p Pair) i32
+    requires r.p.a <= p.a
+{
+    if r.p.a != p.a { return 9 }
+    return r.z
+}
+func copied(c Cur) u8 {
+    if c.pos >= c.src.text.len { return 0 }
+    e = c
+    return at(e)
+}
+func twice(c Cur) u8 {
+    if c.pos >= c.src.text.len { return 0 }
+    e = c
+    var g = e
+    x = at(g)
+    g.pos = 0                                  // g's own: e and c keep theirs
+    if g.pos < g.src.text.len { return at(e) }
+    return x
+}
+func boxed(p Pair) i32 { return same(Boxed(p, 1), p) }
+func from_a_field(c Cur) usize {
+    s = c.src
+    if c.src.from < c.src.text.len { return s.text[s.from] as usize }
+    return 0
+}
+func swapped(var p Pair) i32 {
+    old = p
+    p.a = p.b
+    p.b = old.a
+    if old.a < 100 and old.a > 0 { return 100 / p.b }
+    return 0
+}
+func main() i32 {
+    m u8[4] = [1, 2, 3, 4]
+    c = Cur(Src(m[0..4], 2), 1)
+    if copied(c) != 2 or twice(c) != 2 { return 1 }
+    if boxed(Pair(3, 4)) != 1 { return 2 }
+    if from_a_field(c) != 3 { return 3 }
+    var p = Pair(20, 7)
+    if swapped(var p) != 5 or p.a != 7 { return 4 }
+    return 0
+}

@@ -4442,6 +4442,16 @@ ty=Ext struct
 ty=Free struct
 ty=Hdr struct
 ty=One struct
+### tests/trust/struct_copied_fields_pass.ln
+rc=0
+out=
+at=nonnull 14
+at=pure 12
+ty=Boxed struct
+ty=Cur struct
+ty=Pair struct
+ty=Slice_u8 scalar
+ty=Src struct
 ### tests/trust/struct_field_pass.ln
 rc=0
 out=13 4

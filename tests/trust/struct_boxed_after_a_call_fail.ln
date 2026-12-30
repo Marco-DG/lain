@@ -1,0 +1,19 @@
+// EXPECT: [E012]
+// The source is read, then a later operand's call changes it: the box holds what was read before.
+type Pair { a i32, b i32 }
+type Boxed { p Pair, z i32 }
+func lower(var p Pair) i32 {
+    p.a = -5
+    return 1
+}
+func same(r Boxed, a i32) i32
+    requires r.p.a <= a
+{ return 0 }
+func f(var p Pair) i32 {
+    b = Boxed(p, lower(var p))
+    return same(b, p.a)
+}
+func main() i32 {
+    var p = Pair(3, 4)
+    return f(var p)
+}

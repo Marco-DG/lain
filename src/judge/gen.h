@@ -226,7 +226,8 @@ enum { JCOFF_MAXU = -2, JCOFF_MAXS = -3, JEK_MAX = -2 };
 // names it; one a STORE of a call's struct result makes is that result's field spart, spv the
 // result (a part no constructor names: stored stays NULL, so no reader takes it for the value).
 // One a store of a constructor makes in an array field's element, or a store of a whole array in one of
-// its elements, is a COPY of the array's element it was handed, `copy` that element's version then (jg_copy_cell).
+// its elements, is a COPY of the array's element it was handed, `copy` that element's version then (jg_copy_cell);
+// one a store of a struct makes in a field is a copy of the field of the place it was loaded from (jg_copy_field).
 typedef struct { int kind; int32_t cell, blk, idx; IrValue *stored; IrType *slot;
                  IrInstr *es; int32_t ek, eprev; int32_t hprev; IrValue *spv; int16_t spart; int32_t copy; } JVer;
 typedef struct {
@@ -750,16 +751,22 @@ static IrValue *jg_part(JG *g, IrValue *v, const char *rest) {
     }
     return *rest ? NULL : v;
 }
+// The field a path's next step `.k` names, and *p past that step; -1 where the path goes on in another way.
+static int64_t jg_step(const char **p) {
+    const char *q = *p; int64_t k = 0;
+    if (q[0] != '.' || q[1] < '0' || q[1] > '9') return -1;
+    for (q++; *q >= '0' && *q <= '9' && k < 30000; q++) k = k * 10 + (*q - '0');
+    *p = q;
+    return k;
+}
 // A store of a CALL's struct result into a slot: field `rest` (exactly `.k`) of the result, k, where
 // the field is the cell's integer type; else -1. Its version is then that part (s15: a callee's
 // return claim names ret.k), not a value a constructor gives.
 static int16_t jg_call_part(JG *g, IrValue *v, const char *rest, const IrType *ct) {
     IrInstr *d = v && v->id >= 0 && v->id < g->nv ? g->def[v->id] : NULL;
     if (!d || d->op != IR_CALL || !v->type || v->type->kind != IRT_STRUCT || rest[0] != '.') return -1;
-    int64_t k = 0; const char *p = rest + 1;
-    if (*p < '0' || *p > '9') return -1;
-    while (*p >= '0' && *p <= '9' && k < 30000) k = k * 10 + (*p++ - '0');
-    if (*p || k >= v->type->n_fields || !jg_is_int(v->type->fields[k]) || !ct || !jg_is_int(ct)) return -1;
+    const char *p = rest; int64_t k = jg_step(&p);
+    if (k < 0 || *p || k >= v->type->n_fields || !jg_is_int(v->type->fields[k]) || !ct || !jg_is_int(ct)) return -1;
     return (int16_t)k;
 }
 // A store of a CONSTRUCTOR right after it into a slot, at path `rest` (exactly `.k[...]`) below the
@@ -785,10 +792,8 @@ static int32_t jg_copy_cell(JG *g, IrInstr *st, const char *rest, int32_t c) {
         return -1;
     }
     if (!d || d->op != IR_STRUCT_NEW || d->next != st || rest[0] != '.' || !v->type || v->type->kind != IRT_STRUCT) return -1;
-    int64_t k = 0; const char *p = rest + 1;
-    if (*p < '0' || *p > '9') return -1;
-    while (*p >= '0' && *p <= '9' && k < 30000) k = k * 10 + (*p++ - '0');
-    if (*p != '[' || k >= d->n_operands || k >= v->type->n_fields || !v->type->fields[k] || v->type->fields[k]->kind != IRT_ARRAY) return -1;
+    const char *p = rest; int64_t k = jg_step(&p);
+    if (k < 0 || *p != '[' || k >= d->n_operands || k >= v->type->n_fields || !v->type->fields[k] || v->type->fields[k]->kind != IRT_ARRAY) return -1;
     IrValue *a = d->operands[k];
     if (!a || a->id < 0 || a->id >= g->nv || g->aroot[a->id] < 0 || g->aroot[a->id] == g->croot[c]) return -1;
     const IrType *at = jg_pointee(g, a->id);
@@ -797,6 +802,40 @@ static int32_t jg_copy_cell(JG *g, IrInstr *st, const char *rest, int32_t c) {
     for (int32_t c2 = 0; c2 < g->ncells; c2++)
         if (g->croot[c2] == g->aroot[a->id] && !strncmp(g->cpath[c2], g->apath[a->id], n) && !strcmp(g->cpath[c2] + n, p))
             return jg_is_int(g->cty[c2]) && jg_is_int(g->cty[c]) && jg_lands_exact(g->cty[c2], g->cty[c]) ? c2 : -1;
+    return -1;
+}
+// A store of a STRUCT into a place (`e = c`), at path `rest` below it, fields alone, down to an integer, a bool or a
+// slice (its LENGTH is meant): a value that was loaded has there what the place loaded had, and one a constructor
+// made what its operand has (`R(q, 1)`; an operand that is the leaf itself is jg_part's). So the cell is a copy of the
+// cell at the same path of the place loaded, as it is now: nothing from the load to the store may write. In another
+// root, one struct type at the source, in the value and at each place it lands in, and the two cells of one type.
+static bool jg_may_write(const IrInstr *i);                       // below
+static int32_t jg_copy_field(JG *g, IrInstr *st, const char *rest, int32_t c) {
+    IrValue *v = st->operands[1];
+    const IrType *to = jg_pointee(g, st->operands[0]->id), *t;
+    IrInstr *d;
+    for (;; to = t) {
+        d = v && v->id >= 0 && v->id < g->nv ? g->def[v->id] : NULL;
+        if (!d || !to || to->kind != IRT_STRUCT || !jfw_same_type(v->type, to, 0)) return -1;
+        if (d->op == IR_LOAD) break;
+        int64_t k = d->op == IR_STRUCT_NEW ? jg_step(&rest) : -1;
+        if (k < 0 || k >= d->n_operands || k >= v->type->n_fields) return -1;
+        t = v->type->fields[k]; v = d->operands[k];
+    }
+    IrValue *a = d->n_operands >= 1 ? d->operands[0] : NULL;
+    if (!a || a->id < 0 || a->id >= g->nv || g->aroot[a->id] < 0 || g->aroot[a->id] == g->croot[c] ||
+        !jfw_same_type(jg_pointee(g, a->id), v->type, 0)) return -1;
+    t = v->type;
+    for (const char *p = rest; *p; ) {
+        int64_t k = t && t->kind == IRT_STRUCT ? jg_step(&p) : -1;
+        if (k < 0 || k >= t->n_fields) return -1;
+        t = t->fields[k];
+    }
+    for (IrInstr *i = d->next; i != st; i = i->next) if (!i || jg_may_write(i)) return -1;   // no `st`: another block's load
+    size_t n = strlen(g->apath[a->id]);
+    for (int32_t c2 = 0; c2 < g->ncells; c2++)
+        if (g->croot[c2] == g->aroot[a->id] && !strncmp(g->cpath[c2], g->apath[a->id], n) && !strcmp(g->cpath[c2] + n, rest))
+            return jfw_same_type(g->cty[c2], t, 0) && jfw_same_type(g->cty[c], t, 0) ? c2 : -1;
     return -1;
 }
 // WHAT A CALLEE DOES, asked once per judge run. Five answers: where it writes below parameter k
@@ -910,6 +949,7 @@ static void jg_changes(JG *g, IrInstr *i) {
                     g->eff_spv[g->neff - 1] = i->operands[1]; g->eff_spart[g->neff - 1] = k;
                 }
                 int32_t cc = part || k >= 0 ? -1 : jg_copy_cell(g, i, rest, c);
+                if (!part && k < 0 && cc < 0) cc = jg_copy_field(g, i, rest, c);
                 if (cc >= 0 && g->eff_stamp[c] == g->eff_gen && g->neff > 0 && g->eff_cell[g->neff - 1] == c) g->eff_copy[g->neff - 1] = cc;
             }
             jg_max_touch(g, g->aroot[a], g->apath[a]);            // C.7: an element's store, the max's too
@@ -4344,17 +4384,19 @@ static void jb_zint_def(JB *B, int32_t x, IrInstr *d, int32_t id) {
         default: break;
     }
 }
+// x, a cell's version or a slice cell's length, is `of`, the same of the version it copies.
+static void jb_copy(JB *B, int32_t x, const JVer *v, int32_t of) {
+    JLT t[1]; t[0].var = of; t[0].c = 1;
+    char o[160]; snprintf(o, sizeof o, "store %s@havoc.bb%lld.%lld copy", B->g->cname[v->cell], (long long)v->blk, (long long)v->idx);
+    char *os = JG_NEW(B->g, char, strlen(o) + 1);
+    if (os) jb_def(B, x, t, 1, strcpy(os, o)); else B->fail = true;
+}
 static void jb_state(JB *B, int32_t x) {
     JG *g = B->g;
     if (B->kind[x] == 1) {                                     // a cell's version
         JVer *v = &g->ver[B->key[x]];
         jb_type(B, x, v->slot, g->cname[v->cell], -1);
-        if (v->kind == JV_HAVOC && v->copy >= 0) {                // a copied array's element (jg_copy_cell)
-            JLT t[1]; t[0].var = jb_ver(B, v->copy); t[0].c = 1;
-            char o[160]; snprintf(o, sizeof o, "store %s@havoc.bb%lld.%lld copy", g->cname[v->cell], (long long)v->blk, (long long)v->idx);
-            char *os = JG_NEW(g, char, strlen(o) + 1);
-            if (os) jb_def(B, x, t, 1, strcpy(os, o)); else B->fail = true;
-        }
+        if (v->kind == JV_HAVOC && v->copy >= 0 && jg_is_int(v->slot)) jb_copy(B, x, v, jb_ver(B, v->copy));   // a copied element or field
         if (v->kind == JV_HAVOC && v->spv && v->spart >= 0) {     // a store of a call's struct result's field
             JLT t[1]; t[0].var = jb_part(B, v->spv, v->spart); t[0].c = 1;
             jb_def(B, x, t, 1, jb_str(B, "store part %%v%lld.%lld", v->spv->id, v->spart, 0));
@@ -4423,7 +4465,8 @@ static void jb_state(JB *B, int32_t x) {
         return;
     }
     if (B->kind[x] == 4) {                                     // a slice cell version's length
-        const IrType *st = g->cty[g->ver[B->key[x]].cell];
+        const JVer *lv = &g->ver[B->key[x]]; const IrType *st = g->cty[lv->cell];
+        if (lv->kind == JV_HAVOC && lv->copy >= 0) jb_copy(B, x, lv, jb_cell_len(B, lv->copy));   // a copied struct's
         char ob[160]; snprintf(ob, sizeof ob, "objsize %s", g->cname[g->ver[B->key[x]].cell]);
         char *o = JG_NEW(g, char, strlen(ob) + 1);
         if (!o) { B->fail = true; return; }
