@@ -6651,6 +6651,34 @@ int main(void) {
     }
     printf("  a claim at no block of the function: refused\n");
 
+    // 114. A join of n ways in (`if x == 0 or x == 1 or ...`) has a disjunct for EVERY one, each with its own
+    // value of x, or no fact: 65 are one more than the list holds
+    for (int c = 0; c < 6; c++) {
+        static const int N[] = { 2, 8, 9, 40, 64, 65 }, D[] = { 3, 8, 9, 40, 64, 0 };   // 2: `x != 1000` is two cases
+        int n = N[c];
+        IrFunc *f = ir_func_new(&A, nm("ways114"), i32t, IR_FUNC_PURE);
+        IrValue *x = ir_add_param(f, i32t, nm("x"));
+        IrBlock *S = ir_new_block(f), *out = ir_new_block(f), *b = f->entry;
+        for (int k = 0; k < n; k++) {
+            IrBlock *next = k + 1 < n ? ir_new_block(f) : out;
+            ir_set_br_cond(b, ir_icmp(f, b, IR_CMP_EQ, x, ir_const_int(f, b, 1000 + k, i32t)), S, next); b = next;
+        }
+        ir_set_ret(out, ir_const_int(f, out, 0, i32t));
+        ir_assert(f, S, ir_icmp(f, S, IR_CMP_SGE, x, ir_const_int(f, S, 1000, i32t)));
+        ir_set_ret(S, x);
+        char *t = gen_text(f), key[48]; snprintf(key, sizeof key, "join bb%d : or {", S->id);
+        const char *v = t ? vc_of(t, " assert") : "", *j = strstr(v, key), *e = j ? strchr(j, '\n') : NULL;
+        int ways = 0;
+        for (const char *p = j; p && p < e; p++) ways += *p == '{' || *p == '|';
+        CHECK(ways == D[c], "114: a join of %d ways in has %d disjuncts", n, ways);
+        for (int k = 1; j && k < n; k++) {                    // the first's is defined above the join
+            char w[24]; snprintf(w, sizeof w, " = %d ", 1000 + k); const char *q = strstr(j, w);
+            CHECK(q && q < e, "114: of %d ways in, that of x == %d is not in the fact", n, 1000 + k);
+        }
+        free(t);
+    }
+    printf("  a join: a disjunct for every way in, or no fact\n");
+
     printf("%s\n", failures ? "test_judge_gen: FAILED" : "test_judge_gen: all passed");
     return failures ? 1 : 0;
 }

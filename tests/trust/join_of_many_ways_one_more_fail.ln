@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// The caller's last alternative, 46, is none of the callee's.
+func f(x u8, y u8) u8
+    requires y == 0 or x == 32 or x == 9 or x == 10 or x == 13 or x == 11 or x == 12 or x == 44 or x == 59 or x == 40 or x == 41 or x == 43 or x == 45
+{ return x }
+func g(x u8, y u8) u8 {
+    if x == 32 or x == 9 or x == 10 or x == 13 or x == 11 or x == 12 or x == 44 or x == 59 or x == 40 or x == 41 or x == 43 or x == 45 or x == 46 { return f(x, y) }
+    return 0
+}
+func main() i32 { return g(32, 1) as i32 }

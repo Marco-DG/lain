@@ -1,0 +1,21 @@
+// Exits 0. A test of more than eight alternatives is known where it held: a caller that tests what the callee
+// requires, of twelve and of forty, and an `assert` of the same.
+func f(x u8, y u8) u8
+    requires y == 0 or x == 32 or x == 9 or x == 10 or x == 13 or x == 11 or x == 12 or x == 44 or x == 59 or x == 40 or x == 41 or x == 43 or x == 45
+{ return x }
+func g(x u8, y u8) u8 {
+    if x == 32 or x == 9 or x == 10 or x == 13 or x == 11 or x == 12 or x == 44 or x == 59 or x == 40 or x == 41 or x == 43 or x == 45 { return f(x, y) }
+    return 0
+}
+func h(x u8) u8 {
+    if x == 5 or x == 8 or x == 11 or x == 14 or x == 17 or x == 20 or x == 23 or x == 26 or x == 29 or x == 32 or x == 35 or x == 38 or x == 41 or x == 44 or x == 47 or x == 50 or x == 53 or x == 56 or x == 59 or x == 62 or x == 65 or x == 68 or x == 71 or x == 74 or x == 77 or x == 80 or x == 83 or x == 86 or x == 89 or x == 92 or x == 95 or x == 98 or x == 101 or x == 104 or x == 107 or x == 110 or x == 113 or x == 116 or x == 119 or x == 122 {
+        assert x == 5 or x == 8 or x == 11 or x == 14 or x == 17 or x == 20 or x == 23 or x == 26 or x == 29 or x == 32 or x == 35 or x == 38 or x == 41 or x == 44 or x == 47 or x == 50 or x == 53 or x == 56 or x == 59 or x == 62 or x == 65 or x == 68 or x == 71 or x == 74 or x == 77 or x == 80 or x == 83 or x == 86 or x == 89 or x == 92 or x == 95 or x == 98 or x == 101 or x == 104 or x == 107 or x == 110 or x == 113 or x == 116 or x == 119 or x == 122
+        return 1
+    }
+    return 0
+}
+func main() i32 {
+    if g(45, 1) != 45 or g(46, 1) != 0 { return 1 }
+    if h(122) != 1 or h(123) != 0 { return 2 }
+    return 0
+}

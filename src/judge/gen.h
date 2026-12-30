@@ -5290,7 +5290,7 @@ static void jb_join_eqs(JB *B, int32_t J, int32_t P, bool outer) {
 // condition takes (-1: the whole condition). A path branches at an inner join (one per forward
 // predecessor) and at a condition that is a disjunction (one per case), so no disjunct holds a
 // disjunction. False past JJOIN_MAXP paths or JJOIN_MAXL edges, at a loop header or a back edge.
-enum { JJOIN_MAXP = 32, JJOIN_MAXL = 64 };
+enum { JJOIN_MAXP = 32, JJOIN_MAXL = 64, JJOIN_PREDS = 64 };
 typedef struct { int32_t x, y, cas; } JJStep;
 typedef struct { JJStep *st; int32_t n; } JPathE;
 // A path's wrap cases (s5), beside the paths only where a join expands: a join with none allocates
@@ -5431,12 +5431,14 @@ static bool jb_join_wraps(JB *B, int32_t d0, JPathE *paths, int32_t *npath, JPat
     memcpy(paths, out, sizeof *out * (size_t)n); *npath = n; *pw = w;
     return true;
 }
+// A JOIN as a fact: a run is in S by one of its ways in, so what holds on one of them holds, a disjunct each. That
+// asks nothing of how many there are, but that the list names EVERY one: past JJOIN_PREDS nothing is stated.
 static bool jb_join(JB *B, int32_t s) {
     JG *g = B->g; IrBlock *S = g->blk[s];
-    IrBlock *pr[8]; int np = 0;
+    IrBlock *pr[JJOIN_PREDS]; int np = 0;
     for (IrEdge *e = S->preds; e; e = e->next) {
         if (g->rpoix[e->block->id] < 0) continue;
-        if (g->rpoix[e->block->id] >= g->rpoix[s] || np == 8) return false;
+        if (g->rpoix[e->block->id] >= g->rpoix[s] || np == JJOIN_PREDS) return false;
         pr[np++] = e->block;
     }
     if (np < 2) return false;
