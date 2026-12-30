@@ -284,6 +284,11 @@ typedef struct {
     // The maps of the ONE builder being filled (jb_begin): its variable of each value, version and length. One set
     // a function: a set a goal, 8 bytes a value and 8 a version, ended the memory of a function of 1,000 goals.
     int32_t *bval, *blen, *bver, *blenv, bserial, bnver;   // bnver: the versions they have room for
+    // What a goal looks up, listed once a function (jg_lists): each list in ascending order, its links in *next.
+    int32_t *cfirst, *cnext;                 // this function's claims at block b; claim i's next in its list (-1: none)
+    const IrFunc **rfn; int32_t *rfirst, nrfn;   // the functions with return claims, and the first of each
+    int32_t *vfirst, *vnext;                 // a cell's versions
+    const char **vername, **valname;         // a version's name and a value's, made when a goal first says it
 } JG;
 
 // A call to a function with a guarded claim that has PRE or POST terms (s21), and the caller's
@@ -1501,10 +1506,7 @@ static int32_t jb_local(JB *B, int32_t x, bool fresh) {
     jb_state(B, x);
     return x;
 }
-static int32_t jb_ver(JB *B, int32_t ver) {
-    JVer *v = &B->g->ver[ver]; const char *cn = B->g->cname[v->cell];
-    bool local = !jb_global_at(B, v->kind == JV_ENTRY ? -1 : v->blk);
-    if (B->vver[ver] >= 0) return local ? jb_local(B, B->vver[ver], false) : B->vver[ver];
+static const char *jb_ver_name(JB *B, const JVer *v, const char *cn) {
     char nm[96];
     if (v->kind == JV_ENTRY)      snprintf(nm, sizeof nm, "%s@entry", cn);
     else if (v->kind == JV_STORE) snprintf(nm, sizeof nm, "%s@bb%lld.%lld", cn, (long long)v->blk, (long long)v->idx);
@@ -1513,6 +1515,14 @@ static int32_t jb_ver(JB *B, int32_t ver) {
     else                          snprintf(nm, sizeof nm, "%s@havoc.bb%lld.%lld", cn, (long long)v->blk, (long long)v->idx);
     char *n = JG_NEW(B->g, char, strlen(nm) + 1);
     if (n) strcpy(n, nm); else B->fail = true;
+    return n;
+}
+static int32_t jb_ver(JB *B, int32_t ver) {
+    JVer *v = &B->g->ver[ver]; const char *cn = B->g->cname[v->cell];
+    bool local = !jb_global_at(B, v->kind == JV_ENTRY ? -1 : v->blk);
+    if (B->vver[ver] >= 0) return local ? jb_local(B, B->vver[ver], false) : B->vver[ver];
+    const char *n = B->g->vername[ver];
+    if (!n) n = B->g->vername[ver] = jb_ver_name(B, v, cn);
     B->vver[ver] = jb_newvar(B, n, 1, ver, v->slot);
     return local ? jb_local(B, B->vver[ver], true) : B->vver[ver];
 }
@@ -1522,7 +1532,9 @@ static int32_t jb_val(JB *B, IrValue *v) {
     if (B->g->loadver[v->id] >= 0) return jb_ver(B, B->g->loadver[v->id]);
     bool local = !jb_global_at(B, B->g->defblk[v->id]);
     if (B->vval[v->id] >= 0) return local ? jb_local(B, B->vval[v->id], false) : B->vval[v->id];
-    B->vval[v->id] = jb_newvar(B, jb_str(B, "%%v%lld", v->id, 0, 0), 0, v->id, v->type);
+    const char *n = B->g->valname[v->id];
+    if (!n) n = B->g->valname[v->id] = jb_str(B, "%%v%lld", v->id, 0, 0);
+    B->vval[v->id] = jb_newvar(B, n, 0, v->id, v->type);
     return local ? jb_local(B, B->vval[v->id], true) : B->vval[v->id];
 }
 // The length of a slice cell's version `ver`. It names the version too, so a join's or a header's
@@ -3176,9 +3188,9 @@ static int32_t jg_each_cells(JG *g, int32_t key, int32_t *cells);   // below
 static void jb_claims(JB *B, const JVer *v) {
     JG *g = B->g;
     int32_t at = B->jS >= 0 ? B->dgen : -1;
-    for (int32_t ci = 0; ci < g->ncl && !B->fail; ci++) {
+    for (int32_t ci = g->cfirst[v->blk]; ci >= 0 && !B->fail; ci = g->cnext[ci]) {
         const JClaim *c = &g->cl[ci];
-        if (!jg_mine(g, c) || c->blk != v->blk || B->cst[ci] == at) continue;
+        if (B->cst[ci] == at) continue;
         bool about = false;
         int32_t ec[JELEM_MAXN], en = 0, ek = -1, gk = -1;         // an EACH term: its elements' cells;
         for (int k = 0; k < c->nt; k++) {                         // an UPTO term: the guard
@@ -3638,16 +3650,21 @@ static bool jg_instr_at(JG *g, IrInstr *d, int32_t *blk, int32_t *idx) {
     return false;
 }
 // The caller's cell a callee's POST or PRE term names at a call: the cell at the argument's root and
-// path, then the part (s15); and the version the call made for it (its frame rule's), or -1.
-static int32_t jg_call_part_ver(JG *g, IrValue *arg, int16_t fld, int32_t blk, int32_t idx) {
+// path, then the part (s15), `path.fld`, or -1.
+static int32_t jg_part_cell(const JG *g, const IrValue *arg, int16_t fld) {
     if (!arg || arg->id < 0 || arg->id >= g->nv || g->aroot[arg->id] < 0 || !g->apath[arg->id]) return -1;
-    char path[256]; snprintf(path, sizeof path, fld >= 0 ? "%s.%d" : "%s", g->apath[arg->id], (int)fld);
-    for (int32_t c = 0; c < g->ncells; c++) {
-        if (g->croot[c] != g->aroot[arg->id] || strcmp(g->cpath[c], path)) continue;
-        for (int32_t v = 0; v < g->nver; v++)
-            if (g->ver[v].cell == c && g->ver[v].kind == JV_HAVOC && g->ver[v].blk == blk && g->ver[v].idx == idx) return v;
-        return -1;
-    }
+    const char *p = g->apath[arg->id]; size_t n = strlen(p);
+    char part[8]; int k = 8; part[--k] = 0;                    // ".fld", at most 5 digits
+    if (fld >= 0) { int x = fld; do part[--k] = (char)('0' + x % 10); while ((x /= 10) > 0); part[--k] = '.'; }
+    for (int32_t c = 0; c < g->ncells; c++)
+        if (g->croot[c] == g->aroot[arg->id] && !strncmp(g->cpath[c], p, n) && !strcmp(g->cpath[c] + n, part + k)) return c;
+    return -1;
+}
+// ...and the version the call made for it (its frame rule's), or -1.
+static int32_t jg_call_part_ver(JG *g, IrValue *arg, int16_t fld, int32_t blk, int32_t idx) {
+    int32_t c = jg_part_cell(g, arg, fld);
+    for (int32_t v = c >= 0 ? g->vfirst[c] : -1; v >= 0; v = g->vnext[v])
+        if (g->ver[v].kind == JV_HAVOC && g->ver[v].blk == blk && g->ver[v].idx == idx) return v;
     return -1;
 }
 // The caller's cell a PRE term names at a call (s21), and its version just BEFORE the call: the one
@@ -3657,16 +3674,11 @@ static int32_t jg_call_part_ver(JG *g, IrValue *arg, int16_t fld, int32_t blk, i
 static int32_t jg_call_pre_ver(JG *g, IrValue *arg, int16_t fld, int32_t blk, int32_t idx) {
     int32_t vv = jg_call_part_ver(g, arg, fld, blk, idx);
     if (vv >= 0) return g->ver[vv].hprev;
-    if (!arg || arg->id < 0 || arg->id >= g->nv || g->aroot[arg->id] < 0 || !g->apath[arg->id]) return -1;
-    char path[256]; snprintf(path, sizeof path, fld >= 0 ? "%s.%d" : "%s", g->apath[arg->id], (int)fld);
-    for (int32_t c = 0; c < g->ncells; c++) {
-        if (g->croot[c] != g->aroot[arg->id] || strcmp(g->cpath[c], path)) continue;
-        int32_t best = -1;
-        for (int32_t v = 0; v < g->nver; v++)
-            if (g->ver[v].cell == c && g->ver[v].blk == blk && g->ver[v].idx >= 0 && g->ver[v].idx < idx) best = v;
-        return best >= 0 ? best : g->instate[(size_t)blk * (size_t)g->ncells + (size_t)c];
-    }
-    return -1;
+    int32_t c = jg_part_cell(g, arg, fld), best = -1;
+    if (c < 0) return -1;
+    for (int32_t v = g->vfirst[c]; v >= 0; v = g->vnext[v])
+        if (g->ver[v].blk == blk && g->ver[v].idx >= 0 && g->ver[v].idx < idx) best = v;
+    return best >= 0 ? best : g->instate[(size_t)blk * (size_t)g->ncells + (size_t)c];
 }
 // A version's term in a claim: a slice cell's is its length (a PRE or POST of a slice field, s21).
 static int32_t jb_part_term(JB *B, int32_t ver) {
@@ -3704,10 +3716,11 @@ static int32_t jb_call_term(JB *B, IrInstr *d, IrFunc *h, int32_t blk, int32_t i
 // described (`sums`), only its frame summaries: a claim about the result alone waits for the result.
 static void jb_call_claims(JB *B, IrInstr *d, IrFunc *h, int32_t blk, int32_t idx, bool sums) {
     JG *g = B->g;
-    int32_t code = -3 - (blk * 65536 + idx);
-    for (int32_t ci = 0; ci < g->ncl && !B->fail; ci++) {
+    int32_t code = -3 - (blk * 65536 + idx), at = 0;
+    while (at < g->nrfn && g->rfn[at] != h) at++;
+    for (int32_t ci = at < g->nrfn ? g->rfirst[at] : -1; ci >= 0 && !B->fail; ci = g->cnext[ci]) {
         const JClaim *c = &g->cl[ci];
-        if (c->blk != JCLAIM_RET || c->fn != h || B->cst[ci] == code) continue;
+        if (B->cst[ci] == code) continue;
         bool sum = false;
         for (int k = 0; k < c->nt; k++) sum |= c->tk[k] == JTERM_POST || c->tk[k] == JTERM_PRE;
         if (sums && !sum) continue;
@@ -5584,12 +5597,40 @@ static void jb_facts(JB *B) {
     jb_drain(B);
 }
 
+// The lists a goal reads (JG), over the function's versions and the module's claims: both are complete before
+// the first goal. Each is built from its last member, so it runs in ascending order. The claims are the finder's:
+// jg_claims_ok, which every caller runs first, refused one at no block or past the last, and jg_mine reads its sign.
+static bool jg_lists(JG *g) {
+    int32_t nc = g->ncells ? g->ncells : 1, nk = g->ncl ? g->ncl : 1;
+    g->cfirst = JG_NEW(g, int32_t, g->nb ? g->nb : 1); g->cnext = JG_NEW(g, int32_t, nk);
+    g->rfn = JG_NEW(g, const IrFunc *, nk); g->rfirst = JG_NEW(g, int32_t, nk);
+    g->vfirst = JG_NEW(g, int32_t, nc); g->vnext = JG_NEW(g, int32_t, g->nver ? g->nver : 1);
+    g->vername = JG_NEW(g, const char *, g->nver ? g->nver : 1); g->valname = JG_NEW(g, const char *, g->nv ? g->nv : 1);
+    if (!g->cfirst || !g->cnext || !g->rfn || !g->rfirst || !g->vfirst || !g->vnext || !g->vername || !g->valname) return false;
+    memset(g->vername, 0, sizeof *g->vername * (size_t)(g->nver ? g->nver : 1)); memset(g->valname, 0, sizeof *g->valname * (size_t)(g->nv ? g->nv : 1));
+    for (int32_t b = 0; b < g->nb; b++) g->cfirst[b] = -1;
+    for (int32_t c = 0; c < g->ncells; c++) g->vfirst[c] = -1;
+    for (int32_t v = g->nver - 1; v >= 0; v--) { g->vnext[v] = g->vfirst[g->ver[v].cell]; g->vfirst[g->ver[v].cell] = v; }
+    g->nrfn = 0;
+    for (int32_t i = g->ncl - 1; i >= 0; i--) {
+        const JClaim *c = &g->cl[i];
+        g->cnext[i] = -1;
+        if (c->blk == JCLAIM_RET) {
+            int32_t k = 0;
+            while (k < g->nrfn && g->rfn[k] != c->fn) k++;
+            if (k == g->nrfn) { g->rfn[k] = c->fn; g->rfirst[k] = -1; g->nrfn++; }
+            g->cnext[i] = g->rfirst[k]; g->rfirst[k] = i;
+        } else if (jg_mine(g, c) && c->blk < g->nb) { g->cnext[i] = g->cfirst[c->blk]; g->cfirst[c->blk] = i; }
+    }
+    return true;
+}
 static JB jb_begin(JG *g, int32_t blk, int32_t idx, int32_t self) {
     JB B; memset(&B, 0, sizeof B);
     B.g = g; B.blk = blk; B.idx = idx; B.self = self; B.narrowv = -1; B.jS = -1; B.to = -1;
     if (!g->blenv) {
         g->bval = JG_NEW(g, int32_t, g->nv); g->blen = JG_NEW(g, int32_t, g->nv); g->bver = JG_NEW(g, int32_t, g->nver ? g->nver : 1);
         g->blenv = JG_NEW(g, int32_t, g->nver ? g->nver : 1); g->bnver = g->nver;
+        if (!jg_lists(g)) { g->blenv = NULL; B.fail = true; return B; }   // the next goal asks for them again
     }
     if (g->nver > g->bnver) { B.fail = true; return B; }          // every version is made before the first goal
     B.vval = g->bval; B.vlen = g->blen; B.vver = g->bver; B.vlenv = g->blenv; B.serial = ++g->bserial;
@@ -6756,6 +6797,7 @@ static bool jg_claims_ok(JG *g) {
             if ((c->fn == g->f || jg_same_module(c->fn, g->f)) && !jg_ret_claim_ok(g, c, c->fn)) return false;
             continue;
         }
+        if (c->blk < 0) return jg_fail(g, "a claim at no block");   // not another function's: it was skipped as one
         if (!jg_mine(g, c)) continue;                        // another function's cut point
         if (!jg_cut_claim_ok(g, c, true)) return false;
     }

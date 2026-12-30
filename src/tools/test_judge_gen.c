@@ -6625,6 +6625,32 @@ int main(void) {
     }
     printf("  a question about some claims: the others are assumed there, and owed in the judge's own run\n");
 
+    // 111. a claim at a block no function has is refused, whoever it says it is of: the goals' lists are by block
+    {
+        IrFunc *f = ir_func_new(&A, nm("at111"), u32t, IR_FUNC_PURE), *h = ir_func_new(&A, nm("other111"), u32t, IR_FUNC_PURE);
+        ir_set_ret(h->entry, ir_const_int(h, h->entry, 0, u32t)); ir_finalize_cfg(h);
+        IrValue *n = ir_add_param(f, u32t, nm("n"));
+        IrBlock *b0 = f->entry, *b1 = ir_new_block(f), *b2 = ir_new_block(f), *b3 = ir_new_block(f);
+        IrValue *i = ir_alloca(f, b0, u32t);
+        ir_store(f, b0, i, ir_const_int(f, b0, 0, u32t)); ir_set_br(b0, b1);
+        ir_set_br_cond(b1, ir_icmp(f, b1, IR_CMP_ULT, ir_load(f, b1, i, u32t), n), b2, b3);
+        ir_store(f, b2, i, ir_binop(f, b2, IR_ADD, ir_load(f, b2, i, u32t), ir_const_int(f, b2, 1, u32t), u32t)); ir_set_br(b2, b1);
+        ir_set_ret(b3, ir_load(f, b3, i, u32t));
+        ir_finalize_cfg(f); f->next = h;
+        const struct { int32_t blk; const IrFunc *fn; bool ok; } C[] = {
+            { b1->id, f, true }, { b1->id, NULL, true }, { 1, h, true },   // its own header; another function's cut point
+            { -7, f, false }, { -7, NULL, false }, { -7, h, false }, { INT32_MIN, f, false }, { f->next_block_id, f, false }, { INT32_MAX, NULL, false },
+        };
+        for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
+            JClaim cl; memset(&cl, 0, sizeof cl);
+            cl.blk = C[c].blk; cl.fn = C[c].fn; cl.nt = 1; cl.key[0] = i->id; cl.tk[0] = JTERM_VALUE; cl.coef[0] = -1;
+            JMem m = jmem_over(region, sizeof region); JObl *o; int32_t no = 0; char err[200] = "";
+            bool ok = jgen_func(&m, f, f, &cl, 1, NULL, 0, NULL, 0, NULL, JGEN_ALL, &o, &no, err, sizeof err);
+            CHECK(ok == C[c].ok, "111: a claim at block %d is %s (%s)", (int)C[c].blk, C[c].ok ? "taken" : "refused", err);
+        }
+    }
+    printf("  a claim at no block of the function: refused\n");
+
     printf("%s\n", failures ? "test_judge_gen: FAILED" : "test_judge_gen: all passed");
     return failures ? 1 : 0;
 }
