@@ -1,0 +1,7 @@
+// EXPECT: [E106]
+// The type a cast names must exist.
+func main() i32 {
+    var b i32 = 3
+    unsafe { p = &b as *Nope }
+    return 0
+}

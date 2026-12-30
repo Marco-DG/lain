@@ -1,0 +1,53 @@
+// A cast names an instance of a generic type as a declaration does: `p as *Box(i32)` is a pointer to that
+// instance. Its fields had the type `T`: a write was an internal error, a read E012. Returns 0.
+[ordered]
+type Box(T type) { n u32, v T }
+type S(T type) { a i32, f T }
+type Small = u64 <= 10
+
+func set(T type, var b Box(T), v T) {
+    unsafe {
+        p *var Box(T) = &b as *var Box(T)
+        p.v = v
+    }
+}
+func first(T type, b Box(T)) T {
+    unsafe {
+        p = &b as *Box(T)
+        return p.v
+    }
+}
+func through(T type, p *var S(T), v T) {
+    unsafe { p.f = v }
+}
+func plain(T type, one T, v T) T {
+    unsafe {
+        var s S(T) = S(T, 1, one)
+        through(T, &s as *var S(T), v)
+        return s.f
+    }
+}
+func get(p *void) i32 {
+    unsafe { return (p as *Box(i32)).v }
+}
+func deep(p *void) i32 {
+    unsafe {
+        q = p as *Box(Box(i32))
+        return q.v.v
+    }
+}
+func main() i32 {
+    var b = Box(i32, 3, 5)
+    unsafe {
+        p = &b as *var Box(i32)
+        p.v = 7
+    }
+    if b.v != 7 or first(i32, b) != 7 { return 1 }
+    set(i32, var b, 8)
+    if b.v != 8 { return 2 }
+    if first(u64, Box(u64, 3, 9)) != 9 { return 3 }
+    if plain(u64, 3, 10) != 10 or plain(i32, 3, 11) != 11 or plain(Small, 3, 4) != 4 { return 4 }
+    var w = Box(1, Box(i32, 2, 6))
+    unsafe { if get(&b as *void) != 8 or deep(&w as *void) != 6 { return 5 } }
+    return 0
+}

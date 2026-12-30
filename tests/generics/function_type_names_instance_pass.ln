@@ -1,0 +1,14 @@
+// The parameters of a function type name instances too: a declaration, a field, a cast, a generic. Returns 0.
+[ordered]
+type Box(T type) { n u32, v T }
+type Ops { h *func(Box(i32)) i32 }
+func g(b Box(i32)) i32 { return b.v }
+func apply(T type, h *func(Box(T)) T, x T) T { return h(Box(T, 1, x)) }
+func main() i32 {
+    h *func(Box(i32)) i32 = g
+    k = g as *func(Box(i32)) i32
+    s = Ops(g)
+    if h(Box(i32, 1, 5)) != 5 or k(Box(i32, 1, 6)) != 6 or s.h(Box(i32, 1, 7)) != 7 { return 1 }
+    if apply(i32, g, 8) != 8 { return 2 }
+    return 0
+}

@@ -2291,6 +2291,11 @@ void sema_resolve_expr(Expr *e) {
 
   case EXPR_CAST:
     sema_resolve_expr(e->as.cast_expr.expr);
+    // The type written is one, as a declaration's is: its name is known, and `*Box(i32)` is a pointer to the instance.
+    // It stayed `*Box`, whose fields have the type `T`: an internal error where a field was used.
+    sema_check_type_known(e->as.cast_expr.target_type, NULL, NULL, e->line, e->col);
+    if (e->as.cast_expr.target_type)          // the node's own type is the same one, and a copy of it in a generic's instance
+        e->type = e->as.cast_expr.target_type = mono_resolve_type_apps_at(e->as.cast_expr.target_type, e->line, e->col);
     break;
 
   case EXPR_MATCH:

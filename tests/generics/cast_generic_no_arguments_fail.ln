@@ -1,0 +1,9 @@
+// EXPECT: [E124]
+// EXPECT-TEXT: takes 1 argument and is given 0
+[ordered]
+type Box(T type) { n u32, v T }
+func main() i32 {
+    var b = Box(i32, 3, 5)
+    unsafe { p = &b as *Box }
+    return 0
+}

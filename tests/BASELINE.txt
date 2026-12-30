@@ -1764,11 +1764,29 @@ at=const 2
 rc=0
 out=
 at=const 6
+### tests/generics/cast_names_instance_pass.ln
+rc=0
+out=
+at=nonnull 6
+at=pure 8
+ty=Box_Box_i32 struct
+ty=Box_i32 struct
+ty=Box_u64 struct
+ty=S_i32 struct
+ty=S_u64 struct
+ty=S_u64_r0_10 struct
 ### tests/generics/comptime_if_pass.ln
 rc=0
 out=Running on Linux
 out=Done
 ty=Slice_u8 scalar
+### tests/generics/function_type_names_instance_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+ty=Box_i32 struct
+ty=Ops struct
 ### tests/generics/generic_arg_spelling_pass.ln
 rc=0
 out=

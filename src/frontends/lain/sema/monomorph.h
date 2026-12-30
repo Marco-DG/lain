@@ -1070,6 +1070,18 @@ static Type *mono_alias_target(Id *n) {
     return at;
 }
 
+// A generic type is given one argument for each of its parameters. `Box(i32, i32)` was `Box(i32)`, and `*Box` a pointer
+// to a struct with a field of type `T`.
+static void mono_check_arg_count(Type *t, DeclList *tparams) {
+    int want = 0, have = 0;
+    for (DeclList *p = tparams; p; p = p->next) want++;
+    for (TypeList *a = t->type_args; a; a = a->next) have++;
+    if (want == have) return;
+    fprintf(stderr, "[E124] Error Ln %li, Col %li: the generic type '%.*s' takes %d argument%s and is given %d.\n", (long)mono_at_line,
+            (long)mono_at_col, (int)t->base_type->length, t->base_type->name, want, want == 1 ? "" : "s", have);
+    diagnostic_show_line(mono_at_line, mono_at_col);
+    exit(1);
+}
 static Type *mono_resolve_type_apps(Type *t) {
     if (!t) return t;
     if (t->kind == TYPE_UNION) {                 // `T | markers` → niche'd anonymous enum
@@ -1096,6 +1108,7 @@ static Type *mono_resolve_type_apps(Type *t) {
         SubstCtx ctx; ctx.n = 0; char suffix[224]; int soff = 0; suffix[0] = '\0';
         mono_name_cut = false;
         TypeList *ta = t->type_args;
+        mono_check_arg_count(t, tparams);
         for (DeclList *tp = tparams; tp && ta; tp = tp->next, ta = ta->next) {
             Type *pty = tp->decl->as.variable_decl.type;
             Type *arg = ta->type;
@@ -1159,8 +1172,14 @@ static Type *mono_resolve_type_apps(Type *t) {
     if (t->kind == TYPE_SIMPLE && !t->type_args && t->base_type) {
         Type *at = mono_alias_target(t->base_type);
         if (at) return type_with_mode(sema_arena, at, t->mode);
+        char nb[224]; snprintf(nb, sizeof nb, "%.*s", (int)t->base_type->length, t->base_type->name);
+        Symbol *sym = sema_lookup(nb);               // `*Box`: no type until its arguments are given
+        if (sym && sym->decl && (sym->decl->kind == DECL_STRUCT || sym->decl->kind == DECL_ENUM) && decl_is_generic_template(sym->decl))
+            mono_check_arg_count(t, sym->decl->kind == DECL_STRUCT ? sym->decl->as.struct_decl.type_params : sym->decl->as.enum_decl.type_params);
     }
     if (t->element_type) t->element_type = mono_resolve_type_apps(t->element_type);
+    if (t->kind == TYPE_FUNC)                // `*func(Box(i32)) i32`: its parameters too
+        for (TypeList *p = t->func_params; p; p = p->next) p->type = mono_resolve_type_apps(p->type);
     return t;
 }
 
