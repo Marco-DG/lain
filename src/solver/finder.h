@@ -3462,6 +3462,27 @@ static bool fd_branch_stores(IrFunc *f, IrBlock *t, int32_t key) {
     }
     return false;
 }
+// Does loop H (its natural loop, in[] from fd_loop_body) LOAD cell `key`? A cell it neither writes
+// (no slot of H's) nor reads is fixed across the loop and nothing in it depends on it: an earlier
+// loop's counter at a later loop's header. Its claims stay its own header's, which the generator
+// states wherever its version appears (gen.h's jb_claims), so H needs no candidate relating it to
+// H's own versions: N sequential counting loops, each counter read after all of them, proposed a
+// pair for every earlier counter at every later header and took 0.2, 0.7, 2.8, 14 and 54-74 s for
+// 1, 2, 3, 4 and 6 loops (f9e5e8a3). A cell the loop reads (`while i < n`) keeps its pairs.
+static bool fd_is_cell(IrFunc *f, int32_t key) {             // an ALLOCA's result: a cell, not a value
+    for (IrBlock *b = f->blocks; b; b = b->next)
+        for (IrInstr *x = b->instrs; x; x = x->next)
+            if (x->result && x->result->id == key) return x->op == IR_ALLOCA;
+    return false;
+}
+static bool fd_loop_reads(IrFunc *f, const uint8_t *in, int32_t nb, int32_t key) {
+    for (IrBlock *b = f->blocks; b; b = b->next) {
+        if (b->id < 0 || b->id >= nb || !in[b->id]) continue;
+        for (IrInstr *x = b->instrs; x; x = x->next)
+            if (x->op == IR_LOAD && x->n_operands >= 1 && x->operands[0] && x->operands[0]->id == key) return true;
+    }
+    return false;
+}
 static bool block_candidates(JFinder *F, IrFunc *f, const FdNest *N, const JClaim *as, int32_t nv, const JSlot *sl, int32_t i, int32_t j,
                              JCand **cd, int32_t *ncd, int32_t *ccd, char *err, size_t errcap) {
     int32_t H = sl[i].blk, nt = 0;
@@ -3479,6 +3500,19 @@ static bool block_candidates(JFinder *F, IrFunc *f, const FdNest *N, const JClai
     }
     if (!(cst = calloc((size_t)(nt ? nt : 1), 1))) goto oom;
     for (int32_t t = 0; head && t < nt; t++) cst[t] = fd_const_cell(F, f, tm[t].key) || fd_dead_temp(f, H, tm[t].key);
+    if (head) {                                              // a cell the loop neither writes nor reads: no pair
+        int32_t nbb = 0;
+        for (IrBlock *b = f->blocks; b; b = b->next) if (b->id >= nbb) nbb = b->id + 1;
+        uint8_t *lin = nbb ? calloc((size_t)nbb, 1) : NULL;
+        if (lin && fd_loop_body(f, H, lin, nbb))
+            for (int32_t t = 0; t < nt; t++) {
+                if (cst[t] || !fd_is_cell(f, tm[t].key)) continue;
+                bool slot = false;
+                for (int32_t k2 = i; k2 < j && !slot; k2++) slot = sl[k2].key == tm[t].key;
+                if (!slot && !fd_loop_reads(f, lin, nbb, tm[t].key)) cst[t] = 1;
+            }
+        free(lin);
+    }
     for (int32_t k = i; k < j; k++) {
         if (fd_elem_covered(N, f, H, sl[k].key, as, nv)) continue;
         if (!cand_push(cd, ncd, ccd, H, sl[k].key, 1, -1, 0, sl[k].type, NULL) ||
