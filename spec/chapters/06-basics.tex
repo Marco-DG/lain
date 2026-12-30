@@ -80,8 +80,7 @@ entirely: a declaration whose name is already visible in the current scope
 or in any enclosing scope --- a function parameter shadowed by a local, a
 name redeclared in a nested block, or a visible name bound again by a variant
 pattern or as a comprehension's variable --- is \illformed{}~(\diagcode{E013}).
-A variant pattern binds each name once; the patterns of one arm are alternatives,
-and each may bind the same name.
+A variant pattern binds each name once.
 
 \begin{rationale}
   Disallowing shadowing removes a class of bugs in which an inner binding

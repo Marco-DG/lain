@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: this pattern has 1 place and 'B' has 0 fields: write the variant's name alone
+// B has nothing to name.
+type P { B, None }
+func f(p P) i32 {
+    case p {
+        B(x): return 1
+        None: return 0
+    }
+}
+func main() i32 { return f(P.B) }

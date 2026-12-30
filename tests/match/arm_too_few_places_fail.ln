@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: this pattern has 1 place and 'A' has 2 fields
+// Which field is meant is not said.
+type P { A { n i32, m i32 }, None }
+func f(p P) i32 {
+    case p {
+        A(x): return x
+        None: return 0
+    }
+}
+func main() i32 { return f(P.A(5, 6)) }

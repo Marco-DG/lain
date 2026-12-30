@@ -92,6 +92,12 @@ The following pattern forms are supported:
 \end{description}
 
 \begin{constraint}
+  A variant pattern written with parentheses shall have one place for each field of the
+  variant~(\diagcode{E012}).  An arm of several patterns shall bind no field: \lain{\_} or a variant's
+  name stands in each place, and a new name there is not supported~(\diagcode{E100}).
+\end{constraint}
+
+\begin{constraint}
   The scrutinee shall be an integer (a \lain{u8} character included), a
   \lain{bool}, an enum or ADT, or a string (\lain{u8[]}, \S\,\ref{sec:match.string}),
   and every pattern shall have its scrutinee's type: a string scrutinee takes

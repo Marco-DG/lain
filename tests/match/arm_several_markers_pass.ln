@@ -1,0 +1,18 @@
+// exit 0
+// `A(_), B(_)` on a union reads neither field: B's bool was read out of A's number, 253 (UBSan, --interpret).
+func mk(k i32) i32 | A(a i32) | B(b bool) {
+    if k == 1 { return A(253) }
+    if k == 2 { return B(true) }
+    return 5
+}
+func f(k i32) i32 {
+    r i32 | A(a i32) | B(b bool) = mk(k)
+    case r {
+        A(_), B(_): return 7
+        else: return r
+    }
+}
+func main() i32 {
+    if f(1) != 7 or f(2) != 7 or f(0) != 5 { return 1 }
+    return 0
+}

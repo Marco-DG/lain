@@ -1,0 +1,11 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: an arm with several patterns cannot bind a field yet, and this one names 'n'
+// n was read from B whatever the value is: a slice made of A's two numbers.
+type P { A { n usize, m usize }, B { n u8[] }, None }
+func f(p P) i32 {
+    case p {
+        A(n, _), B(n): return n[0] as i32
+        None: return 0
+    }
+}
+func main() i32 { return f(P.A(4096, 1000)) }

@@ -1,0 +1,23 @@
+// exit 0
+// An arm of several patterns that names no field: bare variants, `_`, and tests of a field.
+type E { Good, Bad }
+type P { A { n i32, e E }, B { s u8[] }, C { e E }, None }
+func f(p P) i32 {
+    case p {
+        A(_, Good), C(Bad), None: return 1
+        B(_), C(_): return 2
+        A(n, _): return n
+    }
+}
+func g(p P) i32 {
+    return case p {
+        A, B: 1
+        C(_), None: 2
+    }
+}
+func main() i32 {
+    if f(P.A(7, E.Good)) != 1 or f(P.A(7, E.Bad)) != 7 or f(P.None) != 1 { return 1 }
+    if f(P.B("ab")) != 2 or f(P.C(E.Good)) != 2 or f(P.C(E.Bad)) != 1 { return 2 }
+    if g(P.A(7, E.Good)) != 1 or g(P.B("ab")) != 1 or g(P.C(E.Bad)) != 2 or g(P.None) != 2 { return 3 }
+    return 0
+}

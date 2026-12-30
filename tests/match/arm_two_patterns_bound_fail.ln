@@ -1,0 +1,11 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: an arm with several patterns cannot bind a field yet, and this one names 'n'
+// n had the bound of B's field for A's value as well.
+type P { A { n i32 }, B { n i32 >= 1 and <= 9 }, None }
+func f(p P) i32 {
+    case p {
+        A(n), B(n): return 100 / n
+        None: return 0
+    }
+}
+func main() i32 { return f(P.A(0)) }

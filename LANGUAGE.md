@@ -2824,6 +2824,9 @@ func f(r R) i32 {
 [E014] Error Ln 5, Col 5: this `case` on 'R' has no arm for R.Err(Bad). Add one, or an `else:`.
 ```
 
+An arm with several patterns cannot name a field, since each pattern would read another one: write one arm for each
+pattern, or `_` in the place (`A(_), B(_):`). Every field has its place; `A:` alone takes any A.
+
 Nothing else can be tested inside a pattern yet: a number, `true`, a text, `E.Good`, a variant with fields. It is
 `[E100]`; name the field and test it in the arm.
 

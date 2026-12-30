@@ -113,6 +113,16 @@ static int case_inner_index(DeclList *field, Expr *x) {
 static void sema_check_inner_patterns(Variant *v, Expr *pattern) {
     if (!pattern || pattern->kind != EXPR_CALL) return;
     DeclList *f = v->fields;
+    int given = 0, has = 0;
+    for (ExprList *a = pattern->as.call_expr.args; a; a = a->next) given++;
+    for (DeclList *d = v->fields; d; d = d->next) has++;
+    if (given != has) {
+        fprintf(stderr, "[E012] Error Ln %li, Col %li: this pattern has %d place%s and '%.*s' has %d field%s: %s\n", (long)pattern->line, (long)pattern->col,
+                given, given == 1 ? "" : "s", (int)v->name->length, v->name->name, has, has == 1 ? "" : "s",
+                has ? "write one for each, `_` where the field is not needed, or the variant's name alone." : "write the variant's name alone.");
+        diagnostic_show_line(pattern->line, pattern->col);
+        exit(1);
+    }
     for (ExprList *a = pattern->as.call_expr.args; a; a = a->next, f = f ? f->next : NULL) {
         Expr *x = a->expr;
         if (!x) continue;
@@ -135,6 +145,23 @@ static void sema_check_inner_patterns(Variant *v, Expr *pattern) {
 // has a mangled name (`Option_ptr_u8`), and the corpus writes no qualified pattern at all.
 // The name test is lowering's own (ir_variant_index with `suffix`): a pattern that resolved
 // to a constructor carries its C name, `prog_Option_Some`, so `_Some` at the end names `Some`.
+// ★ AN ARM OF SEVERAL PATTERNS BINDS NO NAME (hole 115). `A(n), B(n): ..n..` read n from the LAST pattern's variant whatever
+// the value was, and gave it that field's bounds: a slice was made of A's numbers. Until each pattern's fields are read
+// from the variant it tested, a name there is refused.
+static void sema_check_arm_binds_once(ExprList *patterns) {
+    if (!patterns || !patterns->next) return;
+    for (ExprList *p = patterns; p; p = p->next) {
+        if (!p->expr || p->expr->kind != EXPR_CALL) continue;
+        for (ExprList *a = p->expr->as.call_expr.args; a; a = a->next) {
+            Expr *x = a->expr; Id *n = x && x->kind == EXPR_IDENTIFIER ? x->as.identifier_expr.id : NULL;
+            if (!n || x->inner_pattern != -1 || (n->name[0] == '_' && (n->length == 1 || n->name[1] == '$'))) continue;   // `_`, or `_$3` as the parser names it
+            fprintf(stderr, "[E100] Error Ln %li, Col %li: an arm with several patterns cannot bind a field yet, and this one names '%.*s': write "
+                    "one arm for each pattern, or `_` where the field is not needed.\n", (long)x->line, (long)x->col, (int)n->length, n->name);
+            diagnostic_show_line(x->line, x->col);
+            exit(1);
+        }
+    }
+}
 static void sema_check_variant_patterns(Type *vtype, ExprList *patterns) {
     Decl *ed = case_type_enum(vtype);          // a union as it is written, too
     if (!ed) return;
@@ -174,6 +201,7 @@ static void sema_check_variant_patterns(Type *vtype, ExprList *patterns) {
         diagnostic_show_line(pe->line, pe->col);
         exit(1);
     }
+    sema_check_arm_binds_once(patterns);
 }
 
 // Check if a pattern matches an enum variant by name

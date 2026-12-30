@@ -63,7 +63,7 @@ func three_variants_one_arm_drops() effects io, alloc {
 func binds_one_of_two() effects io, alloc {
     var o = Two.Both(malloc(8), malloc(8))
     case o {
-        Both(a): free(mov a)
+        Both(a, _): free(mov a)
         One(c): free(mov c)
         Neither: noop()
     }

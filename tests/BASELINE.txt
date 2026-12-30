@@ -2053,6 +2053,18 @@ out=
 at=const 2
 ty=E struct
 ty=K scalar
+### tests/match/arm_several_markers_pass.ln
+rc=0
+out=
+at=const 4
+ty=__U_i32_A_a_i32_B_b_bool struct
+### tests/match/arm_several_patterns_pass.ln
+rc=0
+out=
+at=const 4
+ty=E scalar
+ty=P struct
+ty=Slice_u8 scalar
 ### tests/match/array_arms_pass.ln
 rc=56
 out=

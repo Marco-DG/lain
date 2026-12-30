@@ -3942,7 +3942,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                             if (pe->line) { ir_cur_line = pe->line; ir_cur_col = pe->col; }
                             ir_incomplete(c, "a pattern that names no variant of the scrutinee"); ir_set_br(c->cur, body); c->cur = nxt; continue;
                         }
-                        if (pe->kind==EXPR_CALL) { bound_k = k; bound_pat = pe; }
+                        if (pe->kind==EXPR_CALL && !cs->patterns->next) { bound_k = k; bound_pat = pe; }
                         Variant *vk = ed->as.enum_decl.variants; for (int q = 0; vk && q < k; q++) vk = vk->next;
                         int na; ExprList **arms = case_arms_of_expr(e->as.match_expr.cases, &na);
                         if (k < 64 && vk && case_variant_covered(vk, arms, na, NULL, NULL)) matched |= (uint64_t)1 << k;   // all of it, not a part (hole 112)
@@ -6312,7 +6312,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                         Variant *vk = ed->as.enum_decl.variants; for (int q = 0; vk && q < k; q++) vk = vk->next;
                         int na; ExprList **arms = case_arms_of_stmt(s->as.match_stmt.cases, &na);
                         if (k < 64 && vk && case_variant_covered(vk, arms, na, NULL, NULL)) matched |= (uint64_t)1 << k;   // all of it, not a part (hole 112)
-                        if (pe->kind==EXPR_CALL) { bound_k = k; bound_pat = pe; }
+                        if (pe->kind==EXPR_CALL && !cs->patterns->next) { bound_k = k; bound_pat = pe; }
                         IrValue *kc = ir_const_int(c->f, c->cur, k, ir_type_int(c->a,32,true));
                         IrValue *eq = ir_icmp(c->f, c->cur, IR_CMP_EQ, tagv, kc);
                         ir_match_branch(c, sumty, k, pe, v, eq, body, nxt);

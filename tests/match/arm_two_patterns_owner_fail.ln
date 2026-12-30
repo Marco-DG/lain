@@ -1,0 +1,13 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: an arm with several patterns cannot bind a field yet, and this one names 'x'
+// x was read from B whatever the value is: the number of A was given to free.
+extern func libc_malloc(size usize) mov *u8 effects io, alloc
+extern func libc_free(ptr mov *u8) effects io
+type P { A { k u64, mov p *u8 }, B { mov p *u8 } }
+func f(mov r P) i32 effects io {
+    case r {
+        A(_, x), B(x): libc_free(mov x)
+    }
+    return 7
+}
+func main() i32 effects io, alloc { return f(P.B(libc_malloc(4))) }

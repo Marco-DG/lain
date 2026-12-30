@@ -1,0 +1,11 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: an arm with several patterns cannot bind a field yet, and this one names 'n'
+// Only the second binds.
+type P { A { n i32 }, B { n i32 }, None }
+func f(p P) i32 {
+    case p {
+        A(_), B(n): return n
+        None: return 0
+    }
+}
+func main() i32 { return f(P.A(5)) }
