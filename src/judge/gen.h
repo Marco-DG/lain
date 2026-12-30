@@ -4528,12 +4528,13 @@ static void jb_state(JB *B, int32_t x) {
                         }
                     }
                 }
-                // a remainder below its divisor itself (`i % s.len < s.len`): an unsigned one always
-                // (its divisor is nonzero where it completes), a signed one where x >= 0 and y >= 1
+                // a remainder below its divisor itself (`i % s.len < s.len`): an unsigned one where y >= 0
+                // (nonzero where it completes; um1: UREM by a SIGNED y completes for y < 0 too, 5 % -3 is
+                // 2, and lowering's not emitting one is no reason), a signed one where x >= 0 and y >= 1
                 JRange ra, rb;
                 if (!jg_static_range(g, d->operands[0], &ra, 0) || !jg_static_range(g, d->operands[1], &rb, 0)) break;
                 int32_t xv = jb_val(B, d->operands[0]), yv = jb_val(B, d->operands[1]);
-                if (!dv && (d->op == IR_UREM || (ra.lo >= 0 && rb.lo >= 1))) {
+                if (!dv && (d->op == IR_UREM ? rb.lo >= 0 : ra.lo >= 0 && rb.lo >= 1)) {
                     t[0].var = x; t[0].c = 1; t[1].var = yv; t[1].c = -1;
                     jb_atom(B, o, t, 2, J_LE, -1);
                 }
@@ -4546,7 +4547,8 @@ static void jb_state(JB *B, int32_t x) {
                     // ru1: below its divisor, a dividend >= 0 is its own remainder (its quotient is 0):
                     // `y - x <= 0 | x - r <= 0`, VC-wide only, a divisor >= 1 (a signed one by its
                     // range; an unsigned one where it completes). With r <= x above, `x % y == x` for
-                    // 0 <= x < y, which a constant divisor's split proved and a variable one did not
+                    // 0 <= x < y, which a constant divisor's split proved and a variable one did not (an
+                    // UREM's y < 0 is no exception: y <= x)
                     if (B->jS < 0 && (d->op == IR_UREM || rb.lo >= 1)) {
                         JCons cs[2]; JLT u[2];
                         u[0].var = yv; u[0].c = 1; u[1].var = xv; u[1].c = -1;

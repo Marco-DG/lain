@@ -6007,6 +6007,28 @@ int main(void) {
     }
     printf("  a view made an integer, bytes or lanes: no type follows it, and it is taken as kept\n");
 
+    // 102. `r <= y - 1` of an UNSIGNED remainder (um1): stated for a divisor that is not negative, by its
+    // type or its range, and not for a signed one that may be: 5 % -3 is 2 (interp.h divides the
+    // mathematical values, whatever the label says). Lowering emits SREM there
+    for (int c = 0; c < 3; c++) {
+        IrType *yt = c == 0 ? i32t : c == 1 ? ir_type_int(&A, 32, true) : u32t;
+        if (c == 1) { yt->has_refine = true; yt->refine_lo = 0; yt->refine_hi = 100; }
+        IrFunc *f = ir_func_new(&A, nm("urem102"), u32t, IR_FUNC_PURE);
+        IrBlock *b0 = f->entry;
+        IrValue *x = ir_add_param(f, u32t, nm("x")), *y = ir_add_param(f, yt, nm("y"));
+        IrValue *r = ir_binop(f, b0, IR_UREM, x, y, u32t);
+        IrValue *q = ir_binop(f, b0, IR_UDIV, ir_const_int(f, b0, 7, u32t), r, u32t);
+        ir_set_ret(b0, ir_const_int(f, b0, 0, u32t));
+        ir_finalize_cfg(f);
+        char why[200] = "", key[64], fact[96];
+        char *t = gen_with(f, NULL, 0, JGEN_ALL, why);
+        snprintf(key, sizeof key, "bb%d.%d divzero", b0->id, idx_of(b0, q));
+        snprintf(fact, sizeof fact, "rem.hull : 1*%%v%d + -1*%%v%d <= -1", r->id, y->id);
+        const char *vd = t ? vc_of(t, key) : "";
+        CHECK(*vd && !!strstr(vd, fact) == (c != 0), "102 case %d: `%s` %s (%s):\n%s", c, fact, c ? "is stated" : "is false for y < 0 and is not stated", why, vd);
+        free(t);
+    }
+    printf("  an unsigned remainder: below its divisor only where that is not negative\n");
     // 106. jfw_makes_view: does a function, or one it reaches, make an address out of what is none? An
     // instruction each, then who calls whom: 0 the caller alone, 1 a callee, 2 a callee's callee
     {
