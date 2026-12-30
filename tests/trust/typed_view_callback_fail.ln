@@ -1,0 +1,20 @@
+// EXPECT: [E085]
+// `h` is given to C as a value, and C may call it with two pointers to one place, at different types.
+// The array is read outside `unsafe`: an unchecked index would mark every type by itself.
+extern func x_call(f *func(*var i32, *var u32) i32, p *var i32) i32 effects io
+func h(s *var i32, p *var u32) i32 {
+    a u8[4] = [1, 2, 3, 4]
+    var r i32 = 0
+    unsafe {
+        k = *s
+        if k >= 0 and k < 4 {
+            *p = 200000
+            r = *s
+        }
+    }
+    return a[r] as i32
+}
+func main() i32 effects io {
+    var v i32 = 1
+    unsafe { return x_call(h, &v) }
+}

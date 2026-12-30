@@ -1,0 +1,21 @@
+// EXPECT: [E085]
+// The other way round: the place written by name is the cast's (a usize over the bytes of a u8 array),
+// and the slice is made with no cast.
+type Box { b u8[8] }
+type One { n usize }
+func set(var o One, s u8[], a u8[4]) i32 {
+    if s.len > 0 {
+        if s[0] < 4 {
+            o.n = 200
+            return a[s[0]] as i32
+        }
+    }
+    return 0
+}
+func main() i32 {
+    var x = Box([1, 0, 0, 0, 0, 0, 0, 0])
+    p = &x
+    s = x.b[0..8]
+    t u8[4] = [1, 2, 3, 4]
+    unsafe { return set(var *(p as *var One), s, t) }
+}

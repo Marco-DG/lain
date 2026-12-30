@@ -1,0 +1,26 @@
+// EXPECT: [E085]
+// integer arithmetic from one field's address to the pointer beside it
+type H { n i64, p *var u32 }
+func f(s i32[], w usize, a u8[4]) i32 {
+    var y u32 = 7
+    var h = H(0, &y)
+    k = &h.n
+    unsafe { at = (k as usize) +% 8
+        q = at as *var *var void
+        *q = w as *var void }
+    if s.len > 0 {
+        if s[0] >= 0 and s[0] < 4 {
+            unsafe { *h.p = 200000 }
+            return a[s[0]] as i32
+        }
+    }
+    return 0
+}
+func main() i32 {
+    var v i32[1] = [1]
+    var a u8[4] = [1, 2, 3, 4]
+    var at usize = 0
+    pv = &v[0]
+    unsafe { at = pv as usize }
+    return f(v[0..1], at, a)
+}

@@ -4509,6 +4509,17 @@ at=const 6
 ty=Slice_u8 scalar
 ty=__U_i32_NotFound_ParseErr_line_i32_At_line_i32_col_i32 struct
 ty=__U_i64_NotFound_ParseErr_line_i32_At_line_i32_col_i32 struct
+### tests/trust/typed_view_apart_pass.ln
+rc=0
+out=
+at=nonnull 4
+ty=Cur struct
+ty=Slice_u8 scalar
+### tests/trust/typed_view_mod.ln
+link=no main
+at=pure 2
+ty=Eight struct
+ty=Slice_u8 scalar
 ### tests/trust/type_range_at_every_source_pass.ln
 rc=0
 out=

@@ -1,0 +1,18 @@
+// EXPECT: [E085]
+// A vector of u8 stored through c.b, read back through a slice of it: the store's type is no integer,
+// so nothing is claimed of it.
+type Cur { b u8[16], text u8[], line u32 }
+func view(c Cur) u8[] { return c.b[0..16] }
+func main() i32 {
+    a u8[4] = [1, 2, 3, 4]
+    ones u8[16] = [1 for i in 0..16]
+    var c = Cur(ones, "", 0)
+    s = view(c)
+    if s.len > 0 {
+        if s[0] < 4 {
+            @store(c.b, 0, @splat(u8x16, 200))
+            return a[s[0]] as i32
+        }
+    }
+    return 0
+}

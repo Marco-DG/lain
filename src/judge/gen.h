@@ -84,6 +84,7 @@
 #include "judge/format.h"
 #include "judge/mem.h"
 #include "judge/fieldwrites.h"   // jg_field_writes: what a call writes below an argument (1.4)
+#include "judge/typed.h"         // jty_module: which integer types some view may overlap
 
 // A FRESH variable's value, for a harness that evaluates a VC at run time: (sum of coef * var) / den,
 // an exact division; or, with fval >= 0, the integral part of that FLOAT value (a conversion's,
@@ -235,6 +236,7 @@ typedef struct { int kind; int32_t cell, blk, idx; IrValue *stored; IrType *slot
                  IrInstr *es; int32_t ek, eprev; int32_t hprev; IrValue *spv; int16_t spart; int32_t copy; } JVer;
 typedef struct {
     JMem *m; IrFunc *f; char *err; size_t errcap;
+    JTyped *typed;                 // jty_module's answer, at the first question (jg_store_misses)
     IrFunc *mod;                   // the module: where callees are looked up (NULL: every call is unknown)
     int32_t nb, nv;
     IrBlock **blk;                 // by block id
@@ -2035,11 +2037,20 @@ static bool jg_same_int_type(const IrType *a, const IrType *b) {   // one intege
 // it exists: rclass below JR_LEAKED), the load's own address rooted elsewhere (I.164: `var c = s[i]`
 // writes c, not s). Into a PARAMETER's pointee only where the load's address has a root of its own
 // (hole 61): the caller may have made a slice of the place before it lent it, and an address with no
-// root here (a slice's element, a raw pointer) may be in it
+// root here (a slice's element, a raw pointer) may be in it.
+// Or wherever they are, two integers of different types, each access at its address's own type, and
+// no view in the program that could lay one type over the other (typed.h)
 static bool jg_store_misses(JG *g, const IrInstr *st, const IrInstr *ld) {
     if (st->op != IR_STORE || st->n_operands < 2 || !st->operands[0] || !ld || ld->n_operands < 1 || !ld->operands[0]) return false;
     int32_t a = st->operands[0]->id, l = ld->operands[0]->id;
     if (a < 0 || a >= g->nv || l < 0 || l >= g->nv) return false;
+    const IrType *ps = st->operands[0]->type, *pl = ld->operands[0]->type, *tl = ld->result ? ld->result->type : NULL;
+    const IrType *ts = ps && ps->kind == IRT_PTR ? ps->elem : NULL;   // the bytes written: the address's type, whatever the value's
+    if (ts && tl && ts->kind == IRT_INT && tl->kind == IRT_INT && !jg_same_int_type(ts, tl) &&
+        pl && pl->kind == IRT_PTR && jg_same_int_type(pl->elem, tl)) {
+        if (!g->typed && (g->typed = JG_NEW(g, JTyped, 1))) jty_module(g->mod, g->typed);
+        if (g->typed && jty_unmarked(g->typed, ts) && jty_unmarked(g->typed, tl)) return true;
+    }
     int32_t rs = g->aroot[a] >= 0 ? g->aroot[a] : g->iroot[a];
     if (rs < 0 || g->rclass[rs] >= JR_LEAKED) return false;
     int32_t rl = g->aroot[l] >= 0 ? g->aroot[l] : g->iroot[l];

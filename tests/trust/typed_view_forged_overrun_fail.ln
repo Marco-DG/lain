@@ -1,0 +1,28 @@
+// EXPECT: [E085]
+// No cast of any pointer's storage: a slice of c.k cut past its end in `unsafe` runs over the pointer
+// beside it. c.p is then an i32's address under the type *var u32.
+type C { k u64[2], p *var u32 }
+func f(var c C, var x i32, s i32[], a i32[4]) i32 {
+    if s.len > 0 {
+        if s[0] >= 0 and s[0] < 4 {
+            unsafe { *c.p = 200000 }
+            return a[s[0]]
+        }
+    }
+    return 0
+}
+func main() i32 {
+    var u u32 = 0
+    var ar i32[2] = [1, 1]
+    var c = C([0, 0], &u)
+    pa = &ar[0]
+    unsafe {
+        where = pa as usize
+        var w = var c.k[0..3]
+        w[2] = where as u64
+    }
+    s = ar[0..2]
+    var z i32 = 0
+    t i32[4] = [10, 11, 12, 13]
+    return f(var c, var z, s, t)
+}

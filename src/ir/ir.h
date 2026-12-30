@@ -277,6 +277,9 @@ typedef struct IrValue {
 // Instructions (local/internal/design/ir.md §4). Each defines 0 or 1 result value
 // (`result`, NULL if none). Operands are IrValue* (SSA edges).
 // ─────────────────────────────────────────────────────────────────────────────
+// A new instruction that WRITES MEMORY and has no result needs a case in src/judge/typed.h (jty_instr),
+// as IR_STORE has: one whose result carries an address and that is not listed there marks every type,
+// and one without a result would mark none.
 typedef enum {
     // constants & casts
     IR_CONST,               // aux.imm : the literal (int/bool); float in aux.fimm

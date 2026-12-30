@@ -1,0 +1,5 @@
+// The bytes of a usize as a slice, for typed_view_cast_elsewhere_fail.ln: the only cast is here.
+type Eight { b u8[8] }
+func bytes_of(p *usize) u8[] {
+    unsafe { return (p as *Eight).b[0..8] }
+}

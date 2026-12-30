@@ -1,0 +1,19 @@
+// EXPECT: [E085]
+// c.text is the bytes of c.pos: writing c.pos changes c.text[0]. This file has no cast; the module it
+// imports has one.
+import tests.trust.typed_view_mod.{bytes_of}
+type Cur { text u8[], pos usize, line u32 }
+func f(var c Cur, a u8[4]) i32 {
+    if c.text.len > 0 {
+        if c.text[0] < 4 {
+            c.pos = 200
+            return a[c.text[0]] as i32
+        }
+    }
+    return 0
+}
+func main() i32 {
+    var c = Cur("", 1, 0)
+    c.text = bytes_of(&c.pos)
+    return f(var c, [1, 2, 3, 4])
+}

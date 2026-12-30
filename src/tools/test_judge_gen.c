@@ -6004,6 +6004,84 @@ int main(void) {
     }
     printf("  an address made from an integer, here or in a callee: by each instruction, and through every call\n");
 
+    // 103. typed.h (vt1): the integer types some view of the program may lay over another. One instruction
+    // a case, u8 and u32 in the program, and what it marks: 0 neither, 1 u8, 2 u32, 3 both, 4 everything
+    {
+        IrType *p8 = ir_type_new(&A, IRT_PTR), *p32 = ir_type_new(&A, IRT_PTR), *pv = ir_type_new(&A, IRT_PTR);
+        IrType *pp32 = ir_type_new(&A, IRT_PTR), *ppv = ir_type_new(&A, IRT_PTR);
+        pp32->elem = p32; pp32->is_raw = true; ppv->elem = pv; ppv->is_raw = true;
+        p8->elem = u8t; p8->is_raw = true; p32->elem = u32t; p32->is_raw = true; pv->is_raw = true;   // pv: *void
+        IrType *s8 = ir_type_new(&A, IRT_SLICE), *s32 = ir_type_new(&A, IRT_SLICE), *a8 = ir_type_new(&A, IRT_ARRAY);
+        s8->elem = u8t; s32->elem = u32t; a8->elem = u8t; a8->array_len = 16;
+        IrType *v32 = ir_type_new(&A, IRT_VECTOR), *v8 = ir_type_new(&A, IRT_VECTOR);
+        v32->elem = u32t; v32->array_len = 4; v8->elem = u8t; v8->array_len = 16;
+        IrType *fs[1] = { s8 }, *f8[1] = { u8t };
+        IrType *pay = ir_type_new(&A, IRT_STRUCT); pay->fields = fs; pay->n_fields = 1;
+        IrType *fs2[1] = { s32 }, *pay2 = ir_type_new(&A, IRT_STRUCT); pay2->fields = fs2; pay2->n_fields = 1;   // the other variant, in the same storage
+        IrType *vs[2] = { pay, pay2 }, *sum = ir_type_new(&A, IRT_SUM); sum->fields = vs; sum->n_fields = 2;
+        IrType *st = ir_type_new(&A, IRT_STRUCT); st->fields = f8; st->n_fields = 1;
+        IrType *psum = ir_type_new(&A, IRT_PTR), *pst = ir_type_new(&A, IRT_PTR); psum->elem = sum; pst->elem = st;
+        IrType *deep = u8t; for (int k = 0; k < 20; k++) { IrType *d = ir_type_new(&A, IRT_PTR); d->elem = deep; deep = d; }
+        IrType *fty = ir_type_new(&A, IRT_FUNC); fty->elem = p8;
+        static const struct { const char *what; int marks; } C[] = {
+            {"a local array indexed, sliced and read", 0}, {"an index from a raw pointer", 4}, {"a slice of a raw pointer", 4},
+            {"a field's address inside a sum", 3}, {"a payload read under its tag", 0}, {"a payload read unchecked", 3},
+            {"an extern named as a value", 1}, {"a function of the program named as a value", 2}, {"an opaque", 4}, {"a phi", 4},
+            {"a wide access at the array's lanes", 0}, {"a wide access at other lanes", 4}, {"a *void stored as a *u32", 2},
+            {"a *u8 passed as a *u32", 2}, {"a *u8 returned as a *u32", 2}, {"a type too deep to read", 4},
+            {"a field's address at another type", 3}, {"an unchecked index", 4}, {"a cast to *u32", 2}, {"an extern's result", 1},
+            {"a slot that holds a view, lent to an extern", 1}, {"bytes lent to an extern", 0},
+            {"an integer made an address", 4}, {"pointer arithmetic", 4}, {"a null pointer", 0}, {"an address that is a constant", 4},
+            {"storage that holds a *u32, as an integer", 2}, {"storage that holds a *u32, as a **void", 2},
+        };
+        for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
+            IrFunc *f = ir_func_new(&A, nm("typed103"), c == 14 ? p32 : i32t, IR_FUNC_PURE);
+            IrFunc *g = ir_func_new(&A, nm("callee103"), c == 6 || c == 19 ? p8 : i32t, IR_FUNC_PURE);
+            IrBlock *b0 = f->entry;
+            IrValue *q = ir_add_param(f, p8, nm("q")), *v = ir_add_param(f, pv, nm("v"));
+            IrValue *pp = ir_add_param(f, pp32, nm("pp")), *o = ir_add_param(f, sum, nm("o")), *po = ir_add_param(f, psum, nm("po")), *ps = ir_add_param(f, pst, nm("ps"));
+            IrValue *ar = ir_alloca_array(f, b0, a8), *n = ir_alloca(f, b0, u32t);
+            IrValue *k3 = ir_const_int(f, b0, 3, u64t), *ret = ir_const_int(f, b0, 0, i32t);
+            ir_store(f, b0, n, ir_const_int(f, b0, 7, u32t));
+            (void)ir_load(f, b0, ir_elem_ptr(f, b0, ar, k3, u8t), u8t);
+            (void)ir_make_slice(f, b0, ar, k3, u8t);
+            if (c == 7) (void)ir_add_param(g, s32, nm("s"));
+            if (c == 13) (void)ir_add_param(g, p32, nm("s"));
+            if (c == 6 || (c >= 19 && c <= 21)) { g->is_extern = true; g->entry = NULL; g->blocks = NULL; }
+            else ir_set_ret(g->entry, ir_const_int(g, g->entry, 0, i32t));
+            f->next = g;
+            IrInstr *call = NULL;
+            if (c == 13 || (c >= 19 && c <= 21)) {
+                call = ir_instr(f, IR_CALL, c == 19 ? p8 : i32t, c == 19 ? 0 : 1); call->aux.callee = g->name;
+                if (c == 13 || c == 21) call->operands[0] = q;
+                if (c == 20) call->operands[0] = ir_alloca(f, b0, s8);
+                ir_emit(b0, call);
+            }
+            if (c == 1) (void)ir_elem_ptr(f, b0, q, k3, u8t);
+            if (c == 2) (void)ir_make_slice(f, b0, q, k3, u8t);
+            if (c == 3) (void)ir_field_ptr(f, b0, po, 0, u8t);
+            if (c == 4 || c == 5) { (void)ir_sum_payload(f, b0, o, 0, 0, s8); g_last_instr(b0)->unchecked = c == 5; }
+            if (c == 6 || c == 7) (void)ir_func_ref(f, b0, g->name, fty);
+            if (c == 8) (void)ir_opaque(f, b0, i32t, false, "test", NULL, 0);
+            if (c == 9) b0->phis = ir_instr(f, IR_PHI, i32t, 0);
+            if (c == 10 || c == 11) (void)ir_elem_ptr_wide(f, b0, ar, ir_const_int(f, b0, 0, u64t), c == 10 ? v8 : v32, 16);
+            if (c == 12) ir_store(f, b0, ir_alloca(f, b0, p32), v);
+            if (c == 15 || c == 18) { IrInstr *x = ir_instr(f, IR_CAST, c == 15 ? deep : p32, 1); x->aux.cast_kind = IR_CAST_PTR; x->operands[0] = q; ir_emit(b0, x); }
+            if (c == 16) (void)ir_field_ptr(f, b0, ps, 0, u32t);
+            if (c == 17) { (void)ir_elem_ptr(f, b0, ar, k3, u8t); g_last_instr(b0)->unchecked = true; }
+            if (c == 22 || c == 26 || c == 27) {
+                IrInstr *x = ir_instr(f, IR_CAST, c == 22 ? p8 : c == 26 ? u64t : ppv, 1);
+                x->aux.cast_kind = IR_CAST_PTR; x->operands[0] = c == 22 ? k3 : pp; ir_emit(b0, x);
+            }
+            if (c == 23) { IrInstr *x = ir_instr(f, IR_ADD, p8, 2); x->operands[0] = q; x->operands[1] = k3; ir_emit(b0, x); }
+            if (c == 24 || c == 25) { IrInstr *x = ir_instr(f, IR_CONST, p8, 0); x->aux.imm = c == 24 ? 0 : 4096; ir_emit(b0, x); }
+            ir_set_ret(b0, c == 14 ? q : ret);
+            JTyped m; jty_module(f, &m);
+            int got = m.all ? 4 : (jty_unmarked(&m, u8t) ? 0 : 1) | (jty_unmarked(&m, u32t) ? 0 : 2);
+            CHECK(got == C[c].marks, "103 case %d: %s marks %d, not %d", c, C[c].what, got, C[c].marks);
+        }
+    }
+    printf("  which integer types a view may overlap: each instruction that can make one, and those that cannot\n");
     // 107. ...by each instruction a value or a place can change type in, with the twin that keeps it. S is
     // { a u64, a pointer }, H two pointers, U a sum of a pointer or a u64; q a *u32, pq its place
     {

@@ -1,0 +1,19 @@
+// EXPECT: [E085]
+// The first byte of a usize, read through a `*u8` around a write of the whole: only u8 is marked, the
+// type of the LOAD, and the store's, usize, is not. Both must be free of views.
+func f(q *u8, p *var usize) i32 {
+    a u8[4] = [1, 2, 3, 4]
+    var r u8 = 0
+    unsafe {
+        k = *q
+        if k < 4 {
+            *p = 200
+            r = *q
+        }
+    }
+    return a[r] as i32
+}
+func main() i32 {
+    var x usize = 1
+    unsafe { return f((&x) as *u8, &x) }
+}

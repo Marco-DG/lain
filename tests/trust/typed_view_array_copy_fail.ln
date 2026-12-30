@@ -1,0 +1,21 @@
+// EXPECT: [E085]
+// The whole array copied over the place a slice views.
+type Cur { b u8[16], line u32 }
+func view(c Cur) u8[] { return c.b[0..16] }
+func whole(var c Cur, d Cur, s u8[], a u8[4]) i32 {
+    if s.len > 0 {
+        if s[0] < 4 {
+            c.b = d.b
+            return a[s[0]] as i32
+        }
+    }
+    return 0
+}
+func main() i32 {
+    ones u8[16] = [1 for i in 0..16]
+    var c = Cur(ones, 0)
+    big u8[16] = [200 for i in 0..16]
+    d = Cur(big, 0)
+    s = view(c)
+    return whole(var c, d, s, [1, 2, 3, 4])
+}
