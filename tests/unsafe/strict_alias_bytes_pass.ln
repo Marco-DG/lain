@@ -63,25 +63,25 @@ func main() i32 effects io {
     p.lo = 0
     p.hi = 0
     var pp = &p
-    var pb *var u8 = 0
+    var pb *var u8
     unsafe { pb = pp as *var u8 }
     libc_printf("struct through bytes: %u\n", struct_bytes(pp, pb) as u32)
 
     var x u64 = 1
     var px = &x
-    var hx *var u32 = 0
+    var hx *var u32
     unsafe { hx = px as *var u32 }
     libc_printf("u64 written as two u32: %llu\n", u64_halves_written(px, hx))
 
     var y u64 = 1
     var py = &y
-    var hy *u32 = 0
+    var hy *u32
     unsafe { hy = py as *u32 }
     libc_printf("u64 read as two u32: %u\n", u64_halves_read(py, hy))
 
     var z u32 = 1
     var pz = &z
-    var sz *var Pair = 0
+    var sz *var Pair
     unsafe { sz = pz as *var Pair }
     libc_printf("u32 written as a struct: %u\n", word_as_struct(pz, sz))
     return 0

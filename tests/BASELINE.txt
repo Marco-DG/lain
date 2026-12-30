@@ -1430,10 +1430,6 @@ ty=Slice_u8 scalar
 rc=0
 out=
 at=const 6
-### tests/expressions/null_compare_pass.ln
-rc=0
-out=
-at=pure 2
 ### tests/expressions/numeric_literals_pass.ln
 rc=0
 out=255 165 493 1000000
@@ -5569,7 +5565,7 @@ out=newline as i32: 10
 out=tab as i32: 9
 ty=Slice_u8 scalar
 ### tests/types/condition_advice_pass.ln
-rc=7
+rc=5
 out=
 ty=Slice_i32 scalar
 ### tests/types/condition_integer_pass.ln
@@ -5766,9 +5762,6 @@ ty=Shape struct
 ty=Slice_u8 scalar
 ty=Span struct
 ty=__U_i32_ParseErr_line_i32_col_i32 struct
-### tests/types/null_zero_ptr_pass.ln
-rc=0
-out=
 ### tests/types/overflow_boundary_safe_pass.ln
 rc=0
 out=
@@ -5803,6 +5796,11 @@ out=
 rc=4
 out=
 ty=M struct
+### tests/types/pointer_or_none_pass.ln
+rc=7
+out=
+at=pure 2
+ty=__U_ptr_i32_none scalar
 ### tests/types/quotient_largest_divisor_pass.ln
 rc=7
 out=

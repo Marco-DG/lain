@@ -18,7 +18,7 @@ func peek(p *u8) i32 { return 0 }
 func count(s u8[]) usize { return s.len }
 func main() i32 effects io, alloc {
     s = malloc(8)
-    var k = Kp(0)
+    b u8 = 0; var k = Kp(&b)
     k.q = s
     return 0
 }

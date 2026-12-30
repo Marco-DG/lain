@@ -17,7 +17,7 @@ type Pp { Full { q *u8 }, Gone }
 func peek(p *u8) i32 { return 0 }
 func count(s u8[]) usize { return s.len }
 func main() i32 effects io, alloc {
-    var p *u8 = 0
+    b u8 = 0; var p = &b
     p = malloc(8)
     return 0
 }

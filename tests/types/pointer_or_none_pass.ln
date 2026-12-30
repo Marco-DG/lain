@@ -1,0 +1,12 @@
+// A pointer that may be missing: `none` is its empty value and `else` reads the pointer. Exits 7.
+func first(a *i32 | none, b *i32) *i32 {
+    p = a else b
+    return p
+}
+func main() i32 {
+    x = 3
+    y = 4
+    p = first(none, &x)
+    q = first(&y, &x)
+    unsafe { return *p +% *q }
+}

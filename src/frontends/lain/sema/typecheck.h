@@ -987,6 +987,11 @@ static bool types_equal_exact(Type *a, Type *b) {
     }
 }
 
+// ★ THE LITERAL `0` IS NOT A POINTER (hole 51). It converted to one and compared with one, in safe code, while
+// `*T | none` spends the zero address on `none`: `func f() *T | none { p *T = 0  return p }` returned `none` from
+// a value the caller was told is one. A C pointer that may be null is `*T | none`. (A `*T` is never null,
+// one from C neither; nothing checks an extern's line, and a false one is undefined behaviour.)
+#define NULL_POINTER_HELP ": `0` is not a pointer; one that may be missing is `*T | none`, and `none` is its empty value"
 static bool is_zero_int_literal(Expr *e) {
     return e && e->kind == EXPR_LITERAL && e->as.literal_expr.value == 0;
 }
@@ -1057,7 +1062,7 @@ static void sema_check_case_pattern_kinds(Expr *val, ExprList *patterns) {
 //   * pointer <-> non-pointer scalar (int/float/struct <-> *T) — fabricating or
 //     reinterpreting an address (so `func f(a i32) *i32 { return a }` is caught)
 // Legitimate exceptions preserved: array/slice DECAY to a pointer (u8[] -> *u8,
-// T[N] -> *T[N]), the null idiom (integer literal 0 -> *T), explicit `as`
+// T[N] -> *T[N]), explicit `as`
 // casts (source type already matches), and anything inside an `unsafe` block.
 // Non-pointer mismatches (bool<->int, struct<->struct, array element policy)
 // are intentionally deferred to the dedicated checks / the full subsumption
@@ -1226,7 +1231,6 @@ static void reject_incompatible_conversion(Type *from, Type *to, Expr *src_expr,
         if (other->kind == TYPE_ARRAY || other->kind == TYPE_SLICE)
             ok = types_equal_refined(other->element_type, ptr->element_type)  // T[] -> *T
               || types_equal_refined(other, ptr->element_type);               // T[N] -> *T[N]
-        if (!ok && t_ptr && is_zero_int_literal(src_expr)) ok = true;    // null idiom: 0 -> *T
     } else {
         // Neither is a pointer. Every boundary goes through here — argument, construction,
         // declaration, assignment, return — so this is where "these two types have no
@@ -1293,7 +1297,8 @@ static void reject_incompatible_conversion(Type *from, Type *to, Expr *src_expr,
         (long)line, (long)col, ctx, label ? label : "", fb, tb,
         refine_only ? ": the elements are refined differently, and every reader of an element "
                       "assumes its type's range, so they must be refined the same way (an array "
-                      "literal is checked element by element)" : "");
+                      "literal is checked element by element)"
+        : t_ptr && !f_ptr && is_zero_int_literal(src_expr) ? NULL_POINTER_HELP : "");
     diagnostic_show_line(line, col);
     exit(1);
 }
@@ -2452,7 +2457,7 @@ static void sema_exact_operand(Expr *x) {
 }
 
 // P2/S3: reject a type-confused comparison (==, !=, <, <=, >, >=). Comparing a
-// pointer to a non-pointer (except the null idiom `p == 0`), two pointers with
+// pointer to a non-pointer (`p == 0` too: `0` is not a pointer), two pointers with
 // different pointee types, or a float to an integer are confusions that emit
 // broken/mis-evaluated C. Integer signedness is intentionally NOT policed here
 // — i32-vs-usize comparisons (`i < xs.len`) are idiomatic; struct/enum '==' is
@@ -2503,8 +2508,6 @@ static void check_comparison_operands(Type *lt, Type *rt, Expr *le, Expr *re,
     } else if (l_ptr || r_ptr) {
         if (l_ptr && r_ptr) {
             if (types_equal_exact(l->element_type, r->element_type)) return;  // same pointee
-        } else if (is_zero_int_literal(l_ptr ? re : le)) {
-            return;                                          // null idiom: p == 0
         }
         bad = true;
     }
@@ -2513,8 +2516,9 @@ static void check_comparison_operands(Type *lt, Type *rt, Expr *le, Expr *re,
     type_describe(l, lb, sizeof lb);
     type_describe(r, rb, sizeof rb);
     fprintf(stderr,
-        "[E012] Error Ln %li, Col %li: incompatible operand types for '%s': '%s' and '%s'.\n",
-        (long)line, (long)col, op, lb, rb);
+        "[E012] Error Ln %li, Col %li: incompatible operand types for '%s': '%s' and '%s'%s.\n",
+        (long)line, (long)col, op, lb, rb,
+        l_ptr != r_ptr && is_zero_int_literal(l_ptr ? re : le) ? NULL_POINTER_HELP : "");
     diagnostic_show_line(line, col);
     exit(1);
 }
@@ -3703,7 +3707,7 @@ static void sema_infer_condition(Expr *e) {
     t = t ? resolve_type_alias(t) : NULL;
     if (!t || is_bool_type(t) || is_integer_type(t) || type_is_union(t) || type_is_optional_sum(t)) return;
     char tb[128]; type_describe(e->type, tb, sizeof tb);
-    const char *say = t->kind == TYPE_POINTER ? "compare it: `p != 0`"
+    const char *say = t->kind == TYPE_POINTER ? "a pointer is not a condition; one that may be missing is `*T | none`"
                     : t->kind == TYPE_SLICE || t->kind == TYPE_ARRAY ? "test its length: `s.len != 0`"
                     : is_float_type(t) ? "compare it: `x != 0.0`" : "use `case`, or test one of its fields";
     fprintf(stderr, "[E012] Error Ln %li, Col %li: a condition is a `bool`, an integer or a union, and this is '%s': "

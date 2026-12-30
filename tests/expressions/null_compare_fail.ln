@@ -1,0 +1,4 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: `0` is not a pointer; one that may be missing is `*T | none`
+func is_null(a *i32) bool { return a == 0 }
+func main() i32 { return 0 }

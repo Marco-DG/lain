@@ -1,5 +1,5 @@
 // EXPECT: [E012]
-// EXPECT-TEXT: a condition is a `bool`, an integer or a union, and this is '*i32': compare it: `p != 0`
+// EXPECT-TEXT: a condition is a `bool`, an integer or a union, and this is '*i32': a pointer is not a condition; one that may be missing is `*T | none`
 func main() i32 {
     x = 5
     p = &x

@@ -3,6 +3,7 @@
 // Test that pointer dereferencing fails outside unsafe blocks
 
 func main() {
-    var p *i32 = 0
+    var p_at i32 = 0
+    var p = &p_at
     var x i32 = *p// Should fail here
 }

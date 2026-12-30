@@ -1,0 +1,7 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: `0` is not a pointer; one that may be missing is `*T | none`
+// `unsafe` allows the cast `0 as *i32`, not the conversion.
+func main() i32 {
+    unsafe { p *i32 = 0 }
+    return 0
+}

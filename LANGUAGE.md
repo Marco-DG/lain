@@ -4704,10 +4704,11 @@ Raw pointers (`*int`, `*void`) bypass Lain's ownership system. **Dereferencing**
 
 ```lain
 func main() i32 {
-    p *int = 0
+    x int = 3
+    p = &x
 
     unsafe {
-        y = *p          // OK (compiles, though dangerous at runtime)
+        y = *p          // OK: the compiler does not check where p points
     }
     return 0
 }
@@ -4961,14 +4962,15 @@ compiled in safe code and crashed at run time — which is why the message names
 ```lain
 type S { v i32 }
 
-func main() i32 {
-    var p *S = 0
+func value(p *S) i32 {
     return p.v            // ERROR [E060]
 }
+
+func main() i32 { return 0 }
 ```
 
 ```
-[E060] Error Ln 5, Col 12: reading a field through a raw pointer outside 'unsafe': `.` dereferences it. Read it inside 'unsafe { }', or take the struct as a borrow (`func f(s S)` or `func f(var s S)`), which the compiler checks.
+[E060] Error Ln 4, Col 12: reading a field through a raw pointer outside 'unsafe': `.` dereferences it. Read it inside 'unsafe { }', or take the struct as a borrow (`func f(s S)` or `func f(var s S)`), which the compiler checks.
 ```
 
 Note that `*p.v` is **not** `(*p).v`: unary `*` binds more loosely than `.`, so it means `*(p.v)` — a
@@ -5063,7 +5065,7 @@ func main() i32 {
 `&` binds more loosely than a postfix operator, so `&s.v` is `&(s.v)`: a pointer to the field.
 
 An address is a raw pointer, and a raw pointer never becomes an owned one (`mov *T`), since whatever
-consumes an owned pointer frees it. `mem_free(&x)`, `Box(&x)` for a `mov` field, a null `0`, and
+consumes an owned pointer frees it. `mem_free(&x)`, `Box(&x)` for a `mov` field, and
 `mem_free(mov p)` for a `*u8` parameter `p` are each `[E012]`, inside `unsafe` too. An owned pointer
 comes from a function that returns `mov *T` (`mem_alloc`, `fopen`), and a pointer cast keeps it owned
 (`libc_malloc(n) as *u8`). To adopt a raw pointer, say so: `p as mov *T`, a pointer cast and so
@@ -5125,7 +5127,15 @@ func main() i32 {
 
 ### 11.6 Null Pointers & C Interop
 
-Lain does not have a native `null` concept for its safe reference types. However, pointers returned by `extern` functions (like `*void` from `malloc` or `*FILE` from `fopen`) can natively be null. To safely handle C-interop pointers, they must be validated against `0` before being wrapped in safe Lain types.
+Lain does not have a native `null` concept for its safe reference types. However, pointers returned by `extern` functions (like `*void` from `malloc` or `*FILE` from `fopen`) can natively be null. A function whose pointer may be null is declared to return `*T | none`: `none` is the null pointer, at no cost, and the pointer is reached only through the test for it. The literal `0` is not a pointer, inside `unsafe` too:
+
+```lain
+func is_null(p *i32) bool { return p == 0 }     // ERROR [E012]
+
+func main() i32 { return 0 }
+```
+
+Nothing checks a plain `*T` from C, and one that is null is still a `*T`.
 
 ---
 

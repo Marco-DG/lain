@@ -7,8 +7,9 @@
 import std.fs.{File, close_file}
 import std.c.{FILE}
 func main() i32 effects io {
-    var n *FILE = 0
+    var n = null_file()
     f = File(n)
     close_file(mov f)
     return 0
 }
+func null_file() *FILE { unsafe { return 0 as *FILE } }

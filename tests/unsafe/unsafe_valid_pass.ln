@@ -4,7 +4,8 @@
 
 
 func main() {
-    var ptr *i32 = 0// null pointer representation, or use malloc
+    var ptr_at i32 = 0
+    var ptr = &ptr_at
 
     unsafe {
         // This is just a compilation test. We won't actually run invalid code.
@@ -25,7 +26,8 @@ func main() {
         
         // Let's assume we can get a pointer from somewhere.
         // For the sake of this test, we just want to verify the block parses and compiles.
-        var p *i32 = 0
+        var p_at i32 = 0
+        var p = &p_at
         if 0 {
              var y i32 = *p// Should compile inside unsafe
         }

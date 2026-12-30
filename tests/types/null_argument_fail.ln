@@ -1,0 +1,7 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: `0` is not a pointer; one that may be missing is `*T | none`
+func f(p *i32) { }
+func main() i32 {
+    f(0)
+    return 0
+}

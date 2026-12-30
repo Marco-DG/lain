@@ -2,7 +2,8 @@
 // Test that unsafe blocks can be nested and work inside other structures.
 
 func main() {
-    var p *i32 = 0
+    var p_at i32 = 0
+    var p = &p_at
     
     // 1. Nested unsafe
     if 0 {

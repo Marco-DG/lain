@@ -77,35 +77,35 @@ func beside_slice(var a i32[], p *var f32) i32 {
 func main() i32 effects io {
     var x i32 = 7
     var px = &x
-    var qx *var f32 = 0
+    var qx *var f32
     unsafe { qx = px as *var f32 }
     libc_printf("i32 written as f32: %d\n", pun_i32(px, qx))
 
     var y f32 = 7.0
     var py = &y
-    var wy *var u32 = 0
+    var wy *var u32
     unsafe { wy = py as *var u32 }
     libc_printf("f32 written as u32: %d\n", pun_f32(py, wy))
 
     var z f32 = 1.0
     var pz = &z
-    var rz *u32 = 0
+    var rz *u32
     unsafe { rz = pz as *u32 }
     libc_printf("f32 read as u32: %u\n", read_f32_as_u32(pz, rz))
 
     var u u32 = 7
     var pu = &u
-    var fu *f32 = 0
+    var fu *f32
     unsafe { fu = pu as *f32 }
     libc_printf("u32 read as f32: %d\n", read_u32_as_f32(pu, fu))
 
     var v i32 = 7
-    var qv *var f32 = 0
+    var qv *var f32
     unsafe { qv = &v as *var f32 }
     libc_printf("through a borrow: %d\n", pun_through_borrow(var v, qv))
 
     var arr i32[2] = [7, 7]
-    var pa *var f32 = 0
+    var pa *var f32
     unsafe { pa = &arr[0] as *var f32 }
     libc_printf("beside a slice: %d\n", beside_slice(var arr, pa))
     return 0

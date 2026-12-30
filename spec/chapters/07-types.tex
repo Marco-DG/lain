@@ -1506,6 +1506,17 @@ A pointer type \lain{*T} is a raw memory address the program may read through, a
 \lain{unsafe} block (\S\,\ref{sec:18-unsafe}); making one does not.
 
 \pnum
+A pointer that may be missing, as one a C function returns may be, is the union \lain{*T | none},
+whose \lain{none} is C's null pointer; it is read with \lain{else}, \lain{case} or \lain{if}
+(\S\,\ref{sec:types.adt}).  Nothing checks a plain \lain{*T} from C, which may be null.
+
+\begin{constraint}
+  The literal \lain{0} is not a pointer: it neither converts to one nor compares with
+  one~(\diagcode{E012}), inside \lain{unsafe} too.  Inside \lain{unsafe} the cast \lain{0 as *T}
+  is permitted, as any integer's is.
+\end{constraint}
+
+\pnum
 The ownership modes for pointer types are:
 
 \begin{longtable}{@{}llll@{}}
@@ -1542,7 +1553,7 @@ The ownership modes for pointer types are:
   expected --- an argument, a constructor field, a return, an initializer or an assignment ---
   shall be owned: a binding, field or call whose type is \lain{mov *T}, or a pointer cast of
   such a value (\lain{libc_malloc(n) as *u8} is still owned).  An address (\lain{\&x}), a raw
-  pointer (\lain{mov p} of a \lain{*T} parameter included), the null literal \lain{0} and an
+  pointer (\lain{mov p} of a \lain{*T} parameter included) and an
   array are not, and converting one is \illformed{}~(\diagcode{E012}), inside \lain{unsafe}
   too.  Otherwise an owned pointer made from \lain{\&x} would be freed by whatever consumes it.
   The one conversion is written, \lain{p as mov *T}: a pointer cast, so only inside
