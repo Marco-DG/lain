@@ -679,18 +679,20 @@ static LTop ls_climb(const JVc *hyps, const JTerm *obj, int32_t nt, JInt *x, LSi
     }
     LTop k = LS_LOST;
     while (!S.cap) {
-        const LQ *O = &t.T[(int64_t)m * t.w];
-        int32_t c = 0; bool up = false;
-        for (; c < t.w; c++) {
-            if (t.row[c] >= 0 || O[c].n == 0) continue;
-            up = O[c].n > 0;
-            if (up ? !t.hhi[c] || lq_cmp(&S, t.val[c], t.hi[c]) < 0 : !t.hlo[c] || lq_cmp(&S, t.val[c], t.lo[c]) > 0) break;
+        const LQ *O = &t.T[(int64_t)m * t.n];
+        int32_t c = -1; bool up = false;
+        for (int32_t q = 0; q < t.n; q++) {                  // the least variable that improves obj
+            int32_t v = t.var[q];
+            if ((c >= 0 && v > c) || O[q].n == 0) continue;
+            bool u = O[q].n > 0;
+            if (u ? !t.hhi[v] || lq_cmp(&S, t.val[v], t.hi[v]) < 0 : !t.hlo[v] || lq_cmp(&S, t.val[v], t.lo[v]) > 0) { c = v; up = u; }
         }
-        if (c == t.w) { k = LS_TOP; break; }
+        if (c < 0) { k = LS_TOP; break; }
+        const LQ *C = &t.T[t.col[c]];                        // its column
         LQ room = lq_int(0); int32_t r = -1; bool lim = false;
         if (up ? t.hhi[c] : t.hlo[c]) { room = up ? lq_sub(&S, t.hi[c], t.val[c]) : lq_sub(&S, t.val[c], t.lo[c]); lim = true; }
         for (int32_t q = 0; q < m; q++) {
-            LQ e = t.T[(int64_t)q * t.w + c];
+            LQ e = C[(int64_t)q * t.n];
             if (e.n == 0) continue;
             int32_t b = t.bas[q]; bool inc = (e.n > 0) == up;
             if (!(inc ? t.hhi[b] : t.hlo[b])) continue;
@@ -706,12 +708,12 @@ static LTop ls_climb(const JVc *hyps, const JTerm *obj, int32_t nt, JInt *x, LSi
         S.used.pivot++;
         uint64_t ops = (uint64_t)t.m;
         if (r >= 0) {
-            int32_t b = t.bas[r]; bool inc = (t.T[(int64_t)r * t.w + c].n > 0) == up;
+            int32_t b = t.bas[r]; bool inc = (C[(int64_t)r * t.n].n > 0) == up;
             ops = lt_pivot(&S, &t, r, c, inc ? t.hi[b] : t.lo[b]);
         } else {                                             // its own bound comes first: it stays nonbasic, there
             LQ by = up ? room : lq_neg(&S, room);
             for (int32_t q = 0; q < t.m; q++) {
-                LQ e = t.T[(int64_t)q * t.w + c];
+                LQ e = C[(int64_t)q * t.n];
                 if (e.n != 0) t.val[t.bas[q]] = lq_add(&S, t.val[t.bas[q]], lq_mul(&S, e, by));
             }
             t.val[c] = up ? t.hi[c] : t.lo[c];

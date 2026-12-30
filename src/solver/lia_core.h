@@ -34,6 +34,7 @@ static CN(LQ) CN(lq_make)(LSol *S, N_T n, N_T d) {              // d != 0
 static CN(LQ) CN(lq_add)(LSol *S, CN(LQ) a, CN(LQ) b) {
     if (N_SGN(a.n) == 0) return b;
     if (N_SGN(b.n) == 0) return a;
+    if (N_CMP(a.d, N_I(1)) == 0 && N_CMP(b.d, N_I(1)) == 0) return CN(lq_int)(N_ADD(S, a.n, b.n));   // two integers
     N_T g = N_GCD(S, a.d, b.d);
     N_T n = N_ADD(S, N_MUL(S, a.n, N_DIV(b.d, g)), N_MUL(S, b.n, N_DIV(a.d, g)));
     return CN(lq_make)(S, n, N_MUL(S, N_DIV(a.d, g), b.d));
@@ -42,6 +43,7 @@ static CN(LQ) CN(lq_neg)(LSol *S, CN(LQ) a) { a.n = N_NEG(S, a.n); return a; }
 static CN(LQ) CN(lq_sub)(LSol *S, CN(LQ) a, CN(LQ) b) { return CN(lq_add)(S, a, CN(lq_neg)(S, b)); }
 static CN(LQ) CN(lq_mul)(LSol *S, CN(LQ) a, CN(LQ) b) {
     if (N_SGN(a.n) == 0 || N_SGN(b.n) == 0) return CN(lq_int)(N_I(0));
+    if (N_CMP(a.d, N_I(1)) == 0 && N_CMP(b.d, N_I(1)) == 0) return CN(lq_int)(N_MUL(S, a.n, b.n));
     N_T g1 = N_GCD(S, a.n, b.d), g2 = N_GCD(S, b.n, a.d);
     return CN(lq_make)(S, N_MUL(S, N_DIV(a.n, g1), N_DIV(b.n, g2)), N_MUL(S, N_DIV(a.d, g2), N_DIV(b.d, g1)));
 }
@@ -49,6 +51,7 @@ static CN(LQ) CN(lq_div)(LSol *S, CN(LQ) a, CN(LQ) b) {          // b != 0
     return CN(lq_mul)(S, a, CN(lq_make)(S, b.d, b.n));
 }
 static int CN(lq_cmp)(LSol *S, CN(LQ) a, CN(LQ) b) {
+    if (N_CMP(a.d, b.d) == 0) return N_CMP(a.n, b.n);
     CN(LQ) d = CN(lq_sub)(S, a, b);
     return N_SGN(d.n);
 }
@@ -119,18 +122,21 @@ static int CN(ls_tighten)(LSol *S, LSteps *L, CN(LCon) *c) {
 
 // ── the general simplex ───────────────────────────────────────────────────────────────────────
 // Variables 0..n-1 are the VC's, n+k is constraint k's slack. Row r says its basic variable is
-// Σ_c T[r][c]·var_c over the nonbasic ones (a basic variable's own column is zero).
+// Σ_c T[r][c]·var[c] over the nonbasic ones, one column each: there are always n of them, and a
+// basic variable has no column (stored, its column is zero but for its own row: with 73 rows over
+// 20 variables, 73 of 93 columns, zeroed for every query and walked by every pivot). Every choice
+// goes by the VARIABLE's number, never the column's, so the pivots are those of the full tableau.
 typedef struct {
-    int32_t n, m, w;
-    CN(LQ) *T, *val, *lo, *hi;
+    int32_t n, m, w;                     // w = n + m, the variables
+    CN(LQ) *T, *val, *lo, *hi;           // T: m rows of n
     bool *hlo, *hhi;
-    int32_t *bas, *row;
+    int32_t *bas, *row, *var, *col;      // row r's basic variable, a variable's row (-1: nonbasic); column c's variable, its column (-1: basic)
 } CN(LTab);
 
 static bool CN(lt_build)(LSol *S, CN(LTab) *t, const CN(LCon) *cons, int32_t m) {
     t->n = S->nv; t->m = m; t->w = t->n + m;
     int64_t w = t->w;
-    t->T = (CN(LQ) *)ls_scratch(S, sizeof(CN(LQ)), (int64_t)m * w);
+    t->T = (CN(LQ) *)ls_scratch(S, sizeof(CN(LQ)), (int64_t)m * t->n);
     t->val = (CN(LQ) *)ls_scratch(S, sizeof(CN(LQ)), w);
     t->lo = (CN(LQ) *)ls_scratch(S, sizeof(CN(LQ)), w);
     t->hi = (CN(LQ) *)ls_scratch(S, sizeof(CN(LQ)), w);
@@ -138,49 +144,54 @@ static bool CN(lt_build)(LSol *S, CN(LTab) *t, const CN(LCon) *cons, int32_t m) 
     t->hhi = (bool *)ls_scratch(S, sizeof(bool), w);
     t->bas = (int32_t *)ls_scratch(S, sizeof(int32_t), m);
     t->row = (int32_t *)ls_scratch(S, sizeof(int32_t), w);
+    t->var = (int32_t *)ls_scratch(S, sizeof(int32_t), t->n);
+    t->col = (int32_t *)ls_scratch(S, sizeof(int32_t), w);
     if (S->cap) return false;
-    for (int64_t i = 0; i < (int64_t)m * w; i++) t->T[i] = CN(lq_int)(N_I(0));
-    for (int32_t v = 0; v < t->w; v++) { t->val[v] = t->lo[v] = t->hi[v] = CN(lq_int)(N_I(0)); t->row[v] = -1; }
+    for (int32_t v = 0; v < t->w; v++) { t->val[v] = t->lo[v] = t->hi[v] = CN(lq_int)(N_I(0)); t->row[v] = t->col[v] = -1; }
+    for (int32_t j = 0; j < t->n; j++) t->var[j] = t->col[j] = j;
     for (int32_t r = 0; r < m; r++) {
         int32_t s = t->n + r;
         t->bas[r] = s; t->row[s] = r;
-        for (int32_t j = 0; j < t->n; j++) t->T[r * w + j] = CN(lq_int)(cons[r].a[j]);
+        CN(LQ) *R = &t->T[(int64_t)r * t->n];
+        for (int32_t j = 0; j < t->n; j++) R[j] = CN(lq_int)(cons[r].a[j]);
         t->hhi[s] = true; t->hi[s] = CN(lq_int)(cons[r].b);
         if (cons[r].eq) { t->hlo[s] = true; t->lo[s] = CN(lq_int)(cons[r].b); }
     }
     return true;
 }
 
-// Move nonbasic j so that row r's basic variable reaches `target`, then exchange the two.
+// Move nonbasic j so that row r's basic variable reaches `target`, then exchange the two: j's
+// column becomes the leaving variable's.
 // Returns the rational operations it did (the finder's meter, lia.h): one per row it moves and one
 // per entry it updates, so a sparse row costs what it holds, not the tableau's width.
 static uint64_t CN(lt_pivot)(LSol *S, CN(LTab) *t, int32_t r, int32_t j, CN(LQ) target) {
-    int32_t w = t->w, b = t->bas[r];
-    uint64_t ops = (uint64_t)w;
-    CN(LQ) *R = &t->T[(int64_t)r * w];
-    CN(LQ) a = R[j];
+    int32_t n = t->n, b = t->bas[r], jc = t->col[j];
+    uint64_t ops = (uint64_t)t->w;
+    CN(LQ) *R = &t->T[(int64_t)r * n];
+    CN(LQ) a = R[jc];
     CN(LQ) theta = CN(lq_div)(S, CN(lq_sub)(S, target, t->val[b]), a);
     t->val[b] = target;
     t->val[j] = CN(lq_add)(S, t->val[j], theta);
     for (int32_t r2 = 0; r2 < t->m; r2++) {
-        CN(LQ) e = t->T[(int64_t)r2 * w + j];
+        CN(LQ) e = t->T[(int64_t)r2 * n + jc];
         if (r2 == r || N_SGN(e.n) == 0) continue;
         t->val[t->bas[r2]] = CN(lq_add)(S, t->val[t->bas[r2]], CN(lq_mul)(S, e, theta));
         ops++;
     }
     // row r now defines j:  j = (1/a)·b − Σ_{c≠j} (R[c]/a)·c
     CN(LQ) inv = CN(lq_div)(S, CN(lq_int)(N_I(1)), a);
-    for (int32_t c = 0; c < w; c++) R[c] = c == j ? CN(lq_int)(N_I(0)) : CN(lq_neg)(S, CN(lq_mul)(S, R[c], inv));
-    R[b] = inv;
+    for (int32_t c = 0; c < n; c++) if (c != jc && N_SGN(R[c].n) != 0) R[c] = CN(lq_neg)(S, CN(lq_mul)(S, R[c], inv));
+    R[jc] = inv;
     for (int32_t r2 = 0; r2 < t->m; r2++) {
-        CN(LQ) *R2 = &t->T[(int64_t)r2 * w];
-        CN(LQ) e = R2[j];
+        CN(LQ) *R2 = &t->T[(int64_t)r2 * n];
+        CN(LQ) e = R2[jc];
         if (r2 == r || N_SGN(e.n) == 0) continue;
-        for (int32_t c = 0; c < w; c++)
-            if (c != j && N_SGN(R[c].n) != 0) { R2[c] = CN(lq_add)(S, R2[c], CN(lq_mul)(S, e, R[c])); ops++; }
-        R2[j] = CN(lq_int)(N_I(0));
+        R2[jc] = CN(lq_int)(N_I(0));                          // j's coefficient goes; b had none here
+        for (int32_t c = 0; c < n; c++)
+            if (N_SGN(R[c].n) != 0) { R2[c] = CN(lq_add)(S, R2[c], CN(lq_mul)(S, e, R[c])); ops++; }
     }
     t->bas[r] = j; t->row[j] = r; t->row[b] = -1;
+    t->var[jc] = b; t->col[b] = jc; t->col[j] = -1;
     return ops;
 }
 
@@ -197,10 +208,11 @@ static int CN(lt_check)(LSol *S, CN(LTab) *t, int32_t *cr, bool *below) {
         }
         if (bv < 0) return S->cap ? -1 : 1;
         int32_t r = t->row[bv], j = -1;
-        CN(LQ) *R = &t->T[(int64_t)r * t->w];
-        for (int32_t c = 0; c < t->w && j < 0; c++) {
-            if (t->row[c] >= 0 || N_SGN(R[c].n) == 0) continue;
-            bool raise = lowv == (N_SGN(R[c].n) > 0);       // the way c must move to move bv the right way
+        CN(LQ) *R = &t->T[(int64_t)r * t->n];
+        for (int32_t q = 0; q < t->n; q++) {                 // the least variable that can move
+            int32_t c = t->var[q];
+            if ((j >= 0 && c > j) || N_SGN(R[q].n) == 0) continue;
+            bool raise = lowv == (N_SGN(R[q].n) > 0);       // the way c must move to move bv the right way
             if (raise ? (!t->hhi[c] || CN(lq_cmp)(S, t->val[c], t->hi[c]) < 0)
                       : (!t->hlo[c] || CN(lq_cmp)(S, t->val[c], t->lo[c]) > 0)) j = c;
         }
@@ -225,16 +237,16 @@ static int CN(lt_check)(LSol *S, CN(LTab) *t, int32_t *cr, bool *below) {
 // below an upper bound with the wrong sign is one that could have moved.
 static bool CN(lt_explain)(LSol *S, const CN(LTab) *t, int32_t r, bool below, N_T *m) {
     int32_t b = t->bas[r], n = t->n;
-    const CN(LQ) *R = &t->T[(int64_t)r * t->w];
+    const CN(LQ) *R = &t->T[(int64_t)r * n];
     if (b < n) { S->cap = true; return false; }
     CN(LQ) *q = (CN(LQ) *)ls_scratch(S, sizeof(CN(LQ)), t->m);
     if (!q) return false;
     for (int32_t k = 0; k < t->m; k++) q[k] = CN(lq_int)(N_I(0));
     q[b - n] = CN(lq_int)(N_I(below ? -1 : 1));
-    for (int32_t c = 0; c < t->w; c++) {
+    for (int32_t c = 0; c < n; c++) {
         if (N_SGN(R[c].n) == 0) continue;
-        if (c < n) { S->cap = true; return false; }   // an unbounded variable: not a conflict
-        q[c - n] = below ? R[c] : CN(lq_neg)(S, R[c]);
+        if (t->var[c] < n) { S->cap = true; return false; }   // an unbounded variable: not a conflict
+        q[t->var[c] - n] = below ? R[c] : CN(lq_neg)(S, R[c]);
     }
     N_T l = N_I(1);
     for (int32_t k = 0; k < t->m; k++)
