@@ -245,13 +245,11 @@ static bool iw_tape_ok(const IrFunc *g) {
     return true;
 }
 // a value the extern's result type admits: its range, a bool's 0 and 1, a refinement's bounds
-static bool it_fits(__int128 x, const IrType *t);
+static bool it_admits(const IrType *t, __int128 x, char *why);
 static bool iw_tape_fits(const IrType *t, int64_t v) {
     if (!t) return false;
     if (t->kind == IRT_BOOL) return v == 0 || v == 1;
-    if (t->kind != IRT_INT || !it_fits((__int128)v, t)) return false;
-    if (t->has_refine && (v < t->refine_lo || v > t->refine_hi)) return false;
-    return !(t->has_ne && v == t->refine_ne);
+    return it_admits(t, v, NULL);
 }
 static IWit *ii_wit = NULL;
 // D.1: where a witness's run failed, and whether a CHECK failed there (a PROOF FAILED, not a
@@ -344,6 +342,28 @@ static __int128 it_max(const IrType *t) {
     return b >= 127 ? IT_I128_MAX : (((__int128)1 << b) - 1);
 }
 static bool it_fits(__int128 x, const IrType *t) { return x >= it_min(t) && x <= it_max(t); }
+// ★ IS x A VALUE OF THE INTEGER TYPE t? The interpreter's own answer, from what a type means: x is in the width, not
+// below a lower end, not above an upper end where one was written, and not the value excluded. The judge's facts come
+// from ir_int_ends (ir.h), and this must not call it or be copied from it: a run checks those facts only as long as the
+// two are read apart. test_judge_gen.c's case 113 compares them. `why`, of IT_WHY bytes or NULL, gets the clause x fails.
+#define IT_WHY 80
+static bool it_admits(const IrType *t, __int128 x, char *why) {
+    if (!t || t->kind != IRT_INT) return false;
+    bool in_width = it_fits(x, t), above_lower = true, below_upper = true, excluded = false;
+    if (t->has_refine) {
+        above_lower = !(x < (__int128)t->refine_lo);
+        if (!t->refine_open) below_upper = !(x > (__int128)t->refine_hi);
+    }
+    if (t->has_ne) excluded = x == (__int128)t->refine_ne;
+    if (why) {
+        why[0] = 0;
+        if (!in_width) snprintf(why, IT_WHY, "of %d bits", t->bits);
+        else if (!(above_lower && below_upper) && t->refine_open) snprintf(why, IT_WHY, "refined to >= %lld", (long long)t->refine_lo);
+        else if (!(above_lower && below_upper)) snprintf(why, IT_WHY, "refined to [%lld, %lld]", (long long)t->refine_lo, (long long)t->refine_hi);
+        else if (excluded) snprintf(why, IT_WHY, "refined to != %lld", (long long)t->refine_ne);
+    }
+    return in_width && above_lower && below_upper && !excluded;
+}
 static __int128 it_wrap_bits(__int128 x, int b, bool sgn) {
     unsigned __int128 u = (unsigned __int128)x;
     if (b < 128) u &= (((unsigned __int128)1) << b) - 1;
@@ -561,17 +581,11 @@ static void ii_land(IVal *v, const IrType *vt, const IrType *dt, IrInstr *at) {
 // never caught where it was owed, only by whatever it broke later. A narrowing into a refined
 // type is never waived, inside `unsafe` either (I.60), so a value outside the refinement here is
 // a false proof wherever it lands: a store, a field, a payload, an argument, a result.
-static bool ii_in_refined(__int128 x, const IrType *t) {
-    return !(t->has_refine && (x < (__int128)t->refine_lo || x > (__int128)t->refine_hi)) && !(t->has_ne && x == (__int128)t->refine_ne);
-}
 static void ii_land_refined(IVal *v, const IrType *dt, IrInstr *at) {
     if (!v || v->k != IV_INT || !dt || dt->kind != IRT_INT || !(dt->has_refine || dt->has_ne)) return;
     __int128 x = iv_get(v, (IrType *)dt, at);
-    if (dt->has_refine && (x < (__int128)dt->refine_lo || x > (__int128)dt->refine_hi))
-        II_PROOF(at, "%lld lands in a type refined to [%lld, %lld], which does not hold it (proven to fit)",
-                 (long long)x, (long long)dt->refine_lo, (long long)dt->refine_hi);
-    if (dt->has_ne && x == (__int128)dt->refine_ne)
-        II_PROOF(at, "%lld lands in a type refined to != %lld (proven to fit)", (long long)x, (long long)dt->refine_ne);
+    char why[IT_WHY];
+    if (!it_admits(dt, x, why)) II_PROOF(at, "%lld lands in a type %s, which does not hold it (proven to fit)", (long long)x, why);
 }
 
 static IrFunc *ii_find(const IrName *n) {
@@ -1224,7 +1238,7 @@ static void ii_exec(IrInstr *ins) {
     IVal *v = ii_val(ins->result, ins);
     if (!v || v->k != IV_INT) return;
     __int128 x = iv_get(v, (IrType *)rt, ins);
-    if (ii_in_refined(x, rt)) return;
+    if (it_admits(rt, x, NULL)) return;
     IrFunc *g = ins->op == IR_CALL && ins->aux.callee ? ii_find(ins->aux.callee) : NULL;
     if ((ins->op == IR_LOAD && ii_result_trusted) || (ins->op == IR_SUM_PAYLOAD && ins->unchecked) || (g && g->is_extern))
         II_UB(ins, "%lld read as a refined type that does not hold it (vouched for by the program, not proven)", (long long)x);
@@ -1339,7 +1353,9 @@ static void ii_exec_1(IrInstr *ins) {
             }
             IVal *c = ip_cell_read(&p, ins);
             if (pt && pt->is_raw && !ins->ghost) ii_cell_check(c, rt, "read", NULL, ins);
-            ii_result_trusted = pt && pt->is_raw && !ir_same_refinement(c->t, rt);
+            // the program's word, unless the place's own type, of the same width and sign, denies its value already
+            bool same = c->k == IV_INT && c->t && rt && c->t->kind == IRT_INT && rt->kind == IRT_INT && c->t->bits == rt->bits && c->t->is_signed == rt->is_signed;
+            ii_result_trusted = pt && pt->is_raw && !(same && !it_admits(c->t, iv_get(c, c->t, ins), NULL));
             // a contract may name a cell no code has written yet: its value is unspecified, read as 0
             if (ins->ghost && c->k == IV_UNINIT && rt && rt->kind != IRT_STRUCT && rt->kind != IRT_ARRAY && rt->kind != IRT_VECTOR) {
                 iv_int(&r, 0); break;
@@ -1424,8 +1440,9 @@ static void ii_exec_1(IrInstr *ins) {
             // A store through a pointer to the PLAIN type, of a value the place's own refined type does not hold, is
             // undefined (rf2): whoever reads the place is told by its type that it holds one. A pointer whose own type
             // names the refinement owes it (ii_land below), in `unsafe` too.
-            bool held = raw && ir_is_refined(keep) && at && at->kind == IRT_INT && at->bits == keep->bits && !ir_same_refinement(at, keep);
-            if (held && v->k == IV_INT && !ii_in_refined(iv_get(v, vt, ins), keep))
+            bool held = raw && ir_is_refined(keep) && at && at->kind == IRT_INT && at->bits == keep->bits;
+            __int128 x = held && v->k == IV_INT ? iv_get(v, vt, ins) : 0;
+            if (held && v->k == IV_INT && !it_admits(keep, x, NULL) && it_admits(at, x, NULL))
                 II_UB(ins, "%lld stored through a plain pointer into a place whose refined type does not hold it", (long long)iv_get(v, vt, ins));
             iv_free_owned(c); iv_copy(c, v, true);
             ii_land(c, vt, at, ins);
@@ -2119,8 +2136,7 @@ static bool iw_give_fields(IVal *sv, const IrType *st, int k) {
             memset(&sv->e[j], 0, sizeof sv->e[j]); sv->e[j].k = IV_SUM; sv->e[j].n = (int32_t)x;
             continue;
         }
-        if (ft->kind == IRT_BOOL ? (x != 0 && x != 1) : ft->kind != IRT_INT || !it_fits(x, ft) ||
-            (ft->has_refine && (x < ft->refine_lo || x > ft->refine_hi)) || (ft->has_ne && x == ft->refine_ne)) return false;
+        if (ft->kind == IRT_BOOL ? (x != 0 && x != 1) : !it_admits(ft, x, NULL)) return false;
         iv_int(&sv->e[j], x);
     }
     return true;
@@ -2131,8 +2147,7 @@ static bool iw_fill_elems(IVal *e, int32_t n, const IrType *et, int k) {
     for (int g = 0; g < iw_nfields; g++) {
         if (iw_fields[g].k != k || iw_fields[g].j != -3) continue;
         __int128 x = iw_fields[g].v;
-        if (!et || et->kind != IRT_INT || !it_fits(x, et) || (et->has_refine && (x < et->refine_lo || x > et->refine_hi)) ||
-            (et->has_ne && x == et->refine_ne)) return false;
+        if (!it_admits(et, x, NULL)) return false;
         for (int32_t q = 0; e && q < n; q++) iv_int(&e[q], x);
     }
     return true;

@@ -58,7 +58,7 @@ lacks the properties above.
 | The lowering to Lain-IR (`src/frontends/lain/lower.h`) | give the analyses and the C emitter a program other than the source, so the proofs are about the wrong program |
 | The ownership, initialisation, effect and write-footprint analyses (`src/analysis/`) | accept a use after a move, a read before a write, a second path to a borrowed value or an effect the row does not name, or let a caller keep a fact about memory a call writes |
 | Borrow disjointness, decided by the range analysis (`src/analysis/vra.h`) | take two borrows of one element for borrows of different elements, so the exclusive-borrow rule, and the `restrict` the C is given, rest on a false fact |
-| The obligation generator (`src/judge/gen.h`) | leave out an obligation, or state one wrongly, so that the checker proves the wrong fact |
+| The obligation generator (`src/judge/gen.h`, with `fieldwrites.h` and `typed.h` beside it, and `ir_int_ends` in `src/ir/ir.h`, the least and the greatest value of a type) | leave out an obligation, or state one wrongly, so that the checker proves the wrong fact |
 | The certificate checker (`src/judge/kernel.h`, `src/judge/format.h`) | accept a certificate that does not prove its obligation |
 | The recipes in the judge's test driver (`src/tools/judge_vc_driver.c`) that evaluate on real runs each fact the generator assumes | let a wrong assumption pass those tests |
 | Type layout (`src/ir/layout.h`) | give a type a size, alignment or field offset other than the C compiler's, so a proof about `@sizeof` or an offset is false in the binary |

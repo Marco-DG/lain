@@ -114,8 +114,11 @@ static SentinelPool ir_pool_for(IrType *t) {
     // An integer is only a niche source when something has NARROWED it: a plain i32 uses
     // every bit pattern it has. `IrType.has_refine` is that narrowing, carried on the type
     // (B4) — which is exactly why this pass can live below the IR at all.
-    if (t->kind == IRT_INT && t->has_refine)
-        return ir_pool_int_refined(t, t->refine_lo, t->refine_hi);
+    // A u64's values above INT64_MAX are cut off here, and that is safe: the pool counts the values between the type's
+    // upper end and its width's (sentinel_int_range), which stops at INT64_MAX as well, so it sees none above and takes
+    // only values below `lo`. No value of the type past 2^63 can then read as a variant without a payload.
+    __int128 lo, hi;
+    if (t->has_refine && ir_int_ends(t, &lo, &hi)) return ir_pool_int_refined(t, (long long)lo, hi > INT64_MAX ? INT64_MAX : (long long)hi);
 
     // The cascade: the payload is itself a packed sum, so its own empties already occupy the
     // first N slots of the underlying pool. Take what is left.

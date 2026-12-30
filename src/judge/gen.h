@@ -177,14 +177,7 @@ static bool jg_range(const IrType *t, JRange *r) {
     if (!t) return false;
     r->has_ne = false; r->ne = 0;
     if (t->kind == IRT_BOOL) { r->lo = 0; r->hi = 1; return true; }
-    if (t->kind != IRT_INT || t->bits < 1 || t->bits > 64) return false;
-    int b = t->bits;
-    if (t->is_signed) { r->lo = -((__int128)1 << (b - 1)); r->hi = ((__int128)1 << (b - 1)) - 1; }
-    else              { r->lo = 0; r->hi = ((__int128)1 << b) - 1; }
-    if (t->has_refine) {
-        if ((__int128)t->refine_lo > r->lo) r->lo = t->refine_lo;
-        if ((__int128)t->refine_hi < r->hi) r->hi = t->refine_hi;
-    }
+    if (!ir_int_ends(t, &r->lo, &r->hi)) return false;
     if (t->has_ne) { r->has_ne = true; r->ne = t->refine_ne; }
     return true;
 }
@@ -209,8 +202,10 @@ static void jg_type_name(const IrType *t, char *buf, size_t cap) {
     if (!t) { snprintf(buf, cap, "?"); return; }
     if (t->kind == IRT_BOOL) { snprintf(buf, cap, "bool"); return; }
     int o = snprintf(buf, cap, "%c%d", t->is_signed ? 'i' : 'u', t->bits);
-    if (t->has_refine && o > 0 && (size_t)o < cap)
-        o += snprintf(buf + o, cap - (size_t)o, "[%lld..%lld]", (long long)t->refine_lo, (long long)t->refine_hi);
+    __int128 lo, hi;
+    if (t->has_refine && ir_int_ends(t, &lo, &hi) && o > 0 && (size_t)o < cap)
+        o += hi > INT64_MAX ? snprintf(buf + o, cap - (size_t)o, "[%lld..%llu]", (long long)lo, (unsigned long long)hi)
+                            : snprintf(buf + o, cap - (size_t)o, "[%lld..%lld]", (long long)lo, (long long)hi);
     if (t->has_ne && o > 0 && (size_t)o < cap) snprintf(buf + o, cap - (size_t)o, "!=%lld", (long long)t->refine_ne);
 }
 // A CONST's value read by its type, as iv_get reads the 64 stored bits.

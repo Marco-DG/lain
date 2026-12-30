@@ -352,11 +352,11 @@ static IrData *ir_data_for_global(LowerCtx *c, Decl *g, IrType *ty) {
             v < (__int128)INT64_MIN || v > (__int128)INT64_MAX) return NULL;
         // A reader takes an element to be in its refinement (kt1). Static data has no store that owes it,
         // so it is refused here, a value computed at compile time included. `t[G[k]]` read t[90000] through `G Small[3]`.
-        if ((ty->elem->has_refine && (v < ty->elem->refine_lo || v > ty->elem->refine_hi)) ||
-            (ty->elem->has_ne && v == ty->elem->refine_ne)) {
+        if (!ir_refinement_holds(ty->elem, v)) {
             char vb[128]; Id *vn = g->as.variable_decl.name; snprintf(vb, sizeof vb, "%.*s", vn ? (int)vn->length : 0, vn ? vn->name : "");
-            SemaRefine r = { ty->elem->has_refine ? ty->elem->refine_lo : INT64_MIN,
-                             ty->elem->has_refine ? ty->elem->refine_hi : INT64_MAX, ty->elem->has_ne, ty->elem->refine_ne };
+            __int128 lo = INT64_MIN, hi = INT64_MAX;
+            if (ty->elem->has_refine) ir_int_ends(ty->elem, &lo, &hi);
+            SemaRefine r = { (int64_t)lo, (int64_t)hi, ty->elem->has_ne, ty->elem->refine_ne };
             sema_const_outside(x, g, "an element of constant", vb, (long long)v, &r);
         }
         vals[k] = (int64_t)v;
@@ -729,7 +729,7 @@ static IrType *ir_refine_int_type_from(LowerCtx *c, IrType *base, ExprList *cons
     if (!got || nlo > nhi) return base;
     IrType *r = ir_type_new(c->a, IRT_INT);
     *r = *base;
-    r->has_refine = true; r->refine_lo = nlo; r->refine_hi = nhi;
+    ir_set_ends(r, nlo, nhi, false);
     if (ne) { r->has_ne = true; r->refine_ne = nek; }
     return r;
 }
@@ -3589,11 +3589,11 @@ static void ir_fit_tests(LowerCtx *c, IrValue *sv, const IrType *t, IrBlock *bad
     __int128 smax = S->is_signed ? ((__int128)1 << (sb-1)) - 1 : ((__int128)1 << sb) - 1;
     __int128 lo = t->is_signed ? -((__int128)1 << (db-1)) : 0;
     __int128 hi = t->is_signed ? ((__int128)1 << (db-1)) - 1 : ((__int128)1 << db) - 1;
-    if (t->has_refine && t->refine_lo > lo) lo = t->refine_lo;
+    __int128 rlo = lo, rhi = hi; ir_int_ends(t, &rlo, &rhi);
+    lo = rlo;
     // `u64 >= 5` has no upper end, and INT64_MAX stands for that: no one wrote it, so it is no test. The cast
     // then owes an end this program cannot prove and is refused; tested, 2^63 went to `else` in silence.
-    bool open_end = !t->is_signed && db == 64 && t->refine_hi == INT64_MAX;
-    if (t->has_refine && t->refine_hi < hi && !open_end) hi = t->refine_hi;
+    if (!(!t->is_signed && db == 64 && rhi == INT64_MAX)) hi = rhi;
     struct { bool need; IrCmp cmp; __int128 k; } test[3] = {
         { lo > smin, S->is_signed ? IR_CMP_SLT : IR_CMP_ULT, lo },
         { hi < smax, S->is_signed ? IR_CMP_SGT : IR_CMP_UGT, hi },
@@ -5206,14 +5206,14 @@ static bool ir_const_through_casts(LowerCtx *c, IrValue *v, __int128 *k) {
 // refinement, and each is proved: the ends are constants, and v is stored where both tests put it inside.
 static IrValue *ir_clamp_refined(LowerCtx *c, IrValue *v, IrType *t) {
     int64_t lo, hi;
-    if (!irtype_int_range(v->type, &lo, &hi)) return v;
-    __int128 k;
+    __int128 k, tlo, thi;
+    if (!irtype_int_range(v->type, &lo, &hi) || !ir_int_ends(t, &tlo, &thi)) return v;
     if (ir_const_through_casts(c, v, &k))                        // a constant's clamp is a constant
-        return ir_const_int(c->f, c->cur, k < t->refine_lo ? t->refine_lo : k > t->refine_hi ? t->refine_hi : (int64_t)k, t);
+        return ir_const_int(c->f, c->cur, (int64_t)(k < tlo ? tlo : k > thi ? thi : k), t);
     IrValue *cell = ir_alloca(c->f, c->cur, t);
     IrBlock *join = ir_new_block(c->f);
     for (int top = 0; top < 2; top++) {
-        int64_t end = top ? t->refine_hi : t->refine_lo;
+        int64_t end = (int64_t)(top ? thi : tlo);
         if (end == (top ? hi : lo)) continue;                 // the base's own end
         IrBlock *out = ir_new_block(c->f), *in = ir_new_block(c->f);
         IrCmp cc = top ? (v->type->is_signed ? IR_CMP_SGT : IR_CMP_UGT) : (v->type->is_signed ? IR_CMP_SLT : IR_CMP_ULT);

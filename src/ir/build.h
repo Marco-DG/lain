@@ -53,10 +53,8 @@ bool irtype_int_range(const IrType *t, int64_t *lo, int64_t *hi) {
     }
     // B4: a static refinement on the TYPE tightens the interval for EVERY consumer at once —
     // bounds, overflow, div-by-zero — because they all seed from here.
-    if (t->has_refine) {
-        if (t->refine_lo > *lo) *lo = t->refine_lo;
-        if (t->refine_hi < *hi) *hi = t->refine_hi;
-    }
+    __int128 rlo, rhi;
+    if (t->has_refine && ir_int_ends(t, &rlo, &rhi)) { *lo = (int64_t)rlo; if (rhi < *hi) *hi = (int64_t)rhi; }
     return true;
 }
 

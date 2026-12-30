@@ -18,6 +18,8 @@
 #include <string.h>
 #include "judge/gen.h"
 #include "judge/text.h"
+#include "ir/emit_c.h"     // interp.h reads ir_iface_mark from it
+#include "ir/interp.h"     // case 113: its own reading of a type, beside ir.h's
 
 static int failures = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("  FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -6451,6 +6453,102 @@ int main(void) {
         free(t);
     }
     printf("  a result whose type states more than its width: owed, or outside\n");
+
+    // 113. a refinement with no UPPER END (`u64 >= 1`) reaches its width's: a u64 landing in it owes the lower end
+    // alone, and a value of it is at most 2^64 - 1. With the end 2^63 - 1 given, that is owed and stated
+    for (int c = 0; c < 4; c++) {
+        bool open = c % 2, is_signed = c >= 2;                        // an i64's end is its width's either way
+        IrType *b64 = ir_type_int(&A, 64, is_signed), *pos = ir_type_int(&A, 64, is_signed);
+        pos->has_refine = true; pos->refine_lo = 1; pos->refine_hi = INT64_MAX; pos->refine_open = open;
+        IrFunc *f = ir_func_new(&A, nm("open113"), b64, IR_FUNC_PURE);
+        IrValue *n = ir_add_param(f, b64, nm("n")), *p = ir_add_param(f, pos, nm("p"));
+        IrBlock *b0 = f->entry;
+        IrValue *s = ir_alloca(f, b0, pos);
+        int at = nins(b0);
+        ir_store(f, b0, s, n);
+        ir_set_ret(b0, ir_binop(f, b0, IR_UDIV, ir_const_int(f, b0, 100, b64), p, b64));
+        char *t = gen_text(f), key[48];
+        snprintf(key, sizeof key, " bb%d.%d narrow", b0->id, at);
+        CHECK(t && count(t, key) == (open || is_signed ? 1 : 2), "113: a %c64 in its `>= 1`%s owes %s:\n%s", is_signed ? 'i' : 'u', open ? ", open," : " to 2^63 - 1",
+              open || is_signed ? "the lower end" : "both", t ? t : "");
+        char ty[96], hi[64]; const char *v = t ? vc_of(t, " divzero 0") : "";
+        snprintf(ty, sizeof ty, "type %%v%d %c64[1..%s] : ", p->id, is_signed ? 'i' : 'u', open && !is_signed ? "18446744073709551615" : "9223372036854775807");
+        snprintf(hi, sizeof hi, "1*%%v%d <= %s", p->id, open && !is_signed ? "18446744073709551615" : "9223372036854775807");
+        CHECK(strstr(v, ty) && strstr(v, hi), "113: the divisor's type is `%s%s`:\n%s", ty, hi, v);
+        free(t);
+    }
+    // ...and the layout takes no value above it for a variant without a payload: 0 alone is spare in `>= 1`
+    for (int c = 0; c < 4; c++) {
+        IrType *t = ir_type_int(&A, c < 2 ? 32 : 64, false);
+        t->has_refine = true; t->refine_lo = 1; t->refine_hi = 9; t->refine_open = c % 2;
+        SentinelPool p = ir_pool_for(t);
+        CHECK(c % 2 ? p.size == 1 && sentinel_pick(&p, 0) == 0 : p.size > 1, "113: a u%d of `>= 1`%s has %lld spare values", t->bits,
+              c % 2 ? ", open," : " to 9", (long long)p.size);
+    }
+    // ...and is no type that ends at 2^63 - 1, the number both hold: ir/verify.h reads a value at its source's type
+    {
+        IrType *o = ir_type_int(&A, 64, false), *e = ir_type_int(&A, 64, false), *o2 = ir_type_int(&A, 64, false);
+        o->has_refine = e->has_refine = o2->has_refine = true; o->refine_lo = e->refine_lo = o2->refine_lo = 1;
+        o->refine_hi = e->refine_hi = INT64_MAX; o2->refine_hi = 0; o->refine_open = o2->refine_open = true;
+        CHECK(!ir_same_refinement(o, e) && !ir_same_refinement(e, o), "113: a type with no upper end is one that ends at 2^63 - 1");
+        CHECK(ir_same_refinement(o, o2) && ir_same_refinement(e, e), "113: two types with no upper end are two");
+    }
+    // ...and every reader has its ends from ir_int_ends: at each width, with an end given, with none, and with one that
+    // is the most an int64 holds. A value one past either end is outside, and irtype_int_range stops at 2^63 - 1
+    {
+        static const struct { int bits; bool s, open; int64_t lo, hi; const char *want; } R[] = {
+            {8, false, false, 0, 199, "0 199"}, {8, true, false, -5, 5, "-5 5"}, {8, false, true, 3, 9, "3 255"}, {8, true, true, -128, 0, "-128 127"},
+            {32, false, true, 1, 0, "1 4294967295"}, {32, true, true, 7, 7, "7 2147483647"}, {32, true, false, INT32_MIN, -2, "-2147483648 -2"},
+            {64, false, false, 1, INT64_MAX, "1 9223372036854775807"}, {64, false, true, 1, INT64_MAX, "1 18446744073709551615"},
+            {64, true, true, INT64_MIN, 0, "-9223372036854775808 9223372036854775807"}, {1, false, true, 1, 0, "1 1"},
+        };
+        for (size_t c = 0; c < sizeof R / sizeof *R; c++) {
+            IrType *t = ir_type_int(&A, R[c].bits, R[c].s); ir_set_ends(t, R[c].lo, R[c].hi, R[c].open);
+            __int128 lo = 0, hi = 0; int64_t l64 = 0, h64 = 0; char got[64]; JRange jr;
+            bool ok = ir_int_ends(t, &lo, &hi);
+            if (hi > INT64_MAX) snprintf(got, sizeof got, "%lld %llu", (long long)lo, (unsigned long long)hi); else snprintf(got, sizeof got, "%lld %lld", (long long)lo, (long long)hi);
+            CHECK(ok && !strcmp(got, R[c].want), "113: case %d ends at %s, not at %s", (int)c, got, R[c].want);
+            CHECK(ir_refinement_holds(t, lo) && ir_refinement_holds(t, hi) && !ir_refinement_holds(t, lo - 1) && !ir_refinement_holds(t, hi + 1), "113: case %d: a value at an end is outside, or one past it is not", (int)c);
+            CHECK(jg_range(t, &jr) && jr.lo == lo && jr.hi == hi, "113: case %d: the judge has other ends", (int)c);
+            CHECK(irtype_int_range(t, &l64, &h64) && l64 == lo && h64 == (hi > INT64_MAX ? INT64_MAX : hi) && ir_above_i64(t) == (hi > INT64_MAX), "113: case %d: irtype_int_range has other ends", (int)c);
+            t->has_ne = true; t->refine_ne = R[c].lo;
+            CHECK(!ir_refinement_holds(t, lo), "113: case %d: the excluded value is admitted", (int)c);
+        }
+        __int128 lo = 5, hi = 6; IrType *w = ir_type_int(&A, 128, true);
+        CHECK(!ir_int_ends(w, &lo, &hi) && !ir_int_ends(ir_type_bool(&A), &lo, &hi) && lo == 5 && hi == 6 && ir_refinement_holds(w, (__int128)1 << 100), "113: a wide type, or a bool, has ends here");
+    }
+    // ...and the interpreter's own answer is the same: each width and sign, no refinement, an end or both or none given,
+    // a value excluded or not; at every end and one beside it on both sides
+    {
+        long asked = 0, in = 0, differ = 0;
+        for (int bits = 1; bits <= 64; bits++) for (int s = 0; s < 2; s++) {
+            __int128 min = s ? -((__int128)1 << (bits - 1)) : 0, max = ((__int128)1 << (s ? bits - 1 : bits)) - 1;
+            int64_t top = max > INT64_MAX ? INT64_MAX : (int64_t)max, bot = (int64_t)min;
+            int64_t E[] = { bot, bot + 1, top / 2, top - 1, top, INT64_MIN, INT64_MAX };
+            enum { NE = sizeof E / sizeof *E };
+            for (int form = 0; form < 3; form++) for (int a = 0; a < NE; a++) for (int b = 0; b < NE; b++) for (int e = -1; e < NE; e++) {
+                if (!form && (a || b)) continue;                                   // no ends to vary
+                IrType T; memset(&T, 0, sizeof T); T.kind = IRT_INT; T.bits = bits; T.is_signed = s;
+                if (form) ir_set_ends(&T, E[a], E[b], form == 2);
+                if (e >= 0) { T.has_ne = true; T.refine_ne = E[e]; }
+                __int128 at[] = { min, max, E[a], E[b], e < 0 ? 0 : E[e], INT64_MAX, (__int128)1 << 64 }, lo, hi;
+                if (!ir_int_ends(&T, &lo, &hi)) { differ++; continue; }
+                for (size_t p = 0; p < sizeof at / sizeof *at; p++) for (int d = -1; d <= 1; d++) {
+                    __int128 x = at[p] + d;
+                    bool judge = x >= lo && x <= hi && ir_refinement_holds(&T, x), run = it_admits(&T, x, NULL);
+                    asked++; in += judge;
+                    if (judge != run && !differ++) printf("  the first: %c%d, form %d, [%lld, %lld], excluded %d, beside point %d by %d: the judge %d, the run %d\n",
+                        s ? 'i' : 'u', bits, form, (long long)E[a], (long long)E[b], e, (int)p, d, judge, run);
+                }
+            }
+        }
+        CHECK(!differ && in > 100000 && asked - in > 100000, "113: the judge and the interpreter differ on %ld of %ld values (%ld inside)", differ, asked, in);
+        char why[IT_WHY]; IrType *r = ir_type_int(&A, 8, false); ir_set_ends(r, 3, 9, false);
+        CHECK(!it_admits(r, 10, why) && !strcmp(why, "refined to [3, 9]") && it_admits(r, 9, why) && !why[0], "113: why 10 is refused: %s", why);
+        CHECK(!it_admits(ir_type_bool(&A), 0, NULL) && !it_admits(NULL, 0, NULL) && it_admits(ir_type_int(&A, 128, true), (__int128)1 << 100, NULL), "113: the interpreter on a bool, nothing, a wide type");
+        printf("  the interpreter's own reading of a type: %ld values, as the judge's\n", asked);
+    }
+    printf("  a refinement with no upper end: its width's\n");
 
     printf("%s\n", failures ? "test_judge_gen: FAILED" : "test_judge_gen: all passed");
     return failures ? 1 : 0;

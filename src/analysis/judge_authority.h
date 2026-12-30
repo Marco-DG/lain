@@ -511,15 +511,14 @@ static bool jau_fits(const IrType *t, __int128 v) {
     if (jau_enum(t)) return v >= 0 && v < t->n_fields;
     if (t->kind == IRT_BOOL) return v == 0 || v == 1;
     if (t->kind != IRT_INT || !it_fits(v, t)) return false;
-    if (t->has_refine && (v < t->refine_lo || v > t->refine_hi)) return false;
-    return !(t->has_ne && v == t->refine_ne);
+    return ir_refinement_holds(t, v);
 }
 // the values slot type t is tried at besides its base: extremes first, then f's constants
 static int jau_fvals(const IrType *t, __int128 base, const int64_t *ks, int nk, __int128 *out) {
     if (t->kind == IRT_BOOL) { if (base == 0) out[0] = 1; else out[0] = 0; return 1; }
     if (jau_enum(t)) { int n = 0; for (int v = 0; v < t->n_fields && n < JAU_FVAL; v++) if (v != base) out[n++] = v; return n; }
     __int128 lo = it_min(t), hi = it_max(t);
-    if (t->has_refine) { if ((__int128)t->refine_lo > lo) lo = t->refine_lo; if ((__int128)t->refine_hi < hi) hi = t->refine_hi; }
+    if (t->has_refine) ir_int_ends(t, &lo, &hi);
     __int128 c[6 + 3 * 16]; int nc = 0, n = 0;
     c[nc++] = hi; c[nc++] = lo; c[nc++] = 1; c[nc++] = hi - 1; c[nc++] = 2; c[nc++] = -1;
     for (int q = 0; q < nk; q++) { c[nc++] = ks[q]; c[nc++] = (__int128)ks[q] + 1; c[nc++] = (__int128)ks[q] - 1; }
@@ -689,7 +688,7 @@ static void jau_fail_witness(IrFunc *mod, IrFunc *f) {
         if (sl[s].j == -2) { nv[s] = 3; vals[s][0] = 1; vals[s][1] = 2; vals[s][2] = 3; continue; }   // a slice's length
         if (sl[s].j == -3) { nv[s] = jau_fill_vals(sl[s].t, 0, vals[s]); continue; }                      // its elements' fill
         if (!jau_fits(sl[s].t, 0)) {
-            __int128 lo = sl[s].t->has_refine && (__int128)sl[s].t->refine_lo > it_min(sl[s].t) ? sl[s].t->refine_lo : it_min(sl[s].t);
+            __int128 lo = it_min(sl[s].t), hi; if (sl[s].t->has_refine) ir_int_ends(sl[s].t, &lo, &hi);
             if (!jau_fits(sl[s].t, lo)) return;
             base[s] = lo;
         }

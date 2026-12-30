@@ -32,10 +32,10 @@ func main() i32 {
 LN
 line='    jb_range(B, x, &r, os);'
 [ "$(grep -cxF "$line" "$ROOT/src/judge/gen.h")" = 1 ] || { echo "gen.h's type fact is not stated on one line any more: update this test"; exit 1; }
-stop='    if (ii_in_refined(x, rt)) return;'
+stop='    if (it_admits(rt, x, NULL)) return;'
 [ "$(grep -cxF "$stop" "$ROOT/src/ir/interp.h")" = 1 ] || { echo "interp.h's stop at a refined result is not one line any more: update this test"; exit 1; }
 mkdir -p "$T/g" "$T/m" && cp -r "$ROOT/src" "$T/g/src"
-sed -i 's/^    if (ii_in_refined(x, rt)) return;$/    return;/' "$T/g/src/ir/interp.h"
+sed -i 's/^    if (it_admits(rt, x, NULL)) return;$/    return;/' "$T/g/src/ir/interp.h"
 cmp -s "$ROOT/src/ir/interp.h" "$T/g/src/ir/interp.h" && { echo "the interpreter that goes on is the interpreter itself"; exit 1; }
 cp -r "$T/g/src" "$T/m/src"
 sed -i 's/^    jb_range(B, x, &r, os);$/    r.hi = r.hi > 1 ? r.hi \/ 2 : r.hi; jb_range(B, x, \&r, os);/' "$T/m/src/judge/gen.h"

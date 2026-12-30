@@ -180,6 +180,10 @@ typedef struct IrType {
     // constraint written on the parameter did, because that path goes through the assumes.
     bool    has_refine;
     int64_t refine_lo, refine_hi;
+    // No clause gave an UPPER END: the type reaches its width's, whatever refine_hi holds. An int64 cannot say
+    // so for a u64: 2^63 - 1 is an end one may write (`u64 <= 9223372036854775807`), and `usize >= 1` has none.
+    // These three are named in this file ALONE (tests/ir/refinement_ends_one_reader.sh): ask ir_int_ends.
+    bool    refine_open;
     // ...and ONE EXCLUDED VALUE, which an interval cannot hold: `type NonZero = i32 != 0`. Without
     // it the alias constrained nothing in the IR — a store of 0 was refused only by the front
     // end's legacy check — and a divisor of the type proved nothing.
@@ -229,11 +233,38 @@ bool irtype_int_range(const IrType *t, int64_t *lo, int64_t *hi);
 // range, so a site that owes an obligation on one decides it by this first, never by the lookup.
 // A REFINED integer type states more than its width: ends, or a value it excludes (rf2).
 static inline bool ir_is_refined(const IrType *t) { return t && t->kind == IRT_INT && (t->has_refine || t->has_ne); }
+// ★ THE ENDS OF AN INTEGER TYPE: its smallest and its largest value, refinement included, the width's own where no
+// clause gave one. Every reader asks here. __int128, for a u64's end is above INT64_MAX. False, and nothing written,
+// for any other type and for a wide one.
+// TRUSTED, this and the three after it: gen.h states a type's ends as facts by it. The interpreter, which checks those
+// facts on a run, reads a type by a function of its own (it_admits, interp.h) and may not call these.
+// test_judge_gen.c's case 113 has the ends of eleven types as written numbers, and compares the two at every width.
+static inline bool ir_int_ends(const IrType *t, __int128 *lo, __int128 *hi) {
+    if (!t || t->kind != IRT_INT || t->bits < 1 || t->bits > 64) return false;
+    *lo = t->is_signed ? -((__int128)1 << (t->bits - 1)) : 0;
+    *hi = ((__int128)1 << (t->is_signed ? t->bits - 1 : t->bits)) - 1;
+    if (t->has_refine && t->refine_lo > *lo) *lo = t->refine_lo;
+    if (t->has_refine && !t->refine_open && t->refine_hi < *hi) *hi = t->refine_hi;
+    return true;
+}
+// Is x a value that t's refinement admits: inside its ends, and not the one it excludes? A type without one admits all.
+static inline bool ir_refinement_holds(const IrType *t, __int128 x) {
+    __int128 lo, hi;
+    if (t->has_refine && (!ir_int_ends(t, &lo, &hi) || x < lo || x > hi)) return false;
+    return !(t->has_ne && x == t->refine_ne);
+}
+// Has t a value above INT64_MAX, where irtype_int_range stops?
+static inline bool ir_above_i64(const IrType *t) { __int128 lo, hi; return ir_int_ends(t, &lo, &hi) && hi > INT64_MAX; }
+static inline void ir_set_ends(IrType *t, int64_t lo, int64_t hi, bool open) {
+    t->has_refine = true; t->refine_lo = lo; t->refine_hi = hi; t->refine_open = open;
+}
 // Two integer types of one width and sign, and of one refinement.
 static inline bool ir_same_refinement(const IrType *a, const IrType *b) {
     if (!a || !b || a->kind != IRT_INT || b->kind != IRT_INT || a->bits != b->bits || a->is_signed != b->is_signed) return false;
     if (a->has_refine != b->has_refine || a->has_ne != b->has_ne) return false;
-    return (!a->has_refine || (a->refine_lo == b->refine_lo && a->refine_hi == b->refine_hi)) && (!a->has_ne || a->refine_ne == b->refine_ne);
+    __int128 al, ah, bl, bh;
+    if (a->has_refine && !(ir_int_ends(a, &al, &ah) && ir_int_ends(b, &bl, &bh) && al == bl && ah == bh)) return false;
+    return !a->has_ne || a->refine_ne == b->refine_ne;
 }
 static inline bool ir_type_is_wide(const IrType *t) { return t && t->kind == IRT_INT && t->bits > 64; }
 // ★ THE MODE OF A FUNCTION TYPE'S PARAMETER k (fm1): what a call through a pointer of type `ft`

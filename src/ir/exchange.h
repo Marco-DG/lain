@@ -149,7 +149,11 @@ static void ir_x_type_line(FILE *o, IrXTypes *T, int32_t k) {
     if (t->sentinel) fputs(" sentinel", o);
     if (t->kind == IRT_FUNC) { fputs(" row ", o); ir_x_row(o, t->fn_row); fputs(" modes ", o); ir_x_modes(o, t); }
     if (t->kind == IRT_ARRAY || t->kind == IRT_VECTOR) fprintf(o, " len %lld", (long long)t->array_len);
-    if (t->has_refine) fprintf(o, " refine %lld %lld", (long long)t->refine_lo, (long long)t->refine_hi);
+    __int128 lo, hi;
+    if (t->has_refine && ir_int_ends(t, &lo, &hi)) {
+        fprintf(o, " refine %lld ", (long long)lo);
+        if (hi < 0) fprintf(o, "%lld", (long long)hi); else fprintf(o, "%llu", (unsigned long long)hi);
+    }
     if (t->has_ne) fprintf(o, " ne %lld", (long long)t->refine_ne);
     if (t->sname) { fputs(" name ", o); ir_x_name(o, t->sname); }
     if (t->packed_decl) fputs(" packed", o);
