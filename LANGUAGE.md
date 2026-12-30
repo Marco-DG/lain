@@ -2805,6 +2805,28 @@ func main() i32 effects io {
 2. **ADTs**: All variants must be covered, OR an `else` arm must be present.
 3. **Integers**: An `else` arm is always required (integers are not finite).
 
+A name inside a pattern is a new name for the field, unless the field is an enum and the name is one of its
+variants: then the arm takes that variant only, and the other ones need an arm as well.
+
+```lain
+type E { Good, Bad }
+type R { Ok { n i32 }, Err { e E } }
+
+func f(r R) i32 {
+    case r {              // ERROR [E014]
+        Ok(n):     return n
+        Err(Good): return 1
+    }
+}
+```
+
+```
+[E014] Error Ln 5, Col 5: this `case` on 'R' has no arm for R.Err(Bad). Add one, or an `else:`.
+```
+
+Nothing else can be tested inside a pattern yet: a number, `true`, a text, `E.Good`, a variant with fields. It is
+`[E100]`; name the field and test it in the arm.
+
 ```lain
 // VERIFY: exit 0
 // All 3 variants covered, so no `else` is needed

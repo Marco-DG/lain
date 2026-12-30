@@ -231,13 +231,8 @@ static bool union_else_covers_payload(Expr *value, StmtMatchCase *cases) {
     // --interpret returned 0 for it.
     for (Variant *v = U->as.enum_decl.variants ? U->as.enum_decl.variants->next : NULL; v; v = v->next) {
         if (!v->name) continue;
-        bool covered = false;
-        for (StmtMatchCase *c = cases; c && !covered; c = c->next) {
-            if (!c->patterns) continue;              // the `else` arm itself doesn't cover markers
-            for (ExprList *p = c->patterns; p; p = p->next)
-                if (pattern_matches_variant(p->expr, v->name)) { covered = true; break; }
-        }
-        if (!covered) return false;
+        int narms; ExprList **arms = case_arms_of_stmt(cases, &narms);
+        if (!case_variant_covered(v, arms, narms, NULL, NULL)) return false;
     }
     return true;
 }
@@ -251,13 +246,8 @@ static bool union_else_covers_payload_expr(Expr *value, ExprMatchCase *cases) {
     if (!U) return false;
     for (Variant *v = U->as.enum_decl.variants ? U->as.enum_decl.variants->next : NULL; v; v = v->next) {
         if (!v->name) continue;
-        bool covered = false;
-        for (ExprMatchCase *c = cases; c && !covered; c = c->next) {
-            if (!c->patterns) continue;
-            for (ExprList *p = c->patterns; p; p = p->next)
-                if (pattern_matches_variant(p->expr, v->name)) { covered = true; break; }
-        }
-        if (!covered) return false;
+        int narms; ExprList **arms = case_arms_of_expr(cases, &narms);
+        if (!case_variant_covered(v, arms, narms, NULL, NULL)) return false;
     }
     return true;
 }

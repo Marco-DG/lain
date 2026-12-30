@@ -1,0 +1,11 @@
+// EXPECT: [E014]
+// EXPECT-TEXT: has no arm for R.Err(Bad)
+type E { Good, Bad }
+type R { Ok { n i32 }, Err { e E } }
+func f(r R) i32 {
+    return case r {
+        Ok(n): n
+        Err(Good): 1
+    }
+}
+func main() i32 { return f(R.Err(E.Bad)) }

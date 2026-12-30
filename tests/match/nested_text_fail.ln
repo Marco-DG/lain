@@ -1,0 +1,12 @@
+// EXPECT: [E100]
+// EXPECT-TEXT: inside a variant pattern stands a new name
+// It took every value of the field.
+type R { Ok { n i32 }, Err { e u8[] } }
+func f(r R) i32 {
+    case r {
+        Err("abc"): return 1
+        Err(k): return 2
+        Ok(n): return n
+    }
+}
+func main() i32 { return f(R.Err("xyz")) }

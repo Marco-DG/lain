@@ -1,0 +1,12 @@
+// EXPECT: [E014]
+// EXPECT-TEXT: has no arm for R.Err(Bad)
+// `Err(Good)` tests the field: nothing takes R.Err(E.Bad), and it reached a point the C calls unreachable.
+type E { Good, Bad }
+type R { Ok { n i32 }, Err { e E } }
+func f(r R) i32 {
+    case r {
+        Ok(n): return n
+        Err(Good): return 1
+    }
+}
+func main() i32 { return f(R.Err(E.Bad)) }

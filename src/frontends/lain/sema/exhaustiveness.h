@@ -82,6 +82,52 @@ static Decl *find_enum_decl(Type *vtype) {
     return hit;
 }
 
+// ★ WHAT STANDS INSIDE A VARIANT PATTERN HAS ONE READER (hole 112). `Err(Good)` tests the field when Good is a variant of
+// the field's enum and `Err(e)` binds it. Lowering knew, the completeness check did not: it counted `Err(Good)` as all of
+// Err, and the path of `Err(Bad)` was marked unreachable. The answer is written on the pattern (Expr.inner_pattern) and
+// lowering reads it there.
+static Decl *find_union_enum(Type *t);           // sema.h
+static Type *resolve_type_alias(Type *t);
+#define CASE_INNER_BINDS   (-1)
+#define CASE_INNER_UNBUILT (-2)                  // neither a name nor a variant: refused, and covers nothing
+static Decl *case_type_enum(Type *t) {
+    while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
+    if (t) t = resolve_type_alias(t);
+    if (!t) return NULL;
+    Decl *u = find_union_enum(t);
+    return u ? u : find_enum_decl(t);
+}
+static Decl *case_field_enum(DeclList *field) {
+    return case_type_enum(field && field->decl && field->decl->kind == DECL_VARIABLE ? field->decl->as.variable_decl.type : NULL);
+}
+static int case_inner_index(DeclList *field, Expr *x) {
+    if (!x || x->kind != EXPR_IDENTIFIER) return CASE_INNER_UNBUILT;
+    Decl *ed = case_field_enum(field);
+    Id *n = x->as.identifier_expr.variant ? x->as.identifier_expr.variant->name : x->as.identifier_expr.id;
+    int k = 0;
+    for (Variant *v = ed && n ? ed->as.enum_decl.variants : NULL; v; v = v->next, k++)
+        if (v->name && v->name->length == n->length && memcmp(v->name->name, n->name, (size_t)n->length) == 0)
+            return v->fields ? CASE_INNER_UNBUILT : k;
+    return CASE_INNER_BINDS;
+}
+static void sema_check_inner_patterns(Variant *v, Expr *pattern) {
+    if (!pattern || pattern->kind != EXPR_CALL) return;
+    DeclList *f = v->fields;
+    for (ExprList *a = pattern->as.call_expr.args; a; a = a->next, f = f ? f->next : NULL) {
+        Expr *x = a->expr;
+        if (!x) continue;
+        int k = case_inner_index(f, x);
+        if (k == CASE_INNER_UNBUILT) {
+            fprintf(stderr, "[E100] Error Ln %li, Col %li: inside a variant pattern stands a new name, `_`, or the bare name of "
+                    "a variant without fields; nothing else is tested there yet. Bind the field and test it in the arm, with a second "
+                    "`case` or an `if`.\n", (long)(x->line ? x->line : pattern->line), (long)(x->line ? x->col : pattern->col));
+            diagnostic_show_line(x->line ? x->line : pattern->line, x->line ? x->col : pattern->col);
+            exit(1);
+        }
+        x->inner_pattern = k >= 0 ? k + 1 : -1;
+    }
+}
+
 // ★ A VARIANT PATTERN NAMES A VARIANT OF THE SCRUTINEE'S OWN ENUM. Nothing checked it, and
 // lowering finds a variant by its bare name: `Purple:` on a `Color` (no such variant) branched
 // into its arm for EVERY value, and `Light.Green:` on a `Color` tested `Color.Green`. A
@@ -90,7 +136,7 @@ static Decl *find_enum_decl(Type *vtype) {
 // The name test is lowering's own (ir_variant_index with `suffix`): a pattern that resolved
 // to a constructor carries its C name, `prog_Option_Some`, so `_Some` at the end names `Some`.
 static void sema_check_variant_patterns(Type *vtype, ExprList *patterns) {
-    Decl *ed = find_enum_decl(vtype);
+    Decl *ed = case_type_enum(vtype);          // a union as it is written, too
     if (!ed) return;
     Id *en = ed->as.enum_decl.type_name;
     for (ExprList *p = patterns; p; p = p->next) {
@@ -110,7 +156,7 @@ static void sema_check_variant_patterns(Type *vtype, ExprList *patterns) {
                 t->decl->kind == DECL_ENUM && !t->decl->as.enum_decl.type_params) qd = t->decl;
         } else continue;                          // a literal or a range: not a variant pattern
         if (!vn) continue;
-        bool found = false;
+        bool found = false; Variant *hit = NULL;
         if (!qd || qd == ed)
             for (Variant *v = ed->as.enum_decl.variants; v && !found; v = v->next) {
                 if (!v->name) continue;
@@ -118,8 +164,9 @@ static void sema_check_variant_patterns(Type *vtype, ExprList *patterns) {
                 found = (w->length == vn->length && strncmp(w->name, vn->name, (size_t)vn->length) == 0)
                      || (mangled && vn->length > w->length && vn->name[vn->length - w->length - 1] == '_' &&
                          strncmp(vn->name + (vn->length - w->length), w->name, (size_t)w->length) == 0);
+                if (found) hit = v;
             }
-        if (found) continue;
+        if (found) { sema_check_inner_patterns(hit, pe); continue; }
         Id *qn = qd ? qd->as.enum_decl.type_name : NULL;
         fprintf(stderr, "[E106] Error Ln %li, Col %li: `%.*s%s%.*s` is not a variant of '%.*s'.\n",
                 pe->line, pe->col, qn ? (int)qn->length : 0, qn ? qn->name : "", qn ? "." : "",
@@ -190,6 +237,63 @@ static bool pattern_matches_variant(Expr *pattern, Id *variant) {
     return false;
 }
 
+// ★ A VARIANT IS COVERED WHEN EVERY VALUE OF ITS FIELDS IS (hole 112). Each pattern that names it is a row, one column for
+// each field: a name takes every value of its column, a test one variant of the field's enum. A column with tests is
+// split by the variants of that enum, and the rows left for each must cover the columns after it. On `false`, miss[]
+// holds a combination no row takes (-1: any value). `steps` bounds the work: past it the answer is `not covered`.
+#define CASE_FIELDS_MAX 32
+static bool case_rows_cover(ExprList **rows, int n, DeclList *f, int col, int *miss, int *steps) {
+    if (n == 0 || --*steps < 0) return false;
+    if (!f) return true;
+    if (col >= CASE_FIELDS_MAX) return false;
+    bool tests = false;
+    for (int i = 0; i < n && !tests; i++) tests = rows[i] && case_inner_index(f, rows[i]->expr) != CASE_INNER_BINDS;
+    ExprList **next = arena_push_many_aligned(sema_arena, ExprList *, n);
+    if (!tests) {
+        for (int i = 0; i < n; i++) next[i] = rows[i] ? rows[i]->next : NULL;
+        return case_rows_cover(next, n, f->next, col + 1, miss, steps);
+    }
+    Decl *ed = case_field_enum(f);
+    if (!ed) return false;
+    int k = 0;
+    for (Variant *v = ed->as.enum_decl.variants; v; v = v->next, k++) {
+        int m = 0;
+        for (int i = 0; i < n; i++) {
+            int t = rows[i] ? case_inner_index(f, rows[i]->expr) : CASE_INNER_BINDS;
+            if (t == CASE_INNER_BINDS || t == k) next[m++] = rows[i] ? rows[i]->next : NULL;
+        }
+        if (!case_rows_cover(next, m, f->next, col + 1, miss, steps)) { miss[col] = k; return false; }
+    }
+    return true;
+}
+// Whether the arms take every value of variant v. `named`: some pattern names it.
+static bool case_variant_covered(Variant *v, ExprList **arms, int narms, bool *named, int *miss) {
+    int n = 0, own[CASE_FIELDS_MAX], steps = 100000;
+    if (!miss) miss = own;
+    for (int i = 0; i < CASE_FIELDS_MAX; i++) miss[i] = -1;
+    for (int a = 0; a < narms; a++) for (ExprList *p = arms[a]; p; p = p->next) n += pattern_matches_variant(p->expr, v->name);
+    if (named) *named = n > 0;
+    if (!n) return false;
+    ExprList **rows = arena_push_many_aligned(sema_arena, ExprList *, n);
+    n = 0;
+    for (int a = 0; a < narms; a++) for (ExprList *p = arms[a]; p; p = p->next)
+        if (pattern_matches_variant(p->expr, v->name)) rows[n++] = p->expr->kind == EXPR_CALL ? p->expr->as.call_expr.args : NULL;
+    return case_rows_cover(rows, n, v->fields, 0, miss, &steps);
+}
+// The arms' patterns, the `else` left out: one list for both forms of `case`.
+static ExprList **case_arms_of_stmt(StmtMatchCase *cases, int *n) {
+    int k = 0; for (StmtMatchCase *c = cases; c; c = c->next) k++;
+    ExprList **arms = arena_push_many_aligned(sema_arena, ExprList *, k + 1);
+    *n = 0; for (StmtMatchCase *c = cases; c; c = c->next) if (c->patterns) arms[(*n)++] = c->patterns;
+    return arms;
+}
+static ExprList **case_arms_of_expr(ExprMatchCase *cases, int *n) {
+    int k = 0; for (ExprMatchCase *c = cases; c; c = c->next) k++;
+    ExprList **arms = arena_push_many_aligned(sema_arena, ExprList *, k + 1);
+    *n = 0; for (ExprMatchCase *c = cases; c; c = c->next) if (c->patterns) arms[(*n)++] = c->patterns;
+    return arms;
+}
+
 // Check if all enum variants are covered
 static bool match_check_enum_exhaustiveness(Decl *enum_decl, StmtMatchCase *cases) {
     if (!enum_decl) return false;
@@ -202,23 +306,8 @@ static bool match_check_enum_exhaustiveness(Decl *enum_decl, StmtMatchCase *case
         
         EXHAUST_DBG("checking variant '%.*s'", (int)v->name->length, v->name->name);
         
-        bool variant_covered = false;
-        for (StmtMatchCase *c = cases; c; c = c->next) {
-            if (c->patterns == NULL) {
-                // else case covers everything
-                variant_covered = true;
-                break;
-            }
-            
-            for (ExprList *p = c->patterns; p; p = p->next) {
-                if (pattern_matches_variant(p->expr, v->name)) {
-                    variant_covered = true;
-                    break;
-                }
-            }
-            if (variant_covered) break;
-        }
-        
+        int narms; ExprList **arms = case_arms_of_stmt(cases, &narms);
+        bool variant_covered = match_has_else_case(cases) || case_variant_covered(v, arms, narms, NULL, NULL);
         if (!variant_covered) {
             EXHAUST_DBG("enum variant '%.*s' not covered", 
                        (int)v->name->length, v->name->name);
@@ -334,11 +423,8 @@ static void match_describe_uncovered(Type *vtype, ExprList **arms, int narms, ch
     size_t o = 0; int n = 0;
     for (Variant *v = ed->as.enum_decl.variants; v && o < cap; v = v->next) {
         if (!v->name) continue;
-        bool covered = false;
-        for (int a = 0; a < narms && !covered; a++)
-            for (ExprList *p = arms[a]; p && !covered; p = p->next)
-                if (pattern_matches_variant(p->expr, v->name)) covered = true;
-        if (covered) continue;
+        int miss[CASE_FIELDS_MAX]; bool named;
+        if (case_variant_covered(v, arms, narms, &named, miss)) continue;
         // A union (`Small | NotFound`) is written by its parts, not by the enum it lowers to:
         // its payload has no pattern, only an `else:` reaches it, and a marker is written bare.
         // The message named `__U_Small_NotFound.__payload` (I.129).
@@ -351,6 +437,17 @@ static void match_describe_uncovered(Type *vtype, ExprList **arms, int narms, ch
             o += (size_t)snprintf(buf + o, cap - o, "%s%.*s.%.*s", n++ ? ", " : "",
                                   en ? (int)en->length : 0, en ? en->name : "",
                                   (int)v->name->length, v->name->name);
+        // a variant some arm names: which of its values no arm takes, `R.Err(Bad, _)`
+        if (!named || !v->fields) continue;
+        int col = 0;
+        for (DeclList *f = v->fields; f && o < cap; f = f->next, col++) {
+            Decl *fe = col < CASE_FIELDS_MAX && miss[col] >= 0 ? case_field_enum(f) : NULL;
+            Variant *w = fe ? fe->as.enum_decl.variants : NULL;
+            for (int k = 0; w && k < miss[col]; k++) w = w->next;
+            bool value = fe && fe->as.enum_decl.is_union && miss[col] == 0;      // a union's value has no name to write
+            o += (size_t)snprintf(buf + o, cap - o, "%s%.*s", col ? ", " : "(", w && !value ? (int)w->name->length : 1, w && !value ? w->name->name : "_");
+        }
+        if (o < cap) o += (size_t)snprintf(buf + o, cap - o, ")");
     }
 }
 
@@ -469,19 +566,8 @@ static bool match_check_bool_exhaustiveness_expr(ExprMatchCase *cases) {
 static bool match_check_enum_exhaustiveness_expr(Decl *enum_decl, ExprMatchCase *cases) {
     if (!enum_decl || enum_decl->kind != DECL_ENUM) return false;
     for (Variant *v = enum_decl->as.enum_decl.variants; v; v = v->next) {
-        bool variant_covered = false;
-        for (ExprMatchCase *c = cases; c; c = c->next) {
-            if (c->patterns == NULL) {
-                variant_covered = true; break;
-            }
-            for (ExprList *p = c->patterns; p; p = p->next) {
-                if (pattern_matches_variant(p->expr, v->name)) {
-                    variant_covered = true; break;
-                }
-            }
-            if (variant_covered) break;
-        }
-        if (!variant_covered) return false;
+        int narms; ExprList **arms = case_arms_of_expr(cases, &narms);
+        if (!match_has_else_case_expr(cases) && !case_variant_covered(v, arms, narms, NULL, NULL)) return false;
     }
     return true;
 }

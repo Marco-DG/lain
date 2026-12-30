@@ -1,0 +1,11 @@
+// EXPECT: [E063]
+// `else` holds the value only when every marker is taken, and `Err(Good)` takes a part of Err.
+type E { Good, Bad }
+type Small = u8 < 200
+func f(r Small | Err(e E)) u8 {
+    case r {
+        Err(Good): return 1
+        else: return r
+    }
+}
+func main() i32 { return f(7) as i32 }

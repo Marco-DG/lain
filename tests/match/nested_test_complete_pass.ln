@@ -1,0 +1,63 @@
+// exit 0
+// The tests inside the patterns of a variant count together, in any order and over several fields.
+type E { Good, Bad, Ugly }
+type P { Two { a E, b E }, One { a E }, None }
+type Shape { Point, Rect { w i32, h i32 } }
+func one(p P) i32 {
+    case p {
+        One(Bad): return 1
+        None: return 2
+        One(Ugly), One(Good): return 3
+        Two(_, _): return 4
+    }
+}
+func two(p P) i32 {
+    return case p {
+        Two(Good, _): 1
+        Two(x, Bad): 2
+        Two(_, Good): 3
+        Two(Bad, Ugly): 4
+        Two(Ugly, y): 5
+        One(a): 6
+        None: 7
+    }
+}
+func rest(p P) i32 {
+    case &p {
+        Two(Good, Good): return 1
+        One(Bad): return 2
+        else: return 3
+    }
+}
+// `else` with one variant left: the name is still the sum, not its fields.
+func area(s Shape) i32 {
+    case s {
+        Point: return 0
+        else: return sides(s)
+    }
+}
+func sides(s Shape) i32 {
+    case s {
+        Rect(w, h): return 4
+        Point: return 1
+    }
+}
+// A name that only ends like a variant is a name.
+func ends(p P) i32 {
+    case p {
+        One(is_Good): return 1
+        else: return 2
+    }
+}
+func main() i32 {
+    if one(P.One(E.Bad)) != 1 or one(P.One(E.Good)) != 3 or one(P.One(E.Ugly)) != 3 { return 1 }
+    if one(P.None) != 2 or one(P.Two(E.Bad, E.Bad)) != 4 { return 2 }
+    if two(P.Two(E.Good, E.Ugly)) != 1 or two(P.Two(E.Ugly, E.Bad)) != 2 { return 3 }
+    if two(P.Two(E.Bad, E.Good)) != 3 or two(P.Two(E.Bad, E.Ugly)) != 4 { return 4 }
+    if two(P.Two(E.Ugly, E.Ugly)) != 5 or two(P.One(E.Bad)) != 6 or two(P.None) != 7 { return 5 }
+    if rest(P.Two(E.Good, E.Good)) != 1 or rest(P.Two(E.Good, E.Bad)) != 3 { return 6 }
+    if rest(P.One(E.Bad)) != 2 or rest(P.One(E.Good)) != 3 or rest(P.None) != 3 { return 7 }
+    if area(Shape.Rect(2, 3)) != 4 or area(Shape.Point) != 0 { return 8 }
+    if ends(P.One(E.Bad)) != 1 or ends(P.None) != 2 { return 9 }
+    return 0
+}

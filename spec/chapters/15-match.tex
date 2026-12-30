@@ -75,7 +75,9 @@ The following pattern forms are supported:
 
   \item[Enum/ADT variant pattern]
     Matches a specific variant.  If the variant has fields, they are bound:
-    \lain{Circle(r): ...} binds the radius to \lain{r}.
+    \lain{Circle(r): ...} binds the radius to \lain{r}.  Where a field is itself an enum or ADT and
+    the name in its place is that of one of its variants without fields, the name binds nothing: the
+    pattern matches only when the field is that variant.
 
   \item[Range pattern]
     Matches a range of integer or character values.  Consistent with expression
@@ -108,6 +110,12 @@ arms match, the first is chosen.  The same single value in two arms is \diagcode
   name is \illformed{}~(\diagcode{E106}).
 \end{constraint}
 
+\begin{constraint}
+  In the place of a field stands a name, \lain{\_}, or the bare name of a variant without fields of
+  the field's own type.  A literal, a qualified variant, or a variant that has fields there is not
+  supported~(\diagcode{E100}).
+\end{constraint}
+
 \section{Exhaustiveness}
 \label{sec:match.exhaustiveness}
 \index{exhaustiveness}
@@ -134,6 +142,11 @@ Integer  & \lain{else} arm always required \\
 \lain{bool} & \lain{true} and \lain{false} covered, or \lain{else} \\
 String (\lain{u8[]}) & \lain{else} arm always required \\
 \end{longtable}
+
+\pnum
+A variant is covered when its patterns together cover every value of its fields: a name or \lain{\_}
+covers every value of its field, and a variant's name that variant only.  With
+\lain{type E \{ Good, Bad \}}, the pattern \lain{Err(Good)} alone does not cover \lain{Err}.
 
 \begin{constraint}
   A non-exhaustive \lain{case} expression is

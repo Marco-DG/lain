@@ -2103,6 +2103,13 @@ rc=0
 out=Kind is: 1
 out=Desc is: 10
 ty=Slice_u8 scalar
+### tests/match/nested_test_complete_pass.ln
+rc=0
+out=
+at=const 12
+ty=E scalar
+ty=P struct
+ty=Shape struct
 ### tests/match/niche/bool_payload_pass.ln
 rc=0
 out=

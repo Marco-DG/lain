@@ -781,6 +781,7 @@ typedef struct Expr {
     Type *type;
     Decl *decl;      // The declaration this expression refers to (if any)
     bool  is_global; // True if this refers to a global symbol
+    int   inner_pattern; // inside a variant pattern: k+1 tests variant k of the field's enum, -1 binds a name, 0 not judged
     bool  ro_root;    // a call argument whose storage is an IMMUTABLE binding's (an immutable
                       // local array, a module constant): the callee must not write it
     bool  load_ref;   // rv1: a call returning `var T`, used where a T VALUE is taken: lowering

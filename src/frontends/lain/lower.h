@@ -477,15 +477,12 @@ static int ir_variant_index(Decl *ed, Id *vn, bool suffix) {
 // `case r { Err(NotFound): … Err(Permission): … }` names variants of the payload's OWN sum
 // type: those are TESTS, while `Err(e)` binds. Matching only the outer variant made every
 // `Err(...)` arm take the first one — `Err(Permission)` printed NotFound, a silently wrong
-// dispatch rather than a build failure. Telling the two apart is a lookup, not a syntax rule,
-// so it works at whatever depth the payload's type happens to be an enum.
+// dispatch rather than a build failure. The front end tells the two apart, once, for this and for
+// the completeness check (case_inner_index, sema/exhaustiveness.h), and writes it on the pattern.
 static int ir_nested_variant_index(LowerCtx *c, IrType *fty, Expr *sub) {
-    if (!sub || sub->kind!=EXPR_IDENTIFIER) return -1;
-    if (!fty || fty->kind!=IRT_SUM || !fty->sname) return -1;
-    Id tn; tn.name = fty->sname->name; tn.length = fty->sname->length;
-    Decl *ed = ir_find_enum_decl(c, &tn);
-    if (!ed) return -1;
-    return ir_variant_index(ed, ir_variant_name_of(sub), true);
+    if (!sub || sub->inner_pattern < 0) return -1;
+    if (sub->inner_pattern > 0 && fty && fty->kind == IRT_SUM && sub->inner_pattern <= fty->n_fields) return sub->inner_pattern - 1;
+    ir_incomplete(c, "a pattern inside a pattern"); return -1;        // not judged, or not a sum: no code rather than a guess
 }
 // The payload type of variant `k`'s field `j` (payloads are wrapped in a struct).
 static IrType *ir_variant_field_type(IrType *plk, int j) {
@@ -531,6 +528,13 @@ static void ir_match_string(LowerCtx *c, IrStrScrut *ss, Expr *pe, IrBlock *body
         c->cur = next;
     }
     ir_set_br(c->cur, body);
+}
+// A union (`T | markers`): its variant 0 is the value, and an `else` past every marker holds that value.
+static bool ir_sum_is_union(LowerCtx *c, const IrType *t) {
+    if (!t || t->kind != IRT_SUM || !t->sname) return false;
+    Id n; n.name = t->sname->name; n.length = t->sname->length;
+    Decl *ed = ir_find_enum_decl(c, &n);
+    return ed && ed->as.enum_decl.is_union;
 }
 // Branch on the outer tag test `eq` into `body`, threading the pattern's nested variant tests
 // in between. Each sub-test sits in its own block, entered only once the outer tag is known,
@@ -1155,7 +1159,7 @@ static IrValue *ir_lower_vec_literal(LowerCtx *c, Expr *lit, IrType *vt) {
     IrValue **lanes = arena_push_many_aligned(c->a, IrValue*, n);
     int k = 0;
     for (ExprList *el = lit->as.array_literal_expr.elements; el; el = el->next, k++)
-        lanes[k] = ir_lane_as(c, ir_lower_expr(c, el->expr), vt->elem, el->expr);
+        { Expr *x = el->expr; lanes[k] = ir_lane_as(c, ir_lower_expr(c, x), vt->elem, x); }
     return ir_struct_new(c->f, c->cur, vt, lanes, n);
 }
 static IrValue *ir_coerce_repr(LowerCtx *c, IrValue *v, IrType *want, Expr *src) {
@@ -3936,7 +3940,9 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                             ir_incomplete(c, "a pattern that names no variant of the scrutinee"); ir_set_br(c->cur, body); c->cur = nxt; continue;
                         }
                         if (pe->kind==EXPR_CALL) { bound_k = k; bound_pat = pe; }
-                        if (k < 64) matched |= (uint64_t)1 << k;
+                        Variant *vk = ed->as.enum_decl.variants; for (int q = 0; vk && q < k; q++) vk = vk->next;
+                        int na; ExprList **arms = case_arms_of_expr(e->as.match_expr.cases, &na);
+                        if (k < 64 && vk && case_variant_covered(vk, arms, na, NULL, NULL)) matched |= (uint64_t)1 << k;   // all of it, not a part (hole 112)
                         IrValue *kc = ir_const_int(c->f, c->cur, k, ir_type_int(c->a,32,true));
                         ir_match_branch(c, sumty, k, pe, v,
                                         ir_icmp(c->f,c->cur,IR_CMP_EQ,tagv,kc), body, nxt);
@@ -3988,7 +3994,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                     int rem = -1, nrem = 0;
                     for (int q=0; q<sumty->n_fields; q++)
                         if (!((matched >> q) & 1u)) { rem = q; nrem++; }
-                    if (nrem == 1 && rem >= 0 && sumty->fields[rem])
+                    if (nrem == 1 && rem == 0 && sumty->fields[rem] && ir_sum_is_union(c, sumty))
                         ir_env_add(c, val->as.identifier_expr.id, NULL,
                                    ir_sum_optional_payload(c, v, rem));
                 }
@@ -4177,7 +4183,8 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                          el; el = el->next, k++) {
                         IrValue *idx = ir_const_int(c->f, c->cur, k, ir_type_int(c->a,64,false));
                         IrValue *p   = ir_elem_ptr(c->f, c->cur, agg, idx, ty->elem);
-                        irc_store(c, p, ir_coerce_repr(c, ir_lower_expr(c, el->expr), p->type->elem, el->expr));
+                        Expr *x = el->expr;
+                        irc_store(c, p, ir_coerce_repr(c, ir_lower_expr(c, x), p->type->elem, x));
                     }
                     c->const_depth--;
                     ir_init_fact(c->f, c->cur, agg);      // every element is written
@@ -4584,7 +4591,8 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                 for (ExprList *el = e->as.array_literal_expr.elements; el; el = el->next, k++) {
                     IrValue *idx = ir_const_int(c->f, c->cur, k, ir_type_int(c->a,64,false));
                     IrValue *p   = ir_elem_ptr(c->f, c->cur, agg, idx, ty->elem);
-                    irc_store(c, p, ir_coerce_repr(c, ir_lower_expr(c, el->expr), p->type->elem, el->expr));
+                    Expr *x = el->expr;
+                    irc_store(c, p, ir_coerce_repr(c, ir_lower_expr(c, x), p->type->elem, x));
                 }
                 ir_init_fact(c->f, c->cur, agg);
                 return agg;
@@ -5657,7 +5665,8 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                     for (ExprList *el = init->as.array_literal_expr.elements; el; el = el->next, k++) {
                         IrValue *idx = ir_const_int(c->f, c->cur, k, ir_type_int(c->a,64,false));
                         IrValue *p   = ir_elem_ptr(c->f, c->cur, agg, idx, slot_ty->elem);
-                        irc_store(c, p, ir_coerce_repr(c, ir_lower_expr(c, el->expr), p->type->elem, el->expr));
+                        Expr *x = el->expr;
+                        irc_store(c, p, ir_coerce_repr(c, ir_lower_expr(c, x), p->type->elem, x));
                     }
                 } else if (init && init->kind == EXPR_ARRAY_COMPREHENSION && slot_ty->kind==IRT_ARRAY) {
                     // [ body for i in range ] ⇒ i=lo; while i<hi { agg[i]=body; i+=1 }
@@ -5753,7 +5762,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 IrValue **lanes = arena_push_many_aligned(c->a, IrValue*, n > 0 ? n : 1);
                 int k = 0;
                 for (ExprList *el = vi->as.array_literal_expr.elements; el; el = el->next, k++)
-                    lanes[k] = ir_lane_as(c, ir_lower_expr(c, el->expr), slot_ty->elem, el->expr);
+                    { Expr *x = el->expr; lanes[k] = ir_lane_as(c, ir_lower_expr(c, x), slot_ty->elem, x); }
                 ir_store(c->f, c->cur, slot, ir_struct_new(c->f, c->cur, slot_ty, lanes, n));
                 IrLocal *vl = arena_push_aligned(c->a, IrLocal);
                 vl->name = s->as.var_stmt.name; vl->slot = slot; vl->param = NULL;
@@ -6297,7 +6306,9 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                             if (pe->line) { ir_cur_line = pe->line; ir_cur_col = pe->col; }
                             ir_incomplete(c, "a pattern that names no variant of the scrutinee"); ir_set_br(c->cur, body); c->cur = nxt; continue;
                         }
-                        if (k < 64) matched |= (uint64_t)1 << k;
+                        Variant *vk = ed->as.enum_decl.variants; for (int q = 0; vk && q < k; q++) vk = vk->next;
+                        int na; ExprList **arms = case_arms_of_stmt(s->as.match_stmt.cases, &na);
+                        if (k < 64 && vk && case_variant_covered(vk, arms, na, NULL, NULL)) matched |= (uint64_t)1 << k;   // all of it, not a part (hole 112)
                         if (pe->kind==EXPR_CALL) { bound_k = k; bound_pat = pe; }
                         IrValue *kc = ir_const_int(c->f, c->cur, k, ir_type_int(c->a,32,true));
                         IrValue *eq = ir_icmp(c->f, c->cur, IR_CMP_EQ, tagv, kc);
@@ -6360,7 +6371,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                     int rem = -1, nrem = 0;
                     for (int q=0; q<sumty->n_fields; q++)
                         if (!((matched >> q) & 1u)) { rem = q; nrem++; }
-                    if (nrem == 1 && rem >= 0 && sumty->fields[rem])
+                    if (nrem == 1 && rem == 0 && sumty->fields[rem] && ir_sum_is_union(c, sumty))
                         ir_env_add(c, val->as.identifier_expr.id, NULL,
                                    ir_sum_optional_payload(c, v, rem));
                 }

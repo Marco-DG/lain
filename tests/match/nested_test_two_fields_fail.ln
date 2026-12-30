@@ -1,0 +1,13 @@
+// EXPECT: [E014]
+// EXPECT-TEXT: has no arm for P.Two(Bad, Good)
+// Each variant of each field is named, and one pair of them is not.
+type E { Good, Bad }
+type P { Two { a E, b E }, None }
+func f(p P) i32 {
+    case p {
+        Two(Good, _): return 1
+        Two(x, Bad): return 2
+        None: return 3
+    }
+}
+func main() i32 { return f(P.Two(E.Bad, E.Good)) }
