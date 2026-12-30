@@ -3343,6 +3343,73 @@ static void jb_bit01(JB *B, int32_t x, const IrInstr *d, int32_t id) {
     u[0].var = x; u[0].c = 1; u[1].var = a; u[1].c = 1; u[2].var = b; u[2].c = 1;
     jb_atom(B, o, u, 3, J_LE, 2);                              // x + a + b <= 2
 }
+// bw1: EXACT bitwise facts, each the interpreter's arithmetic on the values' two's complement
+// (sign extension commutes with &, |, ^; a value of the operand's type is that type's integer):
+// 1. both operands one value (a constant, a one-point static range): the value of the result;
+// 2. `x & m`, m = 2^k - 1 a non-negative constant: x mod 2^k, floored (x = 2^k*q + r, 0 <= r <
+//    2^k, q fresh), whatever x's sign: the low k bits ARE x mod 2^k in two's complement;
+// 3. `a | b` with a in [0, 2^s) (its static range) and b's low s bits 0 (b = y << s' with s' >= s,
+//    or a product by a constant multiple of 2^s, checked or wrapping): a + b, the bits disjoint.
+// `r = 3 & -7` asserted 1, and ML-KEM's byte round trip `b = c0 | (c1 << 4)`, `b & 15 == c0`,
+// were E012: an `and` was between bounds, an `or` between its operands and their sum.
+static bool jg_one_value(JG *g, IrValue *v, __int128 *out) {
+    JRange r;
+    if (jg_const_of(g, v, out)) return true;
+    if (!v || !jg_static_range(g, v, &r, 0) || r.lo != r.hi) return false;
+    *out = r.lo; return true;
+}
+static int jg_low_zero_bits(JG *g, IrValue *v) {                // how many low bits of v are surely 0
+    IrInstr *d = v && v->id >= 0 && v->id < g->nv ? g->def[v->id] : NULL;
+    __int128 k;
+    if (!d || d->n_operands < 2) return 0;
+    if (d->op == IR_SHL && jg_const_of(g, d->operands[1], &k) && k >= 0 && k <= 63) return (int)k;
+    if (d->op == IR_MUL) {
+        for (int q = 0; q < 2; q++)
+            if (jg_const_of(g, d->operands[q], &k) && k != 0) {
+                int z = 0;
+                while (z < 63 && !(k & 1)) { k >>= 1; z++; }
+                return z;
+            }
+    }
+    return 0;
+}
+static bool jb_bits_exact(JB *B, int32_t x, const IrInstr *d, int32_t id) {   // true: stated, nothing more needed
+    JG *g = B->g;
+    if (d->n_operands < 2 || !jg_is_int(d->operands[0]->type) || !jg_is_int(d->operands[1]->type)) return false;
+    __int128 a, b;
+    if (jg_one_value(g, d->operands[0], &a) && jg_one_value(g, d->operands[1], &b)) {   // 1.
+        __int128 v = d->op == IR_AND ? (a & b) : d->op == IR_OR ? (a | b) : (a ^ b);
+        JRange tr;
+        if (!d->result || !jg_range(d->result->type, &tr) || v < tr.lo || v > tr.hi) return false;
+        jb_defk(B, x, NULL, 0, v, jb_str(B, "def %%v%lld bits.const", id, 0, 0));
+        return true;
+    }
+    if (d->op == IR_AND) {                                      // 2.
+        for (int q = 0; q < 2; q++) {
+            __int128 m;
+            if (!jg_const_of(g, d->operands[q], &m) || m < 1 || (m & (m + 1)) != 0) continue;
+            int32_t xv = jb_val(B, d->operands[1 - q]);
+            JLT r[2]; r[0].var = xv; r[0].c = 1; r[1].var = x; r[1].c = -1;
+            int32_t qv = jb_fresh(B, "quot", id, r, 2, m + 1);
+            if (B->fail) return true;
+            jb_divmod(B, xv, qv, x, m + 1, false, true, jb_str(B, "def %%v%lld and.low", id, 0, 0));
+            return true;
+        }
+        return false;
+    }
+    if (d->op == IR_OR) {                                       // 3.
+        for (int q = 0; q < 2; q++) {
+            JRange ra;
+            int z = jg_low_zero_bits(g, d->operands[1 - q]);
+            if (z < 1 || !jg_static_range(g, d->operands[q], &ra, 0) || ra.lo < 0 || ra.hi >= ((__int128)1 << z)) continue;
+            JLT t[2]; t[0].var = jb_val(B, d->operands[q]); t[0].c = 1; t[1].var = jb_val(B, d->operands[1 - q]); t[1].c = 1;
+            if (t[0].var == t[1].var || t[0].var == x || t[1].var == x) return false;
+            jb_def(B, x, t, 2, jb_str(B, "def %%v%lld or.disjoint", id, 0, 0));
+            return true;
+        }
+    }
+    return false;
+}
 static void jb_mul_mono(JB *B, int32_t x, const IrInstr *d, int32_t id) {
     JG *g = B->g;
     if (B->jS >= 0 || id < 0 || id >= g->nv || g->defblk[id] < 0) return;   // a disjunct holds no disjunction
@@ -4450,6 +4517,17 @@ static void jb_state(JB *B, int32_t x) {
             int32_t xv = jb_val(B, d->operands[0]);
             __int128 p = (__int128)1 << k;
             if (d->op == IR_SHL) {
+                if (d->wrap == IR_WRAP_MODULAR && !d->unchecked && d->result && jg_is_int(d->result->type) && xt->kind == IRT_INT) {
+                    // bw1: `x <<% k` is 2^k * x mod 2^w, the result in its type's range: r = 2^k*x -
+                    // 2^w*z, z fresh (`x u8 = 200; x <<% 1` is 144, E012 before)
+                    __int128 M = (__int128)1 << w;
+                    JLT r[2]; r[0].var = xv; r[0].c = p; r[1].var = x; r[1].c = -1;
+                    int32_t z = jb_fresh(B, "shlk", id, r, 2, M);
+                    if (B->fail) break;
+                    JLT u[3]; u[0].var = x; u[0].c = 1; u[1].var = xv; u[1].c = -p; u[2].var = z; u[2].c = M;
+                    jb_atom(B, jb_str(B, "def %%v%lld shl.wrap", id, 0, 0), u, 3, J_EQ, 0);
+                    break;
+                }
                 if (d->wrap != IR_WRAP_CHECK || d->unchecked) break;
                 t[0].var = xv; t[0].c = p;
                 jb_def(B, x, t, 1, jb_str(B, "def %%v%lld shl", id, 0, 0));
@@ -4466,6 +4544,7 @@ static void jb_state(JB *B, int32_t x) {
         case IR_OR: case IR_XOR: {                             // between bounds from the static ranges
             JRange h, ra, rb;
             if (d->op == IR_XOR) jb_bit01(B, x, d, id);       // of two 0/1 values, exactly (bf1)
+            jb_bits_exact(B, x, d, id);                        // exactly where bw1's rules say
             if (jg_op_range(g, d, &h, -1)) jb_range(B, x, &h, jb_str(B, d->op == IR_OR ? "def %%v%lld or.hull" : "def %%v%lld xor.hull", id, 0, 0));
             // C.3: of two operands >= 0, an or is at least each and at most their sum (x | y = x + y -
             // (x & y), and 0 <= x & y <= min(x, y)), an xor at most their sum (x ^ y = x + y - 2(x & y))
@@ -4487,6 +4566,7 @@ static void jb_state(JB *B, int32_t x) {
         }
         case IR_AND: {
             jb_bit01(B, x, d, id);                             // of two 0/1 values, exactly (bf1)
+            jb_bits_exact(B, x, d, id);                        // exactly where bw1's rules say
             __int128 c; int ci = -1;
             for (int k = 0; k < 2 && ci < 0; k++) if (d->n_operands >= 2 && jg_const_of(g, d->operands[k], &c) && c >= 0) ci = k;
             if (ci < 0) {                                      // two variables: between bounds, and at most

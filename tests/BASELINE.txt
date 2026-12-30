@@ -3264,6 +3264,10 @@ out=18446744073709551614
 out=-13
 at=const 8
 ty=Slice_u8 scalar
+### tests/trust/bitwise_exact_facts_pass.ln
+rc=0
+out=
+at=const 4
 ### tests/trust/bitwise_precedence_pass.ln
 rc=0
 out=

@@ -1,0 +1,11 @@
+// EXPECT: [E012]
+// bw1: `a | b` is a + b only where the bits cannot meet: a below 2^s and b's low s bits 0. Here a
+// may be 16, `c1 << 4` has its low 4 bits 0 only, and 16 | 16 is 16, not 32.
+func f(a u32 <= 16, c1 u32 < 16) u32 {
+    r = a | (c1 << 4)
+    assert r == a + (c1 << 4)
+    return r
+}
+func main() i32 {
+    return f(16, 1) as i32
+}

@@ -1,0 +1,8 @@
+// EXPECT: [E012]
+// bw1: `y <<% 1` of a u8 200 is 400 mod 256 = 144, exactly; 145 is not it.
+func main() i32 {
+    y u8 = 200
+    z = y <<% 1
+    assert z == 145
+    return 0
+}

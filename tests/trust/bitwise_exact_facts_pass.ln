@@ -1,0 +1,29 @@
+// bw1: exact bitwise facts (gen.h's jb_bits_exact, and `<<%` by a constant): an `and`, `or` or
+// `xor` of two single values is that value; `x & (2^k - 1)` is x mod 2^k, floored, whatever x's
+// sign; `a | b` with a in [0, 2^s) and b's low s bits 0 is a + b; `x <<% k` is 2^k * x mod 2^w.
+// Each assert was E012. rt is ML-KEM's 4-bit byte encoding and its decoding, run on every pair.
+func rt(c0 u32 < 16, c1 u32 < 16) u32 {
+    b0 = c0 | (c1 << 4)
+    assert b0 & 15 == c0
+    assert b0 >> 4 == c1
+    return b0
+}
+func low(x i32) i32 {
+    r = x & 3
+    assert r >= 0
+    assert r <= 3
+    return r
+}
+func main() i32 {
+    r = 3 & -7
+    assert r == 1
+    y u8 = 200
+    z = y <<% 1
+    assert z == 144
+    var s u32 = 0
+    for c0 in 0 as u32..16 as u32 {
+        for c1 in 0 as u32..16 as u32 { s = s +% rt(c0, c1) }
+    }
+    if s == 32640 and low(-7) == 1 and low(13) == 1 { return 0 }
+    return 1
+}
