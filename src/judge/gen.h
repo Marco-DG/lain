@@ -1352,6 +1352,7 @@ typedef struct {
     int32_t *queue, qh, qt;                  // vars whose facts are still to be stated
     JHyp *hyps; int32_t nhyps, chyps;
     int32_t self;                            // the value whose own range is the goal's, or -1
+    int32_t narrowv;                         // the value a narrowing goal bounds (jgk_narrow), or -1
     // R7, a join's disjunct being built: its join block (-1: facts are VC-wide), its conjuncts, and
     // per var the disjunct it was last described in. A value or version whose definition does not
     // dominate the join is LOCAL to a path: on another path it is stale, so its facts may only be
@@ -3972,6 +3973,16 @@ static int32_t jg_mc_boxes(JG *g, const IrInstr *d, const JRange *rr, __int128 (
         }
     return n;
 }
+// Is value v (by id) value w, or a cast, sum or difference of one that is, `hops` deep at most?
+static bool jg_reaches_value(JG *g, int32_t v, int32_t w, int hops) {
+    if (v == w) return v >= 0;
+    IrInstr *d = v >= 0 && v < g->nv ? g->def[v] : NULL;
+    if (!d || hops <= 0) return false;
+    if (d->op == IR_CAST && d->n_operands >= 1 && d->operands[0]) return jg_reaches_value(g, d->operands[0]->id, w, hops - 1);
+    if ((d->op == IR_ADD || d->op == IR_SUB) && d->n_operands >= 2)
+        for (int k = 0; k < 2; k++) if (d->operands[k] && jg_reaches_value(g, d->operands[k]->id, w, hops - 1)) return true;
+    return false;
+}
 // x = a * b's planes over each box, VC-wide (a disjunct holds no disjunction), in its range's VC: `a <= a1 - 1 | a >=
 // a2 + 1 | b <= b1 - 1 | b >= b2 + 1 | the four planes` (a side at its type's end left out)
 static void jb_mul_box(JB *B, int32_t x, IrInstr *d, int32_t id) {
@@ -3980,7 +3991,11 @@ static void jb_mul_box(JB *B, int32_t x, IrInstr *d, int32_t id) {
     // only in the VC of the product's own range (its narrowing): planes of 1e12 coefficients and
     // 1e24 constants push the solver to its wide arithmetic, and stated in every VC that names the
     // product (36 return-claim VCs of a test's `mul`) they cost 0.1 s -> 66 s
-    if (B->jS >= 0 || B->self != id || !d->result || !jg_range(d->result->type, &rr) || !jg_range(d->operands[0]->type, &ta) || !jg_range(d->operands[1]->type, &tb)) return;
+    // ...or of a narrowing goal on it, or on a cast, sum or difference of it (jp1, three hops at
+    // most): `return a * a` at i32 is a product in i64 that the return narrows, and that VC owes the
+    // i32 range; `sum + (a * a) as u32` owes it on the sum. A join's `a`, its box chosen by claims,
+    // was E086 though the planes were stated in the i64 product's own VC, which nothing needed
+    if (B->jS >= 0 || (B->self != id && !jg_reaches_value(g, B->narrowv, id, 3)) || !d->result || !jg_range(d->result->type, &rr) || !jg_range(d->operands[0]->type, &ta) || !jg_range(d->operands[1]->type, &tb)) return;
     __int128 bx[JMC_BOX][4];
     int32_t nbx = jg_mc_boxes(g, d, &rr, bx);
     if (!nbx) return;
@@ -5360,7 +5375,7 @@ static void jb_facts(JB *B) {
 
 static JB jb_begin(JG *g, int32_t blk, int32_t idx, int32_t self) {
     JB B; memset(&B, 0, sizeof B);
-    B.g = g; B.blk = blk; B.idx = idx; B.self = self; B.jS = -1; B.to = -1;
+    B.g = g; B.blk = blk; B.idx = idx; B.self = self; B.narrowv = -1; B.jS = -1; B.to = -1;
     B.vval = JG_NEW(g, int32_t, g->nv); B.vlen = JG_NEW(g, int32_t, g->nv); B.vver = JG_NEW(g, int32_t, g->nver ? g->nver : 1);
     B.vlenv = JG_NEW(g, int32_t, g->nver ? g->nver : 1);
     B.cst = JG_NEW(g, int32_t, g->ncl ? g->ncl : 1); B.gst = JG_NEW(g, int32_t, g->ngc ? g->ngc : 1);
@@ -5713,6 +5728,7 @@ static bool jgk_divovf(JB *B, IrInstr *at, void *arg, JCons *goal) {
 typedef struct { __int128 bound; bool upper; IrValue *v; } JNarrowArg;
 static bool jgk_narrow(JB *B, IrInstr *at, void *arg, JCons *goal) {
     (void)at; JNarrowArg *a = arg; JLT t[1];
+    if (a->v) B->narrowv = a->v->id;
     t[0].var = jb_val(B, a->v);
     if (a->upper) { t[0].c = 1; return jb_cons(B, t, 1, J_LE, a->bound, goal); }
     t[0].c = -1; return jb_cons(B, t, 1, J_LE, -a->bound, goal);

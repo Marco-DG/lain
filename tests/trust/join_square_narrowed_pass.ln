@@ -1,0 +1,38 @@
+// A product of two variables in i32 is made in i64 and narrowed: the VC that owes its i32 range
+// is the narrowing's (a return, a cast, a sum of it), and the product's McCormick box, chosen by
+// its factors' claims, is stated there too (gen.h's jb_mul_box). A join's `a` has no static
+// range past its type; its claims at the join are what bound it.
+func two(c bool) i32 {
+    var a = 3
+    if c {
+        a = 40000
+    }
+    return a * a
+}
+func abs_square(z i16) i32 {
+    w = z as i32
+    var a = w
+    if w < 0 {
+        a = -w
+    }
+    return a * a
+}
+// FN-DSA's add_square: a sum of a squared absolute value
+func add_square(sum u32 <= 70265242, z i16) u32 {
+    w = z as i32
+    var a = w
+    if w < 0 {
+        a = -w
+    }
+    return sum + (a * a) as u32
+}
+func main() i32 {
+    var bad = 0
+    if two(false) != 9 { bad = bad + 1 }
+    if two(true) != 1600000000 { bad = bad + 1 }
+    if abs_square(-32768) != 1073741824 { bad = bad + 1 }
+    if abs_square(32767) != 1073676289 { bad = bad + 1 }
+    if add_square(70265242, -32768) != 1144007066 { bad = bad + 1 }
+    if add_square(5, -3) != 14 { bad = bad + 1 }
+    return bad
+}

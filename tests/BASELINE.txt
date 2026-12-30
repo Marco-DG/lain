@@ -3701,6 +3701,10 @@ at=nonnull 2
 at=pure 2
 ty=Slice_i32 scalar
 ty=Slice_u8 scalar
+### tests/trust/join_square_narrowed_pass.ln
+rc=0
+out=
+at=const 6
 ### tests/trust/join_subtracted_partner_pass.ln
 rc=0
 out=2 1 2

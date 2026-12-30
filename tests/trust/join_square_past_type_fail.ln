@@ -1,0 +1,12 @@
+// EXPECT: [E086]
+// The same join with 50000: its square, 2.5e9, leaves i32, and the box its claims choose says so.
+func two(c bool) i32 {
+    var a = 3
+    if c {
+        a = 50000
+    }
+    return a * a
+}
+func main() i32 {
+    return two(false) - 9
+}

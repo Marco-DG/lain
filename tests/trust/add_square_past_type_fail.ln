@@ -1,0 +1,14 @@
+// EXPECT: [E086]
+// add_square with a sum that may reach 3.3e9: the square's 2^30 more leaves u32.
+func add_square(sum u32 <= 3300000000, z i16) u32 {
+    w = z as i32
+    var a = w
+    if w < 0 {
+        a = -w
+    }
+    return sum + (a * a) as u32
+}
+func main() i32 {
+    if add_square(5, -3) == 14 { return 0 }
+    return 1
+}
