@@ -226,8 +226,9 @@ static long long reached, checked, falsec, unknown, premises, claimchk, claimgoa
 // gone. UNSNAPPED: a version no longer current that no snapshot is registered for (a local's at the
 // function's entry, before its first store). MISSED: one registered, and not taken in this frame or
 // taken while the cell held no integer (an element not written yet). NOTINT: a value that is not an
-// integer yet. OTHER: the rest.
-enum { HKW_OTHER, HKW_RESULT, HKW_DEAD, HKW_UNSNAPPED, HKW_MISSED, HKW_NOTINT, HKW_GHOST, HKW_N };
+// integer yet. INEXACT: a fresh variable whose recipe's quotient is no integer (hk_cons decides an
+// equality on it). OTHER: the rest.
+enum { HKW_OTHER, HKW_RESULT, HKW_DEAD, HKW_UNSNAPPED, HKW_MISSED, HKW_NOTINT, HKW_GHOST, HKW_INEXACT, HKW_N };
 static int hk_why;
 static long long unknown_by[HKW_N];
 static void hk_unknown(void) { unknown++; unknown_by[hk_why]++; }
@@ -403,7 +404,7 @@ hk_read_cell:
             if (s % r->den && s < 0) q--;
             *out = q; return true;
         }
-        if (s % r->den) return false;                  // not exact: the recipe does not apply
+        if (s % r->den) { hk_why = HKW_INEXACT; return false; }   // no integer: hk_cons
         s /= r->den;
         *out = s; return true;
     }
@@ -456,14 +457,29 @@ static const char *hk_recipe_bad(const JObl *o, int32_t x) {
     return NULL;
 }
 // 1 true, 0 false, -1 not evaluable
+// ★ A FRESH variable stands for SOME integer, so an equality it cannot satisfy is FALSE, not "not
+// evaluable": where its recipe's quotient is no integer and it is the equality's one unreadable
+// term, the rest must be a multiple of its coefficient. `t = 5x - 2^w*k` with a modulus of 2^(w+1)
+// (a mutant of the wrap count) was 6 hypotheses more not evaluable and false=0 on a run that wraps.
 static int hk_cons(JObl *o, const JCons *c, IVal *v, int nv) {
-    __int128 s = 0;
+    __int128 s = 0, uc = 0;                            // uc: the one unreadable fresh variable's coefficient
     for (int i = 0; i < c->nt; i++) {
         __int128 x, p;
-        if (!hk_var(o, c->t[i].var, v, nv, &x)) return -1;
+        hk_why = HKW_OTHER;
+        if (!hk_var(o, c->t[i].var, v, nv, &x)) {
+            if (hk_why != HKW_INEXACT || o->vkind[c->t[i].var] != 3 || c->op != J_EQ || uc) return -1;
+            uc = hk_jint(&c->t[i].coef);
+            if (!uc) return -1;
+            continue;
+        }
         if (__builtin_mul_overflow(hk_jint(&c->t[i].coef), x, &p) || __builtin_add_overflow(s, p, &s)) return -1;
     }
     __int128 r = hk_jint(&c->rhs);
+    if (uc) {
+        hk_why = HKW_INEXACT;
+        if (__builtin_sub_overflow(r, s, &s)) return -1;
+        return s % uc ? 0 : -1;                        // solvable by another value than its recipe's
+    }
     return c->op == J_LE ? s <= r : c->op == J_EQ ? s == r : s != r;
 }
 // A disjunct, a conjunction: 0 where one conjunct is false, whatever the others (one a past join's
@@ -1154,11 +1170,12 @@ int main(int argc, char **argv) {
                 " claims=%lld claims-dropped=%lld claim-obligations=%lld edges=%lld claim-hyps-checked=%lld claim-goals-checked=%lld"
                " returns=%lld return-goals-checked=%lld contract-hyps-checked=%lld entry-snapshots=%lld"
                " rankings=%lld refused-rankings=%lld minmax-evaluated=%lld rank-edges=%lld rank-hyps-checked=%lld"
-               " not-evaluable-by=result:%lld,dead:%lld,unsnapped:%lld,missed:%lld,not-int:%lld,ghost:%lld,other:%lld failed-obligations=%lld after-failure=%lld\n",
+               " not-evaluable-by=result:%lld,dead:%lld,unsnapped:%lld,missed:%lld,not-int:%lld,ghost:%lld,other:%lld,inexact:%lld failed-obligations=%lld after-failure=%lld\n",
                (long long)nhk, reached, checked, falsec, unknown, premises, st, F.kept, F.dropped, (long long)nhe, edges,
                claimchk, claimgoals, posts, postgoals, contractchk, snaps, ranks ? (long long)F.nrk : -1LL, refusedrk, mmevals,
                rankedges, rankchk, unknown_by[HKW_RESULT], unknown_by[HKW_DEAD], unknown_by[HKW_UNSNAPPED],
-               unknown_by[HKW_MISSED], unknown_by[HKW_NOTINT], unknown_by[HKW_GHOST], unknown_by[HKW_OTHER], failedobls, afterfail);
+               unknown_by[HKW_MISSED], unknown_by[HKW_NOTINT], unknown_by[HKW_GHOST], unknown_by[HKW_OTHER], unknown_by[HKW_INEXACT],
+               failedobls, afterfail);
         if (falsec) rc = 3;
     } else if (claims) printf("# claims proposed %lld, kept %lld, dropped %lld\n", F.proposed, F.kept, F.dropped);
     if (cover) printf("COVER\tchecks %lld\tstated %lld\toutside %lld\tuncovered %lld\tbytype %lld\n", cv_checks, cv_cov, cv_cov_out, cv_unc, cv_bytype);
