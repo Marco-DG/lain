@@ -4,7 +4,7 @@
 // EXPECT-TEXT: Error Ln 9, Col 5: a linear value is not consumed before it goes out of scope
 type Res { mov h i64 }
 type Two { mov a Res, mov b Res }
-func rel(mov {h} Res) { }
+func rel(mov {h} Res) { unsafe { _ = mov h as i64 } }
 func both(mov {a, b} Two) {
     rel(mov a)
 }

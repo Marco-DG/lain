@@ -5,7 +5,7 @@
 // of linear elements owes nothing (the kernel charged one as an owner, R-LEAK, on a program that
 // only reads through it). Moving an element out through the view is still R-BORROW.
 type Res { mov h *i32, v i64 }
-func rel(mov {h, v} Res) { }
+func rel(mov {h, v} Res) { unsafe { _ = mov h as *i32 } }
 func mk(v i64) Res {
     n *i32 = 0
     unsafe { return Res(n as mov *i32, v) }

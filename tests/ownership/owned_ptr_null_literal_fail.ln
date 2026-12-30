@@ -4,7 +4,7 @@
 // converts to an owned one: only an owned value, or an explicit `as mov *T` in `unsafe`, does.
 // Here: a literal `0` (null) is not an owned pointer either.
 type Box { mov h *u8 }
-func open_box(mov {h} Box) { }
+func open_box(mov {h} Box) { unsafe { _ = mov h as *u8 } }
 func main() i32 {
     bx = Box(0)
     open_box(mov bx)

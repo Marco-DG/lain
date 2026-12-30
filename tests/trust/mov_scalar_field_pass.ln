@@ -10,6 +10,7 @@ type Counter { value i32 }
 
 func close_fd(mov {fd} Fd) effects io {
     libc_printf("closed\n")
+    unsafe { _ = mov fd as i32 }
 }
 
 func use_fd(c bool) i32 effects io {

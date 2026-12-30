@@ -3,7 +3,7 @@
 // EXPECT: [E003]
 type H { mov raw *u8 }
 
-func close_it(mov {raw} H) {
+func close_it(mov {raw} H) { unsafe { _ = mov raw as *u8 }
 }
 
 func f(mov h H) i32 {

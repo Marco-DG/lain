@@ -2991,6 +2991,14 @@ at=pure 2
 ty=Res struct
 ty=Slice_u8 scalar
 ty=Two struct
+### tests/ownership/destructure_leaves_released_pass.ln
+rc=0
+out=closing 3
+out=done
+ty=Buf struct
+ty=Fd struct
+ty=Slice_u8 scalar
+ty=Two struct
 ### tests/ownership/destructure_linear_fields_pass.ln
 rc=0
 out=1

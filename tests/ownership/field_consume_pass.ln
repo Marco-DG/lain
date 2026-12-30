@@ -7,7 +7,7 @@ type Resource {
     id i32
 }
 
-func drop_handle(mov {handle, id} Resource) {
+func drop_handle(mov {handle, id} Resource) { unsafe { _ = mov handle as i32 }
     // destructure to consume
 }
 

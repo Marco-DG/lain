@@ -527,13 +527,13 @@ for fty, tyname, init, decl, eff, meff in [
     for shape, body, want in _MOV_SHAPES:
         add("mov-field-leak", "%s field, %s" % (tyname, shape),
             '%stype R { mov h %s }\n'
-            'func sink(mov {h} R) { }\n'
+            'func sink(mov {h} R) { unsafe { _ = mov h as %s } }\n'
             'func go(c bool) i32%s {\n'
             '    var n i32 = 0\n'
             '%s%s'
             '    return 0\n}\n'
             'func main() i32 effects io%s {\n    libc_printf("%%d\\n", go(true))\n    return 0\n}\n'
-            % (decl, fty, eff, init, body, meff),
+            % (decl, fty, fty, eff, init, body, meff),
             # DERIVED, not measured: `go` consumes (or leaks) the resource and returns 0 on every
             # path it can reach, so an accepted cell prints exactly "0".
             "0\n" if want == "accept" else want)

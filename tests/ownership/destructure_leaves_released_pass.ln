@@ -1,0 +1,37 @@
+// spec: a destructure hands each owned leaf to the function that took the value apart, which
+// releases it: a pointer to the call that frees it, a scalar resource to an explicit disposal in
+// `unsafe`.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Buf { mov p *void }
+type Fd { mov fd i32 }
+type Two { mov a *void, mov b *void }
+
+func free_buf(mov {p} Buf) effects io {
+    free(mov p)
+}
+
+func close_fd(mov {fd} Fd) effects io {
+    n = fd + 0
+    libc_printf("closing %d\n", n)
+    unsafe { _ = mov fd as i32 }
+}
+
+func free_two(mov {a, b} Two) effects io {
+    free(mov b)
+    free(mov a)
+}
+
+func main() i32 effects io, alloc {
+    free_buf(Buf(malloc(64)))
+    close_fd(new_fd(3))
+    free_two(Two(malloc(8), malloc(8)))
+    libc_printf("done\n")
+    return 0
+}
+
+extern func abs(n i32) mov i32 effects
+[private]
+func new_fd(n i32) Fd { return Fd(abs(n)) }

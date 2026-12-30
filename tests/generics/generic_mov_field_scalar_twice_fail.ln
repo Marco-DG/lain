@@ -2,7 +2,7 @@
 // A `mov` field makes its struct linear whatever the field's type is, in a generic struct too: a
 // scalar resource could be copied and consumed twice (hole 37).
 type A(T type) { mov h T, k i32 }
-func eat(mov {h, k} A(i64)) {
+func eat(mov {h, k} A(i64)) { unsafe { _ = mov h as i64 }
 }
 func main() i32 {
     var a = A(i64, 1, 2)

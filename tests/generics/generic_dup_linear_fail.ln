@@ -7,7 +7,7 @@ import std.mem.{mem_alloc}
 type Resource {
     mov ptr *u8
 }
-func drop(mov {ptr} Resource) {
+func drop(mov {ptr} Resource) { unsafe { _ = mov ptr as *u8 }
 }
 type Pair(T type) {
     mov a T

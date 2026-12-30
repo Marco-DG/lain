@@ -4,7 +4,7 @@
 // to, and the linearity pass refuses the move: r is a borrow.
 import std.mem.{mem_alloc}
 type Res { mov h *u8 }
-func rfree(mov {h} Res) { }
+func rfree(mov {h} Res) { unsafe { _ = mov h as *u8 } }
 type Two { mov a Res, mov b Res }
 func split(mov {a, b} Two) {
     rfree(mov a)

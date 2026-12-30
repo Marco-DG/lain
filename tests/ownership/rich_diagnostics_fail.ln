@@ -15,7 +15,7 @@ type Resource {
     mov id u8
 }
 
-func drop(mov {id} Resource) {
+func drop(mov {id} Resource) { unsafe { _ = mov id as u8 }
 }
 
 func main() i32 {

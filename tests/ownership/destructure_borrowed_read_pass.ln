@@ -5,7 +5,11 @@
 extern func libc_printf(fmt *u8, ...) i32 effects io
 type Res { mov h i32, tag i32 }
 type Two { mov a Res, mov b Res }
-func rel(mov {h} Res) effects io { libc_printf("%d\n", h) }
+func show(v i32) effects io { libc_printf("%d\n", v) }
+func rel(mov {h} Res) effects io {
+    show(h)
+    unsafe { _ = mov h as i32 }
+}
 func peek({a, b} Two) i32 {
     return a.tag +% b.tag
 }

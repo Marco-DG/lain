@@ -5,7 +5,7 @@
 type Resource {
     mov ptr i32
 }
-func drop(mov {ptr} Resource) {
+func drop(mov {ptr} Resource) { unsafe { _ = mov ptr as i32 }
 }
 func sink(T type, mov x T) {
     drop(mov x)

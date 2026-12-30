@@ -9,7 +9,7 @@
 // kernel lays out every field, whatever its type, and judges both correctly.
 type Fd { mov handle i32 }
 type Two { mov a Fd, mov b Fd }
-func close_fd(mov {handle} Fd) { }
+func close_fd(mov {handle} Fd) { unsafe { _ = mov handle as i32 } }
 func leak_one() {
     var t = Two(Fd(3), Fd(4))
     close_fd(mov t.a)

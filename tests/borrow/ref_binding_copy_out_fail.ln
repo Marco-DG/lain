@@ -1,7 +1,7 @@
 // EXPECT: [E020]
 // A whole-value COPY of a linear value out of a borrow is a move out of it, spelled without `mov`.
 type Res { mov h i32 }
-func rfree(mov {h} Res) { }
+func rfree(mov {h} Res) { unsafe { _ = mov h as i32 } }
 func main() i32 {
     var n i32 = 0
     var x = Res(n)

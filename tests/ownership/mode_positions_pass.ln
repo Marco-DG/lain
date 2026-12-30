@@ -4,7 +4,7 @@ type H { mov n i32 }
 type R { Open { mov h H }, Closed }
 func a(var x i32) { x = x +% 1 }
 func b(x var i32) { x = x +% 1 }
-func c(mov {n} H) { }
+func c(mov {n} H) { unsafe { _ = mov n as i32 } }
 func d(h mov H) i32 {
     c(mov h)
     return 2

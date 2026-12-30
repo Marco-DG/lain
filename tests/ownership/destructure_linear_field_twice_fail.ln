@@ -4,7 +4,7 @@
 // EXPECT-TEXT: Error Ln 10, Col 9: this value is moved twice
 type Res { mov h i64 }
 type Two { mov a Res, mov b Res }
-func rel(mov {h} Res) { }
+func rel(mov {h} Res) { unsafe { _ = mov h as i64 } }
 func both(mov {a, b} Two) {
     rel(mov a)
     rel(mov a)

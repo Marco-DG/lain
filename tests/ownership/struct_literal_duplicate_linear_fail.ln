@@ -5,7 +5,7 @@
 // x)` was the same hole with the other spelling.
 import std.mem.{mem_alloc}
 type Res { mov h *u8 }
-func rfree(mov {h} Res) { }
+func rfree(mov {h} Res) { unsafe { _ = mov h as *u8 } }
 type Two { mov a Res, mov b Res }
 func split(mov {a, b} Two) {
     rfree(mov a)

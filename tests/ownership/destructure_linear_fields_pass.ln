@@ -9,8 +9,12 @@ type Res { mov h i32 }
 type Two { mov a Res, mov b Res }
 type PRes { mov p *i32 }
 type PTwo { mov a PRes, mov b PRes }
-func rel(mov {h} Res) effects io { libc_printf("%d\n", h) }
-func prel(mov {p} PRes) { }
+func show(v i32) effects io { libc_printf("%d\n", v) }
+func rel(mov {h} Res) effects io {
+    show(h)
+    unsafe { _ = mov h as i32 }
+}
+func prel(mov {p} PRes) { unsafe { _ = mov p as *i32 } }
 func both(mov {a, b} Two) effects io {
     rel(mov a)
     rel(mov b)

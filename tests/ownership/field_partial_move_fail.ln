@@ -12,7 +12,7 @@ type Pair {
     mov right i32
 }
 
-func consume_pair(mov {left, right} Pair) {
+func consume_pair(mov {left, right} Pair) { unsafe { _ = mov left as i32; _ = mov right as i32 }
     // destruct to consume
 }
 

@@ -5,7 +5,7 @@
 // and slice fields carried the release obligation: consuming this field on ONE path was E016, and
 // never consuming it at all, below, was accepted.
 type Fd { mov fd i32 }
-func close_fd(mov {fd} Fd) { }
+func close_fd(mov {fd} Fd) { unsafe { _ = mov fd as i32 } }
 func open_and_forget() {
     f = Fd(3)
 }

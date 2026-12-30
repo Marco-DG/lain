@@ -6,7 +6,7 @@
 import std.mem.{mem_alloc}
 type Res { mov h *u8 }
 type Two { mov a Res, mov b Res }
-func rel(mov {h} Res) { }
+func rel(mov {h} Res) { unsafe { _ = mov h as *u8 } }
 func both({a, b} Two) {
     rel(mov a)
 }

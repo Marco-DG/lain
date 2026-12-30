@@ -3,7 +3,7 @@
 // the place and nothing asked what it held: accepted, and LeakSanitizer reported the first
 // resource. Consume it first (see overwrite_after_move_pass.ln).
 type Res { mov h i32 }
-func rfree(mov {h} Res) { }
+func rfree(mov {h} Res) { unsafe { _ = mov h as i32 } }
 func main() i32 {
     var n i32 = 0
     var m i32 = 0

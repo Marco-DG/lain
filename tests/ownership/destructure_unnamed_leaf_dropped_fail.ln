@@ -1,0 +1,16 @@
+// spec: an owned leaf the pattern does not name is owed all the same: `drop_one(mov {a} Two)`
+// released a and dropped b.
+// EXPECT: [E003]
+// EXPECT-TEXT: Error Ln 10, Col 5: a linear value is not consumed before it goes out of scope
+import std.mem.{mem_alloc, mem_free}
+
+type Two { mov a *u8, mov b *u8 }
+
+func drop_one(mov {a} Two) effects io {
+    mem_free(mov a)
+}
+
+func main() i32 effects io, alloc {
+    drop_one(Two(mem_alloc(8), mem_alloc(8)))
+    return 0
+}

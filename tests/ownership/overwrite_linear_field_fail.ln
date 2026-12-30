@@ -2,7 +2,7 @@
 // The same one level down: a live linear FIELD overwritten.
 import std.mem.{mem_alloc}
 type Res { mov h *u8 }
-func rfree(mov {h} Res) { }
+func rfree(mov {h} Res) { unsafe { _ = mov h as *u8 } }
 type Two { mov a Res, mov b Res }
 func split(mov {a, b} Two) {
     rfree(mov a)

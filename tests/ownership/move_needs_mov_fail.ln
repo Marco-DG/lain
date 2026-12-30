@@ -5,7 +5,7 @@
 type R {
     mov h u8
 }
-func drop(mov {h} R) { }
+func drop(mov {h} R) { unsafe { _ = mov h as u8 } }
 func sink(mov r R) { drop(mov r) }
 func main() i32 {
     var p u8 = 0

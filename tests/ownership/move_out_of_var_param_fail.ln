@@ -3,7 +3,7 @@
 // holding it too, and the caller's own release double-freed (ASan) — accepted, and older than any
 // of the reference work: the consume named the parameter's pointer and nothing asked whose it was.
 type Res { mov h i32 }
-func rfree(mov {h} Res) { }
+func rfree(mov {h} Res) { unsafe { _ = mov h as i32 } }
 func steal(x var Res) {
     rfree(mov x)
 }

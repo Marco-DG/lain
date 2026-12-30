@@ -1,0 +1,16 @@
+// spec: an owned scalar leaf is a resource too: `drop_fd(mov {fd} Fd) { }` disposed of the
+// descriptor by taking the struct apart, and compiled.
+// EXPECT: [E003]
+// EXPECT-TEXT: Error Ln 7, Col 18: a linear value is not consumed before it goes out of scope
+type Fd { mov fd i32 }
+
+func drop_fd(mov {fd} Fd) { }
+
+func main() i32 {
+    drop_fd(new_fd(3))
+    return 0
+}
+
+extern func abs(n i32) mov i32 effects
+[private]
+func new_fd(n i32) Fd { return Fd(abs(n)) }

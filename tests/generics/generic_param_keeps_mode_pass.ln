@@ -5,7 +5,11 @@
 extern func libc_printf(fmt *u8, ...) i32 effects io
 type Res { mov h i32, tag i32 }
 type Pair(T type) { mov a T, mov b T }
-func rel(mov {h} Res) effects io { libc_printf("%d\n", h) }
+func show(v i32) effects io { libc_printf("%d\n", v) }
+func rel(mov {h} Res) effects io {
+    show(h)
+    unsafe { _ = mov h as i32 }
+}
 func both(mov p Pair(Res)) effects io {
     rel(mov p.a)
     rel(mov p.b)

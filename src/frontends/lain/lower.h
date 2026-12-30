@@ -6956,8 +6956,12 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
             // releasing each once is accepted. They were field pointers into the unowned slot,
             // which reported nothing when both leaked and E002 "moved twice" when both were
             // released (a soundness hole found by porting rustc's borrowck tests, 2026-12-20).
-            // A raw-pointer leaf (`mov handle *i32`) stays as it was: the destructure IS its
-            // disposal, the spec's own `close_it` example.
+            // ★ AND SO DOES EVERY OWNED LEAF. A pointer or scalar leaf (`mov p
+            // *u8`, `mov fd i32`) was disposed of by the destructure itself, LANGUAGE 4.3's old
+            // `close_it(mov {raw} Handle) {}` idiom: `drop_it(mov {p} Buf) { }` compiled and leaked
+            // the block, `drop_fd(mov {fd} Fd) { }` the descriptor, and `one(mov {a} Two)` with
+            // pointer fields dropped b. An owned resource dies only at a call that releases it, so
+            // every owned field, named or not and of any kind, gets an owning slot here.
             slot->owns = false;
             ir_store(f, cc.cur, slot, pv);
             ir_param_mark_homed(f, pv);
@@ -6966,8 +6970,7 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
                 int idx = ir_field_index(dt, nm->id, &fty);
                 if (idx < 0) { ir_incomplete(&cc, "destructure-field"); continue; }
                 IrValue *fp = ir_field_ptr(f, cc.cur, slot, idx, fty);
-                if (pv->owns && fty && fty->linear &&
-                    (fty->kind == IRT_STRUCT || fty->kind == IRT_ARRAY || fty->kind == IRT_SUM)) {
+                if (pv->owns && fty && fty->linear) {
                     IrValue *own = ir_alloca(f, cc.cur, fty);
                     own->owns = true;
                     ir_store(f, cc.cur, own, ir_load(f, cc.cur, fp, fty));
@@ -6976,14 +6979,13 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
                 }
                 ir_env_add(&cc, nm->id, fp, NULL); cc.locals->param_at = at; cc.locals->param_field = nm->id;
             }
-            // A linear aggregate field the pattern does NOT name holds its obligation all the
-            // same: `one(mov {a} Two)` that releases a must not drop b on the floor. It gets an
-            // owning slot of its own with no name, so the end of the function reports it (E003).
+            // An owned field the pattern does NOT name holds its obligation all the same:
+            // `one(mov {a} Two)` that releases a must not drop b on the floor. It gets an owning
+            // slot of its own with no name, so the end of the function reports it (E003).
             if (pv->owns && dt && dt->kind == IRT_STRUCT) {
                 for (int q = 0; q < dt->n_fields; q++) {
                     IrType *qt = dt->fields[q];
-                    if (!qt || !qt->linear ||
-                        !(qt->kind == IRT_STRUCT || qt->kind == IRT_ARRAY || qt->kind == IRT_SUM)) continue;
+                    if (!qt || !qt->linear) continue;
                     bool named = false;
                     for (IdList *nm = p->decl->as.destruct_decl.names; nm && !named; nm = nm->next)
                         named = ir_field_index(dt, nm->id, NULL) == q;
