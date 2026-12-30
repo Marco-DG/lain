@@ -1313,6 +1313,41 @@ static IrValue *ir_arm_value(LowerCtx *c, Expr *arm, IrType *want) {
 static void ir_lower_flush_defers(LowerCtx *c);   // fwd (try/else propagate through it)
 static void     ir_lower_stmts(LowerCtx *c, StmtList *body);
 static void     ir_lower_narrowed(LowerCtx *c, StmtList *body, Id *id, IrLocal *orig);
+// Does this function own the scrutinee? A lent one's payload is its owner's.
+static bool ir_scrutinee_owned(LowerCtx *c, Expr *val) {
+    if (!val) return false;
+    if (val->kind == EXPR_MOVE || val->kind == EXPR_CALL) return true;
+    if (val->kind != EXPR_IDENTIFIER) return false;
+    IrLocal *l = ir_env_find(c, val->as.identifier_expr.id);
+    return l && ((l->slot && l->slot->owns) || (l->param && l->param->owns));
+}
+// ★ A PAYLOAD THE ARM OWNS HAS STORAGE (lp1). It was bound as a value, and a shared parameter takes an aggregate
+// by address: `look(k)` spilled k into an owning slot, which moved it, and `release(mov k)` after it was refused.
+// Called when every field of the pattern is bound: storing one takes the scrutinee apart. Only a type that owns something by
+// itself: `Full { mov held State }`, State an enum, is owed by the word at the FIELD, which a slot of type State does not say.
+static bool ir_owns_inside(const IrType *t, int d) {
+    if (!t) return false;
+    if (d > 64) return true;
+    switch (t->kind) {
+        case IRT_PTR: case IRT_SLICE: case IRT_INT: case IRT_BOOL: return t->linear;
+        case IRT_ARRAY: return ir_owns_inside(t->elem, d + 1);
+        case IRT_STRUCT: case IRT_SUM:
+            if (t->kind == IRT_STRUCT && (t->n_fields <= 0 || !t->fields)) return t->linear;      // not seen: another module's
+            for (int i = 0; i < t->n_fields; i++)
+                if (t->fields[i] && ((t->kind == IRT_STRUCT && t->fields[i]->linear) || ir_owns_inside(t->fields[i], d + 1))) return true;
+            return false;
+        default: return false;
+    }
+}
+static void ir_home_payloads(LowerCtx *c, IrLocal *outer) {
+    for (IrLocal *l = c->locals; l && l != outer; l = l->next) {
+        IrValue *v = l->param; IrType *t = v ? v->type : NULL;
+        if (!t || !t->linear || (t->kind != IRT_STRUCT && t->kind != IRT_SUM) || !ir_owns_inside(t, 0)) continue;
+        l->slot = ir_alloca(c->f, c->cur, t);
+        l->param = NULL;
+        ir_store(c->f, c->cur, l->slot, v);
+    }
+}
 
 // map an AST comparison token to an IrCmp given signedness. false ⇒ not a comparison.
 static bool ir_tok_cmp(TokenKind op, bool sgn, IrCmp *out) {
@@ -4146,6 +4181,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                         if (ir_nested_variant_index(c, pl->fields[j], a->expr) >= 0) continue;
                         ir_env_add(c, bn, NULL, ir_sum_payload(c->f, c->cur, v, bound_k, j, pl->fields[j]));
                     }
+                    if (ir_scrutinee_owned(c, val)) ir_home_payloads(c, saved);
                     if (!cs->patterns->next) ir_project_unbound_payload(c, sumty, v, bound_k, j);
                 }
                 if (cs->body) { IrValue *av = ir_arm_value(c, cs->body, rty);
@@ -6634,6 +6670,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                         IrValue *pvv = ir_sum_payload(c->f, c->cur, v, bound_k, j, pl->fields[j]);
                         ir_env_add(c, bn, NULL, pvv);   // a read-only binding, not a slot
                     }
+                    if (ir_scrutinee_owned(c, val)) ir_home_payloads(c, saved);
                     if (!cs->patterns->next) ir_project_unbound_payload(c, sumty, v, bound_k, j);
                 }
                 ir_lower_stmts(c, cs->body);

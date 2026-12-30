@@ -1,0 +1,20 @@
+// EXPECT: [E003]
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(p mov *void) effects io
+type Klass { mov p *void, id i32 }
+type Two {
+    C { mov k Klass }
+    D { mov k Klass }
+}
+func look(k Klass) i32 { return k.id }
+func eat(mov {p, id} Klass) i32 effects io {
+    libc_free(mov p)
+    return id
+}
+func f(mov t Two) i32 effects io {
+    case t {
+        C(k): return look(k)
+        D(k): return eat(mov k)
+    }
+}
+func main() i32 { return 0 }

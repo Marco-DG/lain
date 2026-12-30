@@ -3440,6 +3440,13 @@ at=pure 2
 ty=Box struct
 ty=OptP scalar
 ty=Slice_u8 scalar
+### tests/ownership/payload_lent_then_released_pass.ln
+rc=24
+out=
+at=nonnull 2
+at=pure 2
+ty=Klass struct
+ty=Two struct
 ### tests/ownership/plain_union_from_call_pass.ln
 rc=0
 out=7 7 7 7 7 7 value

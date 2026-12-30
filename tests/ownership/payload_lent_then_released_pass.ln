@@ -1,0 +1,34 @@
+// A payload the arm owns is lent, twice, and then released: lending does not move it. Exits 24.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(p mov *void) effects io
+type Klass { mov p *void, id i32 }
+type Two {
+    C { mov k Klass }
+    D { mov k Klass }
+}
+func look(k Klass) i32 { return k.id }
+func eat(mov {p, id} Klass) i32 effects io {
+    libc_free(mov p)
+    return id
+}
+func f(mov t Two) i32 effects io {
+    case t {
+        C(k):
+            b = look(k)
+            return b +% look(k) +% eat(mov k)
+        D(k):
+            look(k)
+            return eat(mov k)
+    }
+}
+func main() i32 effects io, alloc {
+    mov x = Two.D(Klass(libc_malloc(8), 3))
+    var r i32 = 0
+    case x {
+        C(k): r = eat(mov k)
+        D(k):
+            r = look(k)
+            r = r *% eat(mov k)
+    }
+    return r +% f(Two.C(Klass(libc_malloc(8), 4))) +% f(Two.D(Klass(libc_malloc(8), 3)))
+}

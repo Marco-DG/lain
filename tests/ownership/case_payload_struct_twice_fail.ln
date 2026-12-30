@@ -1,5 +1,5 @@
-// EXPECT: [E001]
-// EXPECT-TEXT: Error Ln 51, Col 13: use of a value that was already moved
+// EXPECT: [E002]
+// EXPECT-TEXT: Error Ln 51, Col 17: this value is moved twice
 // spec: §4.4 — the same STRUCT payload released twice, in two statements of the arm.
 // Found 2026-12-21 porting Austral's linearity tests (010-forget-case, 011-consume-twice-case);
 // the Lain program is written from scratch.
