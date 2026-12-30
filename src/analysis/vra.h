@@ -6350,10 +6350,10 @@ static Vra *vra_analyze(IrFunc *f) {
     // 270 MB and 5 s); past it the function is refused as too large for this analysis, a limit of
     // the implementation, before any matrix is made.
     if (V->noct > VRA_MAX_DIM) {
-        fprintf(stderr, "lain: function '%.*s' is too large for the range analysis: %d values in one function, "
-                "at most %d (a limit of this implementation, not of the program)\n",
-                f->name ? (int)f->name->length : 1, f->name ? f->name->name : "?", V->noct, VRA_MAX_DIM);
-        exit(70);
+        ir_limit_open(f);
+        fprintf(stderr, "is too large for the range analysis: %d values in one function, at most %d (an implementation "
+                "limit). Split the function.\n", V->noct, VRA_MAX_DIM);
+        exit(1);
     }
     int dim=2*V->noct; V->dsz=dim*dim;
     // The map is a global the octagon accessors consult, and vra_analyze RECURSES (a call's

@@ -783,6 +783,17 @@ static inline void ir_diag_locus(isize line, isize col, const IrFunc *f) {
     }
 }
 
+// A function past a LIMIT of the implementation is refused as any other program is: E100, exit 1, at its
+// first place in the source, under the name it has there. Not exit 70: nothing in the compiler is wrong.
+static inline void ir_limit_open(const IrFunc *f) {
+    const IrInstr *at = NULL;
+    for (const IrBlock *b = f ? f->blocks : NULL; b && !at; b = b->next)
+        for (const IrInstr *i = b->instrs; i && !at; i = i->next) if (i->line > 0) at = i;
+    const IrName *n = f ? f->src_name ? f->src_name : f->name : NULL;
+    fputs("[E100] Error", stderr); ir_diag_locus(at ? at->line : 0, at ? at->col : 0, f);
+    fprintf(stderr, ": '%.*s' ", n ? (int)n->length : 1, n ? n->name : "?");
+}
+
 // Does this function return a BORROW — a reference into storage the caller owns? ONE reader
 // for what used to be `IrFunc.ret_borrows`, a boolean beside a type that contradicted it, so
 // the question now has a single answer and every client asks the TYPE. `is_raw` is what keeps

@@ -494,12 +494,10 @@ static void bor_linearize(IrFunc *f, BorSeq *s) {
     for (IrBlock *b=f->blocks;b;b=b->next)
         for (IrInstr *i=b->instrs;i;i=i->next) {
             if (s->n >= BOR_MAX_INSTR) {
-                fprintf(stderr, "[E100] Error: '%.*s' exceeds %d instructions, more than the "
-                        "borrow checker can sequence (an implementation limit). Its loans would be "
-                        "checked against a truncated function, so it is refused. Split the "
-                        "function.\n",
-                        f->name ? (int)f->name->length : 1, f->name ? f->name->name : "?",
-                        BOR_MAX_INSTR);
+                ir_limit_open(f);
+                fprintf(stderr, "exceeds %d instructions, more than the borrow checker can sequence (an "
+                        "implementation limit). Its loans would be checked against a truncated function, so it is "
+                        "refused. Split the function.\n", BOR_MAX_INSTR);
                 exit(1);
             }
             s->ins[s->n++] = i;
@@ -975,11 +973,10 @@ static void bor_live_sets(IrFunc *f, IrBlock *newb, IrValue *val, IrValue *slot,
     // reachable from the loan", so bor_live_at said dead there and a conflicting access in
     // such a block was never reported: the D-37 silent truncation again, on blocks. Refuse.
     if (L->nb > BOR_MAX_BLOCKS) {
-        fprintf(stderr, "[E100] Error: '%.*s' has %d blocks, more than the borrow checker's "
-                "liveness tables hold (%d, an implementation limit). Its loans would be checked "
-                "on part of the function, so it is refused. Split the function.\n",
-                f->name ? (int)f->name->length : 1, f->name ? f->name->name : "?",
-                L->nb, BOR_MAX_BLOCKS);
+        ir_limit_open(f);
+        fprintf(stderr, "has %d blocks, more than the borrow checker's liveness tables hold (%d, an implementation "
+                "limit). Its loans would be checked on part of the function, so it is refused. Split the "
+                "function.\n", L->nb, BOR_MAX_BLOCKS);
         exit(1);
     }
     for (int i = 0; i < L->nb; i++) { L->reach_use[i] = false; L->from_new[i] = false; }
