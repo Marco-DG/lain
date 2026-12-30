@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// A negative operand shifts to a negative result: -1 >> b is -1, never 0.
+func f(q i32 >= -1000 and <= 1000, b i32 >= 0 and <= 31) i32 {
+    x = q >> b
+    assert x >= 0
+    return x
+}
+func main() i32 {
+    return f(8, 3) - 1
+}

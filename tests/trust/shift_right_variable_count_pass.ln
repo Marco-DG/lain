@@ -1,0 +1,33 @@
+// A right shift by a variable count lies between its operand and 0 (gen.h's shr.var): 0 <= r <= x
+// for x >= 0, x <= r <= -1 for x <= -1, where the shift completes (its count in [0, w-1]).
+func inc(q u32 <= 1000, b u32 >= 1 and <= 3) u32 {
+    x = q >> b
+    assert x <= 1000
+    return x + 1
+}
+func wide(q usize <= 1000000, b usize <= 63) usize {
+    return (q >> b) + 1
+}
+func signed(q i32 >= -1000 and <= 1000, b i32 >= 0 and <= 31) i32 {
+    x = q >> b
+    assert x >= -1000
+    assert x <= 1000
+    if q >= 0 {
+        assert x >= 0
+    } else {
+        assert x <= -1
+    }
+    return x + 2146483647
+}
+func main() i32 {
+    var bad = 0
+    for b in 1..4 {
+        if inc(1000, b as u32) != (1000 >> b as u32) + 1 { bad = bad + 1 }
+    }
+    if wide(1000000, 0) != 1000001 { bad = bad + 1 }
+    if wide(1000000, 63) != 1 { bad = bad + 1 }
+    if signed(-1000, 3) != -125 + 2146483647 { bad = bad + 1 }
+    if signed(-1, 31) != -1 + 2146483647 { bad = bad + 1 }
+    if signed(1000, 0) != 1000 + 2146483647 { bad = bad + 1 }
+    return bad
+}

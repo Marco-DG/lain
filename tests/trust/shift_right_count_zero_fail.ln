@@ -1,0 +1,10 @@
+// EXPECT: [E012]
+// A count of 0 shifts nothing: q >> b is not below q where b may be 0.
+func f(q u32 >= 1 and <= 1000, b u32 <= 3) u32 {
+    x = q >> b
+    assert x <= q - 1
+    return x
+}
+func main() i32 {
+    return f(8, 3) as i32 - 1
+}

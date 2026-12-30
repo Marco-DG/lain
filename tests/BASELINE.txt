@@ -4290,6 +4290,10 @@ at=const 6
 rc=0
 out=
 at=const 6
+### tests/trust/shift_right_variable_count_pass.ln
+rc=0
+out=
+at=const 6
 ### tests/trust/shift_unsigned_high_bit_pass.ln
 rc=0
 out=

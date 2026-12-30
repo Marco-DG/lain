@@ -4564,6 +4564,38 @@ static void jb_state(JB *B, int32_t x) {
                 if (jg_op_range(g, d, &h, -1)) jb_range(B, x, &h, jb_str(B, "def %%v%lld shl.hull", id, 0, 0));
                 break;
             }
+            // sr1: a RIGHT shift by a variable count, where it completes (its obligation owes the
+            // count in [0, w-1]): floor(x / 2^b), so 0 <= r <= x for x >= 0 (unsigned, or by its
+            // static range), x <= r <= -1 for x <= -1; VC-wide disjunctions for a signed x of
+            // either sign. Nothing was stated: `q >> b` with q <= 1000 was E086 on `x + 1`, and
+            // even `assert x <= 1000` was refused
+            if ((d->op == IR_LSHR || d->op == IR_ASHR) && d->n_operands >= 2 && !jg_const_of(g, d->operands[1], &k) &&
+                !d->unchecked && d->operands[0]->type && d->operands[0]->type->kind == IRT_INT && jg_is_int(d->operands[1]->type)) {
+                if (d->op == IR_LSHR && !jg_uns(d->operands[0]->type)) break;
+                JRange h, ra;
+                const char *o = jb_str(B, "def %%v%lld shr.var", id, 0, 0);
+                if (jg_op_range(g, d, &h, -1)) jb_range(B, x, &h, o);
+                int32_t xv = jb_val(B, d->operands[0]);
+                if (B->fail || xv == x) break;
+                JLT u[2];
+                if (d->op == IR_LSHR || jg_nonneg(g, d->operands[0], &ra)) {
+                    u[0].var = x; u[0].c = -1; jb_atom(B, o, u, 1, J_LE, 0);                      // r >= 0
+                    u[0].var = x; u[0].c = 1; u[1].var = xv; u[1].c = -1; jb_atom(B, o, u, 2, J_LE, 0);   // r <= x
+                    break;
+                }
+                if (B->jS >= 0) break;
+                for (int w2 = 0; w2 < 4; w2++) {                 // x <= -1 | r >= 0, x <= -1 | r <= x,
+                    JCons cs[2];                                 // x >= 0 | r >= x, x >= 0 | r <= -1
+                    bool neg = w2 < 2;
+                    u[0].var = xv; u[0].c = neg ? 1 : -1;
+                    if (!jb_cons(B, u, 1, J_LE, neg ? -1 : 0, &cs[0])) break;
+                    if (w2 == 0) { u[0].var = x; u[0].c = -1; if (!jb_cons(B, u, 1, J_LE, 0, &cs[1])) break; }
+                    else if (w2 == 3) { u[0].var = x; u[0].c = 1; if (!jb_cons(B, u, 1, J_LE, -1, &cs[1])) break; }
+                    else { u[0].var = x; u[0].c = w2 == 1 ? 1 : -1; u[1].var = xv; u[1].c = w2 == 1 ? -1 : 1; if (!jb_cons(B, u, 2, J_LE, 0, &cs[1])) break; }
+                    jb_orn(B, o, cs, 2);
+                }
+                break;
+            }
             if (d->n_operands < 2 || !jg_const_of(g, d->operands[1], &k) || !jg_is_int(d->operands[0]->type)) break;
             const IrType *xt = d->operands[0]->type;
             int w = xt->kind == IRT_BOOL ? 1 : xt->bits;
