@@ -6396,6 +6396,62 @@ int main(void) {
     }
     printf("  a wrapping product of two constants: its value\n");
 
+    // 112. a result whose TYPE states more than its width (`!= 0`, 1..9) is owed it or outside: its type is a fact
+    // about it. Each beside a control: the same operation in the base type, or one that owes what its type states
+    {
+        IrType *nz = ir_type_int(&A, 32, true), *r19 = ir_type_int(&A, 32, true), *bt = ir_type_bool(&A);
+        nz->has_ne = true; nz->refine_ne = 0;
+        r19->has_refine = true; r19->refine_lo = 1; r19->refine_hi = 9;
+        const IrWrapMode CK = IR_WRAP_CHECK, MO = IR_WRAP_MODULAR, SA = IR_WRAP_SATURATE;
+        const struct { IrOp op; IrWrapMode w; IrType *t; bool un, out; } C[] = {
+            { IR_ADD, CK, nz, false, true }, { IR_SUB, CK, nz, false, true }, { IR_MUL, CK, nz, false, true }, { IR_SHL, CK, nz, false, true },
+            { IR_ADD, CK, r19, false, false }, { IR_ADD, CK, r19, true, true }, { IR_ADD, MO, r19, false, true }, { IR_ADD, MO, i32t, false, false },
+            { IR_SDIV, CK, r19, false, true }, { IR_SREM, CK, nz, false, true }, { IR_SDIV, CK, i32t, false, false },
+            { IR_AND, CK, nz, false, true }, { IR_XOR, CK, r19, false, true }, { IR_ASHR, CK, nz, false, true }, { IR_OR, CK, i32t, false, false },
+            { IR_CAST, MO, nz, false, true }, { IR_CAST, SA, r19, false, true }, { IR_CAST, CK, nz, false, false }, { IR_CAST, MO, i32t, false, false },
+        };
+        for (int c = 0; c < (int)(sizeof C / sizeof *C); c++) {
+            IrFunc *f = ir_func_new(&A, nm("made112"), i32t, IR_FUNC_PURE);
+            IrValue *a = ir_add_param(f, i32t, nm("a")), *b = ir_add_param(f, i32t, nm("b"));
+            IrInstr *i = ir_instr(f, C[c].op, C[c].t, C[c].op == IR_CAST ? 1 : 2);
+            i->operands[0] = a; if (C[c].op != IR_CAST) i->operands[1] = b;
+            i->wrap = C[c].w; i->unchecked = C[c].un; ir_emit(f->entry, i);
+            ir_set_ret(f->entry, ir_const_int(f, f->entry, 0, i32t));
+            char *t = gen_text(f);
+            CHECK(t && !!strstr(t, "outside a result whose type states more than its width") == C[c].out,
+                  "112: op %d, mode %d, %s type is %s:\n%s", (int)C[c].op, (int)C[c].w, C[c].t == nz ? "a `!= 0`" : C[c].t == r19 ? "a 1..9" : "the base",
+                  C[c].out ? "outside" : "not outside", t ? t : "");
+            free(t);
+        }
+        for (int k = 0; k < 6; k++) {                                 // a constant of such a type is owed where it lands
+            IrFunc *f = ir_func_new(&A, nm("const112"), i32t, IR_FUNC_PURE);
+            IrValue *v = ir_const_int(f, f->entry, k < 2 ? 0 : 12, k == 5 ? i32t : k % 2 ? r19 : nz);
+            if (k < 4) ir_store(f, f->entry, ir_alloca(f, f->entry, k % 2 ? r19 : nz), v);
+            else if (k == 4) { IrInstr *i = ir_instr(f, IR_CAST, nz, 1); i->operands[0] = v; i->wrap = CK; ir_emit(f->entry, i); }
+            else ir_icmp(f, f->entry, IR_CMP_SLT, ir_add_param(f, r19, nm("n")), v);
+            ir_set_ret(f->entry, ir_const_int(f, f->entry, 0, i32t));
+            char *t = gen_text(f);
+            CHECK(t && !strstr(t, "outside") && (k == 5 ? count(t, "vc ") == 0 : k % 2 ? strstr(t, " narrow.lo 0") && strstr(t, " narrow.hi 0") : !!strstr(t, " narrow.ne 0")),
+                  "112: constant case %d:\n%s", k, t ? t : "");
+            free(t);
+        }
+        // a bool LANDS as an integer does: owed `!= 0` in a refined slot, nothing in a plain one; and an integer in a bool's
+        IrFunc *f = ir_func_new(&A, nm("land112"), i32t, IR_FUNC_PURE);
+        IrValue *p = ir_add_param(f, bt, nm("p")), *n = ir_add_param(f, i32t, nm("n"));
+        IrBlock *b0 = f->entry;
+        IrValue *s0 = ir_alloca(f, b0, nz), *s1 = ir_alloca(f, b0, i32t), *s2 = ir_alloca(f, b0, bt);
+        int at = nins(b0);
+        ir_store(f, b0, s0, p); ir_store(f, b0, s1, p); ir_store(f, b0, s2, n); ir_store(f, b0, s2, p);
+        ir_set_ret(b0, ir_const_int(f, b0, 0, i32t));
+        char *t = gen_text(f), key[4][48];
+        for (int k = 0; k < 4; k++) snprintf(key[k], sizeof key[k], " bb%d.%d narrow", b0->id, at + k);
+        CHECK(t && count(t, key[0]) == 1 && strstr(vc_of(t, "narrow.ne 0"), " != 0"), "112: a bool in a `!= 0` slot owes that:\n%s", t ? t : "");
+        CHECK(t && count(t, key[1]) == 0 && count(t, key[3]) == 0, "112: a bool in an i32 or a bool slot owes nothing:\n%s", t ? t : "");
+        CHECK(t && count(t, key[2]) == 2, "112: an i32 in a bool slot owes 0 and 1:\n%s", t ? t : "");
+        free(t);
+    }
+    printf("  a result whose type states more than its width: owed, or outside\n");
+
     printf("%s\n", failures ? "test_judge_gen: FAILED" : "test_judge_gen: all passed");
     return failures ? 1 : 0;
 }

@@ -192,6 +192,15 @@ static bool cv_wide_by_types(Vra *V, const IrInstr *i) {
     if (i->op == IR_CAST && i->aux.cast_kind != IR_CAST_ZEXT && i->aux.cast_kind != IR_CAST_SEXT) return false;
     return cv_corners_of(V, i, &r, 0) && jw_inside(&r, &t);
 }
+// Is the check about a value a type EXCLUDES, one the source's type may hold? The class alone paired it with the
+// range's two obligations: a cast owed those and not `narrow.ne`, and this step passed it for as long.
+static bool cv_excludes(const VraCheck *c) {
+    JRange r;
+    if (c->kind != VRA_OVERFLOW || !(c->refine & 2) || !c->at) return false;
+    const IrInstr *i = c->at;
+    const IrValue *v = i->op == IR_CAST && i->n_operands >= 1 ? i->operands[0] : i->op == IR_STORE && i->n_operands >= 2 ? i->operands[1] : NULL;
+    return !v || !jg_range(v->type, &r) || (r.lo <= c->ref_ne && c->ref_ne <= r.hi);
+}
 static void cover_func(IrFunc *f, Vra *V, JObl *o, int32_t n) {
     for (int i = 0; i < V->nchecks; i++) {
         VraCheck *c = &V->checks[i];
@@ -208,7 +217,8 @@ static void cover_func(IrFunc *f, Vra *V, JObl *o, int32_t n) {
             }
             if (at != c->at) continue;
             if (o[j].outside) { if (!found) found = 2; continue; }   // an outside record has no kind of its own
-            if (!strcmp(cls_of_kind(o[j].vc.id.kind ? o[j].vc.id.kind : ""), cc)) found = 1;
+            const char *kd = o[j].vc.id.kind ? o[j].vc.id.kind : "";
+            if (!strcmp(cls_of_kind(kd), cc) && (!cv_excludes(c) || !strcmp(kd, "narrow.ne"))) found = 1;
         }
         if (found == 1) cv_cov++;
         else if (found == 2) cv_cov_out++;

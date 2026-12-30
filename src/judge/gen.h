@@ -6017,6 +6017,14 @@ static bool jg_wide_owe(JG *g, JObls *L, IrInstr *i, int32_t blk, int32_t idx) {
     if (jw_inside(&r, &t)) return true;
     return jg_outside(g, L, i, blk, idx, jw_cmp(r.lo, t.lo) < 0 ? "narrow.lo" : "narrow.hi", "a wide value whose static range may leave its type");
 }
+// What a value's type says of it where it lands. A CONSTANT's says its width alone: the 200 of `n < 200` has n's type,
+// `u8 < 200`, and is no value of it.
+static bool jg_src_range(JG *g, const IrValue *v, JRange *r) {
+    const IrInstr *d = v->id >= 0 && v->id < g->nv ? g->def[v->id] : NULL;
+    if (!jg_range(v->type, r)) return false;
+    if (d && d->op == IR_CONST && v->type->kind == IRT_INT) { r->lo = jg_width_lo(v->type); r->hi = jg_width_hi(v->type); r->has_ne = false; }
+    return true;
+}
 // P2.3's LANDING: value v meets a slot of integer type `dt` (a store, a struct field, a sum
 // payload, a call argument, the result), owed as the interpreter checks it (ii_land,
 // ii_land_refined) and VRA proves it (vra_check_narrow): the slot's range, refinement included,
@@ -6027,11 +6035,11 @@ static bool jg_wide_owe(JG *g, JObls *L, IrInstr *i, int32_t blk, int32_t idx) {
 // The obligation is what licenses an exact landing's fact (jg_lands_exact): a program that reaches
 // past it has the value in range.
 static bool jg_land(JG *g, JObls *L, IrInstr *at, int32_t blk, int32_t idx, IrValue *v, const IrType *dt, int ord) {
-    if (!v || !v->type || v->type->kind != IRT_INT || !dt || dt->kind != IRT_INT) return true;
+    if (!v || !jg_is_int(v->type) || !jg_is_int(dt)) return true;   // a bool is 0 or 1, in either place
     if (jg_is_wide(v->type) || jg_is_wide(dt))                // src/ir/wide.h lands none: fail closed
         return jg_outside_n(g, L, at, blk, idx, "narrow.lo", "a wide integer meets a slot", ord);
     JRange vr, dr;
-    if (!jg_range(v->type, &vr) || !jg_range(dt, &dr)) return true;
+    if (!jg_src_range(g, v, &vr) || !jg_range(dt, &dr)) return true;
     if (vr.lo < dr.lo) {
         JNarrowArg a = { dr.lo, false, v };
         if (!jg_goal(g, L, at, blk, idx, -1, "narrow.lo", ord, jgk_narrow, &a)) return false;
@@ -6145,12 +6153,26 @@ static bool jg_div_result(const IrInstr *i, JDivOwe *d) {
     return true;
 }
 
+// A result's type is stated of it (jb_type), its refinement and the value it excludes too, so something must owe
+// them: the landing a load, a payload or a call's result comes from (jg_land), a checked cast's own obligations
+// (IR_CAST, below); a constant's is not stated (jg_src_range). A checked + - * or << owes its type's range, the refinement with it,
+// but no excluded value; a quotient, a remainder, a right shift, a bitwise operation and every other mode owe the
+// width at most. Lowering gives none of those such a type (it computes in the base type and converts): outside.
+static bool jg_result_owed(const IrInstr *i) {
+    const IrType *t = i->result ? i->result->type : NULL;
+    if (!t || t->kind != IRT_INT || (!t->has_refine && !t->has_ne)) return true;
+    if (i->op == IR_CONST || i->op == IR_LOAD || i->op == IR_SUM_PAYLOAD || i->op == IR_CALL) return true;
+    if (i->wrap != IR_WRAP_CHECK) return false;
+    if (i->op == IR_CAST) return true;
+    return !t->has_ne && !i->unchecked && (i->op == IR_ADD || i->op == IR_SUB || i->op == IR_MUL || i->op == IR_NEG || i->op == IR_SHL);
+}
 static bool jg_obligations(JG *g, JObls *L) {
     for (int32_t r = 0; r < g->nrpo; r++) {
         IrBlock *b = g->blk[g->rpo[r]];
         // a subslice's start pointer is checked by its MAKE_SLICE, as VRA does (subslice_gep)
         int32_t k = 0;
         for (IrInstr *i = b->instrs; i; i = i->next, k++) {
+            if (!jg_result_owed(i) && !jg_outside_n(g, L, i, b->id, k, "narrow.ne", "a result whose type states more than its width, which nothing owes", 9)) return false;
             switch (i->op) {
                 case IR_ELEM_PTR: {
                     if (i->unchecked || i->n_operands < 2 || !i->result) break;
@@ -6286,7 +6308,7 @@ static bool jg_obligations(JG *g, JObls *L) {
                     // ...and the value the target EXCLUDES, as a landing owes it (jg_land). It was owed nowhere, and the
                     // result's type states it: `100 /% (x as NonZero)` was proved for every x.
                     JRange vr;
-                    if (rr.has_ne && !(jg_range(i->operands[0]->type, &vr) && ((vr.has_ne && vr.ne == rr.ne) || rr.ne < vr.lo || rr.ne > vr.hi))) {
+                    if (rr.has_ne && !(jg_src_range(g, i->operands[0], &vr) && ((vr.has_ne && vr.ne == rr.ne) || rr.ne < vr.lo || rr.ne > vr.hi))) {
                         JNeArg ne = { rr.ne, i->operands[0] };
                         if (!jg_goal(g, L, i, b->id, k, -1, "narrow.ne", 0, jgk_ne, &ne)) return false;
                     }
