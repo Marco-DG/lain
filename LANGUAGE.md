@@ -4953,7 +4953,7 @@ type (`#line` markers left out):
 
 ```c
   v1 = (uint32_t*)v0;
-  { uint32_t lain_m; __builtin_memcpy(&lain_m, v1, sizeof lain_m); v2 = lain_m; }
+  { uint32_t lain_m; __builtin_memcpy(&lain_m, (const char *)v1, sizeof lain_m); v2 = lain_m; }
 ```
 
 The bytes must still be a value of the type read: as a `bool` a byte other than 0 or 1, or as an

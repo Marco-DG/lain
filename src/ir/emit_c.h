@@ -422,6 +422,11 @@ static void ir_emit_sentinel_cmp(IrType *back, int vid, long long sent, FILE *o)
 
 static IrInstr *ir_pk_of(IrValue *p);                  // [packed] field access (below)
 static bool ir_rd_of(IrValue *p);                      // an address a raw pointer reached (below)
+// ★ clang TAKES THE ALIGNMENT OF A memcpy FROM THE POINTER'S TYPE, gcc does not. An access through a raw pointer is a copy of
+// bytes and its address need not be aligned (spec 18): `__builtin_memcpy(&lain_m, v2, 16)`, v2 a `Vec_16_u8 *`, became an aligned
+// load and crashed one byte off. So an address a raw pointer reached goes there as a pointer to char. Any other is aligned, and
+// its type may say so.
+static const char *ir_rd_cast(IrValue *p, bool write) { return !ir_rd_of(p) ? "" : write ? "(char *)" : "(const char *)"; }
 static bool ir_c_byte_copy(const IrType *t);
 static void ir_emit_packed_load(IrInstr *i, FILE *o);
 static void ir_emit_packed_store(IrInstr *i, FILE *o);
@@ -693,14 +698,14 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
             if (i->result->type && i->result->type->kind==IRT_VECTOR
                 && i->operands[0]->type && i->operands[0]->type->elem
                 && i->operands[0]->type->elem->kind != IRT_VECTOR)
-                 fprintf(o, "  __builtin_memcpy(&v%d, v%d, sizeof v%d);\n",
-                         i->result->id, i->operands[0]->id, i->result->id);
+                 fprintf(o, "  __builtin_memcpy(&v%d, %sv%d, sizeof v%d);\n",
+                         i->result->id, ir_rd_cast(i->operands[0], false), i->operands[0]->id, i->result->id);
             // Through a raw pointer: a copy of the bytes, in the type `*p` would read (ir_rd_of).
             else if (ir_rd_of(i->operands[0]) && i->operands[0]->type
                      && ir_c_byte_copy(i->operands[0]->type->elem)) {
                 fputs("  { ", o); ir_ctype(i->operands[0]->type->elem, o);
-                fprintf(o, " lain_m; __builtin_memcpy(&lain_m, v%d, sizeof lain_m); v%d = lain_m; }\n",
-                        i->operands[0]->id, i->result->id);
+                fprintf(o, " lain_m; __builtin_memcpy(&lain_m, %sv%d, sizeof lain_m); v%d = lain_m; }\n",
+                        ir_rd_cast(i->operands[0], false), i->operands[0]->id, i->result->id);
             }
             else fprintf(o, "  v%d = *v%d;\n", i->result->id, i->operands[0]->id);
             break;
@@ -713,8 +718,8 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
             // defines no memcpy for that. Where the compiler can see two places it writes the same code for both.
             if (i->operands[1]->type && i->operands[1]->type->kind == IRT_ARRAY) {
                 if (i->operands[1]->type->array_len > 0 && !ir_home_named(i))
-                    fprintf(o, "  __builtin_memmove(v%d, v%d, %lld * sizeof *v%d);\n", i->operands[0]->id,
-                            i->operands[1]->id, (long long)i->operands[1]->type->array_len, i->operands[0]->id);
+                    fprintf(o, "  __builtin_memmove(%sv%d, %sv%d, %lld * sizeof *v%d);\n", ir_rd_cast(i->operands[0], true), i->operands[0]->id,
+                            ir_rd_cast(i->operands[1], false), i->operands[1]->id, (long long)i->operands[1]->type->array_len, i->operands[0]->id);
                 else fprintf(o, "  v%d = v%d;\n", i->operands[0]->id, i->operands[1]->id);
                 break;
             }
@@ -722,8 +727,8 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
             if (i->operands[1]->type && i->operands[1]->type->kind==IRT_VECTOR
                 && i->operands[0]->type && i->operands[0]->type->elem
                 && i->operands[0]->type->elem->kind != IRT_VECTOR)
-                 fprintf(o, "  __builtin_memcpy(v%d, &v%d, sizeof v%d);\n",
-                         i->operands[0]->id, i->operands[1]->id, i->operands[1]->id);
+                 fprintf(o, "  __builtin_memcpy(%sv%d, &v%d, sizeof v%d);\n",
+                         ir_rd_cast(i->operands[0], true), i->operands[0]->id, i->operands[1]->id, i->operands[1]->id);
             else {
                 // ── A POINTER SLOT WRITTEN FROM AN INTEGER NEEDS THE CAST SPELLED ────────
                 // `var p *i32 = 0` is a null pointer, and the IR says so exactly: a `const 0`
@@ -750,7 +755,7 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
                 // always spelled it this way — `(const uint8_t *)(uintptr_t)0LL` is how a
                 // niche-packed `none` is written — so this is the same idiom, not a new one.
                 if (needs) { fputc('(', o); ir_ctype(slot, o); fputs(")(uintptr_t)", o); }
-                if (bytes) fprintf(o, "v%d; __builtin_memcpy(v%d, &lain_m, sizeof lain_m); }\n",
+                if (bytes) fprintf(o, "v%d; __builtin_memcpy((char *)v%d, &lain_m, sizeof lain_m); }\n",
                                    i->operands[1]->id, i->operands[0]->id);
                 else fprintf(o, "v%d;\n", i->operands[1]->id);
             }
@@ -916,7 +921,7 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
                 char m[160];
                 if (fn) snprintf(m, sizeof m, "v%d.data.%.*s.%.*s", i->result->id, vn?(int)vn->length:0, vn?vn->name:"", (int)fn->length, fn->name);
                 else    snprintf(m, sizeof m, "v%d.data.%.*s.f%d", i->result->id, vn?(int)vn->length:0, vn?vn->name:"", j);
-                fprintf(o, "  __builtin_memcpy(%s, v%d, sizeof %s);\n", m, i->operands[j]->id, m);
+                fprintf(o, "  __builtin_memcpy(%s, %sv%d, sizeof %s);\n", m, ir_rd_cast(i->operands[j], false), i->operands[j]->id, m);
             }
             break;
         }
@@ -999,7 +1004,7 @@ static void ir_emit_instr_c(IrInstr *i, FILE *o) {
                 IrName *fn = sty->field_names ? sty->field_names[k] : NULL;
                 fputs("  __builtin_memcpy(v", o); fprintf(o, "%d.", i->result->id);
                 if (fn) fprintf(o, "%.*s", (int)fn->length, fn->name); else fprintf(o, "f%d", k);
-                fprintf(o, ", v%d, sizeof v%d.", i->operands[k]->id, i->result->id);
+                fprintf(o, ", %sv%d, sizeof v%d.", ir_rd_cast(i->operands[k], false), i->operands[k]->id, i->result->id);
                 if (fn) fprintf(o, "%.*s", (int)fn->length, fn->name); else fprintf(o, "f%d", k);
                 fputs(");\n", o);
             }
@@ -1306,7 +1311,7 @@ static void ir_pk_build(IrFunc *f, Arena *a) {
 static const char *ir_packed_container(IrValue *base, char *buf, size_t n, FILE *o) {
     if (!ir_rd_of(base)) { snprintf(buf, n, "*v%d", base->id); return buf; }
     fputs("  { ", o); ir_ctype(base->type->elem, o);
-    fprintf(o, " lain_m; __builtin_memcpy(&lain_m, v%d, sizeof lain_m);", base->id);
+    fprintf(o, " lain_m; __builtin_memcpy(&lain_m, (const char *)v%d, sizeof lain_m);", base->id);
     return "lain_m";
 }
 static void ir_emit_packed_load(IrInstr *i, FILE *o) {
@@ -1332,7 +1337,7 @@ static void ir_emit_packed_store(IrInstr *i, FILE *o) {
     fprintf(o, "  %s = (uint%d_t)(((uint64_t)%s & ~(0x%llxULL << %d)) | (((uint64_t)v%d & 0x%llxULL) << %d));",
             c, L.container_bits, c, m, L.off[k], i->operands[1]->id, m, L.off[k]);
     if (c == buf) fputc('\n', o);
-    else fprintf(o, " __builtin_memcpy(v%d, &lain_m, sizeof lain_m); }\n", b);
+    else fprintf(o, " __builtin_memcpy((char *)v%d, &lain_m, sizeof lain_m); }\n", b);
 }
 
 // ── AN ACCESS THROUGH A RAW POINTER IS A COPY OF BYTES (al1) ───────────────────────────────
