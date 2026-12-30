@@ -1284,8 +1284,10 @@ typedef struct {
 // off address-forming ops alone (bor_ret_borrow_mask, ir_param_retains) lost it:
 // `unwrap(b Box) i32[] { return b.s }` handed back nothing, and `return unwrap(Box(xs[0..2]))`
 // read a dead frame. An extern has no body: its result borrows what its type says
-// (bor_ret_borrow_mask), and it is believed to keep nothing else. Memoized per module; a
-// recursive cycle answers "every parameter" (fail-closed).
+// (bor_ret_borrow_mask), and it is believed to keep nothing else. Memoized per module. The
+// functions of a recursive cycle are solved together, as a least fixpoint (bor_sum_visit): the
+// answer was "every parameter", so a recursion that only READS a struct holding a slice of an
+// immutable array was E009, and one that returns a number was E010.
 // and, for E009 (immutable storage), what it WRITES through them:
 //   wsh   the parameters whose referent it writes (`d[0] = 9` through a slice parameter);
 //   wdp   the parameters through which it writes storage a reference HELD in them points to
@@ -1938,6 +1940,58 @@ done:
     free(E.def); free(E.pidx); free(E.tg); free(E.direct); free(E.stored);
 }
 
+static int bor_sum_index(const IrFunc *f) {
+    for (int k = 0; k < bor_nsums; k++) if (bor_sums[k].f == f) return k;
+    return -1;
+}
+// ★ THE FUNCTIONS THAT CALL EACH OTHER ARE SOLVED TOGETHER. f gets the next entry, then every function it calls
+// and has none. The result is the lowest entry still open (state 1) that f reaches: when that is its own, the open
+// entries from it on are one group, whose calls out of it are all answered. From "nothing", each pass over a body
+// reads what its group is known to do so far and adds what it finds. It ends when a pass over the whole group adds
+// nothing, and then the masks hold for every run: a run's calls nest to a finite depth, and by induction on that
+// depth no call does more than its mask says. Nothing is closed (state 2) before that (ft1). A function that is in
+// no cycle needs one pass.
+static int bor_sum_visit(IrFunc *f, IrFunc *mod) {
+    int me = bor_nsums++, low = me; bool again = false;
+    memset(&bor_sums[me], 0, sizeof bor_sums[me]);
+    bor_sums[me].f = f; bor_sums[me].state = 1;
+    for (IrBlock *b = f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next) {
+            IrFunc *g = i->op == IR_CALL && i->aux.callee ? ireff_find(mod, i->aux.callee) : NULL;
+            if (!g || g->is_extern) continue;
+            int k = bor_sum_index(g);
+            if (k >= 0 && bor_sums[k].state == 2) continue;
+            if (k < 0) {
+                if (bor_nsums == BOR_SUM_MAX) continue;           // no entry: it may do everything
+                k = bor_sum_visit(g, mod);
+            }
+            if (k <= me) again = true;                            // f is in a cycle
+            if (k < low) low = k;
+        }
+    if (low < me) return low;
+    do {
+        bool grew = false;
+        for (int k = me; k < bor_nsums; k++) {
+            BorSum *s = &bor_sums[k];
+            if (s->state == 2) continue;
+            BorSum n; bor_escape_pass(NULL, s->f, mod, &n);
+#define BOR_JOIN(m) (grew = grew || (n.m & ~s->m), s->m |= n.m)
+            BOR_JOIN(ret); BOR_JOIN(keep); BOR_JOIN(wsh); BOR_JOIN(wdp); BOR_JOIN(ret_at); BOR_JOIN(keep_at); BOR_JOIN(self_at);
+#undef BOR_JOIN
+        }
+        again = again && grew;
+    } while (again);
+    for (int k = me; k < bor_nsums; k++) bor_sums[k].state = 2;
+    return me;
+}
+// The entry of a function with a body, or NULL past the cap: it may do everything.
+static const BorSum *bor_sum_of(IrFunc *f, IrFunc *mod) {
+    if (mod != bor_sums_mod) { bor_nsums = 0; bor_sums_mod = mod; }
+    int k = bor_sum_index(f);
+    if (k < 0 && bor_nsums < BOR_SUM_MAX) { k = bor_nsums; bor_sum_visit(f, mod); }
+    return k < 0 ? NULL : &bor_sums[k];
+}
+
 static void bor_summary(IrFunc *callee, IrFunc *mod, uint64_t *ret, uint64_t *keep) {
     *ret = *keep = ~(uint64_t)0;
     if (!callee) return;
@@ -1945,19 +1999,8 @@ static void bor_summary(IrFunc *callee, IrFunc *mod, uint64_t *ret, uint64_t *ke
         *ret = *keep = ir_ret_is_borrow(callee) ? bor_ret_borrow_mask(callee) : 0;
         return;
     }
-    if (mod != bor_sums_mod) { bor_nsums = 0; bor_sums_mod = mod; }
-    for (int k = 0; k < bor_nsums; k++)
-        if (bor_sums[k].f == callee) {
-            if (bor_sums[k].state == 2) { *ret = bor_sums[k].ret; *keep = bor_sums[k].keep; }
-            return;                                               // in progress: everything
-        }
-    if (bor_nsums == BOR_SUM_MAX) return;
-    int me = bor_nsums++;
-    bor_sums[me].f = callee; bor_sums[me].state = 1;
-    BorSum S = { .f = callee, .state = 2 };                       // in progress: everything
-    bor_escape_pass(NULL, callee, mod, &S);
-    bor_sums[me] = S;
-    *ret = S.ret; *keep = S.keep;
+    const BorSum *s = bor_sum_of(callee, mod);
+    if (s) { *ret = s->ret; *keep = s->keep; }
 }
 // Of those, the parameters whose OWN reference is meant (BorSum), and those whose own may be stored. An extern is
 // believed to store none (spec 17).
@@ -1967,8 +2010,8 @@ static void bor_summary_at(IrFunc *callee, IrFunc *mod, uint64_t *ret_at, uint64
     uint64_t r, kp;
     bor_summary(callee, mod, &r, &kp);                            // fills the memo entry
     if (callee->is_extern) { *ret_at = r; *keep_at = kp; *self_at = 0; return; }
-    for (int k = 0; k < bor_nsums; k++)
-        if (bor_sums[k].f == callee && bor_sums[k].state == 2) { *ret_at = bor_sums[k].ret_at; *keep_at = bor_sums[k].keep_at; *self_at = bor_sums[k].self_at; return; }
+    const BorSum *s = bor_sum_of(callee, mod);
+    if (s) { *ret_at = s->ret_at; *keep_at = s->keep_at; *self_at = s->self_at; }
 }
 // What a callee writes through its parameters. An extern is believed by its TYPES: a `*var T`,
 // an array or a slice parameter (an output reference) may be written, through anything it
@@ -1986,10 +2029,8 @@ static void bor_summary_w(IrFunc *callee, IrFunc *mod, uint64_t *wsh, uint64_t *
         *wsh = *wdp = m;
         return;
     }
-    uint64_t r, kp;
-    bor_summary(callee, mod, &r, &kp);                            // fills the memo entry
-    for (int k = 0; k < bor_nsums; k++)
-        if (bor_sums[k].f == callee && bor_sums[k].state == 2) { *wsh = bor_sums[k].wsh; *wdp = bor_sums[k].wdp; return; }
+    const BorSum *s = bor_sum_of(callee, mod);
+    if (s) { *wsh = s->wsh; *wdp = s->wdp; }
 }
 
 static void bor_check_escapes(Borrow *B, IrFunc *f, IrFunc *mod) {

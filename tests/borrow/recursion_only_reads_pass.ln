@@ -1,0 +1,65 @@
+// spec: 10 (borrowing): what a function does with its parameters' references is found for the functions of a recursion too,
+// together. Each of these was refused, since a recursion was taken to write, return and keep whatever it was given.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type B { d u8[] }
+func count(b B, n u32) u32 {
+    if n == 0 { return 7 }
+    return count(b, n - 1)
+}
+func sum(s u8[], i usize <= s.len) u32 {
+    if i == s.len { return 0 }
+    return s[i] as u32 +% sum(s, i + 1)
+}
+func total(b B) u32 { return sum(b.d, 0) }
+func even(b B, n u32) u32 {
+    if n == 0 { return 1 }
+    return odd(b, n - 1)
+}
+func odd(b B, n u32) u32 {
+    if n == 0 { return 0 }
+    return even(b, n - 1)
+}
+// writes o, and only reads b
+func fill(b B, var o u8[], n usize <= o.len) {
+    if n == 0 { return }
+    if b.d.len > 0 { o[n - 1] = b.d[0] +% 4 }
+    fill(b, var o, n - 1)
+}
+// gives back a view of the first and never of the second, which may be a local
+func pick(a u8[], b u8[], n u32) u8[] {
+    if n == 0 { return a }
+    return pick(a, b, n - 1)
+}
+func longer(a u8[]) u8[] {
+    t u8[2] = [7, 8]
+    return pick(a, t[0..2], 3)
+}
+// two references of the same call, one to a local and one to the caller's place: neither is kept
+type N { No, Num { v i64 } }
+type Mem { a N[4], v i64[4] }
+type Out { n i32 }
+func run(var m Mem, var o Out, k u32 < 4) i64 {
+    if k == 0 { return 5 }
+    o.n = o.n +% 1
+    m.v[0] = run(var m, var o, k - 1)
+    return m.v[0]
+}
+func start(var o Out) i64 {
+    z i64[4] = [0, 0, 0, 0]
+    a N[4] = [N.No for i in 0..4]
+    var m = Mem(a, z)
+    return run(var m, var o, 3)
+}
+func main() i32 effects io {
+    m u8[4] = [1, 2, 3, 4]
+    libc_printf("%u %u %u\n", count(B(m[0..4]), 3), total(B(m[0..4])), even(B(m[0..4]), 4))
+    var o u8[3] = [0, 0, 0]
+    fill(B(m[0..4]), var o[0..3], 3)
+    libc_printf("%d %d %d\n", o[0] as i32, o[1] as i32, o[2] as i32)
+    r = longer(m[0..4])
+    libc_printf("%d\n", r.len as| i32)
+    var out = Out(0)
+    v = start(var out)
+    libc_printf("%d %d\n", v as| i32, out.n)
+    return 0
+}

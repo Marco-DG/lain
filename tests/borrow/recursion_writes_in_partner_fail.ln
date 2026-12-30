@@ -1,0 +1,20 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: Error Ln 18, Col 14: this writes storage declared immutable (a binding without `var`, or a module constant), r
+// spec: 10 (borrowing): sa writes nothing itself; sb, which it calls, does.
+type H { p *var i32 }
+func sa(h H, n u32) {
+    if n == 0 { return }
+    sb(h, n - 1)
+}
+func sb(h H, n u32) {
+    if n == 0 {
+        unsafe { *h.p = 9 }
+        return
+    }
+    sa(h, n - 1)
+}
+func main() i32 {
+    x = 4
+    unsafe { sa(H((&x) as *var i32), 3) }
+    return x
+}

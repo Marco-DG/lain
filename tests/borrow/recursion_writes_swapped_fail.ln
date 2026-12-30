@@ -1,0 +1,17 @@
+// EXPECT: [E009]
+// EXPECT-TEXT: Error Ln 15, Col 14: this writes storage declared immutable (a binding without `var`, or a module constant), r
+// spec: 10 (borrowing): the two change places at each call, so either is written.
+type H { p *var i32 }
+func sw(g H, h H, n u32) {
+    if n == 0 {
+        unsafe { *g.p = 9 }
+        return
+    }
+    sw(h, g, n - 1)
+}
+func main() i32 {
+    x = 4
+    var y = 5
+    unsafe { sw(H((&y) as *var i32), H((&x) as *var i32), 1) }
+    return x
+}

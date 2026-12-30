@@ -1,0 +1,25 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 18, Col 5: this reference would outlive the value it borrows
+// spec: 10 (borrowing): pa keeps nothing itself; pb, which it calls, does.
+type B { d u8[] }
+func pa(var b B, s u8[], n u32) {
+    if n == 0 { return }
+    pb(var b, s, n - 1)
+}
+func pb(var b B, s u8[], n u32) {
+    if n == 0 {
+        b.d = s
+        return
+    }
+    pa(var b, s, n - 1)
+}
+func g(var b B) {
+    t u8[2] = [7, 8]
+    pa(var b, t[0..2], 3)
+}
+func main() i32 {
+    m u8[4] = [1, 2, 3, 4]
+    var b = B(m[0..4])
+    g(var b)
+    return b.d.len as| i32
+}

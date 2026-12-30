@@ -1,0 +1,20 @@
+// EXPECT: [E010]
+// EXPECT-TEXT: Error Ln 14, Col 5: this reference would outlive the value it borrows
+// spec: 10 (borrowing): p1 gives back only its first, but p2, which it calls, the second.
+func p1(a u8[], b u8[], n u32) u8[] {
+    if n == 0 { return a }
+    return p2(a, b, n - 1)
+}
+func p2(a u8[], b u8[], n u32) u8[] {
+    if n == 0 { return b }
+    return p1(a, b, n - 1)
+}
+func g(a u8[]) u8[] {
+    t u8[2] = [7, 8]
+    return p1(a, t[0..2], 3)
+}
+func main() i32 {
+    m u8[4] = [1, 2, 3, 4]
+    r = g(m[0..4])
+    return r.len as| i32
+}

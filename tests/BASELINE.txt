@@ -408,6 +408,20 @@ out=11 11 11
 at=nonnull 4
 ty=Bar struct
 ty=Slice_u8 scalar
+### tests/borrow/recursion_only_reads_pass.ln
+rc=0
+out=7 10 1
+out=5 5 5
+out=4
+out=5 3
+at=access 10
+at=nonnull 14
+at=pure 14
+ty=B struct
+ty=Mem struct
+ty=N struct
+ty=Out struct
+ty=Slice_u8 scalar
 ### tests/borrow/ref_binding_array_elements_pass.ln
 rc=12
 out=
