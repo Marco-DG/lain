@@ -1,0 +1,29 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 27, Col 11: this moves `b` while `l`, which holds a slice of it, is still used: end the use of `l` first, or copy the value
+// spec: 11 (borrowing), 17 (extern): C is lent l as `var`, and may leave in it a slice of what b owns. b is freed.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[8] }
+type Box { mov p *var Blk, k i32 }
+func box(v u8) Box effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [v, v, v, v, v, v, v, v]
+        return Box(mov q, 0)
+    }
+}
+func drop1(mov b Box) effects io { unsafe { free(mov b.p as mov *void) } }
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+extern func read_into(l var Line, b Box) effects io
+type Line { text u8[], n i32 }
+func bytes(b Box) u8[] { unsafe { return b.p.d[0..8] } }
+func main() i32 effects io, alloc {
+    b = box(7)
+    var l = Line("", 0)
+    read_into(var l, b)
+    drop1(mov b)
+    return first(l.text)
+}

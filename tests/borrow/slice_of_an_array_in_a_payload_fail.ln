@@ -1,0 +1,47 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 45, Col 12: this moves `e` while `s`, a slice of it, is still used: end the use of `s` first, or copy the value
+// spec: 11 (borrowing), 7 (enums): the payload is an array of owners. Its elements are copied out of e, but what they own
+// is still e's, and drop_e frees it.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[8] }
+type Box { mov p *var Blk, k i32 }
+func box(v u8) Box effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [v, v, v, v, v, v, v, v]
+        return Box(mov q, 0)
+    }
+}
+func drop1(mov b Box) effects io { unsafe { free(mov b.p as mov *void) } }
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+type E {
+    Two { mov b Box[2] }
+    No
+}
+func drop2(mov b Box[2]) effects io {
+    drop1(mov b[0])
+    drop1(mov b[1])
+}
+func drop_e(mov e E) effects io {
+    case e {
+        Two(b): drop2(mov b)
+        No: return
+    }
+}
+func of_two(b Box[2]) u8[] { unsafe { return b[1].p.d[0..8] } }
+func bytes(e E) u8[] {
+    case e {
+        Two(b): return of_two(b)
+        No: return ""
+    }
+}
+func main() i32 effects io, alloc {
+    e = E.Two([box(1), box(2)])
+    s = bytes(e)
+    drop_e(mov e)
+    return first(s)
+}

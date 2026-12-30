@@ -41,3 +41,4 @@ ls_dioph LSol.cap LSol.ovf                          # the same
 lq_add_w LSol.cap LSol.ovf JInt.*                   # the same, in wide numbers: each operation writes the number it returns
 lq_mul_w LSol.cap LSol.ovf JInt.*                   # the same
 ls_dioph_w JInt.*                                   # the same
+vw_c_bits VwSeen.*                                  # each of the three questions has a set of its own

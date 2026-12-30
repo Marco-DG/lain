@@ -1,0 +1,35 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 33, Col 5: this lends `o` as `var` while `s`, a slice of it, is still used: end the use of `s` first, or copy the value
+// spec: 11 (borrowing): free_all is lent o as `var`, and frees what its elements point to. It writes nothing, and s is a slice of
+// that memory. An array is lent as a struct is.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[8] }
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+type Buf { p *var Blk, k i32 }
+func buf(v u8) Buf effects io, alloc {
+    unsafe {
+        q = malloc(8) as *var Blk
+        q.d = [v, v, v, v, v, v, v, v]
+        return Buf(q, 0)
+    }
+}
+func free_buf(b Buf) effects io { unsafe { free(b.p as mov *void) } }
+func renew(var b Buf) effects io, alloc {
+    free_buf(b)
+    b = buf(77)
+}
+func bytes(o Buf[2]) u8[] { unsafe { return o[1].p.d[0..8] } }
+func free_all(var o Buf[2]) effects io {
+    free_buf(o[0])
+    free_buf(o[1])
+}
+func main() i32 effects io, alloc {
+    var o = [buf(1), buf(2)]
+    s = bytes(o)
+    free_all(var o)
+    return first(s)
+}

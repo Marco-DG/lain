@@ -1,0 +1,36 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 32, Col 9: this moves `o` while `s`, a slice of it, is still used: end the use of `s` first, or copy the value
+// spec: 4 (ownership), 11 (borrowing): the array o moves into p, and p is taken apart and freed. s is a slice of what o owned.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[8] }
+type Box { mov p *var Blk, k i32 }
+func box(v u8) Box effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [v, v, v, v, v, v, v, v]
+        return Box(mov q, 0)
+    }
+}
+func drop1(mov b Box) effects io { unsafe { free(mov b.p as mov *void) } }
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+type Pair { mov b Box[2], k i32 }
+func drop2(mov o Box[2]) effects io {
+    drop1(mov o[0])
+    drop1(mov o[1])
+}
+func bytes(o Box[2]) u8[] { unsafe { return o[1].p.d[0..8] } }
+func drop_pair(mov p Pair) effects io {
+    drop1(mov p.b[0])
+    drop1(mov p.b[1])
+}
+func go(mov o Box[2]) i32 effects io {
+    s = bytes(o)
+    p = Pair(mov o, 1)
+    drop_pair(mov p)
+    return first(s)
+}
+func main() i32 effects io, alloc { return go([box(1), box(2)]) }

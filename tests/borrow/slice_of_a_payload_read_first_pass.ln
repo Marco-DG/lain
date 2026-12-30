@@ -1,0 +1,56 @@
+// spec: 11 (borrowing), 7 (enums), 17 (extern): the slices of the tests beside this one, read before their owner ends. And what C
+// gives back from a text is a slice of the text. Compiled only: there is no such C function to link.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[8] }
+type Box { mov p *var Blk, k i32 }
+func box(v u8) Box effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [v, v, v, v, v, v, v, v]
+        return Box(mov q, 0)
+    }
+}
+func drop1(mov b Box) effects io { unsafe { free(mov b.p as mov *void) } }
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+extern func same(l Line) Line effects io
+extern func count(l Line) i32 effects io
+type Line { text u8[], n i32 }
+func bytes(b Box) u8[] { unsafe { return b.p.d[0..8] } }
+type E {
+    Some { mov p *var Blk }
+    No
+}
+func drop_e(mov e E) effects io {
+    case e {
+        Some(p): unsafe { free(mov p as mov *void) }
+        No: return
+    }
+}
+func view(p *var Blk) u8[] { unsafe { return p.d[0..8] } }
+func bytes_e(e E) u8[] {
+    case e {
+        Some(p): return view(p)
+        No: return ""
+    }
+}
+func some() E effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [7, 7, 7, 7, 7, 7, 7, 7]
+        return E.Some(mov q)
+    }
+}
+func main() i32 effects io, alloc {
+    e = some()
+    n = first(bytes_e(e))
+    drop_e(mov e)
+    b = box(7)
+    m = count(Line(bytes(b), 1))
+    l = same(Line("ab", 1))
+    drop1(mov b)
+    return n +% m +% first(l.text)
+}

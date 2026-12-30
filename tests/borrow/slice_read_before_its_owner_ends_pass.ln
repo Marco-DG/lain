@@ -1,0 +1,75 @@
+// spec: 4 (ownership), 11 (borrowing), 12: a slice of what an owner holds, made by a function value or of an array that is a
+// parameter, may be read until the owner ends. And o is lent twice while the first slice lives.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func calloc(n usize, size usize) *void effects io, alloc
+extern func free(ptr mov *void) effects io
+type Blk { d u8[8] }
+type Box { mov p *var Blk, k i32 }
+func box(v u8) Box effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [v, v, v, v, v, v, v, v]
+        return Box(mov q, 0)
+    }
+}
+func drop1(mov b Box) effects io { unsafe { free(mov b.p as mov *void) } }
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+extern func libc_printf(fmt *u8, ...) i32 effects io
+type Pair { mov b Box[2], k i32 }
+func drop2(mov o Box[2]) effects io {
+    drop1(mov o[0])
+    drop1(mov o[1])
+}
+func bytes(o Box[2]) u8[] { unsafe { return o[1].p.d[0..8] } }
+func one(b Box) u8[] { unsafe { return b.p.d[0..8] } }
+func drop_pair(mov p Pair) effects io {
+    drop1(mov p.b[0])
+    drop1(mov p.b[1])
+}
+func called(mov o Box[2]) i32 effects io {
+    s = bytes(o)
+    n = first(s)
+    drop2(mov o)
+    return n
+}
+func moved(mov o Box[2]) i32 effects io {
+    both = [bytes(o), bytes(o)]
+    n = first(both[0]) +% first(both[1])
+    p = Pair(mov o, 1)
+    drop_pair(mov p)
+    return n
+}
+func in_turn(mov o Box[2]) i32 effects io {
+    s = one(o[0])
+    n = first(s)
+    drop1(mov o[0])
+    t = one(o[1])
+    m = first(t)
+    drop1(mov o[1])
+    return n *% 10 +% m
+}
+type Buf { p *var Blk, k i32 }
+func buf(v u8) Buf effects io, alloc {
+    unsafe {
+        q = calloc(1, 8) as *var Blk            // a plain pointer: a Buf owns nothing, as far as its type says
+        q.d = [v, v, v, v, v, v, v, v]
+        return Buf(q, 0)
+    }
+}
+func free_buf(b Buf) effects io { unsafe { free(b.p as mov *void) } }
+func renew(var b Buf) effects io, alloc {
+    free_buf(b)
+    b = buf(77)
+}
+func bytes_of(b Buf) u8[] { unsafe { return b.p.d[0..8] } }
+func main() i32 effects io, alloc {
+    b = buf(7)
+    f = bytes_of
+    s = f(b)
+    libc_printf("%d %d %d %d\n", first(s), called([box(1), box(2)]), moved([box(3), box(4)]), in_turn([box(5), box(6)]))
+    free_buf(b)
+    return 0
+}

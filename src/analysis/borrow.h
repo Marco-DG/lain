@@ -73,7 +73,7 @@ static IrFunc *bor_call_target(IrFunc *mod, const IrInstr *call) {
         p[k].next = k < n ? &p[k + 1] : NULL; v[k].id = -1;
         if (!k) continue;
         IrParamMode m = ir_fn_param_mode(ft, k - 1);
-        p[k].value = &v[k]; v[k].type = ft->fields[k - 1]; v[k].owns = m == IR_PMODE_MOV;
+        p[k].value = &v[k]; v[k].type = ft->fields[k - 1]; v[k].owns = m == IR_PMODE_MOV; p[k].is_var = m == IR_PMODE_VAR;
         if (k < 64 && m != IR_PMODE_SHARED) g->param_writes |= (IrWriteFootprint)1 << k;
     }
     g->params = p; g->ret_type = ft->elem; g->param_writes_done = true;

@@ -496,10 +496,31 @@ out=
 at=access 4
 ty=Slice_u8 scalar
 ty=V struct
+### tests/borrow/slice_of_a_payload_read_first_pass.ln
+link=no count same
+at=access 2
+at=nonnull 2
+at=pure 8
+ty=Blk struct
+ty=Box struct
+ty=E scalar
+ty=Line struct
+ty=Slice_u8 scalar
 ### tests/borrow/slice_of_two_arrays_beside_a_third_pass.ln
 rc=0
 out=
 at=access 4
+ty=Slice_u8 scalar
+### tests/borrow/slice_read_before_its_owner_ends_pass.ln
+rc=0
+out=7 2 8 56
+at=access 2
+at=nonnull 18
+at=pure 8
+ty=Blk struct
+ty=Box struct
+ty=Buf struct
+ty=Pair struct
 ty=Slice_u8 scalar
 ### tests/borrow/slice_view_legal_pass.ln
 rc=0
