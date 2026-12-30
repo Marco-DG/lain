@@ -336,9 +336,13 @@ static bool ksteps(KK *k, const JSteps *br) {
     return kfail(k, "a branch that does not end in a terminal step", -1);
 }
 // The numbers a certificate uses, to size the tables. It reads before anything is checked, so it
-// follows no pointer it has not seen set (ksteps refuses what is missing).
-static void kscan(const JSteps *br, int32_t *mf, int32_t *ms) {
+// follows no pointer it has not seen set (ksteps refuses what is missing). False where the branches
+// nest past J_MAX_DEPTH or the branches and steps pass J_MAX_STEPS: ksteps walks the same tree on the C
+// stack, and a certificate that contains itself has no end.
+static bool kscan(const JSteps *br, int32_t *mf, int32_t *ms, int depth, int32_t *left) {
+    if (depth > J_MAX_DEPTH || --*left < 0) return false;    // a branch counts too: an empty one has no step
     for (int32_t i = 0; br && br->s && i < br->n; i++) {
+        if (--*left < 0) return false;
         const JStep *s = &br->s[i];
         if ((s->k == J_LIN || s->k == J_RND || s->k == J_CLOSE) && s->f > *mf) *mf = s->f;
         if (s->k == J_RND && s->of > *mf) *mf = s->of;
@@ -348,10 +352,18 @@ static void kscan(const JSteps *br, int32_t *mf, int32_t *ms) {
             if ((r->k == J_REF_S || r->k == J_REF_SC) && r->a > *ms) *ms = r->a;
         }
         if ((s->k == J_SPLIT || s->k == J_CASE) && s->s > *ms) *ms = s->s;
-        for (int32_t b = 0; s->br && b < s->nbr; b++) kscan(&s->br[b], mf, ms);
+        for (int32_t b = 0; s->br && b < s->nbr; b++) if (!kscan(&s->br[b], mf, ms, depth + 1, left)) return false;
     }
+    return true;
 }
 #define J_KERNEL_MAX_NUMBER (1 << 20)
+// Is the certificate within what the kernel walks? A count, the same on every machine. Asked first by
+// judge.h too, which says of one that is not that the proof is too large, no fault of the solver's.
+static bool jkernel_fits(const JCert *c, int32_t *mf, int32_t *ms) {
+    int32_t left = J_MAX_STEPS;
+    *mf = *ms = 0;
+    return kscan(&c->body, mf, ms, 0, &left);
+}
 // Does certificate `c` refute VC `v` (its hypotheses and its goal's negation) over the integers?
 // True, or false with the reason in `why`. Its tables and facts are made in `m`.
 static bool jkernel_check(JMem *m, const JVc *v, const JCert *c, char *why, size_t whycap) {
@@ -374,6 +386,7 @@ static bool jkernel_check(JMem *m, const JVc *v, const JCert *c, char *why, size
     // g, the goal's negation: `sum <= b` negated is `-sum <= -b - 1`; `sum != b` negated is `sum = b`
     KFact goal;
     if (v->goal.op == J_EQ) return kfail(&k, "a goal that is an equality (it is two VCs)", -1);
+    if (v->goal.op != J_LE && v->goal.op != J_NE) return kfail(&k, "a goal of no known kind", -1);
     {   JCons gc = v->goal; gc.op = v->goal.op == J_NE ? J_EQ : J_LE;
         if (!kfact_of(&k, &gc, &goal)) return false; }
     if (v->goal.op == J_NE) k.g = goal;
@@ -384,8 +397,8 @@ static bool jkernel_check(JMem *m, const JVc *v, const JCert *c, char *why, size
         k.g.b = goal.b; kint_neg(&k.g.b);
         if (!kint_add(&k.g.b, &k.g.b, &mo)) return kfail(&k, "a goal constant beyond 512 bits", -1);
     }
-    int32_t mf = 0, ms = 0;
-    kscan(&c->body, &mf, &ms);
+    int32_t mf, ms;
+    if (!jkernel_fits(c, &mf, &ms)) return kfail(&k, "a certificate nested too deeply, or of too many steps", -1);
     if (mf >= J_KERNEL_MAX_NUMBER || ms >= J_KERNEL_MAX_NUMBER) return kfail(&k, "a fact number beyond the kernel's tables", -1);
     k.nf = mf + 1; k.ns = ms + 1;
     k.f = JMEM_NEW(m, KFact, k.nf); k.fstate = JMEM_NEW(m, uint8_t, k.nf);

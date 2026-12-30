@@ -66,6 +66,11 @@ struct JStep {
     JSteps *br; int32_t nbr;    // SPLIT: br[0] le, br[1] gt; CASE: br[n-1] for disjunct n
 };
 typedef struct { JId id; JSteps body; } JCert;    // version 1
+// How deep the branches of a certificate may nest, and how many branches and steps it may have: counts, the same on every machine. The kernel
+// refuses one past them, and the solver answers J_ANS_CAPACITY. Of 10,308 found, the deepest nests 4,
+// the longest has 978 steps.
+#define J_MAX_DEPTH 256
+#define J_MAX_STEPS (1 << 22)
 
 // A model: one value per VC variable, val[i] for vars[i]. It satisfies the hypotheses and g
 // (the judge checks that), and claims nothing about reachability (G7).

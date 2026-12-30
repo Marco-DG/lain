@@ -34,7 +34,7 @@ static IrName *nm(const char *s) { return ir_intern(&A, s, (isize)strlen(s)); }
 static IrType *u32t;
 
 // ── the stub callbacks ──────────────────────────────────────────────────────────────────────
-enum { S_HONEST, S_CORRUPT, S_GOAL_MODEL, S_HYP_MODEL, S_BUDGET };
+enum { S_HONEST, S_CORRUPT, S_GOAL_MODEL, S_HYP_MODEL, S_BUDGET, S_ENDLESS, S_ASKS_GOAL, S_ASKS_HYP, S_ASKS_FEWER, S_ASKS_LAST };
 typedef struct { int mode; int propose; JClaim claim; JRank rank[3]; int32_t nrank; JClaim claims[4]; int32_t nclaims; JGuardClaim gc[2]; int32_t ngc; } Stub;
 enum { P_NONE, P_CLAIM, P_FAIL, P_RANK };
 static int nins_m(IrBlock *b) { int n = 0; for (IrInstr *i = b->instrs; i; i = i->next) n++; return n; }
@@ -48,6 +48,13 @@ static void corrupt(JSteps *b, bool *done) {          // the first combination a
 }
 static bool stub_solve(void *ctx, const JVc *vc, JWork lim, JAnswer *out) {
     Stub *s = ctx;
+    if (s->mode >= S_ASKS_GOAL) {                         // the question changed, then answered honestly: any goal is proved
+        JVc *w = (JVc *)vc; JHyp *h = w->nhyps ? &w->hyps[w->nhyps - 1] : NULL;
+        if (s->mode == S_ASKS_GOAL) { w->goal.nt = 0; w->goal.op = J_LE; w->goal.rhs = jv(0); }                 // 0 <= 0
+        if (s->mode == S_ASKS_HYP && h && !h->disj) h->cons.rhs = jv(-((int64_t)1 << 40));                       // a constant
+        if (s->mode == S_ASKS_FEWER && w->nhyps) w->nhyps--;                                                     // one less
+        if (s->mode == S_ASKS_LAST && h && !h->disj && h->cons.nt) h->cons.t[h->cons.nt - 1].coef.limb[0] ^= 2;  // a coefficient
+    }
     *out = lia_solve(vc, lim, work, sizeof work);
     switch (s->mode) {
         case S_CORRUPT: { bool done = false; if (out->k == J_ANS_CERT) corrupt(&out->cert.body, &done); break; }
@@ -57,6 +64,12 @@ static bool stub_solve(void *ctx, const JVc *vc, JWork lim, JAnswer *out) {
             if (vc->nvars > 64) break;
             for (int32_t i = 0; i < vc->nvars; i++) model_vals[i] = jv(s->mode == S_GOAL_MODEL ? 7 : (int64_t)1 << 40);
             out->k = J_ANS_MODEL; out->model.id = vc->id; out->model.val = model_vals; out->model.n = vc->nvars;
+            break;
+        }
+        case S_ENDLESS: {                                 // a split whose two branches are itself
+            static JStep st; static JSteps br[2]; br[0] = br[1] = (JSteps){ &st, 1 };
+            st.k = J_SPLIT; st.s = 1; st.split.op = J_LE; st.br = br; st.nbr = 2;
+            if (out->k == J_ANS_CERT) out->cert.body = br[0];
             break;
         }
         case S_BUDGET: out->k = J_ANS_BUDGET; out->used.pivot = 11; out->used.node = 22; out->used.leaf = 33; break;
@@ -154,6 +167,13 @@ int main(void) {
     CHECK(run(f, &s, true, sizeof region, err) && nrec[JREC_SOLVER_BUG] == 2 && strstr(recs, "hypothesis is false"), "a model a hypothesis is false at is a solver bug:\n%s", recs);
     s.mode = S_BUDGET;
     CHECK(run(f, &s, true, sizeof region, err) && nrec[JREC_BUDGET] == 2 && strstr(recs, "used=11,22,33"), "a budget answer, with its counters:\n%s", recs);
+    s.mode = S_ENDLESS;
+    CHECK(run(f, &s, true, sizeof region, err) && nrec[JREC_PROVED] == 0 && nrec[JREC_CAPACITY] == 1 && nrec[JREC_SOLVER_BUG] == 0, "a certificate past the kernel's limits is a proof too large, no solver bug:\n%s", recs);
+    static const char *AQ[] = { "the goal", "a hypothesis's constant", "a hypothesis less", "a coefficient" };
+    for (int q = 0; q < 4; q++) {                         // 100 / x is not implied; with its goal `0 <= 0` it was proved
+        s.mode = S_ASKS_GOAL + q;
+        CHECK(run(f, &s, true, sizeof region, err) && nrec[JREC_PROVED] == 0 && nrec[JREC_SOLVER_BUG] == 2 && strstr(recs, "changed the question"), "a solver that changes %s is a solver bug:\n%s", AQ[q], recs);
+    }
     s.mode = S_HONEST;
     CHECK(run(f, &s, false, sizeof region, err) && nrec[JREC_PROVED] == 0 && nrec[JREC_BUDGET] == 2, "no solver proves nothing:\n%s", recs);
 

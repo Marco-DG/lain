@@ -22,13 +22,16 @@
 #include "judge/text.h"
 #include "judge/kernel.h"
 
+// A whole file as text. NULL, with the reason said, where it cannot be read or holds a zero byte: the text
+// would end there for every reader below, and the VCs after it would be neither checked nor counted.
 static char *slurp(const char *path) {
     FILE *f = fopen(path, "rb"); if (!f) return NULL;
     fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
     char *s = malloc((size_t)n + 1);
     if (s && fread(s, 1, (size_t)n, f) != (size_t)n) { free(s); s = NULL; }
-    if (s) s[n] = 0;
     fclose(f);
+    if (s && memchr(s, 0, (size_t)n)) { fprintf(stderr, "judge_check: %s holds a zero byte: it is not a text\n", path); free(s); s = NULL; }
+    if (s) s[n] = 0;
     return s;
 }
 // The next block starting with `vc ` (or the answer's first word) at or after *p: [*p, end).

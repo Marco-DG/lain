@@ -139,14 +139,48 @@ static bool jj_keep(JMem *region, JRecord *r) {
     }
     return true;
 }
+// The QUESTION is not the solver's to change. It is handed the VC the kernel then reads, in one
+// process: a write through that pointer, and the kernel would prove another question, honestly. So
+// the VC's hash is taken before and asked again after. Everything the kernel or a model's evaluation
+// reads is in it, each count before what it counts; the texts (names, origins) are not. A solver that
+// overwrites a POINTER inside the VC may still crash the compiler here: that is loud, never a false proof.
+static uint64_t jq_mix(uint64_t h, uint64_t x) { h = (h ^ x) * 0x9e3779b97f4a7c15u; return h ^ (h >> 29); }
+static uint64_t jq_cons(uint64_t h, const JCons *c) {
+    h = jq_mix(jq_mix(h, (uint64_t)c->op), (uint64_t)c->nt);
+    for (int32_t i = -1; i < c->nt; i++) {
+        const JInt *x = i < 0 ? &c->rhs : &c->t[i].coef;
+        h = jq_mix(jq_mix(h, i < 0 ? 0 : (uint64_t)c->t[i].var), (uint64_t)x->neg << 8 | x->n);
+        for (int l = 0; l < x->n && l < J_LIMBS; l++) h = jq_mix(h, x->limb[l]);
+    }
+    return h;
+}
+static uint64_t jq_hash(const JVc *v) {
+    uint64_t h = jq_mix(jq_mix(jq_cons(1, &v->goal), (uint64_t)v->nvars), (uint64_t)v->nhyps);
+    for (int32_t i = 0; i < v->nhyps; i++) {
+        const JHyp *y = &v->hyps[i];
+        h = jq_mix(h, y->disj);
+        if (!y->disj) { h = jq_cons(h, &y->cons); continue; }
+        h = jq_mix(h, (uint64_t)y->ndis);
+        for (int32_t d = 0; d < y->ndis; d++) {
+            h = jq_mix(h, (uint64_t)y->dis[d].nc);
+            for (int32_t c = 0; c < y->dis[d].nc; c++) h = jq_cons(h, &y->dis[d].c[c]);
+        }
+    }
+    return h;
+}
 static JRecordKind jj_decide(const JudgeCalls *calls, const JudgeLimits *lim, const JVc *vc,
                              char *kbuf, size_t kcap, JRecord *r, JModel *mout, char *why, size_t whycap) {
     if (!calls || !calls->solve) { r->reason = "no solver"; return JREC_BUDGET; }
     JAnswer a; memset(&a, 0, sizeof a);
-    if (!calls->solve(calls->ctx, vc, lim->lim, &a)) { snprintf(why, whycap, "the solver failed"); r->reason = why; return JREC_SOLVER_BUG; }
+    uint64_t asked = jq_hash(vc);
+    bool answered = calls->solve(calls->ctx, vc, lim->lim, &a);
+    if (jq_hash(vc) != asked) { r->reason = "the solver changed the question it was asked"; return JREC_SOLVER_BUG; }
+    if (!answered) { snprintf(why, whycap, "the solver failed"); r->reason = why; return JREC_SOLVER_BUG; }
     r->used = a.used;
     switch (a.k) {
         case J_ANS_CERT: {
+            int32_t mf, ms;
+            if (!jkernel_fits(&a.cert, &mf, &ms)) return JREC_CAPACITY;
             JMem km = jmem_over(kbuf, kcap);
             if (!jkernel_check(&km, vc, &a.cert, why, whycap)) { r->reason = why; return JREC_SOLVER_BUG; }
             r->steps = jcert_steps(&a.cert.body);

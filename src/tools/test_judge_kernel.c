@@ -74,6 +74,8 @@ static void swap_split_terms(JVc *v, JCert *c) { (void)v; JCons *s = &c->body.s[
 static void zero_split_coef(JVc *v, JCert *c) { (void)v; memset(&c->body.s[0].split.t[1].coef, 0, sizeof(JInt)); }
 static void close_not_last(JVc *v, JCert *c) { (void)v; c->body.n = 1; c->body.s[0].k = J_CLOSE; c->body.s[0].f = 1; c->body.n = 2; }
 static void no_terminal(JVc *v, JCert *c) { (void)v; c->body.n = 1; }
+static void unknown_goal(JVc *v, JCert *c) { (void)c; v->goal.op = (JOp)77; }
+static void holds_itself(JVc *v, JCert *c) { (void)v; c->body.s[0].br[0] = c->body; c->body.s[0].br[1] = c->body; }
 static void eq_goal(JVc *v, JCert *c) { (void)c; v->goal.op = J_EQ; }
 // I.197 (Main Compiler Work's probe): a multiplier's sign byte 2 read as a sign of its own
 static void sign_two(JVc *v, JCert *c) { (void)v; c->body.s[0].mul[0].m.neg = 2; }
@@ -166,6 +168,49 @@ int main(void) {
         "cert bb 0 bb0.1 assume 0 v1\n  split s1 : 1*x <= 0\n  le:\n    f1 = lin 1*h2 + 2*s1\n    close f1\n  gt:\n    f2 = lin 1*h1 + 2*s1\n    close f2\nend\n", no_branches, "without exactly");
     run("an equality goal (by hand)", GUARD,
         "cert f 9c1e bb2.3 bounds.hi 0 v1\n  f1 = lin 1*h3 + 1*g\n  close f1\nend\n", eq_goal, "equality");
+
+    // An unknown kind was read as `<=`: h3 with g closes this goal as one, so it was accepted
+    run("a goal of no known kind (by hand)", GUARD,
+        "cert f 9c1e bb2.3 bounds.hi 0 v1\n  f1 = lin 1*h3 + 1*g\n  close f1\nend\n", unknown_goal, "a goal of no known kind");
+    run("a certificate that holds itself in both branches (by hand)", BB,
+        "cert bb 0 bb0.1 assume 0 v1\n  split s1 : 1*x <= 0\n  le:\n    f1 = lin 1*h2 + 2*s1\n    close f1\n  gt:\n    f2 = lin 1*h1 + 2*s1\n    close f2\nend\n", holds_itself, "nested too deeply");
+    {   // branches nested to the limit and one past it; then a tree of 2^23 paths over 23 nodes, not deep
+        static JStep st[J_MAX_DEPTH + 2][2], leaf[J_MAX_DEPTH + 2][4]; static JSteps br[J_MAX_DEPTH + 2][2]; static JMul mu[J_MAX_DEPTH + 2][4]; static char pr[1 << 12];
+        JMem pm = jmem_over(pr, sizeof pr); JParse ps = jparse_over(&pm, BB); JVc v; CHECK(jvc_parse(&ps, &v), "the VC parses");
+        static JTerm x1 = { 0, { 0, 1, { 1 } } };
+        for (int wide = 0; wide < 2; wide++) for (int deep = wide ? 23 : J_MAX_DEPTH; deep <= (wide ? 23 : J_MAX_DEPTH + 1); deep++) {
+            memset(st, 0, sizeof st); memset(leaf, 0, sizeof leaf); memset(mu, 0, sizeof mu);
+            for (int d = 0; d < deep; d++) {                 // split x <= 0: `le` closes with h2, `gt` goes on, and closes with h1 at the end
+                JStep *t = &st[d][0]; t->k = J_SPLIT; t->s = d + 1; t->split.t = &x1; t->split.nt = 1; t->split.op = J_LE; t->br = br[d]; t->nbr = 2;
+                JStep *l = leaf[d];
+                for (int q = 0; q < 2; q++) {
+                    l[2 * q].k = J_LIN; l[2 * q].f = 2 * d + q + 1; l[2 * q].mul = &mu[d][2 * q]; l[2 * q].nmul = 2;
+                    mu[d][2 * q].m = (JInt){ 0, 1, { 1 } }; mu[d][2 * q].r.k = J_REF_H; mu[d][2 * q].r.a = q ? 1 : 2;
+                    mu[d][2 * q + 1].m = (JInt){ 0, 1, { 2 } }; mu[d][2 * q + 1].r.k = J_REF_S; mu[d][2 * q + 1].r.a = d + 1;
+                    l[2 * q + 1].k = J_CLOSE; l[2 * q + 1].f = 2 * d + q + 1;
+                }
+                br[d][0] = (JSteps){ l, 2 }; br[d][1] = d + 1 < deep ? (JSteps){ st[d + 1], 1 } : (JSteps){ l + 2, 2 };
+                if (wide && d + 1 < deep) br[d][0] = br[d][1];
+            }
+            JCert c; memset(&c, 0, sizeof c); c.body = (JSteps){ st[0], 1 };
+            JMem m = jmem_over(region, sizeof region); char why[256] = "";
+            bool ok = jkernel_check(&m, &v, &c, why, sizeof why), fits = !wide && deep == J_MAX_DEPTH;
+            CHECK(fits ? ok : !ok && strstr(why, "nested too deeply, or of too many steps"), "%d levels%s: %s %s", deep, wide ? ", each branch twice" : "", ok ? "accepted" : "refused", why);
+        }
+    }
+
+    {   // branches with no step: each counts, so 2^23 of them are refused by the count
+        static JStep wide; static char pr2[1 << 12]; enum { NBR = 1 << 23 };
+        JMem pm = jmem_over(pr2, sizeof pr2); JParse ps = jparse_over(&pm, BB); JVc v; CHECK(jvc_parse(&ps, &v), "the VC parses");
+        JSteps *many = calloc(NBR, sizeof *many);
+        if (many) {
+            memset(&wide, 0, sizeof wide); wide.k = J_CASE; wide.s = 1; wide.hyp = 1; wide.br = many; wide.nbr = NBR;
+            JCert c; memset(&c, 0, sizeof c); c.body = (JSteps){ &wide, 1 };
+            JMem m = jmem_over(region, sizeof region); char why[256] = "";
+            CHECK(!jkernel_check(&m, &v, &c, why, sizeof why) && strstr(why, "or of too many steps"), "2^23 empty branches: %s", why);
+        }
+        free(many);
+    }
 
     printf("── memory ──\n");
     {   // the parity certificate in regions of every size up to one that suffices

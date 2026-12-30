@@ -1175,8 +1175,8 @@ static int judge_authority_report(IrFunc *f, const char *file, Vra *V) {
         const JauRec *q = it[k].q;
         const char *why = q->k == JREC_OUTSIDE ? jau_reason_text(q->reason) : NULL;
         if (why) fprintf(stderr, "       %s\n", why);
-        else if (q->k == JREC_BUDGET || q->k == JREC_CAPACITY)
-            fprintf(stderr, "       the proof ran out of its %s here\n", q->k == JREC_BUDGET ? "budget" : "room");
+        else if (q->k == JREC_BUDGET) fprintf(stderr, "       the proof ran out of its budget here\n");
+        else if (q->k == JREC_CAPACITY) fprintf(stderr, "       the proof is too large for the prover here: its limit, not a fault it found\n");
         else if (jau_out_where(f))
             fprintf(stderr, "       the prover's search for facts %s ran out of its budget, so this may be a limit "
                             "of the search, not of the program\n", jau_out_where(f));

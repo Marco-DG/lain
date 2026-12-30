@@ -457,6 +457,7 @@ static bool jp_ref(JParse *ps, JTok t, JRef *r) {
 static bool jp_steps(JParse *ps, const JVc *v, int depth, JSteps *out) {
     const char *ends = "a branch is steps ending in `close`, `split` or `case`, one level below its label";
     int32_t cap = 4; out->n = 0;
+    if (depth > J_MAX_DEPTH + 1) return jp_fail(ps, "a certificate nested too deeply");   // the first branch is level 1
     if (!(out->s = JMEM_NEW(ps->m, JStep, cap))) return jp_fail(ps, "out of memory (the caller's region is full)");
     for (;;) {
         const char *next;

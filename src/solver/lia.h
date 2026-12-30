@@ -25,7 +25,7 @@
 // slack is one fact.
 //
 // NUMBERS are 128-bit and checked at every operation. A number that leaves them, or a region too
-// small for the search, is the answer J_ANS_CAPACITY, never a wrap; the kernel's 512 bits hold
+// small for the search, is the answer J_ANS_CAPACITY, as a certificate past J_MAX_DEPTH is, never a wrap; the kernel's 512 bits hold
 // every number this solver can state. A wider type is a change to the LSi functions only.
 //
 // DETERMINISM: variables in VC order, constraints in hypothesis order then g then each branch's
@@ -81,6 +81,16 @@ static void *ls_keep(LSol *S, size_t size, int64_t n) {
 }
 
 // ── numbers: checked 128-bit integers ───────────────────────────────────────────────────────────
+// Is a certificate one the kernel will walk (J_MAX_DEPTH, J_MAX_STEPS)? One that is not is no answer: a
+// claim kept on it would be refused by the judge, and its whole module with it.
+static bool ls_cert_fits(const JSteps *b, int depth, int32_t *left) {
+    if (depth > J_MAX_DEPTH || --*left < 0) return false;
+    for (int32_t i = 0; i < b->n; i++) {
+        if (--*left < 0) return false;
+        for (int32_t k = 0; k < b->s[i].nbr; k++) if (!ls_cert_fits(&b->s[i].br[k], depth + 1, left)) return false;
+    }
+    return true;
+}
 static void ls_ovf(LSol *S) { S->cap = true; S->ovf = true; }
 static LSi ls_add(LSol *S, LSi a, LSi b) { LSi r; if (__builtin_add_overflow(a, b, &r)) { ls_ovf(S); return 0; } return r; }
 static LSi ls_sub(LSol *S, LSi a, LSi b) { LSi r; if (__builtin_sub_overflow(a, b, &r)) { ls_ovf(S); return 0; } return r; }

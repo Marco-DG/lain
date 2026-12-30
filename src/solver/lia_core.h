@@ -671,6 +671,8 @@ static JAnswer CN(ls_solve1)(const JVc *vc, const uint8_t *on, bool cone, JWork 
         else r = LS_STOP;
     } else if (r == LS_UNSAT) {
         A.k = J_ANS_CERT; A.cert.id = vc->id; A.cert.body.s = body.s; A.cert.body.n = body.n;
+        int32_t left = J_MAX_STEPS;
+        if (!ls_cert_fits(&A.cert.body, 0, &left)) { memset(&A.cert, 0, sizeof A.cert); A.k = J_ANS_CAPACITY; }
     }
     if (r == LS_STOP) A.k = S.cap || !S.out ? J_ANS_CAPACITY : J_ANS_BUDGET;
     if (ovf) *ovf = r == LS_STOP && S.ovf;
