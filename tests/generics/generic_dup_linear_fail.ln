@@ -3,7 +3,7 @@
 // `Pair(T, x, x)` loads x twice before either operand escapes, so the escape guard (there for
 // the `mov` lowering) dropped the second one: accepted, and the concrete form of this program
 // double-freed under ASan.
-import std.mem.{mem_alloc}
+import tests.ownership.heap_lib.{heap}
 type Resource {
     mov ptr *u8
 }
@@ -20,8 +20,8 @@ func split(mov {a, b} Pair(Resource)) {
     drop(mov a)
     drop(mov b)
 }
-func main() i32 effects io, alloc {
-    var p = dup(Resource, Resource(mem_alloc(4)))
+func main() i32 effects io, raises, alloc {
+    var p = dup(Resource, Resource(heap(4)))
     split(mov p)
     return 0
 }

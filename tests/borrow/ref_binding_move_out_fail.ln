@@ -2,7 +2,7 @@
 // Moving out through a REFERENCE BINDING. `mov r` consumed r's own slot, so the owner's field
 // stayed live and `split(mov t)` freed t.a again (ASan). The consume now names what r refers
 // to, and the linearity pass refuses the move: r is a borrow.
-import std.mem.{mem_alloc}
+import tests.ownership.heap_lib.{heap}
 type Res { mov h *u8 }
 func rfree(mov {h} Res) { unsafe { _ = mov h as *u8 } }
 type Two { mov a Res, mov b Res }
@@ -10,8 +10,8 @@ func split(mov {a, b} Two) {
     rfree(mov a)
     rfree(mov b)
 }
-func main() i32 effects io, alloc {
-    var t = Two(Res(mem_alloc(4)), Res(mem_alloc(4)))
+func main() i32 effects io, raises, alloc {
+    var t = Two(Res(heap(4)), Res(heap(4)))
     var r = var t.a
     rfree(mov r)
     split(mov t)

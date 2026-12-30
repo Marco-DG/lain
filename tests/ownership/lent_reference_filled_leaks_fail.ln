@@ -1,8 +1,8 @@
 // EXPECT: [E004]
 // A sum known to hold nothing, filled by the function it was lent to: the new block is never released.
-import std.mem.{libc_malloc, mem_free, mem_free_slice}
+import std.mem.{mem_free, mem_free_slice}; extern func malloc(n usize) mov *void effects io, alloc
 func block(n usize) mov *u8 effects io, alloc {
-    unsafe { return libc_malloc(n) as *u8 }
+    unsafe { return malloc(n) as *u8 }
 }
 type V { mov p *u8, k i32 }
 type Sm {

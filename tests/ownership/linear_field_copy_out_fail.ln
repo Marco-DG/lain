@@ -3,7 +3,7 @@
 // z and then t released t.a twice (ASan double-free, accepted). The escape now consumes the
 // loaded place's leaves: `mov t` is a second move of t.a. Consuming the REST (`mov t.b`) is
 // fine, and ref: tests/ownership/linear_field_copy_out_rest_pass.ln.
-import std.mem.{mem_alloc}
+import tests.ownership.heap_lib.{heap}
 type Res { mov h *u8 }
 func rfree(mov {h} Res) { unsafe { _ = mov h as *u8 } }
 type Two { mov a Res, mov b Res }
@@ -11,8 +11,8 @@ func split(mov {a, b} Two) {
     rfree(mov a)
     rfree(mov b)
 }
-func main() i32 effects io, alloc {
-    var t = Two(Res(mem_alloc(4)), Res(mem_alloc(4)))
+func main() i32 effects io, raises, alloc {
+    var t = Two(Res(heap(4)), Res(heap(4)))
     var z = t.a
     rfree(mov z)
     split(mov t)

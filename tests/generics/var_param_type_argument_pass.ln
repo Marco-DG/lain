@@ -1,9 +1,9 @@
 // T inferred from a `var` argument is its type: `var` belongs to the parameter, and made every other parameter
 // of type T `var` too (E017). An owned argument stays owned: `hand` gives it back. A pointer in a struct is
 // passed by reference like any struct. Exits 0.
-import std.mem.{libc_malloc, mem_free}
+import std.mem.{mem_free}; extern func malloc(n usize) mov *void effects io, alloc
 func block(n usize) mov *u8 effects io, alloc {
-    unsafe { return libc_malloc(n) as *u8 }
+    unsafe { return malloc(n) as *u8 }
 }
 type H { p *i32 }
 type V { mov p *u8, k i32 }

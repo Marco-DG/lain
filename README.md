@@ -225,8 +225,9 @@ type Buffer {
 }
 func release(mov {data, len} Buffer) effects io { mem_free(mov data) }
 
-func main() i32 effects io, alloc {
-    var b = Buffer(mem_alloc(16), 16)
+func main() i32 effects io, raises, alloc {
+    data = mem_alloc(16) else panic("out of memory")
+    var b = Buffer(mov data, 16)
     release(mov b)
     release(mov b)          // E002: 'b' was already used/consumed
     return 0
@@ -243,8 +244,9 @@ type Buffer {
 }
 func release(mov {data, len} Buffer) effects io { mem_free(mov data) }
 
-func main() i32 effects io, alloc {
-    var b = Buffer(mem_alloc(16), 16)    // E003: linear field 'data' of 'b' was not consumed
+func main() i32 effects io, raises, alloc {
+    data = mem_alloc(16) else panic("out of memory")
+    var b = Buffer(mov data, 16)         // E003: linear field 'data' of 'b' was not consumed
     return 0
 }
 ```

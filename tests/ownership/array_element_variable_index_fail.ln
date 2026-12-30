@@ -7,11 +7,11 @@
 // It is here so that a later attempt to "improve" the element rule cannot quietly accept a
 // variable index without the numeric engine PROVING the indices distinct and exhaustive.
 // That is a real extension; this test is the line it has to cross deliberately.
-import std.mem.{mem_alloc, mem_free}
+import std.mem.{mem_free}; import tests.ownership.heap_lib.{heap}
 type R { mov h *u8, id i32 }
 func drop_it(mov {h, id} R) effects io { mem_free(mov h) }
-func main() i32 effects io, alloc {
-    var a R[2] = [R(mem_alloc(4), 1), R(mem_alloc(4), 2)]
+func main() i32 effects io, raises, alloc {
+    var a R[2] = [R(heap(4), 1), R(heap(4), 2)]
     var i usize = 0
     while i < 2 decreasing 2 - i {
         drop_it(mov a[i])

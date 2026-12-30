@@ -1,7 +1,7 @@
 // Legal: what the callee put in is released afterwards, or nothing was put in. Exits 0.
-import std.mem.{libc_malloc, mem_free}
+import std.mem.{mem_free}; extern func malloc(n usize) mov *void effects io, alloc
 func block(n usize) mov *u8 effects io, alloc {
-    unsafe { return libc_malloc(n) as *u8 }
+    unsafe { return malloc(n) as *u8 }
 }
 type Sm {
     Held { mov p *u8 }

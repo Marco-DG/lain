@@ -1,0 +1,8 @@
+// EXPECT: [E063]
+// The pointer of an allocation can be used only once `none` is ruled out.
+import std.mem.{mem_alloc, mem_free}
+
+func main() i32 effects io, alloc {
+    mem_free(mem_alloc(8))
+    return 0
+}

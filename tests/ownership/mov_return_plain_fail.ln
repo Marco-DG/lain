@@ -1,13 +1,13 @@
 // EXPECT: [E140]
 // A function that takes ownership of a pointer and hands it back as a plain one: the caller could
 // then drop it, where dropping the owning binding itself is E003. Returning it needs `mov *u8`.
-import std.mem.{mem_alloc}
+import tests.ownership.heap_lib.{heap}
 func launder(mov p *u8) *u8 {
     return p
 }
 
-func main() i32 effects io, alloc {
-    mov p *u8 = mem_alloc(4)
+func main() i32 effects io, raises, alloc {
+    mov p *u8 = heap(4)
     q = launder(mov p)
     return 0
 }

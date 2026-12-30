@@ -11,14 +11,14 @@
 //
 // A weaker check that happens to make the target program pass is worse than the refusal it
 // replaced, because it looks like progress.
-import std.mem.{mem_alloc, mem_free}
+import std.mem.{mem_free}; import tests.ownership.heap_lib.{heap}
 type R { mov h *u8, id i32 }
 func drop_it(mov {h, id} R) effects io { mem_free(mov h) }
 func drain(mov a R[2]) effects io {
     drop_it(mov a[0])
 }
-func main() i32 effects io, alloc {
-    var a R[2] = [R(mem_alloc(4), 1), R(mem_alloc(4), 2)]
+func main() i32 effects io, raises, alloc {
+    var a R[2] = [R(heap(4), 1), R(heap(4), 2)]
     drain(mov a)
     return 0
 }

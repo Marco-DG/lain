@@ -21,6 +21,8 @@ link=no main
 at=const 8
 ### std/mem.ln
 link=no main
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### std/option.ln
 link=no main
 ### std/result.ln
@@ -2163,6 +2165,8 @@ out=
 at=nonnull 4
 at=pure 4
 ty=H struct
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ty=V struct
 ### tests/ir/adt_sum1.ln
 rc=0
@@ -2347,6 +2351,8 @@ ty=Slice_u8 scalar
 rc=0
 out=
 ty=Box scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/match/niche/multi_empty_pointer_pass.ln
 rc=0
 out=
@@ -2882,11 +2888,17 @@ ty=Slice_u8 scalar
 rc=0
 out=
 ty=R struct
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/array_element_nested_field_pass.ln
 rc=0
 out=
 ty=H struct
 ty=R struct
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/array_lent_as_slice_pass.ln
 rc=0
 out=freed
@@ -2908,6 +2920,9 @@ rc=0
 out=
 at=nonnull 2
 ty=R struct
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/block_nll_pass.ln
 rc=0
 out=
@@ -3166,6 +3181,11 @@ out=
 at=nonnull 2
 at=pure 2
 ty=Resource struct
+### tests/ownership/heap_lib.ln
+link=no main
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/immutability_pass.ln
 rc=20
 out=
@@ -3179,17 +3199,23 @@ rc=0
 out=
 at=nonnull 2
 ty=Sm scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/lent_array_released_pass.ln
 rc=0
 out=
 at=nonnull 4
 ty=Sm scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/lent_panic_between_pass.ln
 rc=0
 out=
 at=nonnull 6
 at=pure 2
 ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ty=V struct
 ### tests/ownership/lent_plain_field_index_pass.ln
 rc=0
@@ -3202,6 +3228,8 @@ ty=Sl struct
 ty=Slice_u8 scalar
 ty=Sm scalar
 ty=Tb struct
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/lent_refilled_pass.ln
 rc=0
 out=
@@ -3209,6 +3237,8 @@ at=nonnull 18
 at=pure 2
 ty=O struct
 ty=Sm scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ty=V struct
 ty=W struct
 ### tests/ownership/lent_slice_released_pass.ln
@@ -3218,6 +3248,8 @@ at=access 2
 at=nonnull 2
 ty=Slice_Sm scalar
 ty=Sm scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/lent_subslice_lend_pass.ln
 rc=0
 out=freed
@@ -3239,6 +3271,8 @@ ty=O struct
 ty=Sl struct
 ty=Slice_u8 scalar
 ty=Sm scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/lent_sum_read_in_a_slice_pass.ln
 rc=0
 out=
@@ -3246,6 +3280,8 @@ at=access 2
 at=pure 2
 ty=Slice_Sm scalar
 ty=Sm scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/lent_through_function_value_pass.ln
 rc=7
 out=
@@ -3262,6 +3298,8 @@ ty=O struct
 ty=Sl struct
 ty=Slice_u8 scalar
 ty=Sm scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ty=Vw struct
 ### tests/ownership/lent_whole_refilled_pass.ln
 rc=9
@@ -3276,7 +3314,10 @@ ty=Slice_u8 scalar
 rc=0
 out=
 ty=Res struct
+ty=Slice_u8 scalar
 ty=Two struct
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/linear_nested_15_released_pass.ln
 rc=0
 out=
@@ -3356,6 +3397,9 @@ rc=0
 out=
 at=nonnull 2
 ty=R struct
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/mov_field_any_type_pass.ln
 rc=0
 out=1 10
@@ -3393,6 +3437,9 @@ ty=State scalar
 rc=0
 out=
 at=pure 2
+ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/mov_syntax_pass.ln
 rc=0
 out=
@@ -3496,6 +3543,8 @@ ty=__U_ptr_void_none scalar
 rc=0
 out=
 ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/owned_ptr_generic_field_released_pass.ln
 rc=0
 out=
@@ -3513,6 +3562,8 @@ ty=Buf struct
 ty=File struct
 ty=Slice_u8 scalar
 ty=__U_ptr_FILE_none scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/ownership/owned_slice_sources_pass.ln
 rc=0
 out=3 3 5 6 7
@@ -3972,17 +4023,23 @@ ty=P struct
 ty=Points struct
 ty=Slice_P scalar
 ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/stdlib/mem_replace_swap_pass.ln
 rc=0
 out=
 at=nonnull 10
 ty=B2 struct
 ty=Plain struct
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ty=V struct
 ### tests/stdlib/mem_smoke_pass.ln
 rc=0
 out=mem: ok
 ty=Slice_u8 scalar
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_none scalar
 ### tests/stdlib/private_pub_pass.ln
 rc=0
 out=

@@ -3,15 +3,15 @@
 // spec: §4.4 — a destructure that does not own (`both({a, b} Two)`, a shared borrow) lends the
 // caller's value: `rel(mov a)` took a resource the caller still held, and the caller released it
 // again (a double release; the same move written `rel(mov t.a)` on a `t Two` parameter is E020).
-import std.mem.{mem_alloc}
+import tests.ownership.heap_lib.{heap}
 type Res { mov h *u8 }
 type Two { mov a Res, mov b Res }
 func rel(mov {h} Res) { unsafe { _ = mov h as *u8 } }
 func both({a, b} Two) {
     rel(mov a)
 }
-func main() i32 effects io, alloc {
-    var t = Two(Res(mem_alloc(4)), Res(mem_alloc(4)))
+func main() i32 effects io, raises, alloc {
+    var t = Two(Res(heap(4)), Res(heap(4)))
     both(t)
     rel(mov t.a)
     rel(mov t.b)

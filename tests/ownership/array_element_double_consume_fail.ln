@@ -5,11 +5,11 @@
 //
 // A count would accept this: two consumes, two elements, obligations balanced — and it would
 // be a double free. E002 names it exactly, and the leak of `a[1]` is reported alongside.
-import std.mem.{mem_alloc}
+import tests.ownership.heap_lib.{heap}
 type R { mov h *u8, id i32 }
 func drop_it(mov {h, id} R) { unsafe { _ = mov h as *u8 } }
-func main() i32 effects io, alloc {
-    var a R[2] = [R(mem_alloc(4), 1), R(mem_alloc(4), 2)]
+func main() i32 effects io, raises, alloc {
+    var a R[2] = [R(heap(4), 1), R(heap(4), 2)]
     drop_it(mov a[0])
     drop_it(mov a[0])
     return 0

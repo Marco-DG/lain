@@ -2,13 +2,13 @@
 // to a call that frees it. `drop_it(mov {p} Buf) { }` compiled and leaked the block.
 // EXPECT: [E003]
 // EXPECT-TEXT: Error Ln 9, Col 18: a linear value is not consumed before it goes out of scope
-import std.mem.{mem_alloc}
+import tests.ownership.heap_lib.{heap}
 
 type Buf { mov p *u8 }
 
 func drop_it(mov {p} Buf) { }
 
-func main() i32 effects io, alloc {
-    drop_it(Buf(mem_alloc(64)))
+func main() i32 effects io, raises, alloc {
+    drop_it(Buf(heap(64)))
     return 0
 }

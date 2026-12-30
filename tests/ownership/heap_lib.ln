@@ -1,0 +1,7 @@
+// Imported by the tests that need an owned pointer to heap memory: memory, or a panic when there is none.
+import std.mem.{mem_alloc}
+
+func heap(n usize) mov *u8 effects io, raises, alloc {
+    p = mem_alloc(n) else panic("no memory")
+    return mov p
+}

@@ -3,14 +3,14 @@
 // Only consume one linear field, leave the other unconsumed.
 // Should fail: unconsumed linear field at scope exit.
 
-import std.mem.{mem_alloc}
+import tests.ownership.heap_lib.{heap}
 type Pair {
     mov left *u8
     mov right *u8
 }
 
-func main() i32 effects io, alloc {
-    var pair = Pair(mem_alloc(4), mem_alloc(4))
+func main() i32 effects io, raises, alloc {
+    var pair = Pair(heap(4), heap(4))
     
     // Consume only left — right is still alive
     var a = mov pair.left

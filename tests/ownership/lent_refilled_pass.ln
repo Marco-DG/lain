@@ -1,9 +1,9 @@
 // What a place lent `var` owns may be moved out, if a new value is in it again before the function returns: in
 // one statement, by swapping two places, handing the old value back, in both arms, on every turn of a loop, and
 // beside a sibling that is used meanwhile. No leak and no double free (ASan). Exits 0.
-import std.mem.{libc_malloc, mem_free}
+import std.mem.{mem_free}; extern func malloc(n usize) mov *void effects io, alloc
 func block(n usize) mov *u8 effects io, alloc {
-    unsafe { return libc_malloc(n) as *u8 }
+    unsafe { return malloc(n) as *u8 }
 }
 type V { mov p *u8, k i32 }
 type W { mov a V, mov b V, n i32 }

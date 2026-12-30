@@ -3,7 +3,7 @@
 // either escapes, so neither load saw a consumed slot and the second escape was silently
 // dropped: accepted, and with a malloc'd pointer the program double-freed (ASan). `Two(x, mov
 // x)` was the same hole with the other spelling.
-import std.mem.{mem_alloc}
+import tests.ownership.heap_lib.{heap}
 type Res { mov h *u8 }
 func rfree(mov {h} Res) { unsafe { _ = mov h as *u8 } }
 type Two { mov a Res, mov b Res }
@@ -11,8 +11,8 @@ func split(mov {a, b} Two) {
     rfree(mov a)
     rfree(mov b)
 }
-func main() i32 effects io, alloc {
-    var x = Res(mem_alloc(4))
+func main() i32 effects io, raises, alloc {
+    var x = Res(heap(4))
     var t = Two(x, x)
     split(mov t)
     return 0

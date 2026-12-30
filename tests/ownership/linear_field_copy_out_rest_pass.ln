@@ -1,11 +1,11 @@
 // The companion: after copying `t.a` out, the rest of t is still t's to consume. The obligation
 // is per leaf, so this is discharged and not a leak.
-import std.mem.{mem_alloc, mem_free}
+import std.mem.{mem_free}; import tests.ownership.heap_lib.{heap}
 type Res { mov h *u8 }
 func rfree(mov {h} Res) effects io { mem_free(mov h) }
 type Two { mov a Res, mov b Res }
-func main() i32 effects io, alloc {
-    var t = Two(Res(mem_alloc(4)), Res(mem_alloc(4)))
+func main() i32 effects io, raises, alloc {
+    var t = Two(Res(heap(4)), Res(heap(4)))
     var z = t.a
     rfree(mov z)
     rfree(mov t.b)

@@ -78,8 +78,8 @@ certificate the checker refuses, which costs a proof and never makes a false one
   guarantees above no longer hold.
 - **Running out of stack or heap.** A recursion with a measure is accepted however deep it goes.
   `depth` below is accepted; its C crashes when built with `gcc -O0`, and exits normally with
-  `-O2`, where gcc turns the recursion into a loop. `std.mem`'s `mem_alloc` does not test the C
-  allocator's result, so when the heap is exhausted the `*u8` it returns is null.
+  `-O2`, where gcc turns the recursion into a loop. When the heap is exhausted `std.mem`'s `mem_alloc`
+  returns `none`, and what to do then is the program's to say.
 
   ```lain
   func depth(n u32) u32 {
@@ -874,6 +874,36 @@ func main() i32 {
 A read is a shift and a mask (an `iN` field is sign-extended); a write is a read-modify-write that
 leaves the other fields alone. A field has no address, so a `var` reference to it or `&` of it is
 [E121] — pass the whole struct instead.
+
+**Declaration order — `[ordered]`:**
+The compiler stores the fields of a struct by decreasing alignment, and the fields of each variant
+of an ADT the same way, so that less space goes to padding. `[ordered]`, written before the `type`,
+keeps them in the order of the declaration:
+
+```lain
+[ordered]
+type Entry { used bool, key u64, tag u16 }
+type Loose { used bool, key u64, tag u16 }
+
+assert @sizeof(Entry) == 24     // used, 7 bytes of padding, key, tag, 6 more
+assert @sizeof(Loose) == 16     // key, tag, used, 5 bytes of padding
+
+func main() i32 { return 0 }
+```
+
+It is for a type whose bytes are read as something else: a file format, or memory from an allocator
+that is viewed as entries. Without it, that cast is `[E012]`, inside `unsafe` too:
+
+```lain
+type Entry { used bool, key u64 }
+
+func entry_at(p *var u8) *var Entry {
+    unsafe { return p as *var Entry }     // ERROR [E012]: mark `Entry` [ordered]
+}
+```
+
+A type that an `extern` signature names keeps its declaration order without the mark, since the C
+code was written against it.
 
 ### 2.8 Algebraic Data Types (ADTs)
 
@@ -4284,6 +4314,7 @@ Lain ships with a minimal standard library:
 | `std.c` | Core C bindings (stdio, stdlib) |
 | `std.io` | Console output (`print`/`println`) |
 | `std.fs` | File operations with ownership safety |
+| `std.mem` | Heap memory, owned: `mem_alloc`, `mem_free` |
 | `std.math` | Pure math utilities |
 | `std.option` | Generic `Option(T)` type |
 | `std.result` | Generic `Result(T, E)` type |
@@ -4361,6 +4392,43 @@ func main() i32 { return 0 }
 > `mov handle` on to `fclose`, which releases it. Both steps are needed: §4.3 explains why a
 > function that takes `mov` and does nothing with it has not consumed anything, and why taking the
 > value apart leaves `handle` owed.
+
+**`std/mem.ln`** — Heap memory. An allocation is an owned pointer, so forgetting to free it is `[E003]`
+and freeing it twice is `[E002]`:
+
+| Function | Signature | Description |
+|:---------|:----------|:------------|
+| `mem_alloc` | `func mem_alloc(size usize) mov *u8 \| none effects io, alloc` | `size` bytes, not initialised, or `none` when there is no memory |
+| `mem_alloc_zeroed` | `func mem_alloc_zeroed(size usize) mov *u8 \| none effects io, alloc` | The same, every byte 0 |
+| `mem_free` | `func mem_free(ptr mov *u8) effects io` | Frees it, and consumes the pointer |
+| `mem_free_slice` | `func mem_free_slice(T type, mov s T[]) effects io` | Frees the storage of an owned slice (§2.5) |
+| `swap`, `replace` | see §4.4 | Exchange two places, or put a new value where an owned one was |
+
+The pointer can be used only after the test for `none`, so a program cannot forget that memory may run
+out. C lets `malloc(0)` return null, so `mem_alloc(0)` may be `none` on one system and a pointer on another.
+
+There is no `realloc`: when it fails, C keeps the old block, but its owner has given it away.
+
+The module also declares C's own `libc_malloc` and `libc_calloc`, which return `mov *void | none`, and
+`libc_free`. A pointer from `mem_alloc` is read-only until it is cast, and `as mov` passes the ownership on:
+
+```lain
+import std.mem.{mem_alloc, mem_free}
+
+func main() i32 effects io, raises, alloc {
+    buf = mem_alloc(2) else panic("out of memory")
+    var second u8 = 0
+    unsafe {
+        p = buf as mov *var u8      // p owns the memory from here
+        *p = 65
+        *(p + 1) = 66
+        second = *(p + 1)
+        mem_free(mov p as *u8)
+    }
+    if second != 66 { return 1 }
+    return 0
+}
+```
 
 **`std/math.ln`** — Pure math utilities:
 
@@ -5141,7 +5209,7 @@ func main() i32 {
 An address is a raw pointer, and a raw pointer never becomes an owned one (`mov *T`), since whatever
 consumes an owned pointer frees it. `mem_free(&x)`, `Box(&x)` for a `mov` field, and
 `mem_free(mov p)` for a `*u8` parameter `p` are each `[E012]`, inside `unsafe` too. An owned pointer
-comes from a function that returns `mov *T` (`mem_alloc`, `fopen`). A cast hands it on where the place
+comes from a function that returns `mov *T`, perhaps with `| none` (`mem_alloc`, `fopen`). A cast hands it on where the place
 that takes it says `mov`: `libc_free(mov p as *void)`, or `return mov p as *u8` in a function that
 returns `mov *u8`. To adopt a raw pointer, say so: `p as mov *T`, a pointer cast and so
 written inside `unsafe`, states that `p` owns its block.
@@ -5235,6 +5303,28 @@ func main() i32 { return 0 }
 ```
 
 Nothing checks a plain `*T` from C, and one that is null is still a `*T`.
+
+With `mov *T | none` nothing is owed on the `none` arm, where there is nothing to release:
+
+```lain
+extern type FILE
+extern func fopen(path *u8, mode *u8) mov *FILE | none effects io, alloc
+extern func fclose(f mov *FILE) i32 effects io
+
+func exists(path u8[:0]) bool effects io, alloc {
+    mov f *FILE | none = fopen(path.data, "rb")
+    case f {
+        none: return false
+        else: fclose(mov f)
+    }
+    return true
+}
+
+func main() i32 effects io, alloc {
+    if exists("no/such/file") { return 1 }
+    return 0
+}
+```
 
 ---
 

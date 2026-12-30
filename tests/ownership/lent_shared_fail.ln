@@ -1,9 +1,9 @@
 // EXPECT: [E020]
 // EXPECT-TEXT: cannot move out of a borrow
 // A parameter lent without `var`.
-import std.mem.{libc_malloc, mem_free}
+import std.mem.{mem_free}; extern func malloc(n usize) mov *void effects io, alloc
 func block(n usize) mov *u8 effects io, alloc {
-    unsafe { return libc_malloc(n) as *u8 }
+    unsafe { return malloc(n) as *u8 }
 }
 type V { mov p *u8, k i32 }
 type W { mov a V, mov b V, n i32 }

@@ -1,8 +1,8 @@
 // EXPECT: [E016]
 // The element is known to hold nothing, and then a callee that is lent an array in a struct puts a block in.
-import std.mem.{libc_malloc, mem_free, replace, swap}
+import std.mem.{mem_free, replace, swap}; extern func malloc(n usize) mov *void effects io, alloc
 func block(n usize) mov *u8 effects io, alloc {
-    unsafe { return libc_malloc(n) as *u8 }
+    unsafe { return malloc(n) as *u8 }
 }
 type Sm {
     Held { mov p *u8 }

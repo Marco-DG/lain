@@ -10,10 +10,10 @@
 // `[T; N]` is linear iff `T` is (spec/chapters/07-types.tex), so `a` carries the
 // release obligation of both its elements and discharges neither.
 
-import std.mem.{mem_alloc}
+import tests.ownership.heap_lib.{heap}
 type R { mov h *u8 }
 
-func main() i32 effects io, alloc {
-    var a R[2] = [R(mem_alloc(4)), R(mem_alloc(4))]
+func main() i32 effects io, raises, alloc {
+    var a R[2] = [R(heap(4)), R(heap(4))]
     return 0
 }

@@ -1,9 +1,9 @@
 // EXPECT: [E016]
 // The element is known to hold nothing, and two functions that call each other put a block in: each must be known to write
 // through the slice, although the first one asked is still being worked out.
-import std.mem.{libc_malloc, mem_free, replace, swap}
+import std.mem.{mem_free, replace, swap}; extern func malloc(n usize) mov *void effects io, alloc
 func block(n usize) mov *u8 effects io, alloc {
-    unsafe { return libc_malloc(n) as *u8 }
+    unsafe { return malloc(n) as *u8 }
 }
 type Sm {
     Held { mov p *u8 }

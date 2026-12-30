@@ -6,32 +6,31 @@
 //   - `mov *u8` is the "owned heap pointer" type (linear — must be freed).
 //   - `mem_alloc` / `mem_free` enforce that every allocation has exactly one
 //     free: the linear type system prevents double-free and leaks at compile time.
-//   - Null-safety (OOM → Option(*u8)) deferred to niche-optimization sprint.
+//   - `mem_alloc` answers `none` when there is no memory, so the pointer cannot be used untested.
 //
 // Usage:
-//   var buf = mem_alloc(1024)
+//   buf = mem_alloc(1024) else panic("out of memory")
 //   // ... use buf as *u8 ...
 //   mem_free(mov buf)
 
 // ── Raw C bindings ────────────────────────────────────────────────────────────
 
-// Raw C bindings use C's exact types — malloc/calloc/realloc return `void*`,
+// Raw C bindings use C's exact types — malloc and calloc return `void*`, null when there is no memory,
 // free takes `void*` — so the emitted decls match <stdlib.h> (no conflict). The
 // safe wrappers below reinterpret to/from the owned `*u8` heap-pointer type.
-extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_malloc(size usize) mov *void | none effects io, alloc
 
 extern func libc_free(ptr mov *void) effects io
 
-extern func libc_calloc(count usize, size usize) mov *void effects io, alloc
-
-extern func libc_realloc(ptr mov *void, new_size usize) mov *void effects io, alloc
+extern func libc_calloc(count usize, size usize) mov *void | none effects io, alloc
 
 // ── Safe wrappers ─────────────────────────────────────────────────────────────
 
-// Allocate `size` bytes. The returned pointer is linear — caller must
-// pass it to mem_free (flagged as leak at compile time otherwise).
-func mem_alloc(size usize) mov *u8 effects io, alloc {
-    unsafe { return libc_malloc(size) as *u8 }
+// `size` bytes, not initialised, to be given to mem_free; `none` when there is no memory. For a size of
+// 0 the answer may be `none` too: C leaves that to the system.
+func mem_alloc(size usize) mov *u8 | none effects io, alloc {
+    p = try libc_malloc(size)
+    unsafe { return p as mov *u8 }
 }
 
 // Free an owned heap pointer. Consumes the pointer: no use after this call.
@@ -50,8 +49,9 @@ func mem_free_slice(T type, mov s T[]) effects io {
 }
 
 // Allocate `size` zero-initialized bytes (via calloc).
-func mem_alloc_zeroed(size usize) mov *u8 effects io, alloc {
-    unsafe { return libc_calloc(size, 1) as *u8 }
+func mem_alloc_zeroed(size usize) mov *u8 | none effects io, alloc {
+    p = try libc_calloc(size, 1)
+    unsafe { return p as mov *u8 }
 }
 
 // ── Taking a value out of a place, and putting one in ─────────────────────────

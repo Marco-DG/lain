@@ -4,12 +4,12 @@
 // converts to an owned one: only an owned value, or an explicit `as mov *T` in `unsafe`, does.
 // Here: lending the owned pointer to a `*u8` parameter is a borrow, and the callee made it owned
 // again with `mov p` and freed it; the caller then freed it too (a double free; -O2 ran on silently).
-import std.mem.{mem_alloc, mem_free}
+import std.mem.{mem_free}; import tests.ownership.heap_lib.{heap}
 func sneaky(p *u8) effects io {
     mem_free(mov p)
 }
-func main() i32 effects io, alloc {
-    var p = mem_alloc(4)
+func main() i32 effects io, raises, alloc {
+    var p = heap(4)
     sneaky(p)
     mem_free(mov p)
     return 0

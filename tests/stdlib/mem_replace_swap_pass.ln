@@ -1,8 +1,8 @@
 // std.mem: `swap` for owned and plain values, `replace` for an owned one, and an owned pointer behind a `var`,
 // which is moved out and put back where it is. No leak and no double free (ASan). Exits 0.
-import std.mem.{libc_malloc, mem_free, replace, swap}
+import std.mem.{mem_free, replace, swap}; extern func malloc(n usize) mov *void effects io, alloc
 func block(n usize) mov *u8 effects io, alloc {
-    unsafe { return libc_malloc(n) as *u8 }
+    unsafe { return malloc(n) as *u8 }
 }
 type V { mov p *u8, k i32 }
 type Plain { a i32, b i32 }

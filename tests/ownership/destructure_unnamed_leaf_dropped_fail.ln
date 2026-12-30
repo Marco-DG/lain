@@ -2,7 +2,7 @@
 // released a and dropped b.
 // EXPECT: [E003]
 // EXPECT-TEXT: Error Ln 10, Col 5: a linear value is not consumed before it goes out of scope
-import std.mem.{mem_alloc, mem_free}
+import std.mem.{mem_free}; import tests.ownership.heap_lib.{heap}
 
 type Two { mov a *u8, mov b *u8 }
 
@@ -10,7 +10,7 @@ func drop_one(mov {a} Two) effects io {
     mem_free(mov a)
 }
 
-func main() i32 effects io, alloc {
-    drop_one(Two(mem_alloc(8), mem_alloc(8)))
+func main() i32 effects io, raises, alloc {
+    drop_one(Two(heap(8), heap(8)))
     return 0
 }

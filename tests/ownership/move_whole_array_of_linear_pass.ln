@@ -1,7 +1,7 @@
 // An array of linear values moved whole (the defect log's D-35): `sink_all(mov a)` consumes `a`,
 // and its callee consumes each element's field. The statement that moved the array was once
 // itself reported as a use of it after the move (E001).
-import std.mem.{mem_alloc, mem_free}
+import std.mem.{mem_free}; import tests.ownership.heap_lib.{heap}
 
 type R { mov h *u8 }
 
@@ -10,8 +10,8 @@ func sink_all(a mov R[2]) effects io {
     mem_free(mov a[1].h)
 }
 
-func main() i32 effects io, alloc {
-    var a R[2] = [R(mem_alloc(4)), R(mem_alloc(4))]
+func main() i32 effects io, raises, alloc {
+    var a R[2] = [R(heap(4)), R(heap(4))]
     sink_all(mov a)
     return 0
 }

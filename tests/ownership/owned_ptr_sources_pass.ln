@@ -3,13 +3,13 @@
 // Here: where an owned pointer comes from: an allocator (std.mem, or an extern returning `mov *T`),
 // a `mov` field, a function returning `mov *T`, a pointer cast of an owned value (`malloc(n) as
 // *u8` stays owned), and std.fs's open_file. Lending one to a `*u8` parameter is a borrow.
-import std.mem.{mem_alloc, mem_free}
+import std.mem.{mem_free}; import tests.ownership.heap_lib.{heap}
 import std.fs.{File, open_file, close_file, write_file}
 extern func malloc(size usize) mov *void effects io, alloc
 extern func free(ptr mov *void) effects io
 type Buf { mov data *u8, len usize }
-func buf_new(n usize) mov Buf effects io, alloc {
-    return Buf(mem_alloc(n), n)
+func buf_new(n usize) mov Buf effects io, raises, alloc {
+    return Buf(heap(n), n)
 }
 func buf_free(mov {data, len} Buf) effects io {
     mem_free(mov data)
@@ -17,11 +17,11 @@ func buf_free(mov {data, len} Buf) effects io {
 func peek(p *u8) usize {
     return 1
 }
-func raw_alloc(n usize) mov *u8 effects io, alloc {
+func raw_alloc(n usize) mov *u8 effects io, raises, alloc {
     unsafe { return malloc(n) as *u8 }
 }
 func main() i32 effects io, alloc, raises {
-    var a = mem_alloc(8)
+    var a = heap(8)
     var n = peek(a)
     mem_free(mov a)
     var b = buf_new(16)

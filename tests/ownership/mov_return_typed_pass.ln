@@ -1,13 +1,13 @@
 // A function that takes ownership and hands it back declares its return type `mov`: the caller
 // receives the obligation, and discharges it through the function that releases the pointer.
-import std.mem.{mem_alloc, mem_free}
+import std.mem.{mem_free}; import tests.ownership.heap_lib.{heap}
 
 func keep(mov p *u8) mov *u8 {
     return mov p
 }
 
-func main() i32 effects io, alloc {
-    mov p *u8 = mem_alloc(4)
+func main() i32 effects io, raises, alloc {
+    mov p *u8 = heap(4)
     mov q = keep(mov p)
     mem_free(mov q)
     return 0
