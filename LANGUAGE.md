@@ -1288,9 +1288,12 @@ the obvious one, so the compiler does not guess from the type whether a value ne
 given away whole, once.
 
 ```lain
+extern func close(fd mov i32) i32 effects io
+
 type Fd { mov handle i32 }
 
-func close_fd(mov {handle} Fd) {
+func close_fd(mov {handle} Fd) effects io {
+    close(mov handle)
 }
 
 func leak(mov f Fd) {         // ERROR [E003]
@@ -1298,7 +1301,7 @@ func leak(mov f Fd) {         // ERROR [E003]
 ```
 
 ```
-[E003] Error Ln 6, Col 15: a linear value is not consumed before it goes out of scope
+[E003] Error Ln 9, Col 15: a linear value is not consumed before it goes out of scope
 ```
 
 **Linearity tracks values, not the resources they stand for.** Each `Fd` value is released exactly
@@ -1306,12 +1309,12 @@ once, but `Fd(n)` can be built from any integer in safe code, and each build is 
 Nothing ties two values that wrap the same descriptor:
 
 ```lain
-extern func close(fd i32) i32 effects io
+extern func close(fd mov i32) i32 effects io
 
 type Fd { mov fd i32 }
 
 func close_fd(mov {fd} Fd) i32 effects io {
-    return close(fd)
+    return close(mov fd)
 }
 
 func main() i32 effects io {
@@ -1342,19 +1345,58 @@ type Outer { inner Inner, n i32 }     // ERROR [E083]
 In a generic type, `mov v T` makes every instance linear, and `v T` (which needs no annotation)
 makes an instance linear exactly when its `T` is (§20.2).
 
-**What consumes a linear value is destructuring it.** A function that takes `mov` and does nothing
-with it has not consumed it — it has moved the leak one level up, and is itself `[E003]`. So the
-consumer is the one that takes the value apart:
+**Taking a value apart consumes it, and hands over what it held.** A function that takes `mov`
+and does nothing with it has not consumed the value: it has moved the leak one level up, and is
+itself `[E003]`. A function that takes the value apart, `mov {raw} Handle`, has consumed the
+`Handle` and now owns `raw`, which is owed in the same way. It goes on to the call that releases
+it:
 
 ```lain
+extern func handle_close(raw mov *u8) effects io
+
 type Handle { mov raw *u8 }     // a mov field -> Handle is linear
 
-func close_it(mov {raw} Handle) {
-    // destructuring the parameter consumes the Handle
+func close_it(mov {raw} Handle) effects io {
+    handle_close(mov raw)       // the field taken out is released here
 }
 
-func ok(mov h Handle) {
+func ok(mov h Handle) effects io {
     close_it(mov h)             // consumed exactly once
+}
+
+func main() i32 {
+    return 0
+}
+```
+
+Taking the value apart releases nothing by itself, so a `close_it` that drops `raw` is `[E003]`
+at the field, named in the pattern or not:
+
+```lain
+type Handle { mov raw *u8 }
+
+func close_it(mov {raw} Handle) {     // ERROR [E003]
+}
+```
+
+```
+[E003] Error Ln 3, Col 19: a linear value is not consumed before it goes out of scope
+```
+
+A function that means to drop a field without releasing it says so inside `unsafe`, where the
+program takes the resource on itself. A cast of the field to its own type, `mov raw as *u8` or
+`mov handle as i32`, consumes it and leaves a plain value that owes nothing:
+
+```lain
+type Handle { mov raw *u8 }
+type Fd { mov handle i32 }
+
+func forget(mov {raw} Handle) {
+    unsafe { _ = mov raw as *u8 }       // nothing releases the pointer
+}
+
+func forget_fd(mov {handle} Fd) {
+    unsafe { _ = mov handle as i32 }    // nor the descriptor
 }
 
 func main() i32 {
@@ -1365,9 +1407,12 @@ func main() i32 {
 Each violation, against that same pair. Not consumed:
 
 ```lain
+extern func handle_close(raw mov *u8) effects io
+
 type Handle { mov raw *u8 }
 
-func close_it(mov {raw} Handle) {
+func close_it(mov {raw} Handle) effects io {
+    handle_close(mov raw)
 }
 
 func leak(mov h Handle) {       // ERROR [E003]
@@ -1375,37 +1420,43 @@ func leak(mov h Handle) {       // ERROR [E003]
 ```
 
 ```
-[E003] Error Ln 6, Col 15: a linear value is not consumed before it goes out of scope
+[E003] Error Ln 9, Col 15: a linear value is not consumed before it goes out of scope
 ```
 
 Consumed twice, and the loop case, which is the same violation rather than a separate one:
 
 ```lain
+extern func handle_close(raw mov *u8) effects io
+
 type Handle { mov raw *u8 }
 
-func close_it(mov {raw} Handle) {
+func close_it(mov {raw} Handle) effects io {
+    handle_close(mov raw)
 }
 
-func twice(mov h Handle) {
+func twice(mov h Handle) effects io {
     close_it(mov h)
     close_it(mov h)             // ERROR [E002]
 }
 ```
 
 ```
-[E002] Error Ln 8, Col 14: this value is moved twice
+[E002] Error Ln 11, Col 14: this value is moved twice
 ```
 
 Consuming on one path and not another is `[E016]`, *"consumed on some paths but not others"*: every
 execution path must agree, consuming the value or leaving it alone.
 
 ```lain
+extern func handle_close(raw mov *u8) effects io
+
 type Handle { mov raw *u8 }
 
-func close_it(mov {raw} Handle) {
+func close_it(mov {raw} Handle) effects io {
+    handle_close(mov raw)
 }
 
-func branchy(mov h Handle, c bool) {
+func branchy(mov h Handle, c bool) effects io {
     if c {
         close_it(mov h)      // ERROR [E016]: the else path does not consume h
     }
@@ -1413,25 +1464,28 @@ func branchy(mov h Handle, c bool) {
 ```
 
 ```
-[E016] Error Ln 8, Col 9: consumed on some paths but not others
+[E016] Error Ln 11, Col 9: consumed on some paths but not others
 ```
 
 And the transfer must be written: passing a linear value to a `mov` parameter without the keyword is
 `[E007]`, so an ownership transfer is never silent.
 
 ```lain
+extern func handle_close(raw mov *u8) effects io
+
 type Handle { mov raw *u8 }
 
-func close_it(mov {raw} Handle) {
+func close_it(mov {raw} Handle) effects io {
+    handle_close(mov raw)
 }
 
-func implicit(mov h Handle) {
+func implicit(mov h Handle) effects io {
     close_it(h)              // ERROR [E007]
 }
 ```
 
 ```
-[E007] Error Ln 7, Col 14: parameter 1 of 'close_it' is declared `mov`, so it takes the value: give the place up with `mov`
+[E007] Error Ln 10, Col 14: parameter 1 of 'close_it' is declared `mov`, so it takes the value: give the place up with `mov`
 ```
 
 ### 4.4 Borrowing Rules (Read-Write Lock)
@@ -1741,7 +1795,7 @@ reference binding (`var r = var a`) or `return var` is `[E012]`.
 ### 4.7 Destructuring in Parameters
 
 Parameters can be destructured at the function signature level. `mov {a, b} T` takes the value
-apart and owns what it holds: a linear field, named or not, must be released. `{a, b} T` lends it
+apart and owns what it holds: every `mov` field, named or not, must be released in turn (§4.3). `{a, b} T` lends it
 for reading. A `var` parameter is not destructured ([E100]): take it whole and write
 `var a = var p.a` in the body, where every write to a field is checked.
 
@@ -4229,9 +4283,10 @@ func main() i32 { return 0 }
 > `[E003]` — a linear value not consumed before it goes out of scope. (`[E002]` is the opposite
 > mistake, closing it twice.)
 >
-> Note also that `close_file` consumes by **destructuring** — `mov {handle} File` — and then passes
-> `mov handle` on to `fclose`. That is what consuming a linear value means in practice, and §4.3
-> explains why a function that takes `mov` and does nothing with it has not consumed anything.
+> Note also that `close_file` takes the `File` apart, `mov {handle} File`, and then passes
+> `mov handle` on to `fclose`, which releases it. Both steps are needed: §4.3 explains why a
+> function that takes `mov` and does nothing with it has not consumed anything, and why taking the
+> value apart leaves `handle` owed.
 
 **`std/math.ln`** — Pure math utilities:
 

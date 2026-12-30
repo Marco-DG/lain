@@ -110,6 +110,18 @@ Uninit      & read or \lain{mov}            & \illformed{} \\
 \end{constraint}
 
 \begin{constraint}
+  A parameter written \lain{mov \{a, b\} T} takes the value apart: the value is consumed, and the
+  function owns each of its \lain{mov} fields, those the pattern names and those it does not.
+  Taking the value apart releases none of them.  Each is owed as a linear variable is, and one
+  still Unconsumed when the function's scope exits is \illformed{}~(\diagcode{E003}).  A field
+  is released by moving it to a parameter that takes it \lain{mov}, which ends at the call that
+  releases the resource, or by returning it.  A cast inside \lain{unsafe} to the field's own type
+  (\lain{mov raw as *u8}, \lain{mov handle as i32}) consumes it without releasing anything: the
+  result is a plain value, and the \lain{unsafe} block marks the place where the program takes the
+  resource on itself.
+\end{constraint}
+
+\begin{constraint}
   A \lain{return} whose value still owes a release (a \lain{mov} value, or an
   aggregate holding one) is \illformed{}~(\diagcode{E140}) unless the
   function's return type owes the same release: written \lain{mov}, the
