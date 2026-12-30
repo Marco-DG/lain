@@ -663,12 +663,24 @@ static IObj *ii_heap(int64_t bytes, bool zero) {
     if (zero) for (int64_t k = 0; k < bytes; k++) iv_int(&o->root.e[k], 0);
     return o;
 }
+// Is p the address its allocation begins at? The address of the field stored first is that address too, and so is that of
+// element 0 of an array there: `free(b.data)`, b = q.d[0..4] with d the first field of the block q.
+static int64_t ii_field_offset(const IrType *st, int k);
+static bool ii_at_start(const IPtr *p) {
+    const IVal *v = &p->o->root;
+    for (int k = 0; k < p->d; k++) {
+        if (v->k != IV_AGG || !v->e || p->p[k] < 0 || p->p[k] >= v->n) return false;
+        if (k && v->t && v->t->kind == IRT_STRUCT ? ii_field_offset(v->t, p->p[k]) != 0 : p->p[k] != 0) return false;
+        v = &v->e[p->p[k]];
+    }
+    return true;
+}
 static void ii_free(IVal *a, IrInstr *at) {
     if (iv_is_null(a)) return;
     IPtr p = iv_ptr(a, at);
     if (!p.o || !p.o->heap) II_PROOF(at, "free of storage that was not allocated");
     if (!p.o->live) II_PROOF(at, "double free (single ownership was proven)");
-    if (p.d != 1 || p.p[0] != 0) II_PROOF(at, "free of a pointer into the middle of an allocation");
+    if (!(p.d == 1 && p.p[0] == 0) && !ii_at_start(&p)) II_PROOF(at, "free of a pointer into the middle of an allocation");
     p.o->live = false; p.o->what = "freed heap storage"; iv_free_owned(&p.o->root); p.o->root.n = 0;
 }
 
