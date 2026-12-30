@@ -3275,6 +3275,11 @@ at=const 4
 ### tests/trust/bitwise_precedence_pass.ln
 rc=0
 out=
+### tests/trust/bitwise_type_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
 ### tests/trust/block_local_var_write_pass.ln
 rc=0
 out=

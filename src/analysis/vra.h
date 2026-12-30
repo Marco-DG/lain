@@ -1962,7 +1962,28 @@ static bool vra_divrem_sign_unknown(Vra *V, Octagon *W, IrInstr *ins) {
 // of sign-extended patterns are sign-extended: the result is in [-2^(k-1), 2^(k-1) - 1] for the
 // least k that holds both operands. The lowering computes a mixed-sign bitwise op into a narrower
 // signed type in i64 and lands it checked; this is what proves that landing when the operands fit.
+//
+// ★ OF OPERANDS THE RESULT'S TYPE HOLDS (bt1). The operation is done on patterns of the result's
+// width and read in its type: `x & y` typed i64 with y u64 = 2^64 - 1 is -1 for x = -1, though y is
+// non-negative, and `x | y` typed u64 with x = -1 is 2^64 - 1, though both fit in a signed byte's range.
+static bool vra_bit_in(Vra *V, Octagon *W, IrInstr *ins, int k) {
+    __int128 tlo, thi, olo, ohi;
+    int64_t lo, hi;
+    const IrValue *v = ins->operands[k];
+    if (!ins->result || !ins->result->type || !v) return false;
+    if (ins->result->type->kind == IRT_BOOL) return v->type && v->type->kind == IRT_BOOL;
+    if (!vra_int_bounds128(ins->result->type, &tlo, &thi)) return false;
+    vra_range(V, W, ins->operands[k], &lo, &hi);
+    __int128 h = hi;                                   // a u64's range reads as ending at INT64_MAX
+    if (hi == INT64_MAX && v->type && v->type->kind == IRT_INT && vra_int_bounds128(v->type, &olo, &ohi) && ohi > h) h = ohi;
+    return lo >= tlo && h <= thi;
+}
+static bool vra_bit_unsigned(const IrInstr *ins) {     // no result is negative, whatever the operands
+    const IrType *t = ins->result ? ins->result->type : NULL;
+    return t && (t->kind == IRT_BOOL || (t->kind == IRT_INT && !t->is_signed));
+}
 static void vra_bitwise_signed_closure(Vra *V, Octagon *W, IrInstr *ins, int r) {
+    if (!vra_bit_in(V, W, ins, 0) || !vra_bit_in(V, W, ins, 1)) return;
     int64_t lo[2], hi[2];
     oct_close(W);
     vra_range(V, W, ins->operands[0], &lo[0], &hi[0]);
@@ -2438,8 +2459,9 @@ static void vra_transfer_instr(Vra *V, Octagon *W, IrInstr *ins) {
             if (r<0) break;
             int a=ins->operands[0]->id, b=ins->operands[1]->id;
             oct_forget(W, r);
-            if      (V->cknown[b] && V->cval[b]>=0){ oct_add_lb(W,r,0); oct_add_ub(W,r,V->cval[b]); }
-            else if (V->cknown[a] && V->cval[a]>=0){ oct_add_lb(W,r,0); oct_add_ub(W,r,V->cval[a]); }
+            bool uns = vra_bit_unsigned(ins), ma = uns || vra_bit_in(V, W, ins, 0), mb = uns || vra_bit_in(V, W, ins, 1);   // bt1
+            if      (V->cknown[b] && V->cval[b]>=0 && mb){ oct_add_lb(W,r,0); oct_add_ub(W,r,V->cval[b]); }
+            else if (V->cknown[a] && V->cval[a]>=0 && ma){ oct_add_lb(W,r,0); oct_add_ub(W,r,V->cval[a]); }
             // ★ A SYMBOLIC MASK BOUNDS THE RESULT TOO. The bits of `x & y` are a subset of y's, so
             // for a NON-NEGATIVE y, 0 <= x & y <= y, whatever x is: one octagon difference,
             // r - y <= 0. Only the constant form was known, so `a[x & (a.len - 1)]` (a ring
@@ -2457,7 +2479,7 @@ static void vra_transfer_instr(Vra *V, Octagon *W, IrInstr *ins) {
                     nonneg = hl && ylo >= 0;
                 }
                 if (!nonneg) continue;
-                oct_add_lb(W, r, 0);
+                if (side ? mb : ma) oct_add_lb(W, r, 0);        // where the result's type holds y (bt1)
                 vra_add_diff_le(V, W, r, y, 0);                 // r <= y
             }
             vra_bitwise_signed_closure(V, W, ins, r);
@@ -2474,7 +2496,9 @@ static void vra_transfer_instr(Vra *V, Octagon *W, IrInstr *ins) {
             int64_t alo, ahi, blo, bhi;
             vra_range(V, W, ins->operands[0], &alo, &ahi);
             vra_range(V, W, ins->operands[1], &blo, &bhi);
+            bool held = vra_bit_in(V, W, ins, 0) && vra_bit_in(V, W, ins, 1);   // bt1
             oct_forget(W, r);
+            if (!held) break;
             if (alo >= 0 && blo >= 0) {
                 uint64_t m = (uint64_t)(ahi > bhi ? ahi : bhi);
                 int bits = m ? 64 - __builtin_clzll((unsigned long long)m) : 0;

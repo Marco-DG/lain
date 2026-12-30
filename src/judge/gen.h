@@ -1942,19 +1942,39 @@ static bool jr_divrem(bool div, const JRange *a, const JRange *b0, JRange *h) {
     h->hi = a->hi <= 0 ? 0 : a->hi < my - 1 ? a->hi : my - 1;
     return true;
 }
-// a BITWISE and, or, xor, at the operands' two's complement width: where both are >= 0, an and in
-// [0, min(a.hi, b.hi)], an or in [max(a.lo, b.lo), 2^k - 1] and an xor in [0, 2^k - 1], 2^k the
-// least power above both; else each in the least [-2^k, 2^k - 1] holding both (the result is as
-// wide as its operands), an and with an operand >= 0 in [0, that operand's hi];
-static bool jr_bit(IrOp op, const JRange *a, const JRange *b, JRange *h) {
+// bt1: the integers a type of at most 64 bits holds, by its width alone (a bool 0 and 1)
+static bool jg_width_range(const IrType *t, JRange *r) {
+    if (!t || (t->kind != IRT_BOOL && (t->kind != IRT_INT || t->bits < 1 || t->bits > 64))) return false;
+    r->lo = t->kind == IRT_BOOL ? 0 : jg_width_lo(t); r->hi = t->kind == IRT_BOOL ? 1 : jg_width_hi(t);
+    r->has_ne = false; r->ne = 0;
+    return true;
+}
+static bool jr_in(const JRange *a, const JRange *t) { return a->lo >= t->lo && a->hi <= t->hi; }
+// ★ bt1: a BITWISE operation is computed on patterns of its RESULT's width and read back in its
+// result's type T, so the rules below, which are the integers' (infinite two's complement), are its
+// only for operands T holds. `x & y` typed i64 with y u64 = 2^64 - 1 is x, -1 for x = -1; `y >= 0,
+// so x & y >= 0` proved `t[k]` under `k < 8` alone, an out-of-bounds read in safe code. An operand
+// MASKS an `and` (0 <= x & y <= y whatever x is) where y >= 0 and T holds it, or T is unsigned:
+// then x & y is a submask of y's low bits, and those are at most y. (`x & y <= y` needs only y >= 0:
+// a negative result is below it.)
+static bool jr_masks(const JRange *y, const JRange *t) { return y->lo >= 0 && (t->lo >= 0 || y->hi <= t->hi); }
+// a BITWISE and, or, xor of operands its type t holds, at their two's complement width: where both
+// are >= 0, an or in [max(a.lo, b.lo), 2^k - 1] and an xor in [0, 2^k - 1], 2^k the least power
+// above both; else each in the least [-2^k, 2^k - 1] holding both (the result is as wide as its
+// operands); an and with a masking operand in [0, that operand's hi], and the other's where it is >= 0;
+static bool jr_bit(IrOp op, const JRange *a, const JRange *b, const JRange *t, JRange *h) {
     const __int128 top = (__int128)1 << 64;
     h->has_ne = false;
+    if (op == IR_AND && (jr_masks(a, t) || jr_masks(b, t))) {
+        h->lo = 0; h->hi = a->lo < 0 ? b->hi : b->lo < 0 ? a->hi : a->hi < b->hi ? a->hi : b->hi;
+        return true;
+    }
+    if (!jr_in(a, t) || !jr_in(b, t)) return false;
     if (a->lo >= 0 && b->lo >= 0) {
         __int128 m = a->hi > b->hi ? a->hi : b->hi, p = 1;
         while (p <= m && p < top) p <<= 1;
         if (p <= m) return false;
-        if (op == IR_AND) { h->lo = 0; h->hi = a->hi < b->hi ? a->hi : b->hi; }
-        else if (op == IR_OR) { h->lo = a->lo > b->lo ? a->lo : b->lo; h->hi = p - 1; }
+        if (op == IR_OR) { h->lo = a->lo > b->lo ? a->lo : b->lo; h->hi = p - 1; }
         else { h->lo = 0; h->hi = p - 1; }
         return true;
     }
@@ -1962,8 +1982,6 @@ static bool jr_bit(IrOp op, const JRange *a, const JRange *b, JRange *h) {
     while ((a->lo < -p || a->hi > p - 1 || b->lo < -p || b->hi > p - 1) && p < top) p <<= 1;
     if (a->lo < -p || a->hi > p - 1 || b->lo < -p || b->hi > p - 1) return false;
     h->lo = -p; h->hi = p - 1;
-    if (op == IR_AND && a->lo >= 0) { h->lo = 0; h->hi = a->hi; }
-    else if (op == IR_AND && b->lo >= 0) { h->lo = 0; h->hi = b->hi; }
     return true;
 }
 // a SHIFT LEFT under CHECK, n in [0, w) (its shift obligation): x * 2^n, within the product's
@@ -2245,7 +2263,7 @@ static bool jg_op_range(JG *g, const IrInstr *d, JRange *h, int depth) {
         case IR_SHL: return jr_shl(&a, &b, d->operands[0]->type && d->operands[0]->type->kind == IRT_INT ? d->operands[0]->type->bits : 0, h);
         case IR_SDIV: case IR_UDIV: return jr_divrem(true, &a, &b, h);
         case IR_SREM: case IR_UREM: return jr_divrem(false, &a, &b, h);
-        default: return jr_bit(d->op, &a, &b, h);
+        default: { JRange t; return jg_width_range(d->result->type, &t) && jr_bit(d->op, &a, &b, &t, h); }
     }
 }
 static bool jg_divrem_hull(JG *g, const IrInstr *d, JRange *h) { return jg_op_range(g, d, h, -1); }
@@ -2612,6 +2630,8 @@ static bool jg_kernighan(JG *g, int32_t H, IrValue *v, int32_t c) {
     IrInstr *d = v && v->id >= 0 && v->id < g->nv ? g->def[v->id] : NULL;
     const IrType *ct = c >= 0 && c < g->ncells ? g->cty[c] : NULL;
     if (!d || d->op != IR_AND || d->n_operands < 2 || !ct || ct->kind != IRT_INT || ct->is_signed || ct->bits < 1 || ct->bits > 64) return false;
+    JRange rt, rc;                                             // bt1: c's values all in the `and`'s type
+    if (!d->result || !jg_width_range(d->result->type, &rt) || !jg_width_range(ct, &rc) || !jr_in(&rc, &rt)) return false;
     for (int k = 0; k < 2; k++) {
         const JPoly *a = jg_form(g, H, d->operands[k], 0);
         if (!jg_form_is(a, c, 0)) continue;
@@ -3313,6 +3333,17 @@ static bool jg_nonneg(JG *g, IrValue *v, JRange *r) {
     return jg_static_range(g, v, r, 0) && r->lo >= 0;
 }
 // bf1: is v 0 or 1, a bool or an integer whose static range is inside [0, 1]?
+static bool jg_bit01(JG *g, IrValue *v);
+// bt1: does d's result type hold every value of operand k (its static range)? A bitwise rule of the
+// integers is d's only then (jr_bit). And does operand k MASK an `and` d (jr_masks)?
+static bool jg_bit_in(JG *g, const IrInstr *d, int k) {
+    JRange r, t;
+    return d->result && jg_width_range(d->result->type, &t) && jg_static_range(g, d->operands[k], &r, 0) && jr_in(&r, &t);
+}
+static bool jg_bit_masks(JG *g, const IrInstr *d, int k) {
+    JRange r, t;
+    return d->result && jg_width_range(d->result->type, &t) && jg_static_range(g, d->operands[k], &r, 0) && jr_masks(&r, &t);
+}
 static bool jg_bit01(JG *g, IrValue *v) {
     JRange r;
     if (v && v->type && v->type->kind == IRT_BOOL) return true;
@@ -3327,7 +3358,7 @@ static bool jg_bit01(JG *g, IrValue *v) {
 // i < len)` for an index that is no bare usize, never proved before.
 static void jb_bit01(JB *B, int32_t x, const IrInstr *d, int32_t id) {
     JG *g = B->g;
-    if (d->n_operands < 2 || !jg_bit01(g, d->operands[0]) || !jg_bit01(g, d->operands[1])) return;
+    if (d->n_operands < 2 || !jg_bit01(g, d->operands[0]) || !jg_bit01(g, d->operands[1]) || !jg_bit_in(g, d, 0) || !jg_bit_in(g, d, 1)) return;
     int32_t a = jb_val(B, d->operands[0]), b = jb_val(B, d->operands[1]);
     if (B->fail || a == x || b == x) return;
     const char *o = jb_str(B, d->op == IR_AND ? "def %%v%lld and.01" : "def %%v%lld xor.01", id, 0, 0);
@@ -3347,10 +3378,11 @@ static void jb_bit01(JB *B, int32_t x, const IrInstr *d, int32_t id) {
 // bw1: EXACT bitwise facts, each the interpreter's arithmetic on the values' two's complement
 // (sign extension commutes with &, |, ^; a value of the operand's type is that type's integer):
 // 1. both operands one value (a constant, a one-point static range): the value of the result;
-// 2. `x & m`, m = 2^k - 1 a non-negative constant: x mod 2^k, floored (x = 2^k*q + r, 0 <= r <
+// 2. `x & m`, m = 2^k - 1 a non-negative constant its type holds (bt1): x mod 2^k, floored (x = 2^k*q + r, 0 <= r <
 //    2^k, q fresh), whatever x's sign: the low k bits ARE x mod 2^k in two's complement;
 // 3. `a | b` with a in [0, 2^s) (its static range) and b's low s bits 0 (b = y << s' with s' >= s,
-//    or a product by a constant multiple of 2^s, checked or wrapping): a + b, the bits disjoint.
+//    or a product by a constant multiple of 2^s, checked or wrapping): a + b, the bits disjoint,
+//    where the type holds both (bt1; it then holds a + b).
 // `r = 3 & -7` asserted 1, and ML-KEM's byte round trip `b = c0 | (c1 << 4)`, `b & 15 == c0`,
 // were E012: an `and` was between bounds, an `or` between its operands and their sum.
 static bool jg_one_value(JG *g, IrValue *v, __int128 *out) {
@@ -3363,6 +3395,7 @@ static int jg_low_zero_bits(JG *g, IrValue *v) {                // how many low 
     IrInstr *d = v && v->id >= 0 && v->id < g->nv ? g->def[v->id] : NULL;
     __int128 k;
     if (!d || d->n_operands < 2) return 0;
+    if (d->wrap == IR_WRAP_SATURATE) return 0;                  // bt1: the type's maximum, its low bits 1
     if (d->op == IR_SHL && jg_const_of(g, d->operands[1], &k) && k >= 0 && k <= 63) return (int)k;
     if (d->op == IR_MUL) {
         for (int q = 0; q < 2; q++)
@@ -3388,7 +3421,7 @@ static bool jb_bits_exact(JB *B, int32_t x, const IrInstr *d, int32_t id) {   //
     if (d->op == IR_AND) {                                      // 2.
         for (int q = 0; q < 2; q++) {
             __int128 m;
-            if (!jg_const_of(g, d->operands[q], &m) || m < 1 || (m & (m + 1)) != 0) continue;
+            if (!jg_const_of(g, d->operands[q], &m) || m < 1 || (m & (m + 1)) != 0 || !jg_bit_in(g, d, q)) continue;
             int32_t xv = jb_val(B, d->operands[1 - q]);
             JLT r[2]; r[0].var = xv; r[0].c = 1; r[1].var = x; r[1].c = -1;
             int32_t qv = jb_fresh(B, "quot", id, r, 2, m + 1);
@@ -3398,7 +3431,7 @@ static bool jb_bits_exact(JB *B, int32_t x, const IrInstr *d, int32_t id) {   //
         }
         return false;
     }
-    if (d->op == IR_OR) {                                       // 3.
+    if (d->op == IR_OR && jg_bit_in(g, d, 0) && jg_bit_in(g, d, 1)) {   // 3.
         for (int q = 0; q < 2; q++) {
             JRange ra;
             int z = jg_low_zero_bits(g, d->operands[1 - q]);
@@ -4559,6 +4592,9 @@ static void jb_state(JB *B, int32_t x) {
         // (I.179); SHL under CHECK is 2^k * x, its overflow its own obligation
         case IR_LSHR: case IR_ASHR: case IR_SHL: {
             __int128 k;
+            JRange sr, sx;                                       // bt1: a right shift is between x and 0 or -1, so its
+            if (d->op != IR_SHL && (d->n_operands < 1 || !d->result || !jg_width_range(d->result->type, &sr) ||   // type
+                !jg_width_range(d->operands[0]->type, &sx) || !jr_in(&sx, &sr))) break;                           // holds x's
             if (d->op == IR_SHL && d->n_operands >= 2 && !jg_const_of(g, d->operands[1], &k)) {   // by a variable
                 JRange h;
                 if (jg_op_range(g, d, &h, -1)) jb_range(B, x, &h, jb_str(B, "def %%v%lld shl.hull", id, 0, 0));
@@ -4603,7 +4639,8 @@ static void jb_state(JB *B, int32_t x) {
             int32_t xv = jb_val(B, d->operands[0]);
             __int128 p = (__int128)1 << k;
             if (d->op == IR_SHL) {
-                if (d->wrap == IR_WRAP_MODULAR && !d->unchecked && d->result && jg_is_int(d->result->type) && xt->kind == IRT_INT) {
+                if (d->wrap == IR_WRAP_MODULAR && !d->unchecked && d->result && jg_is_int(d->result->type) && xt->kind == IRT_INT &&
+                    d->result->type->kind == IRT_INT && d->result->type->bits == w) {   // bt1: the result's modulus
                     // bw1: `x <<% k` is 2^k * x mod 2^w, the result in its type's range: r = 2^k*x -
                     // 2^w*z, z fresh (`x u8 = 200; x <<% 1` is 144, E012 before)
                     __int128 M = (__int128)1 << w;
@@ -4634,7 +4671,8 @@ static void jb_state(JB *B, int32_t x) {
             if (jg_op_range(g, d, &h, -1)) jb_range(B, x, &h, jb_str(B, d->op == IR_OR ? "def %%v%lld or.hull" : "def %%v%lld xor.hull", id, 0, 0));
             // C.3: of two operands >= 0, an or is at least each and at most their sum (x | y = x + y -
             // (x & y), and 0 <= x & y <= min(x, y)), an xor at most their sum (x ^ y = x + y - 2(x & y))
-            if (d->n_operands >= 2 && jg_nonneg(g, d->operands[0], &ra) && jg_nonneg(g, d->operands[1], &rb)) {
+            if (d->n_operands >= 2 && jg_nonneg(g, d->operands[0], &ra) && jg_nonneg(g, d->operands[1], &rb) &&
+                jg_bit_in(g, d, 0) && jg_bit_in(g, d, 1)) {
                 int32_t a = jb_val(B, d->operands[0]), b = jb_val(B, d->operands[1]);
                 const char *o = jb_str(B, d->op == IR_OR ? "def %%v%lld or.sum" : "def %%v%lld xor.sum", id, 0, 0);
                 if (a != b && a != x && b != x) {                  // fresh arrays: jb_atom sorts its terms
@@ -4654,24 +4692,27 @@ static void jb_state(JB *B, int32_t x) {
             jb_bit01(B, x, d, id);                             // of two 0/1 values, exactly (bf1)
             jb_bits_exact(B, x, d, id);                        // exactly where bw1's rules say
             __int128 c; int ci = -1;
-            for (int k = 0; k < 2 && ci < 0; k++) if (d->n_operands >= 2 && jg_const_of(g, d->operands[k], &c) && c >= 0) ci = k;
+            for (int k = 0; k < 2 && ci < 0; k++) if (d->n_operands >= 2 && jg_const_of(g, d->operands[k], &c) && c >= 0 && jg_bit_masks(g, d, k)) ci = k;
             if (ci < 0) {                                      // two variables: between bounds, and at most
                 JRange h, ra;                                  // each operand that is >= 0 (`x & (len - 1)`);
                 const char *o = jb_str(B, "def %%v%lld and.hull", id, 0, 0);   // one not >= 0 by its
                 if (jg_op_range(g, d, &h, -1)) jb_range(B, x, &h, o);    // static range: y <= -1, or
-                for (int k = 0; k < 2 && d->n_operands >= 2; k++) {      // 0 <= x & y <= y
-                    int32_t y = jb_val(B, d->operands[k]);
+                for (int k = 0; k < 2 && d->n_operands >= 2; k++) {      // 0 <= x & y <= y, its lower
+                    int32_t y = jb_val(B, d->operands[k]);               // half where y masks (bt1)
+                    JRange rk, rt;
+                    bool mk = d->result && jg_width_range(d->result->type, &rt) && jg_static_range(g, d->operands[k], &rk, 0) &&
+                              (rt.lo >= 0 || rk.hi <= rt.hi);
                     t[0].var = x; t[0].c = 1; t[1].var = y; t[1].c = -1;
                     if (jg_nonneg(g, d->operands[k], &ra)) { jb_atom(B, o, t, 2, J_LE, 0); continue; }
                     int32_t ak = -1;                           // inside a disjunct split on it: its case (s16)
                     for (int32_t q = 0; B->jS >= 0 && B->wid && q < B->nw && ak < 0; q++) if (B->wid[q] == jg_and_key(id, k)) ak = B->wk[q];
                     if (ak == 0) { JLT u[1]; u[0].var = y; u[0].c = 1; jb_atom(B, o, u, 1, J_LE, -1); continue; }
-                    if (ak == 1) { JLT u[1]; u[0].var = x; u[0].c = -1; jb_atom(B, o, u, 1, J_LE, 0); jb_atom(B, o, t, 2, J_LE, 0); continue; }
+                    if (ak == 1) { JLT u[1]; u[0].var = x; u[0].c = -1; if (mk) jb_atom(B, o, u, 1, J_LE, 0); jb_atom(B, o, t, 2, J_LE, 0); continue; }
                     JCons c3[3]; JLT u[1];
                     u[0].var = y; u[0].c = 1;  if (!jb_cons(B, u, 1, J_LE, -1, &c3[0])) break;
-                    u[0].var = x; u[0].c = -1; if (!jb_cons(B, u, 1, J_LE, 0, &c3[1])) break;
-                    if (!jb_cons(B, t, 2, J_LE, 0, &c3[2])) break;
-                    jb_or2(B, o, c3, 1, 2);
+                    u[0].var = x; u[0].c = -1; if (mk && !jb_cons(B, u, 1, J_LE, 0, &c3[1])) break;
+                    if (!jb_cons(B, t, 2, J_LE, 0, &c3[mk ? 2 : 1])) break;
+                    jb_or2(B, o, c3, 1, mk ? 2 : 1);
                 }
                 break;
             }
@@ -4714,6 +4755,8 @@ static void jb_state(JB *B, int32_t x) {
         case IR_POPCOUNT: case IR_CTZ: case IR_CLZ: {
             if (d->n_operands < 1 || !d->operands[0]->type || d->operands[0]->type->kind != IRT_INT) break;
             int w = d->operands[0]->type->bits;
+            JRange cr;                                           // bt1: a type that holds the count
+            if (!d->result || !jg_width_range(d->result->type, &cr) || cr.hi < w) break;
             const char *o = jb_str(B, d->op == IR_POPCOUNT ? "def %%v%lld popcount" : "def %%v%lld bitcount", id, 0, 0);
             t[0].var = x; t[0].c = -1; jb_atom(B, o, t, 1, J_LE, 0);
             t[0].var = x; t[0].c = 1;  jb_atom(B, o, t, 1, J_LE, d->op == IR_POPCOUNT ? w : w - 1);
@@ -5145,7 +5188,7 @@ static bool jg_and_case(JG *g, const IrInstr *w, int k) {
     if (w->op != IR_AND || w->n_operands < 2 || !w->result || w->result->id < 0 || w->result->id >= g->nv ||
         !jg_is_int(w->result->type) || !jg_is_int(w->operands[0]->type) || !jg_is_int(w->operands[1]->type)) return false;
     __int128 c; JRange ra;
-    for (int q = 0; q < 2; q++) if (jg_const_of(g, w->operands[q], &c) && c >= 0) return false;
+    for (int q = 0; q < 2; q++) if (jg_const_of(g, w->operands[q], &c) && c >= 0 && jg_bit_masks(g, w, q)) return false;
     return !jg_nonneg(g, w->operands[k], &ra);
 }
 static bool jb_join_wraps(JB *B, int32_t d0, JPathE *paths, int32_t *npath, JPathW **pw) {
@@ -6223,6 +6266,24 @@ static bool jg_obligations(JG *g, JObls *L) {
                         JNarrowArg nlo = { rr.lo, false, i->result }, nhi = { rr.hi, true, i->result };
                         if (!jg_goal(g, L, i, b->id, k, i->result->id, "narrow.lo", 0, jgk_narrow, &nlo)) return false;
                         if (!jg_goal(g, L, i, b->id, k, i->result->id, "narrow.hi", 0, jgk_narrow, &nhi)) return false;
+                    }
+                    break;
+                }
+                // bt1: a BITWISE result settles into its type (ii_settle): of 64 bits, or unsigned and
+                // stored at its own width, it is the pattern whatever the operands; in any other type it
+                // must fit, which it does where the type holds both operands (jr_bit). Owed of each
+                // operand whose own type is not inside it: `x | y` typed i33 with y i64 was accepted
+                // with nothing owed, and its C kept all of y
+                case IR_AND: case IR_OR: case IR_XOR: {
+                    const IrType *vt = i->result ? i->result->type : NULL;
+                    JRange tr, xr;
+                    if (i->unchecked || i->n_operands < 2 || !vt || vt->kind != IRT_INT || !jg_width_range(vt, &tr)) break;
+                    if (vt->bits == 64 || (!vt->is_signed && (vt->bits == 8 || vt->bits == 16 || vt->bits == 32))) break;
+                    for (int q = 0; q < 2; q++) {
+                        if (!jg_is_int(i->operands[q]->type) || (jg_width_range(i->operands[q]->type, &xr) && jr_in(&xr, &tr))) continue;
+                        JNarrowArg lo = { tr.lo, false, i->operands[q] }, hi = { tr.hi, true, i->operands[q] };
+                        if (!jg_goal(g, L, i, b->id, k, -1, "narrow.lo", q, jgk_narrow, &lo)) return false;
+                        if (!jg_goal(g, L, i, b->id, k, -1, "narrow.hi", q, jgk_narrow, &hi)) return false;
                     }
                     break;
                 }

@@ -37,6 +37,11 @@
 # and counted, and a floor on those that ran keeps the coverage honest. A run that CRASHES is the
 # harness's failure, not a verdict, and is listed by name.
 #
+# THE BITWISE MATRIX, generated (judge_bit_matrix.py): every pair of eight operand types under
+# `& | ^`, and each type under the shifts, `~`, the bit counts and constant masks, on extreme values.
+# 0 false hypotheses, a summary from every program, and a floor on the obligation events: `0 <= x & y`
+# was stated for a y its type does not hold, false on values no program of the corpus had.
+#
 # CLAIMS. The driver proposes claims at forward joins (hulls) and loop headers (invariants),
 # untrusted: the solver's lia_maximize over the paths in, and a header's guards, filtered by
 # Houdini. The generator states each where its block's versions are named and owes it on every
@@ -111,6 +116,7 @@ MUST_REFUSE="tests/vra/overflow/field_assign_overflow_fail.ln:narrow tests/vra/o
              tests/types/div_i64_min_by_minus_one_fail.ln:divovf tests/types/rem_i64_min_by_minus_one_fail.ln:divovf
              tests/vra/overflow/simd_shift_amount_fail.ln:shift"
 REFUSED_FLOOR=150        # programs the prover refuses that ran and reached an obligation; 197 when the floor was set
+BITS_FLOOR=85000                      # the bitwise matrix: 92760 events in 352 programs (2026-12-27)
 T=$(mktemp -d); trap 'rm -rf "${T:?}"' EXIT
 if ! gcc -std=c99 -O2 -w -o "$T/jvc" src/tools/judge_vc_driver.c -I src 2> "$T/build.err" ||
    ! gcc -std=c99 -O2 -w -o "$T/judge_check" src/tools/judge_check.c -I src 2>> "$T/build.err"; then
@@ -176,6 +182,11 @@ refused_one() {
 export -f refused_one
 xargs -P "${LAIN_GATE_JOBS:-4}" -I{} bash -c 'one "{}"' < "$T/files.txt"
 xargs -P "${LAIN_GATE_JOBS:-4}" -I{} bash -c 'refused_one "{}"' < "$T/refused.txt"
+# the bitwise matrix: some of its programs stop at a call whose operand the operation refuses
+python3 scripts/gates/judge_bit_matrix.py "$T/bits" || { echo "judge_gate: FAIL — the bitwise matrix was not generated"; exit 1; }
+bits_one() { lim 60 "$T/jvc" "$1" --check-hyps > "$1.out" 2> "$1.err"; echo $? > "$1.rc"; }
+export -f bits_one
+find "$T/bits" -name '*.ln' | sort | xargs -P "${LAIN_GATE_JOBS:-4}" -I{} bash -c 'bits_one "{}"'
 cover_one() {
     local f="$1" o; o=c_$(echo "$f" | tr '/' '_')
     lim 120 "$T/jvc" "$f" --cover > "$T/$o.cov" 2> /dev/null; echo $? > "$T/$o.crc"
@@ -290,6 +301,16 @@ while read -r f; do
     if [ "${r:-0}" -eq 0 ]; then rnothing=$((rnothing+1)); continue; fi  # reached no obligation: skipped
     rran=$((rran+1)); rchecked=$((rchecked + ${c:-0}))
 done < "$T/refused.txt"
+bran=0; bnosum=0; bfalse=0; breached=0
+for f in "$T"/bits/*.ln; do
+    s=$(grep -m1 '^SUMMARY ' "$f.err")
+    if [ -z "$s" ] || grep -q '^ERROR ' "$f.err"; then
+        bnosum=$((bnosum+1)); echo "  A BITWISE PROGRAM DID NOT RUN (rc $(cat "$f.rc")): $(basename "$f")"; tail -2 "$f.err" | sed 's/^/      /'; continue
+    fi
+    bran=$((bran+1)); r=$(echo "$s" | sed -nE 's/.* reached=([0-9]+) .*/\1/p'); breached=$((breached + ${r:-0}))
+    n=$(grep -c '^FALSE ' "$f.err")
+    if [ "$n" -gt 0 ]; then bfalse=$((bfalse+n)); echo "  FALSE HYPOTHESES ($n), in the bitwise matrix: $(basename "$f")"; grep -m1 '^FALSE ' "$f.err" | sed 's/^/      /'; fi
+done
 echo "=================================================================="
 echo "programs declared $declared, judged $judged, no summary $nosum"
 echo "obligation events $reached, hypotheses checked at run time $checked, false $falsec, generator refusals $refused"
@@ -306,6 +327,10 @@ echo "coverage: $(wc -l < "$T/cover.txt") programs, $cran lowered, $cchecks VRA 
 echo "programs the prover refuses: $rdecl; ran $rran (floor $REFUSED_FLOOR), skipped $((rnosum + rnothing)) ($rnosum cannot run, $rnothing reach no obligation), crashed $rcrash; hypotheses checked $rchecked, false $rfalse, generator refusals $rrefused"
 echo "obligations false in a run: in accepted programs $owedfail (none may be); in $rfailed refused programs, one the judge does not prove, and $raside false facts after it set aside (in $rasidep programs)"
 if [ "$owedfail" -gt 0 ]; then echo "judge_gate: FAIL — an accepted program breaks an obligation"; exit 1; fi
+echo "the bitwise matrix: $bran programs ran, $bnosum did not, obligation events $breached (floor $BITS_FLOOR), false $bfalse"
+if [ "$bnosum" -gt 0 ] || [ "$bfalse" -gt 0 ] || [ "$breached" -lt "$BITS_FLOOR" ]; then
+    echo "judge_gate: FAIL — a bitwise or shift rule is false on an extreme value, or the matrix checked too little"; exit 1
+fi
 if [ "$nosum" -gt 0 ] || [ "$refused" -gt 0 ] || [ "$falsec" -gt 0 ] || [ "$judged" -ne "$declared" ] || [ "$solverr" -gt 0 ] || [ "$krefused" -gt 0 ] || [ "$canary" -gt 0 ] || [ "$hullbad" -gt 0 ] || [ "$mustfail" -gt 0 ] || [ "$mustrefuse" -gt 0 ] || [ "$rfalse" -gt 0 ] || [ "$rrefused" -gt 0 ] || [ "$refrk" -gt 0 ] || [ "$rrefrk" -gt 0 ] || [ "$cnew" -gt 0 ] || [ "$cstale" -gt 0 ] || [ "$ccrash" -gt 0 ]; then
     echo "judge_gate: FAIL"; exit 1
 fi

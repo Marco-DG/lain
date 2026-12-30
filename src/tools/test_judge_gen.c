@@ -5936,6 +5936,50 @@ int main(void) {
     }
     printf("  wide integers: arithmetic and casts owed by their static ranges, else outside\n");
 
+    // 101. a bitwise rule holds of operands the result's TYPE holds (bt1): each case's result is an
+    // integer of a type past which an operand may lie (`bad`), or not (a control). Lowering converts
+    // such operands before the operation, so no program reaches these; judge_gate's bitwise matrix
+    // has the ones programs do. An operand not surely in the type is owed there (narrow.lo and .hi)
+    for (int c = 0; c < 18; c++) {
+        bool bad = !(c & 1);
+        IrType *i8t = ir_type_int(&A, 8, true), *u4t = ir_type_int(&A, 4, false), *u16t = ir_type_int(&A, 16, false);
+        IrType *lo2 = ir_type_int(&A, 8, true); lo2->has_refine = true; lo2->refine_lo = 0; lo2->refine_hi = 3;
+        IrFunc *f = ir_func_new(&A, nm("bits101"), i32t, IR_FUNC_PURE);
+        IrBlock *b0 = f->entry;
+        IrType *wt = c >= 8 && c < 10 ? i64t : bad ? i64t : i8t;
+        IrValue *x = ir_add_param(f, i8t, nm("x")), *y = ir_add_param(f, wt, nm("y")), *a = ir_add_param(f, lo2, nm("a"));
+        IrValue *u = ir_add_param(f, u8t, nm("u")), *w = ir_add_param(f, u64t, nm("w")), *r = NULL;
+        const char *fact = NULL;                             // stated in the control only
+        char key[64], neg[64] = "";
+        if (c < 2)       { r = ir_binop(f, b0, IR_AND, x, ir_const_int(f, b0, bad ? 255 : 127, i64t), i8t); fact = "and.low : "; }
+        else if (c < 4)  { r = ir_binop(f, b0, IR_AND, x, ir_const_int(f, b0, bad ? 200 : 100, i64t), i8t); fact = " and : "; }
+        else if (c < 6)  { r = ir_binop(f, b0, IR_AND, x, y, i8t); snprintf(neg, sizeof neg, "1*%%v%d <= -1 | -1*%%v%d <= 0 , ", y->id, r->id); fact = neg; }
+        else if (c < 8)  { r = ir_binop(f, b0, IR_OR, a, ir_binop(f, b0, IR_MUL, y, ir_const_int(f, b0, 4, wt), wt), i8t); fact = "or.disjoint : "; }
+        else if (c < 10) { r = ir_binop(f, b0, IR_ASHR, y, ir_const_int(f, b0, 1, i64t), bad ? i8t : i64t); fact = " ashr : "; }
+        else if (c < 12) { r = ir_binop(f, b0, IR_SHL, u, ir_const_int(f, b0, 1, u8t), bad ? u16t : u8t); g_last_instr(b0)->wrap = IR_WRAP_MODULAR; fact = "shl.wrap : "; }
+        else if (c < 14) { r = ir_binop(f, b0, IR_AND, w, ir_const_int(f, b0, bad ? 255 : 15, u64t), u4t); fact = "and.low : "; }
+        else if (c < 16) { r = ir_bitcount(f, b0, IR_POPCOUNT, w, bad ? u4t : i32t); fact = " popcount : "; }   // 64 bits set is 0 in a u4
+        else             {                                   // a product that saturates ends in 1s: 127, not a multiple of 4
+            IrValue *m4 = ir_binop(f, b0, IR_MUL, x, ir_const_int(f, b0, 4, i8t), i8t);
+            if (bad) g_last_instr(b0)->wrap = IR_WRAP_SATURATE;
+            r = ir_binop(f, b0, IR_OR, a, m4, i8t); fact = "or.disjoint : ";
+        }
+        IrType *rt = r->type;
+        IrValue *q = ir_binop(f, b0, rt->is_signed ? IR_SDIV : IR_UDIV, ir_const_int(f, b0, 7, rt), r, rt);
+        ir_set_ret(b0, ir_const_int(f, b0, 0, i32t));
+        ir_finalize_cfg(f);
+        char why[200] = "";
+        char *t = gen_with(f, NULL, 0, JGEN_ALL, why), *ids = gen_ids(f, why);
+        snprintf(key, sizeof key, "bb%d.%d divzero", b0->id, idx_of(b0, q));
+        const char *vd = t ? vc_of(t, key) : "";
+        CHECK(*vd && !strstr(vd, fact) == bad, "101 case %d: `%s` %s (%s):\n%s", c, fact, bad ? "is false here and is not stated" : "is stated", why, vd);
+        if (c < 8 || c == 12 || c == 13) {                              // the operand past the type, owed in it
+            snprintf(key, sizeof key, "bb%d.%d narrow.hi 1", b0->id, idx_of(b0, r));
+            CHECK(ids && !!strstr(ids, key) == (c != 5 && c != 7), "101 case %d: the operand is owed in the result's type, unless its own is inside it:\n%s", c, ids ? ids : why);
+        }
+        free(t); free(ids);
+    }
+    printf("  bitwise facts: stated of operands the result's type holds, and the others owed in it\n");
     // 105. jfw_loses_view (hole 61): a view given back at a type that carries none, by each instruction
     // that can, and the twin of each that keeps it one. What follows views by their type stops there
     {

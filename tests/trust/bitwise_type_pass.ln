@@ -1,0 +1,16 @@
+// A bitwise operation is done on patterns of its result's width and read in its type, so a bound of
+// the integers holds only of operands that type holds. Where it holds them the bounds stay: a mask
+// of u64 at most 7 bounds an i64.
+func f(x i64, y u64 <= 7, z u8, t u8[8]) i32 {
+    k = x & y
+    j = z & 7
+    m = y | j
+    n = y ^ j
+    return t[k] as i32 + t[j] as i32 + t[m] as i32 + t[n] as i32
+}
+func main() i32 {
+    t u8[8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    if f(-1, 7, 255, t) != 25 { return 1 }
+    if f(-8, 5, 2, t) != 20 { return 2 }
+    return 0
+}
