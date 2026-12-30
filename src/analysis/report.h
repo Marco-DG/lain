@@ -448,6 +448,16 @@ static int ir_report_findings(IrFunc *f, IrFunc *mod, const char *file, bool num
         }
         const char *code, *msg;
         lin_finding_text(fi->code, &code, &msg);
+        char back[300], where[80];
+        if (fi->code == 24) {
+            const IrName *pn = NULL;
+            for (IrParam *q = f->params; q; q = q->next) if (q->value && q->value->id == fi->slot) pn = q->value->src_name;
+            if (fi->exit > 0) snprintf(where, sizeof where, "on the path that leaves the function at Ln %ld", (long)fi->exit);
+            else              snprintf(where, sizeof where, "before the function ends");
+            snprintf(back, sizeof back, "moved out of `%.*s`, which is lent to this function, and not put back %s: store a new value "
+                     "there first", pn ? (int)(pn->length < 80 ? pn->length : 80) : 9, pn ? pn->name : "the place", where);
+            msg = back;
+        }
         ir_diag(file, fi->line, fi->col, code, msg);
         n++;
     }

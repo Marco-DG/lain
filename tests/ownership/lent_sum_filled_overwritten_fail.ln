@@ -1,0 +1,68 @@
+// EXPECT: [E016]
+// A sum known to hold nothing, filled by the function it was lent to: a new value is stored over the new block.
+import std.mem.{libc_malloc, mem_free}
+func block(n usize) mov *u8 effects io, alloc {
+    unsafe { return libc_malloc(n) as *u8 }
+}
+type V { mov p *u8, k i32 }
+type Sm {
+    Held { mov p *u8 }
+    Gone
+}
+type O { mov s Sm, k i32 }
+type Sl { mov items u8[], n i32 }
+type Tb { mov a Sl[2], n i32 }
+type Vw { mov p *var Blk, q u8[], k i32 }
+type Blk { d u8[4] }
+type Kp { q u8[], k i32 }
+func fill(var o O) effects io, alloc {
+    case o.s {
+        Held(p): o.k = 1
+        Gone: o.k = 2
+    }
+    old = mov o.s
+    o.s = Sm.Held(block(4))
+    case old {
+        Held(p): mem_free(mov p)
+        Gone: o.k = 3
+    }
+}
+func empty(var o O) effects io {
+    old = mov o.s
+    o.s = Sm.Gone
+    case old {
+        Held(p): mem_free(mov p)
+        Gone: o.k = 3
+    }
+}
+func fresh(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        p = block(4) as mov *var Blk
+        p.d = [b, b, b, b]
+        return mov p
+    }
+}
+func del(mov p *var Blk) effects io { unsafe { mem_free(mov p as *u8) } }
+func sl(b u8) Sl effects io, alloc {
+    unsafe {
+        q = block(4) as *var Blk
+        q.d = [b, b, b, b]
+        return Sl(q.d[0..4], 1)
+    }
+}
+func dsl(mov s Sl) effects io {
+    unsafe {
+        x = mov s.items as u8[]
+        mem_free(x.data as mov *u8)
+    }
+}
+func main() i32 effects io, alloc {
+    var o = O(Sm.Gone, 0)
+    case o.s {
+        Held(p): mem_free(mov p)
+        Gone:
+            fill(var o)
+            o.s = Sm.Gone
+    }
+    return 0
+}

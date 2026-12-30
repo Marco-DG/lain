@@ -1,0 +1,35 @@
+// Legal: what the callee put in is released afterwards, or nothing was put in. Exits 0.
+import std.mem.{libc_malloc, mem_free}
+func block(n usize) mov *u8 effects io, alloc {
+    unsafe { return libc_malloc(n) as *u8 }
+}
+type Sm {
+    Held { mov p *u8 }
+    Gone
+}
+type Ar { mov a Sm[2], k i32 }
+func put(var o Sm) effects io, alloc {
+    old = mov o
+    o = Sm.Held(block(4))
+    case old {
+        Held(p): mem_free(mov p)
+        Gone: return
+    }
+}
+func drop(mov s Sm) effects io {
+    case s {
+        Held(p): mem_free(mov p)
+        Gone: return
+    }
+}
+func f(var a Sm[]) i32 effects io, alloc {
+    if a.len > 0 { put(var a[0]) }
+    return 1
+}
+func main() i32 effects io, alloc {
+    var a Sm[2] = [Sm.Gone, Sm.Gone]
+    k = f(var a[0..2])
+    drop(mov a[0])
+    drop(mov a[1])
+    return 0
+}

@@ -1,0 +1,31 @@
+// A path that ends in `panic` never returns to the caller, so it owes nothing. Exits 0.
+import std.mem.{libc_malloc, mem_free}
+func block(n usize) mov *u8 effects io, alloc {
+    unsafe { return libc_malloc(n) as *u8 }
+}
+type V { mov p *u8, k i32 }
+type W { mov a V, mov b V, n i32 }
+type Sm {
+    Held { mov p *u8 }
+    Gone
+}
+type O { mov s Sm, k i32 }
+func mk() V effects io, alloc { return V(block(4), 1) }
+func rel(mov {p} V) effects io { mem_free(mov p) }
+func re(mov p *u8, n i32) mov *u8 effects io, alloc {
+    mem_free(mov p)
+    return block(4)
+}
+func size(v V) i32 { return v.k }
+func grow(var v V) { v.k = 2 }
+func go2(var v V) effects io, alloc, raises {
+    mem_free(mov v.p)
+    if v.k > 5 { panic("no") }
+    v.p = block(4)
+}
+func main() i32 effects io, alloc, raises {
+    var v = mk()
+    go2(var v)
+    rel(mov v)
+    return 0
+}

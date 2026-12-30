@@ -129,16 +129,18 @@ Diagnostic codes are divided into the following ranges:
     its operand from a place the function does not own: a \lain{var} or
     shared parameter, a reference binding, a returned borrow, or a field or
     element of one.  The owner still holds the resource; moving it out would
-    leave two owners.
+    leave two owners.  What a \lain{var} parameter lends may be moved out and
+    replaced~(\S\,\ref{sec:own.refbind}); then the diagnostic is issued at the
+    move when a path leaves the function without the new value, and names where
+    it leaves.
     \\[4pt]
 
 \diagcode{E021}
   & \S\,\ref{sec:own.diag}
   & \textit{assignment overwrites a linear value that still holds a resource}
     --- Issued when a linear place is assigned while it may still hold a
-    resource, which would be lost.  Consume it first.  Through a borrow the
-    old value can never have been consumed (\diagcode{E020}), so any such
-    assignment is refused.
+    resource, which would be lost.  Consume it first.  Through a borrow whose
+    value cannot be moved out (\diagcode{E020}), any such assignment is refused.
     \\[4pt]
 
 \diagcode{E140}

@@ -365,6 +365,18 @@ whole-value copy [E020], and a linear place reached through one shall not be ass
 the resource there is the owner's, and it would be lost.  The same assignment to a place the
 function owns is refused while the place may still hold a resource [E021].
 
+\pnum
+\label{par:own.refill}
+A place lent by a \lain{var} parameter is the exception.  A linear part of it that a path of
+fields and constant array indices names may be moved out, and may then be assigned.  At every return
+of the function, no such part shall be moved on any path that reaches it~(\diagcode{E020}): the
+caller finds the place whole.  A path that does not return to the caller, such as one that ends in
+\lain{panic}, is not constrained.  While a part is moved, the place, and every place that contains
+the part, shall not be read or lent~(\diagcode{E001}).  An assignment to a part that may still hold
+its value remains \illformed{}~(\diagcode{E021}).  A parameter whose type is an array, an element at
+an index that is not constant, and a place reached through a pointer or a reference binding are
+not such parts.
+
 \begin{example}
 \begin{laincode}
 type P { x i32, y i32 }

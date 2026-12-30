@@ -125,6 +125,52 @@ int main(void) {
       IrValue *p = param(f, optr, false, "p");
       call(f, e, release, p, NULL); ir_set_ret(e, NULL);
       ok_expect("a borrowed parameter released: R-BORROW", f, "R-BORROW"); }
+    // a place lent `var` (OKR_LENT): `var r Res`, Res { mov p *i32 }, and `var b Box`
+    IrType *res = ir_type_new(&A, IRT_STRUCT); res->linear = true; res->n_fields = 1;
+    res->fields = arena_push_many_aligned(&A, IrType *, 1); res->fields[0] = optr;
+    IrType *vres = ir_type_new(&A, IRT_PTR); vres->elem = res; vres->ptr_mut = true; vres->borrowed = true;
+    IrType *vbox = ir_type_new(&A, IRT_PTR); vbox->elem = box; vbox->ptr_mut = true; vbox->borrowed = true;
+    IrFunc *fill = fn("fill", unit, true); param(fill, vbox, false, "b");
+#define TAKE(F, B, P) do { IrValue *q_ = ir_field_ptr(F, B, P, 0, optr), *v_ = ir_load(F, B, q_, optr); \
+                           ir_consume(F, B, q_); call(F, B, release, v_, NULL); } while (0)
+#define FILL(F, B, P) ir_store(F, B, ir_field_ptr(F, B, P, 0, optr), call(F, B, acquire, NULL, NULL))
+    { IrFunc *f = fn("lent_left_out", unit, false); IrBlock *e = f->entry;
+      IrValue *p = param(f, vres, false, "r");
+      TAKE(f, e, p); ir_set_ret(e, NULL);
+      ok_expect("a lent leaf out at the return: R-BORROW", f, "R-BORROW"); }
+    { IrFunc *f = fn("lent_one_path", unit, false);
+      IrValue *p = param(f, vres, false, "r"), *c = param(f, boolt, false, "c");
+      IrBlock *e = f->entry, *t = ir_new_block(f), *j = ir_new_block(f);
+      TAKE(f, e, p); ir_set_br_cond(e, c, t, j); FILL(f, t, p); ir_set_br(t, j); ir_set_ret(j, NULL);
+      ok_expect("a lent leaf put back on one path only: R-BORROW", f, "R-BORROW"); }
+    { IrFunc *f = fn("lent_overwritten", unit, false); IrBlock *e = f->entry;
+      IrValue *p = param(f, vres, false, "r");
+      FILL(f, e, p); ir_set_ret(e, NULL);
+      ok_expect("a store over a live lent leaf: R-OVERWRITE", f, "R-OVERWRITE"); }
+    { IrFunc *f = fn("lent_used_while_out", unit, false); IrBlock *e = f->entry;
+      IrValue *p = param(f, vres, false, "r");
+      IrFunc *look = fn("look_res", unit, true); param(look, vres, false, "r");
+      TAKE(f, e, p); call(f, e, look, p, NULL); FILL(f, e, p); ir_set_ret(e, NULL);
+      ok_expect("a lent place lent on while a leaf is out: R-READ", f, "R-READ"); }
+    { IrFunc *f = fn("lent_sum_filled", unit, false);                 // `Empty: fill(var b)`, then nothing: it holds one now
+      IrBlock *e = f->entry, *a = ir_new_block(f), *b = ir_new_block(f);
+      IrValue *s = ir_alloca(f, e, box); s->owns = true;
+      ir_store(f, e, s, call(f, e, make_box, NULL, NULL));
+      IrValue *v = ir_load(f, e, s, box), *t = ir_sum_tag(f, e, v);
+      ir_set_br_cond(e, ir_icmp(f, e, IR_CMP_EQ, t, ir_const_int(f, e, 0, t->type)), a, b);
+      { IrValue *w = ir_load(f, a, s, box); ir_consume(f, a, s); call(f, a, drop_box, w, NULL); ir_set_ret(a, NULL); }
+      call(f, b, fill, s, NULL); ir_set_ret(b, NULL);
+      ok_expect("a sum known empty, lent `var` to a call: R-LEAK", f, "R-LEAK"); }
+    { IrFunc *f = fn("lent_sum_filled_by_ref", unit, false);          // the same through `var r = var b`, made in the arm
+      IrBlock *e = f->entry, *a = ir_new_block(f), *b = ir_new_block(f);
+      IrValue *s = ir_alloca(f, e, box); s->owns = true;
+      ir_store(f, e, s, call(f, e, make_box, NULL, NULL));
+      IrValue *v = ir_load(f, e, s, box), *t = ir_sum_tag(f, e, v);
+      ir_set_br_cond(e, ir_icmp(f, e, IR_CMP_EQ, t, ir_const_int(f, e, 0, t->type)), a, b);
+      { IrValue *w = ir_load(f, a, s, box); ir_consume(f, a, s); call(f, a, drop_box, w, NULL); ir_set_ret(a, NULL); }
+      IrValue *r = ir_alloca(f, b, vbox); ir_store(f, b, r, s);
+      call(f, b, fill, ir_load(f, b, r, vbox), NULL); ir_set_ret(b, NULL);
+      ok_expect("the same sum, lent through a reference: R-LEAK", f, "R-LEAK"); }
     { IrFunc *f = fn("returns_plain", pptr, false); IrBlock *e = f->entry;
       ir_set_ret(e, call(f, e, acquire, NULL, NULL));
       ok_expect("a resource returned as a plain pointer: R-RETURN", f, "R-RETURN"); }
@@ -298,6 +344,22 @@ int main(void) {
       IrValue *p = param(f, rptr, false, "p"), *q = param(f, sptr, false, "q");
       call(f, e, wr, p, q); ir_set_ret(e, NULL);
       ok_expect("two parameters, each to one", f, NULL); }
+    { IrFunc *f = fn("lent_refilled", unit, false); IrBlock *e = f->entry;
+      IrValue *p = param(f, vres, false, "r");
+      TAKE(f, e, p); FILL(f, e, p); ir_set_ret(e, NULL);
+      ok_expect("a lent leaf taken out and put back", f, NULL); }
+    { IrFunc *f = fn("lent_panics", unit, false);
+      IrValue *p = param(f, vres, false, "r"), *c = param(f, boolt, false, "c");
+      IrBlock *e = f->entry, *t = ir_new_block(f), *j = ir_new_block(f);
+      TAKE(f, e, p); ir_set_br_cond(e, c, t, j); ir_set_unreachable(t); FILL(f, j, p); ir_set_ret(j, NULL);
+      ok_expect("a lent leaf out where the path never returns", f, NULL); }
+    { IrFunc *f = fn("lent_swapped", unit, false); IrBlock *e = f->entry;
+      IrValue *p = param(f, vres, false, "a"), *q = param(f, vres, false, "b");
+      IrValue *pp = ir_field_ptr(f, e, p, 0, optr), *qp = ir_field_ptr(f, e, q, 0, optr);
+      IrValue *x = ir_load(f, e, pp, optr); ir_consume(f, e, pp);
+      IrValue *y = ir_load(f, e, qp, optr); ir_consume(f, e, qp);
+      ir_store(f, e, pp, y); ir_store(f, e, qp, x); ir_set_ret(e, NULL);
+      ok_expect("two lent places exchanged", f, NULL); }
     { IrFunc *f = fn("acquire_release", unit, false); IrBlock *e = f->entry;
       call(f, e, release, call(f, e, acquire, NULL, NULL), NULL); ir_set_ret(e, NULL);
       ok_expect("acquire, then release", f, NULL); }

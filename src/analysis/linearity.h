@@ -30,7 +30,7 @@
 typedef struct { int8_t n; int16_t step[LIN_MAX_PATH]; } LinPath;
 
 
-typedef struct { int slot; isize line, col; int code; } LinFinding;  // 1=E001, 2=E002, 3=E003 leak, 20=E020 move out of a borrow
+typedef struct { int slot; isize line, col; int code; isize exit; } LinFinding;  // 1=E001, 2=E002, 3=E003 leak, 20=E020 move out of a borrow
 
 typedef struct {
     IrFunc     *f;
@@ -48,6 +48,7 @@ typedef struct {
     // "consumed on some path" and "initialised on some path" may be different paths.
     uint64_t   *hold;       // the running mask while a block is replayed (NULL: not tracked)
     uint64_t  **hold_in;    // per-block entry masks, a MAY fixpoint of their own
+    bool       *lent;       // lent[param] = a place lent `var` whose type owns something (lin_lend)
     LinFinding *finds; int nfinds, cap;
 } Lin;
 
@@ -103,7 +104,7 @@ static bool lin_has_release_obligation(const IrType *t, int depth) {
 
 static void lin_add(Lin *L, int slot, isize line, isize col, int code) {
     if (L->nfinds==L->cap){ L->cap = L->cap?L->cap*2:8; L->finds=realloc(L->finds,L->cap*sizeof*L->finds); }
-    L->finds[L->nfinds++] = (LinFinding){slot,line,col,code};
+    L->finds[L->nfinds++] = (LinFinding){slot,line,col,code,0};
 }
 
 // Is a slot's obligation discharged under mask `m`? Either the whole value was consumed, or
@@ -346,7 +347,33 @@ static int lin_root_slot(Lin *L, IrValue *v, int depth) {
 // caller's own `rfree(mov x)` then double-freed — a hole in the ownership model itself, older
 // than any of the reference work. Lowering marks every such pointer type `borrowed`; walking the
 // projections back to it answers the question for a field or element of the borrowed place too.
+//
+// ★ ONE BORROW GIVES MORE: A PLACE LENT `var` MUST BE WHOLE WHEN IT IS GIVEN BACK, and may be open in
+// between. A leaf of it is moved out and refilled as a local's is (`rel(mov q.p)`, then `q.p = mov n`):
+// the caller lent it exclusively, and sees it again only at a return, where lin_not_put_back asks that
+// nothing is out. Only a leaf the leaf table names (lin_place_of): not through a pointer loaded from
+// memory, a reference binding, or a variable index. Those stay borrows.
+static bool lin_is_lent(Lin *L, IrValue *addr) {
+    IrValue *a = addr;
+    for (int g = 0; a && g < 32; g++) {
+        IrInstr *d = (a->id >= 0 && a->id < L->nvar) ? L->def[a->id] : NULL;
+        if (!d || (d->op != IR_FIELD_PTR && d->op != IR_ELEM_PTR) || d->n_operands < 1) break;
+        a = d->operands[0];
+    }
+    uint64_t m;
+    return a && a->id >= 0 && a->id < L->nvar && L->lent[a->id] && lin_place_of(L, addr, &m) == a->id;
+}
+static void lin_lend(Lin *L, IrValue *v) {
+    IrType *t = v ? v->type : NULL;
+    if (!t || v->owns || t->kind != IRT_PTR || !t->borrowed || !t->ptr_mut || t->is_raw || !t->elem) return;
+    if (t->elem->kind == IRT_ARRAY || !lin_has_release_obligation(t->elem, 0)) return;
+    lin_build_leaves(L, v->id, t->elem);
+    if (L->slot_nleaf[v->id] <= 0) return;                    // too many to name: a borrow, as before
+    L->slot_ty[v->id] = t->elem;
+    L->movesl[v->id] = L->lent[v->id] = true;
+}
 static bool lin_through_borrow(Lin *L, IrValue *addr) {
+    if (lin_is_lent(L, addr)) return false;
     for (int g = 0; addr && g < 32; g++) {
         IrType *t = addr->type;
         if (t && t->kind == IRT_PTR && t->borrowed) return true;
@@ -500,8 +527,8 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
                   // linear value that owns nothing releasable loses nothing.
                   if (report && o1 && lin_value_is_linear(o1) && !into_ref) {
                       if (lin_through_borrow(L, o0)) lin_add(L, -1, ins->line, ins->col, 22);
-                      else if (L->hold && sl>=0 && sl<L->nvar && L->linsl[sl] && (L->hold[sl] & m))
-                          lin_add(L, sl, ins->line, ins->col, 21);
+                      else if (L->hold && sl>=0 && sl<L->nvar && (L->linsl[sl] || L->lent[sl]) && (L->hold[sl] & m))
+                          lin_add(L, sl, ins->line, ins->col, L->lent[sl] ? 23 : 21);
                   }
                   if (sl>=0) st[sl] &= ~m;     // every leaf under the written place is live again
                   // ★ A STORE OF THE WHOLE PLACE MAKES THE WHOLE PLACE LIVE (mw1). The leaf mask
@@ -594,7 +621,11 @@ static void lin_run_block(Lin *L, IrBlock *b, uint64_t *st, bool report) {
             // vanished, accepting both `Full(ptr): noop()` (leak) and a double free. With the
             // payload tracked the transfer is complete rather than a hole — both of those are
             // caught, and the Empty arm, which owns nothing, stops reporting a phantom leak.
-            lin_escape(L, ins->operands[0], st, false, report, ins->line, ins->col);
+            // A sum in a place lent `var` is only looked at: its payload stays the owner's.
+            IrValue *sv = ins->operands[0];
+            IrInstr *ld = (sv && sv->id >= 0 && sv->id < L->nvar) ? L->def[sv->id] : NULL;
+            if (!(ld && ld->op == IR_LOAD && ld->n_operands >= 1 && lin_is_lent(L, ld->operands[0])))
+                lin_escape(L, sv, st, false, report, ins->line, ins->col);
         } else if (ins->op==IR_CALL) {
             IrFunc *callee = lin_find_func(ins->aux.callee);
             IrParam *p = callee ? callee->params : NULL;
@@ -665,6 +696,61 @@ static void lin_begins(const Lin *L, const IrInstr *ins, bool *on) {
         if (o && o->id >= 0 && o->id < L->nvar && L->def[o->id] && L->def[o->id]->op == IR_ALLOCA) on[o->id] = true;
     }
 }
+// Which leaves of the lent place `s` does `i` take out, or put back? The value of a `mov` is taken by its CONSUME;
+// one read without `mov` and handed on (`x = v.p`) by the instruction that receives it.
+static uint64_t lin_taken(Lin *L, IrInstr *i, int s) {
+    uint64_t *st = calloc((size_t)L->nvar, sizeof *st), m;
+    if (!st) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    IrBlock one = {0}; one.instrs = i; one.term.kind = IR_TERM_UNREACHABLE;
+    IrInstr *next = i->next; i->next = NULL;
+    lin_run_block(L, &one, st, false);
+    i->next = next; m = st[s]; free(st);
+    for (int k = 0; i->op != IR_CONSUME && m && k < i->n_operands; k++) {   // the CONSUME before it took this one
+        uint64_t took;
+        if (lin_load_then_consume(L, i->operands[k]) && lin_place_of(L, L->def[i->operands[k]->id]->operands[0], &took) == s)
+            m &= ~(took | (L->def[i->operands[k]->id]->operands[0]->id == s ? ~0ull : 0));
+    }
+    return m;
+}
+static uint64_t lin_put(Lin *L, IrInstr *i, int s) {
+    uint64_t m = 0;
+    return i->op == IR_STORE && i->n_operands >= 1 && i->operands[0] && lin_place_of(L, i->operands[0], &m) == s
+           ? (i->operands[0]->id == s ? ~0ull : m) : 0;
+}
+// Does the leaf taken at `at` reach the return of `to` still out? Every path is followed until a store fills it.
+static bool lin_stays_out(Lin *L, IrBlock *from, IrInstr *at, int s, uint64_t m, IrBlock *to) {
+    bool *seen = calloc((size_t)L->nb + 1, 1), out = false;
+    IrBlock **w = malloc(sizeof *w * ((size_t)L->nb + 1)); int nw = 0;
+    if (!seen || !w) { fprintf(stderr, "lain: out of memory\n"); exit(1); }
+    IrInstr *i = at->next;
+    for (IrBlock *b = from; b && !out; b = nw ? w[--nw] : NULL, i = b ? b->instrs : NULL) {
+        uint64_t left = m;
+        for (; i && left; i = i->next) left &= ~lin_put(L, i, s);
+        if (!left) continue;
+        if (b == to) { out = true; break; }
+        IrBlock *sc[2] = { b->term.kind == IR_TERM_BR || b->term.kind == IR_TERM_BR_COND ? b->term.a : NULL,
+                           b->term.kind == IR_TERM_BR_COND ? b->term.b : NULL };
+        for (int k = 0; k < 2; k++) if (sc[k] && !seen[sc[k]->id]) { seen[sc[k]->id] = true; w[nw++] = sc[k]; }
+    }
+    free(seen); free(w);
+    return out;
+}
+// ★ E020 AT THE MOVE: at the return of `b`, the leaves `gone` of the place `s` are out. The report is at the move, the
+// line to look at, and names the return, which is where the caller finds the hole.
+static void lin_not_put_back(Lin *L, IrBlock *b, int s, uint64_t gone, isize exit) {   // exit 0: the end of the body
+    int n = L->nfinds; isize line = exit, col = b->term.col;
+    for (IrBlock *q = L->f->blocks; q; q = q->next)
+        for (IrInstr *i = q->instrs; i; i = i->next) {
+            uint64_t m = lin_taken(L, i, s) & gone;
+            if (!m || !lin_stays_out(L, q, i, s, m, b)) continue;
+            bool told = false;
+            for (int k = 0; k < L->nfinds; k++) told |= L->finds[k].code == 24 && L->finds[k].line == i->line && L->finds[k].col == i->col;
+            if (told) { n = -1; continue; }
+            lin_add(L, s, i->line, i->col, 24); L->finds[L->nfinds-1].exit = exit;
+        }
+    if (L->nfinds == n) { lin_add(L, s, line, col, 24); L->finds[L->nfinds-1].exit = exit; }   // taken by the return itself
+}
+
 static Lin *lin_analyze(IrFunc *f) {
     Lin *L = calloc(1,sizeof *L);
     L->f=f; L->nvar = f->next_value_id>0?f->next_value_id:1; L->nb = f->next_block_id;
@@ -673,6 +759,7 @@ static Lin *lin_analyze(IrFunc *f) {
     L->linsl  = calloc(L->nvar,sizeof(bool));
     L->movesl = calloc(L->nvar,sizeof(bool));
     L->load_clean = calloc(L->nvar,sizeof(bool));
+    L->lent   = calloc(L->nvar,sizeof(bool));
     L->def    = calloc(L->nvar,sizeof(IrInstr*));
     L->slot_ty= calloc(L->nvar,sizeof(IrType*));
     L->slot_leaf  = calloc(L->nvar,sizeof(LinPath*));
@@ -745,6 +832,7 @@ static Lin *lin_analyze(IrFunc *f) {
         L->movesl[pv->id] = true;
         L->linsl[pv->id]  = true;
     }
+    for (IrParam *p = f->params; p; p = p->next) if (p->value && p->value->id >= 0 && p->value->id < L->nvar) lin_lend(L, p->value);
     uint64_t *out = malloc(L->nvar*sizeof(uint64_t)), *tmp = malloc(L->nvar*sizeof(uint64_t));
 
     // forward MAY fixpoint: in[succ] |= transfer(in[pred])
@@ -774,6 +862,8 @@ static Lin *lin_analyze(IrFunc *f) {
     // hold mask threaded through, and union the result into each successor.
     L->hold_in = calloc(L->nb,sizeof(uint64_t*));
     for (int i=0;i<L->nb;i++) L->hold_in[i]=calloc(L->nvar,sizeof(uint64_t));
+    for (int v = 0; v < L->nvar && f->entry; v++)               // a lent place is given to us full
+        if (L->lent[v]) L->hold_in[f->entry->id][v] = L->slot_nleaf[v] >= 63 ? ~(1ull<<LIN_WHOLE_BIT) : (1ull<<L->slot_nleaf[v]) - 1u;
     { uint64_t *hcur = malloc(L->nvar*sizeof(uint64_t));
       bool hch = true; int hsw = 0;
       while (hch) {
@@ -953,6 +1043,7 @@ static Lin *lin_analyze(IrFunc *f) {
             isize bl = b->term.line, bc = b->term.col;
             if (!bl) for (IrInstr *q=b->instrs; q; q=q->next) if (q->line) { bl=q->line; bc=q->col; }
             for (int s=0;s<L->nvar;s++) {
+                if (L->lent[s]) { if (out[s]) lin_not_put_back(L, b, s, out[s], b->term.line); continue; }
                 if (!here[s]) continue;               // the resource never reaches this return
                 isize ln = b->term.cond&&b->term.cond->line?b->term.cond->line:bl;
                 isize cl = b->term.cond&&b->term.cond->line?b->term.cond->col:bc;
@@ -980,19 +1071,21 @@ static void lin_free(Lin *L){
     for(int i=0;i<L->nvar;i++) free(L->slot_leaf[i]);
     free(L->slot_leaf); free(L->slot_nleaf); free(L->slot_ty);
     if (L->hold_in) { for(int i=0;i<L->nb;i++) free(L->hold_in[i]); free(L->hold_in); }
-    free(L->linsl); free(L->movesl); free(L->load_clean); free(L->def); free(L->finds); free(L); }
+    free(L->linsl); free(L->movesl); free(L->load_clean); free(L->lent); free(L->def); free(L->finds); free(L); }
 
 // A finding's diagnostic: its code and its message. report.h prints linearity.h's findings with
 // it, and the ownership kernel's enforcement (own_shadow.h) its refusals, so one class of error
 // reads the same whichever of the two found it.
 static void lin_finding_text(int c, const char **code, const char **msg) {
-    *code = c==1 ? "E001" : c==2 ? "E002" : c==16 ? "E016" : c==20 ? "E020"
-          : (c==21 || c==22) ? "E021" : c==40 ? "E140" : c==100 ? "E100" : "E003";
+    *code = c==1 ? "E001" : c==2 ? "E002" : c==16 ? "E016" : (c==20 || c==24) ? "E020"
+          : (c==21 || c==22 || c==23) ? "E021" : c==40 ? "E140" : c==100 ? "E100" : "E003";
     *msg  = c==1 ? "use of a value that was already moved"
           : c==2 ? "this value is moved twice"
           : c==20 ? "cannot move out of a borrow — this place is lent to the function, not owned by it; its owner still holds it"
           : c==21 ? "this assignment overwrites a linear value that still holds a resource, which is then lost — consume it first (`mov`)"
           : c==22 ? "this assignment overwrites a linear value through a borrow — the resource there is the owner's, it cannot be consumed here, and it would be lost"
+          : c==23 ? "this assignment overwrites a linear value that the place lent to this function still holds, and its owner would lose it — move it out first (`mov`)"
+          : c==24 ? "moved out of a place lent to this function and not put back: its owner still counts on it"
           : c==16 ? "consumed on some paths but not others"
           : c==40 ? "a value that must be released is returned as a plain one, which releases nothing: declare the return type `mov`, so the caller receives the obligation"
           : c==100 ? "this value holds more than 63 resources that must each be released, more than ownership tracking can follow (a limit of this implementation, not of the program), so none of them is tracked and it is refused: split the value"

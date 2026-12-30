@@ -1,0 +1,33 @@
+// EXPECT: [E001]
+// EXPECT-TEXT: use of a value that was already moved
+// Lent while its block is out.
+import std.mem.{libc_malloc, mem_free}
+func block(n usize) mov *u8 effects io, alloc {
+    unsafe { return libc_malloc(n) as *u8 }
+}
+type V { mov p *u8, k i32 }
+type W { mov a V, mov b V, n i32 }
+type Sm {
+    Held { mov p *u8 }
+    Gone
+}
+type O { mov s Sm, k i32 }
+func mk() V effects io, alloc { return V(block(4), 1) }
+func rel(mov {p} V) effects io { mem_free(mov p) }
+func re(mov p *u8, n i32) mov *u8 effects io, alloc {
+    mem_free(mov p)
+    return block(4)
+}
+func size(v V) i32 { return v.k }
+func grow(var v V) { v.k = 2 }
+func go(var v V) effects io, alloc {
+    mem_free(mov v.p)
+    v.k = size(v)
+    v.p = block(4)
+}
+func main() i32 effects io, alloc {
+    var v = mk()
+    go(var v)
+    rel(mov v)
+    return 0
+}

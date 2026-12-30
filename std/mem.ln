@@ -43,3 +43,29 @@ func mem_free(ptr mov *u8) effects io {
 func mem_alloc_zeroed(size usize) mov *u8 effects io, alloc {
     unsafe { return libc_calloc(size, 1) as *u8 }
 }
+
+// ── Taking a value out of a place, and putting one in ─────────────────────────
+//
+// A place lent `var` must be whole when the function that borrowed it returns: what it owns leaves
+// it only as another value goes in. T is not a pointer, since a pointer variable is not passed by
+// reference (E100). For an owned pointer behind a `var`, write the two moves where the place is:
+//
+//     func set_buffer(var b Buf, mov n *u8) effects io {
+//         mem_free(mov b.data)     // take the old one out
+//         b.data = mov n           // put the new one in, before returning
+//     }
+
+// Put `v` in `p`, and give back what was there. For a T that owns something: the result must be
+// released, whatever T is. For a plain value write `old = x`, then `x = v`.
+func replace(T type, var p T, mov v T) mov T {
+    old = mov p
+    p = mov v
+    return mov old
+}
+
+// Exchange the values of two places, for any T: owned values move, plain ones are copied.
+func swap(T type, var a T, var b T) {
+    t = a
+    a = b
+    b = t
+}

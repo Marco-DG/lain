@@ -1,0 +1,36 @@
+// The whole place is moved out, and a new value put in. Exits 9.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Blk { d u8[4] }
+type S { mov p *var Blk, k i32 }
+type T2 { mov s S, n i32 }
+func fresh(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        p = libc_malloc(4) as mov *var Blk
+        p.d = [b, b, b, b]
+        return mov p
+    }
+}
+func mk(b u8) S effects io, alloc { return S(fresh(b), 0) }
+func del(mov p *var Blk) effects io { unsafe { libc_free(mov p as *void) } }
+func swap_in(var s S) effects io, alloc {
+    del(mov s.p)
+    s.p = fresh(9)
+}
+func end(mov s S) effects io { del(mov s.p) }
+func at(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func look(s S) i32 { unsafe { return s.p.d[0] as i32 } }
+func g(var s S) effects io, alloc {
+    end(mov s)
+    s = mk(9)
+}
+func main() i32 effects io, alloc {
+    var s = mk(3)
+    g(var s)
+    r = look(s)
+    end(mov s)
+    return r
+}

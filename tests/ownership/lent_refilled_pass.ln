@@ -1,0 +1,85 @@
+// What a place lent `var` owns may be moved out, if a new value is in it again before the function returns: in
+// one statement, by swapping two places, handing the old value back, in both arms, on every turn of a loop, and
+// beside a sibling that is used meanwhile. No leak and no double free (ASan). Exits 0.
+import std.mem.{libc_malloc, mem_free}
+func block(n usize) mov *u8 effects io, alloc {
+    unsafe { return libc_malloc(n) as *u8 }
+}
+type V { mov p *u8, k i32 }
+type W { mov a V, mov b V, n i32 }
+type Sm {
+    Held { mov p *u8 }
+    Gone
+}
+type O { mov s Sm, k i32 }
+func mk() V effects io, alloc { return V(block(4), 1) }
+func rel(mov {p} V) effects io { mem_free(mov p) }
+func re(mov p *u8, n i32) mov *u8 effects io, alloc {
+    mem_free(mov p)
+    return block(4)
+}
+func size(v V) i32 { return v.k }
+func grow(var v V) { v.k = 2 }
+func rebuilt(var v V) effects io, alloc { v.p = re(mov v.p, 8) }
+func sw(var a V, var b V) {
+    t = mov a
+    a = mov b
+    b = mov t
+}
+func repl(var a V, mov b V) mov V {
+    old = mov a
+    a = mov b
+    return mov old
+}
+func both_arms(var v V) effects io, alloc {
+    mem_free(mov v.p)
+    if v.k > 0 { v.p = block(4) } else { v.p = block(8) }
+}
+func each_turn(var v V) effects io, alloc {
+    for i in 0..3 {
+        mem_free(mov v.p)
+        v.p = block(4)
+    }
+}
+func beside(var w W) effects io, alloc {
+    mem_free(mov w.a.p)
+    w.b.k = 4
+    grow(var w.b)
+    w.a.p = block(4)
+}
+func has(var o O) i32 {
+    o.k = 1
+    case o.s {
+        Held(p): return 1
+        Gone: return 0
+    }
+}
+func main() i32 effects io, alloc {
+    var a = mk()
+    var b = mk()
+    b.k = 7
+    rebuilt(var a)
+    both_arms(var a)
+    each_turn(var a)
+    sw(var a, var b)
+    ks = a.k *% 10 +% b.k
+    o = repl(var a, V(block(4), 5))
+    ko = o.k *% 10 +% a.k
+    var w = W(mov a, mov b, 0)
+    beside(var w)
+    kw = w.b.k *% 10 +% w.a.k
+    rel(mov o)
+    rel(mov w.a)
+    rel(mov w.b)
+    var h = O(Sm.Held(block(4)), 0)
+    n = has(var h)
+    case h.s {
+        Held(p): mem_free(mov p)
+        Gone: h.k = 1
+    }
+    if ks != 71 { return 1 }
+    if ko != 75 { return 2 }
+    if kw != 25 { return 3 }
+    if n != 1 { return 4 }
+    return 0
+}

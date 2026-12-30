@@ -1448,6 +1448,46 @@ func main() int {
 
 Two-phase borrows do **not** permit moves or mutable writes during the reserved phase; only shared reads.
 
+#### Replacing What a `var` Place Owns
+
+A place lent `var` belongs to the caller, who expects to find it whole. In between, the function may move
+out what the place owns, if it puts a new value in before it returns:
+
+```lain
+import std.mem.{mem_free}
+type Buf { mov data *u8, n usize }
+
+func set_data(var b Buf, mov data *u8, n usize) effects io {
+    mem_free(mov b.data)            // taken out
+    b.data = mov data               // put back, before returning
+    b.n = n
+}
+```
+
+While `b.data` is out, `b` cannot be lent, and `b.data` cannot be read (`[E001]`); its other fields can. A
+path that leaves the function without a new value there is refused, at the move:
+
+```lain
+import std.mem.{mem_free}
+type Buf { mov data *u8, n usize }
+
+func empty(var b Buf) effects io {
+    mem_free(mov b.data)            // ERROR [E020]
+}
+```
+
+```
+[E020] Error Ln 5, Col 14: moved out of `b`, which is lent to this function, and not put back on the path that leaves the function at Ln 5: store a new value there first
+```
+
+`try` and `return` leave the function. `panic` does not go back to the caller, so it owes nothing. A new
+value over one that nobody took out would lose the old one (`[E021]`). Only a place that can be named is
+replaced this way: the parameter, a field, an element of an array at a constant index. An element at a
+variable index and a place behind a reference binding are still borrows (`[E020]`).
+
+`std.mem` has the two common cases: `swap(var a, var b)` exchanges two places of any type, and
+`old = replace(var p, mov v)` puts `v` in `p` and hands back what was there, which must then be released.
+
 ### 4.5 Non-Lexical Lifetimes (NLL)
 
 Borrows expire at their **last use**, not at the end of the lexical scope. This makes many common patterns valid that a purely scope-based system would reject.

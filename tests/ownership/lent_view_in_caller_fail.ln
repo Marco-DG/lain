@@ -1,0 +1,36 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: while `x`, a slice of it, is still used
+// The caller keeps a slice of the block that the callee replaces.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Blk { d u8[4] }
+type S { mov p *var Blk, k i32 }
+type T2 { mov s S, n i32 }
+func fresh(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        p = libc_malloc(4) as mov *var Blk
+        p.d = [b, b, b, b]
+        return mov p
+    }
+}
+func mk(b u8) S effects io, alloc { return S(fresh(b), 0) }
+func del(mov p *var Blk) effects io { unsafe { libc_free(mov p as *void) } }
+func swap_in(var s S) effects io, alloc {
+    del(mov s.p)
+    s.p = fresh(9)
+}
+func end(mov s S) effects io { del(mov s.p) }
+func at(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func look(s S) i32 { unsafe { return s.p.d[0] as i32 } }
+func main() i32 effects io, alloc {
+    var s = mk(3)
+    var x u8[] = ""
+    unsafe { x = s.p.d[0..2] }
+    swap_in(var s)
+    r = at(x)
+    end(mov s)
+    return r
+}

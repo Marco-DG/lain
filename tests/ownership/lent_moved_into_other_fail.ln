@@ -1,0 +1,32 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: moved out of `a`, which is lent to this function
+// Moved into another lent place, and nothing put in its own.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Blk { d u8[4] }
+type S { mov p *var Blk, k i32 }
+type T2 { mov s S, n i32 }
+func fresh(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        p = libc_malloc(4) as mov *var Blk
+        p.d = [b, b, b, b]
+        return mov p
+    }
+}
+func mk(b u8) S effects io, alloc { return S(fresh(b), 0) }
+func del(mov p *var Blk) effects io { unsafe { libc_free(mov p as *void) } }
+func swap_in(var s S) effects io, alloc {
+    del(mov s.p)
+    s.p = fresh(9)
+}
+func end(mov s S) effects io { del(mov s.p) }
+func at(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func look(s S) i32 { unsafe { return s.p.d[0] as i32 } }
+func g(var a S, var b S) effects io, alloc {
+    del(mov b.p)
+    b.p = mov a.p
+}
+func main() i32 { return 0 }

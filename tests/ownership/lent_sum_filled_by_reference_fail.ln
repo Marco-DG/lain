@@ -1,0 +1,57 @@
+// EXPECT: [E016]
+// EXPECT-TEXT: consumed on some paths but not others
+// The same, through a reference made in the arm.
+import std.mem.{libc_malloc, mem_free}
+func block(n usize) mov *u8 effects io, alloc {
+    unsafe { return libc_malloc(n) as *u8 }
+}
+type V { mov p *u8, k i32 }
+type Sm {
+    Held { mov p *u8 }
+    Gone
+}
+type O { mov s Sm, k i32 }
+type Sl { mov items u8[], n i32 }
+type Tb { mov a Sl[2], n i32 }
+type Vw { mov p *var Blk, q u8[], k i32 }
+type Blk { d u8[4] }
+type Kp { q u8[], k i32 }
+func fill(var o O) effects io, alloc {
+    case o.s {
+        Held(p): o.k = 1
+        Gone: o.k = 2
+    }
+    old = mov o.s
+    o.s = Sm.Held(block(4))
+    case old {
+        Held(p): mem_free(mov p)
+        Gone: o.k = 3
+    }
+}
+func empty(var o O) effects io {
+    old = mov o.s
+    o.s = Sm.Gone
+    case old {
+        Held(p): mem_free(mov p)
+        Gone: o.k = 3
+    }
+}
+func put(var s Sm) effects io, alloc {
+    old = mov s
+    s = Sm.Held(block(4))
+    case old {
+        Held(p): mem_free(mov p)
+        Gone: mem_free(block(1))
+    }
+}
+func f(b bool) effects io, alloc {
+    var o = O(Sm.Held(block(4)), 1)
+    case o.s {
+        Held(p): mem_free(mov p)
+        Gone: if b {
+            var r = var o.s
+            put(var r)
+        }
+    }
+}
+func main() i32 effects io, alloc { return 0 }

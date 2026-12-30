@@ -18,7 +18,7 @@
 // says WHICH variants it may hold while L (one bit each): a tag test narrows them on each edge, so
 // the arm of a variant that owns nothing holds no resource, and the impossible fall-through of an
 // exhaustive match is left with no state at all, which marks it unreachable. A ROOT is an alloca,
-// an owned parameter, or an OWNER value (a linear value that came into being here: a call's
+// an owned parameter, a parameter LENT `var` whose type owns something, or an OWNER value (a linear value that came into being here: a call's
 // result, an aggregate built here, a payload taken out of an owned sum, a load a `mov` turned into
 // the moved value). A root's leaves are its type's scalar positions: every field at every depth,
 // every element of an array of at most OK_MAX_LEAVES leaves; a longer array is ONE leaf, updated
@@ -32,7 +32,9 @@
 //   R-OVERWRITE 11.8 E021  a store may not cover an owned resource leaf that may be L
 //   R-BORROW    11.8 E020  nothing is moved out of, and no linear value stored into, a place this
 //                          function does not own (a borrowed parameter, anything reached through a
-//                          loaded pointer)
+//                          loaded pointer). A LENT root is the exception: its leaves may be moved out
+//                          and stored into, and none may be moved at a return, so the caller finds
+//                          the place whole. A path that does not return (a panic) owes nothing
 //   R-MATCH     15, LANGUAGE 4.3  reading a tag moves nothing; taking a payload that owes a release
 //                          out of an owned sum moves the sum (the payload is the owner now)
 //   R-RETURN    11.3 E140  a value that owes a release is returned only under a return type that owes it
@@ -54,8 +56,12 @@
 // WHAT IT BELIEVES: the IR (lowering), its types' `linear`/`owns`/`borrowed` flags and parameter
 // modes, an extern's declared parameter modes, and the W3 write claims, which footprint.h computes
 // and R-FOOT is to check (until it lands, R-COARG is as sound as footprint.h's claims). Two
-// parameters are disjoint where either is written: every caller is checked by R-COARG. Uninitialised reads (E005) are definite initialisation's
-// rule over the same state, not checked here yet.
+// parameters are disjoint where either is written: R-COARG checks every caller it sees, but it is not counted when
+// the kernel enforces, and it does not run at a call through a function value. There borrow.h alone answers for it.
+// ★ A LENT ROOT RELIES ON THIS MORE THAN ANYTHING ELSE HERE: the function may free what it was lent and put a new
+// value in, so an overlap the caller's check missed is a use after free, not only a stale value. That no other name
+// writes the place during the call is the one hypothesis under which the rule is proved (Lent.lean, `whole`).
+// Uninitialised reads (E005) are definite initialisation's rule over the same state, not checked here yet.
 //
 // Its memory is the caller's region (mem.h): running out refuses. Its work is counted against a
 // budget: exhausting it refuses. It keeps no state between calls and never aborts.
@@ -81,7 +87,7 @@ typedef struct { const IrType *ty; uint8_t res, owned, ref, cap; OkS lfull; } Ok
 typedef struct { int32_t t, lo, n; } OkP;
 enum { OKT_TOP = -1, OKT_BOT = -2, OKT_STATIC = -3, OKT_PARAM0 = -4 };
 static const OkP OK_PTOP = { OKT_TOP, 0, 0 }, OK_PBOT = { OKT_BOT, 0, 0 };
-enum { OKR_NONE, OKR_PLACE, OKR_OWNER };
+enum { OKR_NONE, OKR_PLACE, OKR_OWNER, OKR_LENT };
 typedef struct { int32_t first, n; uint8_t kind, linear, hasres; const IrType *ty; } OkRoot;
 enum { OKP_FOREIGN, OKP_LOCAL };
 typedef struct { uint8_t k, weak, stop; int32_t root, lo, n, pd; const IrType *ty; } OkPlace;   // pd: ty's depth in the root's layout
@@ -163,6 +169,14 @@ static bool ok_isref(const IrType *t) {
 // A PARAMETER that is a reference: also an array not taken by `mov`, which is passed by address (an
 // array field, by contrast, is the storage itself)
 static bool ok_isrefparam(const IrType *t) { return ok_isref(t) || (t && t->kind == IRT_ARRAY); }
+// The type of the place a parameter lends `var`, when it owns something this function may take out and put
+// back. Not an array: the callee's elements are reached at any index.
+static int64_t ok_count(const IrType *t, int d);
+static const IrType *ok_lent(const IrValue *v) {
+    const IrType *t = v ? v->type : NULL;
+    if (!t || v->owns || t->kind != IRT_PTR || !t->borrowed || !t->ptr_mut || t->is_raw || !t->elem) return NULL;
+    return t->elem->kind != IRT_ARRAY && ok_res(t->elem, 0) && ok_count(t->elem, 0) <= OK_ROOT_CAP ? t->elem : NULL;
+}
 static int64_t ok_count(const IrType *t, int d) {
     if (!t || d > OK_DEPTH) return 1;
     if (ok_agg(t)) {
@@ -450,6 +464,7 @@ static bool ok_cval(const OkK *K, IrValue *v, int64_t *out, int d) {
 static OkP ok_vprov(OkK *K, IrValue *v, int d) {
     if (!v || v->id < 0 || v->id >= K->nv || d > 16) return OK_PTOP;
     OkPlace p = ok_place(K, v, 0);
+    if (p.k == OKP_LOCAL && K->root[p.root].kind == OKR_LENT) { OkP r = { OKT_PARAM0 - (K->parx[p.root] - 1), 0, 0 }; return r; }
     if (p.k == OKP_LOCAL) { OkP r = { p.root, p.lo, p.n }; return r; }
     IrInstr *x = K->def[v->id];
     if (!x) {
@@ -548,6 +563,55 @@ static bool ok_hand_array(OkK *K, OkS *st, const IrType *slot, IrValue *a, const
     else ok_move(K, st, &p, x, 0);
     return true;
 }
+// AFTER A CALL, what was lent is whole, but a sum in it may hold another variant: a callee that may write through an
+// argument may take a value out and put a new one in. What a branch on the tag showed before the call no longer holds.
+// Two questions decide, and not the shape of the argument: can a sum that owns something be reached from its type, and
+// may the callee write through it (it is lent `var`, or the write claim, W3, says so of a slice, an array or what
+// holds one). A reference is followed to what it points into; where that is not known, to any sum.
+// ★ The claims come from footprint.h and no kernel checks them yet (R-FOOT): one that says "writes nothing" of a callee
+// that does write lets a leak in safe code through here, as it did for functions that call each other in a cycle.
+static bool ok_reaches_sum(const IrType *t, int d) {
+    if (!t) return false;
+    if (d > OK_DEPTH) return true;
+    if (t->kind == IRT_SUM && ok_res(t, 0)) return true;
+    if (t->kind == IRT_PTR || t->kind == IRT_SLICE || t->kind == IRT_ARRAY) return ok_reaches_sum(t->elem, d + 1);
+    if (t->kind == IRT_STRUCT || t->kind == IRT_SUM)
+        for (int i = 0; t->fields && i < t->n_fields; i++) if (ok_reaches_sum(t->fields[i], d + 1)) return true;
+    return false;
+}
+static void ok_any_variant(OkK *K, OkS *st, const OkP *pv, OkP at, int d) {
+    int32_t lo = at.lo, n = at.n;
+    if (at.t == OKT_TOP) { lo = 0; n = K->nleaf; }
+    else if (at.t <= OKT_PARAM0) {                                 // a parameter: its lent root, if it has one
+        n = 0;
+        for (int32_t v = 0; v < K->nv; v++)
+            if (K->root[v].kind == OKR_LENT && K->parx[v] - 1 == OKT_PARAM0 - at.t) { lo = K->root[v].first; n = K->root[v].n; }
+    } else if (at.t < 0) return;
+    if (!ok_work(K, (uint64_t)n + 1)) return;
+    for (int32_t i = lo; i < lo + n; i++) {
+        if (K->leaf[i].lfull != OK_L && (st[i] & K->leaf[i].lfull)) st[i] |= K->leaf[i].lfull;
+        if (K->leaf[i].ref && at.t != OKT_TOP && ok_reaches_sum(K->leaf[i].ty, 0))   // a slice kept in what was lent
+            ok_any_variant(K, st, pv, d < 8 ? pv[i] : OK_PTOP, d + 1);
+    }
+}
+static void ok_refilled(OkK *K, OkS *st, const OkP *pv, const IrInstr *x, const IrFunc *g) {
+    const IrParam *pp = g ? g->params : NULL;
+    const IrType *ft = !x->aux.callee && x->operands[0] ? x->operands[0]->type : NULL;
+    int k0 = x->aux.callee ? 0 : 1;
+    if (ft && ft->kind != IRT_FUNC) ft = NULL;
+    for (int k = k0; k < x->n_operands; k++) {
+        IrValue *a = x->operands[k];
+        const IrType *t = pp && pp->value ? pp->value->type : ft && k - 1 < ft->n_fields ? ft->fields[k - 1] : a ? a->type : NULL;
+        bool known = pp || ft, var = pp ? pp->is_var : ft && ir_fn_param_mode(ft, k - 1) == IR_PMODE_VAR;
+        if (pp) pp = pp->next;
+        if (!a || !t || (t->kind == IRT_PTR && (t->is_raw || t->linear)) || !ok_reaches_sum(t, 0)) continue;
+        bool writes = !known || var || (t->kind == IRT_PTR && t->ptr_mut) ||
+                      (g ? ok_writes(K, g, k - k0, t) : ir_fn_param_mode(ft, k - 1) != IR_PMODE_SHARED);
+        if (!writes) continue;
+        OkPlace q = ok_place(K, a, 0);
+        ok_any_variant(K, st, pv, q.k == OKP_LOCAL ? (OkP){ q.root, q.lo, q.n } : ok_vprov(K, a, 0), 0);
+    }
+}
 static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
     IrValue *hand[16]; int nh = 0;                 // the places the CONSUMEs before a call hand over
     IrValue *proj[16]; int projv[16], npj = 0;     // the owned sums this block has taken a payload from, and the variant
@@ -595,6 +659,12 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                 }
                 if (!ok_work(K, (uint64_t)p.n)) break;
                 OkP sp = p.n == 1 ? ok_vprov(K, val, 0) : OK_PTOP;   // a whole aggregate: not followed
+                // `v.a[i].k = 3`: some plain part of it. A typed store of a plain value misses every owned leaf; through a
+                // cast in `unsafe` it could hit one, and the unsafe code answers for that.
+                if (!lin && p.weak && K->root[p.root].kind == OKR_LENT) {
+                    for (int32_t i = p.lo; i < p.lo + p.n; i++) if (K->leaf[i].ref) pv[i] = OK_PTOP;
+                    break;
+                }
                 for (int32_t i = p.lo; i < p.lo + p.n; i++) {
                     if (refill) st[i] = (OkS)(K->pend_st[i - p.lo] | K->leaf[i].lfull);   // the moved element is filled
                     else {
@@ -637,6 +707,7 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
                     if (owned) ok_escape(K, st, a, x, 0);
                 }
                 if (!x->aux.callee) ok_use(K, st, o0, x);
+                ok_refilled(K, st, pv, x, g);
                 nh = 0;
                 break;
             }
@@ -715,6 +786,10 @@ static void ok_block(OkK *K, const IrBlock *b, OkS *st, OkP *pv) {
         const OkRoot *r = &K->root[v];
         if (!r->kind || !ok_work(K, (uint64_t)r->n)) continue;
         for (int32_t i = r->first; i < r->first + r->n; i++) {
+            if (r->kind == OKR_LENT) {                       // the caller's: it must be whole, and is not ours to release
+                if (st[i] & OK_M) ok_fail(K, NULL, line, "R-BORROW (11.8 E020)", "a place lent to this function may be left moved at the return", v);
+                continue;
+            }
             if (K->leaf[i].owned && ok_lres(K, i, st[i]))         // released on some path: E016
                 ok_fail(K, NULL, line, (st[i] & OK_M) ? "R-LEAK (11.13 E016)" : "R-LEAK (11.3 E003)",
                         "a resource may still be held at the return", v);
@@ -754,6 +829,9 @@ static bool ok_setup(OkK *K, const IrFunc *f, const IrFunc *mod, JMem *m, uint64
     for (IrParam *p = f->params; p; p = p->next)                         // an owned parameter is a root
         if (p->value && p->value->owns && p->value->id >= 0 && p->value->id < K->nv)
             if (!ok_root(K, p->value->id, p->value->type, p->value->type && p->value->type->kind == IRT_ARRAY ? OKR_PLACE : OKR_OWNER, true, false)) return false;
+    for (IrParam *p = f->params; p; p = p->next)                         // so is one lent `var`: its place, not its address
+        if (ok_lent(p->value) && p->value->id >= 0 && p->value->id < K->nv)
+            if (!ok_root(K, p->value->id, ok_lent(p->value), OKR_LENT, true, false)) return false;
     for (IrBlock *b = f->blocks; b; b = b->next)
         for (IrInstr *x = b->instrs; x; x = x->next) {
             if (!x->result || x->ghost) continue;
@@ -788,7 +866,7 @@ static bool ok_setup(OkK *K, const IrFunc *f, const IrFunc *mod, JMem *m, uint64
                 if (!ok_root(K, r, x->result->type, OKR_OWNER, true, false)) return false;
             } else if (x->op == IR_SUM_PAYLOAD && x->n_operands >= 1 && ok_res(x->result->type, 0)) {
                 OkPlace p; int k = ok_vsrc(K, x->operands[0], &p, 0);    // a payload of an OWNED sum is owned
-                bool owned = p.k == OKP_LOCAL && (k == OKV_OWNER || (k == OKV_VIEW && K->leaf[p.lo].owned));
+                bool owned = p.k == OKP_LOCAL && K->root[p.root].kind != OKR_LENT && (k == OKV_OWNER || (k == OKV_VIEW && K->leaf[p.lo].owned));
                 if (owned && !ok_root(K, r, x->result->type, OKR_OWNER, true, false)) return false;
             }
         }
@@ -809,7 +887,7 @@ static bool ok_setup(OkK *K, const IrFunc *f, const IrFunc *mod, JMem *m, uint64
     for (int32_t i = 0; i < K->nb; i++) if (np[i] != 1) K->pred1[i] = NULL;
     return true;
 }
-// The state at the function's entry: an owned parameter holds its value, every other leaf is Uninit.
+// The state at the function's entry: an owned parameter and a lent place hold their value, every other leaf is Uninit.
 static void ok_initial(const OkK *K, OkS *st, OkP *pv) {
     for (int32_t i = 0; i < K->nleaf; i++) { st[i] = OK_U; pv[i] = OK_PBOT; }
     for (IrParam *p = K->f->params; p; p = p->next) {

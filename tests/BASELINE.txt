@@ -2701,6 +2701,85 @@ out=
 at=access 4
 at=nonnull 2
 ty=Slice_i32 scalar
+### tests/ownership/lent_arm_left_empty_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=Sm scalar
+### tests/ownership/lent_array_released_pass.ln
+rc=0
+out=
+at=nonnull 4
+ty=Sm scalar
+### tests/ownership/lent_panic_between_pass.ln
+rc=0
+out=
+at=nonnull 6
+at=pure 2
+ty=Slice_u8 scalar
+ty=V struct
+### tests/ownership/lent_plain_field_index_pass.ln
+rc=0
+out=
+at=nonnull 6
+ty=Blk struct
+ty=O struct
+ty=Sl struct
+ty=Slice_u8 scalar
+ty=Sm scalar
+ty=Tb struct
+### tests/ownership/lent_refilled_pass.ln
+rc=0
+out=
+at=nonnull 18
+at=pure 2
+ty=O struct
+ty=Sm scalar
+ty=V struct
+ty=W struct
+### tests/ownership/lent_slice_released_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 4
+ty=Slice_Sm scalar
+ty=Sm scalar
+### tests/ownership/lent_sum_filled_pass.ln
+rc=0
+out=
+at=nonnull 4
+ty=Blk struct
+ty=O struct
+ty=Sl struct
+ty=Slice_u8 scalar
+ty=Sm scalar
+### tests/ownership/lent_sum_read_in_a_slice_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_Sm scalar
+ty=Sm scalar
+### tests/ownership/lent_view_of_new_pass.ln
+rc=0
+out=
+at=nonnull 6
+ty=Blk struct
+ty=O struct
+ty=Sl struct
+ty=Slice_u8 scalar
+ty=Sm scalar
+ty=Vw struct
+### tests/ownership/lent_whole_refilled_pass.ln
+rc=9
+out=
+at=access 2
+at=nonnull 8
+at=pure 4
+ty=Blk struct
+ty=S struct
+ty=Slice_u8 scalar
 ### tests/ownership/linear_field_copy_out_rest_pass.ln
 rc=0
 out=
@@ -3287,6 +3366,13 @@ at=const 8
 rc=0
 out=
 at=const 8
+### tests/stdlib/mem_replace_swap_pass.ln
+rc=0
+out=
+at=nonnull 8
+ty=B2 struct
+ty=Plain struct
+ty=V struct
 ### tests/stdlib/mem_smoke_pass.ln
 rc=0
 out=mem: ok

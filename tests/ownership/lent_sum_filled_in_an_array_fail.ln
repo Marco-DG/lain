@@ -1,0 +1,30 @@
+// EXPECT: [E001]
+// The element is known to hold nothing, and then a callee that is lent the array puts a block in.
+import std.mem.{libc_malloc, mem_free, replace, swap}
+func block(n usize) mov *u8 effects io, alloc {
+    unsafe { return libc_malloc(n) as *u8 }
+}
+type Sm {
+    Held { mov p *u8 }
+    Gone
+}
+type O { mov s Sm, k i32 }
+func rel(mov s Sm) effects io {
+    case s {
+        Held(p): mem_free(mov p)
+        Gone: return
+    }
+}
+func put(var s Sm) effects io, alloc {
+    old = replace(var s, Sm.Held(block(4)))
+    rel(mov old)
+}
+func fill(var a Sm[1]) effects io, alloc { put(var a[0]) }
+func main() i32 effects io, alloc {
+    var a Sm[1] = [Sm.Gone]
+    case a[0] {
+        Held(p): mem_free(mov p)
+        Gone: fill(var a)
+    }
+    return 0
+}

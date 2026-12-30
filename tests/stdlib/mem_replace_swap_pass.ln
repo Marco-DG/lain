@@ -1,0 +1,38 @@
+// std.mem: `swap` for owned and plain values, `replace` for an owned one, and an owned pointer behind a `var`,
+// which is moved out and put back where it is. No leak and no double free (ASan). Exits 0.
+import std.mem.{libc_malloc, mem_free, replace, swap}
+func block(n usize) mov *u8 effects io, alloc {
+    unsafe { return libc_malloc(n) as *u8 }
+}
+type V { mov p *u8, k i32 }
+type Plain { a i32, b i32 }
+type B2 { mov data *u8, n usize }
+func set_buffer(var b B2, mov n *u8) effects io {
+    mem_free(mov b.data)
+    b.data = mov n
+}
+func main() i32 effects io, alloc {
+    var a = V(block(4), 1)
+    var b = V(block(4), 2)
+    swap(var a, var b)
+    swapped = a.k == 2 and b.k == 1
+    o = replace(var a, V(block(4), 3))
+    replaced = o.k == 2 and a.k == 3
+    mem_free(mov o.p)
+    mem_free(mov a.p)
+    mem_free(mov b.p)
+    var x i32 = 4
+    var y i32 = 5
+    swap(var x, var y)
+    var c = Plain(1, 2)
+    var d = Plain(3, 4)
+    swap(var c, var d)
+    var q = B2(block(4), 4)
+    set_buffer(var q, block(8))
+    mem_free(mov q.data)
+    if !swapped { return 1 }
+    if !replaced { return 2 }
+    if x != 5 or y != 4 { return 3 }
+    if c.a != 3 or d.b != 2 { return 4 }
+    return 0
+}

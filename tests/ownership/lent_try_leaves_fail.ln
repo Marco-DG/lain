@@ -1,0 +1,38 @@
+// EXPECT: [E020]
+// EXPECT-TEXT: moved out of `s`, which is lent to this function
+// `try` goes back to the caller while the block is out.
+extern func libc_malloc(size usize) mov *void effects io, alloc
+extern func libc_free(ptr mov *void) effects io
+type Blk { d u8[4] }
+type S { mov p *var Blk, k i32 }
+type T2 { mov s S, n i32 }
+func fresh(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        p = libc_malloc(4) as mov *var Blk
+        p.d = [b, b, b, b]
+        return mov p
+    }
+}
+func mk(b u8) S effects io, alloc { return S(fresh(b), 0) }
+func del(mov p *var Blk) effects io { unsafe { libc_free(mov p as *void) } }
+func swap_in(var s S) effects io, alloc {
+    del(mov s.p)
+    s.p = fresh(9)
+}
+func end(mov s S) effects io { del(mov s.p) }
+func at(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func look(s S) i32 { unsafe { return s.p.d[0] as i32 } }
+func may(n i32) i32 | Bad(at i32) {
+    if n > 3 { return Bad(n) }
+    return n
+}
+func g(var s S) i32 | Bad(at i32) effects io, alloc {
+    del(mov s.p)
+    k = try may(s.k)
+    s.p = fresh(9)
+    return k
+}
+func main() i32 { return 0 }
