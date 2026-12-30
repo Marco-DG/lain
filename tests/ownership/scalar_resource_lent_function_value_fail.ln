@@ -1,0 +1,21 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 19, Col 7: this lends a place of `mov i32` as `var`
+// Through a function value.
+extern func abs(n i32) mov i32 effects
+func own(n i32) mov i32 { return abs(n) }
+func close_fd(mov h i32) i32 {
+    n = h +% 0
+    unsafe { _ = mov h as i32 }
+    return n
+}
+type Fd { mov fd i32, n i32 }
+func over(var k i32) { k = 3 }
+func overa(var a i32[2]) { a[0] = 3 }
+func overs(var s i32[]) { if s.len > 0 { s[0] = 3 } }
+func put(T type, var p T, v T) { p = v }
+func main() i32 {
+    var h = own(7)
+    g *func(var i32) = over
+    g(var h)
+    return close_fd(mov h)
+}

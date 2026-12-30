@@ -1096,6 +1096,31 @@ static bool sema_owned_source(Expr *e, Type *from) {
     }
     return from && from->mode == MODE_OWNED;
 }
+// ★ AN OWNED NUMBER IS NOT LENT `var`. `func over(var k i32) { k = 3 }` takes its argument for a plain number, and
+// no `var` type says otherwise (`var k mov i32` is no type). So `over(var h)` on a `mov i32` left 3 where the
+// descriptor was: `close_fd(mov h)` closed 3, and nobody closed h's. The same through a reference
+// (`var r = var h`), and for an array or a slice of them whose taker sees plain elements. A struct with a
+// `mov` field can be lent: its type says what it owns, and a store over what the field still holds is E021.
+static bool sema_is_bare_resource(Type *t) { return t && (is_integer_type(t) || is_bool_type(t)); }   // what `mov` makes a resource by itself
+static Type *sema_leaf_type(Type *t) {
+    for (int d = 0; t && d < 64 && (t->kind == TYPE_COMPTIME || t->kind == TYPE_ARRAY || t->kind == TYPE_SLICE); d++) t = t->element_type;
+    return t;
+}
+static bool sema_owned_scalar_leaf(Type *t) {
+    t = sema_leaf_type(t);
+    return t && t->mode == MODE_OWNED && sema_is_bare_resource(resolve_type_alias(t));
+}
+static void reject_lent_scalar_owner(Type *from, Type *to, Expr *lent, isize line, isize col) {
+    if (sema_in_unsafe_block || !lent || !sema_owned_scalar_leaf(from) || (to && sema_owned_scalar_leaf(to))) return;
+    Type *f = from; while (f && f->kind == TYPE_COMPTIME) f = f->element_type;
+    char tb[128]; type_describe(sema_leaf_type(from), tb, sizeof tb);
+    bool many = f && (f->kind == TYPE_ARRAY || f->kind == TYPE_SLICE);
+    fprintf(stderr, "[E012] Error Ln %li, Col %li: this lends %s of `mov %s` as `var`, and what takes it sees %s: "
+            "a value stored there would replace the resource. Keep it in a struct with a `mov` field, and lend the struct.\n",
+            (long)line, (long)col, many ? "an array" : "a place", tb, many ? "plain elements" : "a plain one");
+    diagnostic_show_line(line, col);
+    exit(1);
+}
 static void reject_forged_owned_pointer(Type *f, Type *t, Expr *src_expr, isize line, isize col,
                                         const char *ctx, const char *label) {
     if (!t || (t->kind != TYPE_POINTER && !sema_is_slice(t)) || t->mode != MODE_OWNED) return;
@@ -2086,6 +2111,7 @@ static void check_conversion(Type *from, Type *to, Range r, Expr *src_expr,
     { Type *tt = to; while (tt && tt->kind == TYPE_COMPTIME) tt = tt->element_type;
       if (tt && tt->kind == TYPE_FUNC && src_expr) fnptr_assign_check(tt, src_expr, line, col); }
     reject_dropped_owner(from, to, src_expr, line, col, ctx, label);
+    if (src_expr && src_expr->kind == EXPR_MUT) reject_lent_scalar_owner(from, to, src_expr->as.mut_expr.expr, line, col);
     // I.141: a wrapping operation whose every leaf is a literal takes the destination's type
     if (src_expr && src_expr->kind == EXPR_BINARY && sema_is_wrap_op(src_expr->as.binary_expr.op) && to) {
         Type *tt = to; while (tt && tt->kind == TYPE_COMPTIME) tt = tt->element_type;
@@ -3605,6 +3631,13 @@ static Type *sema_no_result_type(Decl *callee) {
 static void sema_infer_expr_kind(Expr *e);
 void sema_infer_expr(Expr *e) {
     sema_infer_expr_kind(e);
+    // What an operator computes from an owned number is a plain one: `n = h +% 1` had h's type, `mov i32`, and was a
+    // resource of its own, to be released (and `h & 7` was not).
+    if (e && e->type && e->type->mode == MODE_OWNED && (e->kind == EXPR_BINARY || (e->kind == EXPR_UNARY && e->as.unary_expr.op != TOKEN_ASTERISK)) &&
+        sema_is_bare_resource(resolve_type_alias(e->type))) {
+        Type *plain = arena_push_aligned(sema_arena, Type);
+        *plain = *e->type; plain->mode = MODE_SHARED; e->type = plain;
+    }
     // What a `*void` points to has no type, so there is nothing to read or write through it: `r = *p`,
     // `*p + 1` and `id(*p)` lowered a load of `void`, which gcc refused (hole 49).
     if (e && e->kind == EXPR_DEREF && e->type && e->type->kind == TYPE_SIMPLE &&
@@ -5506,6 +5539,8 @@ static void sema_infer_expr_kind(Expr *e) {
     if (sema_walk_phase && sema_place_volatile(e->as.mut_expr.expr)) sema_volatile_refuse(e, "a `var` reference to");
     if (sema_walk_phase) sema_check_packed_field_addr(e->as.mut_expr.expr, e->line, e->col, "a `var` reference");
     if (sema_walk_phase) sema_check_mut_invariant_field(e);   // an invariant holds in `unsafe` too
+    { Type *lt = e->as.mut_expr.expr->type; while (lt && lt->kind == TYPE_COMPTIME) lt = lt->element_type;
+      if (sema_walk_phase && lt && lt->kind != TYPE_ARRAY && lt->kind != TYPE_SLICE) reject_lent_scalar_owner(lt, NULL, e->as.mut_expr.expr, e->line, e->col); }
     break;
 
   case EXPR_CAST: {

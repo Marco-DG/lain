@@ -1,0 +1,28 @@
+// What an operator computes from an owned number is a plain number, whatever the operator: nothing to release, and it
+// goes where a plain one goes. `n = h +% 1` was a resource of its own. Exits 0.
+extern func abs(n i32) mov i32 effects
+func own(n i32) mov i32 { return abs(n) }
+func close_fd(mov h i32) i32 {
+    n = h +% 0
+    unsafe { _ = mov h as i32 }
+    return n
+}
+type Fd { mov fd i32, n i32 }
+func over(var k i32) { k = 3 }
+func overa(var a i32[2]) { a[0] = 3 }
+func overs(var s i32[]) { if s.len > 0 { s[0] = 3 } }
+func put(T type, var p T, v T) { p = v }
+func main() i32 {
+    h = own(7)
+    a = h +% 1
+    b = 1 +% h
+    c = h *% 2 -% h
+    d = h & 3
+    e = ~h
+    var f = h | 8
+    f = f +% 1
+    g = h > 2 and h != 9
+    x = close_fd(mov h)
+    if a != 8 or b != 8 or c != 7 or d != 3 or e != -8 or f != 16 or !g { return 1 }
+    return x -% 7
+}

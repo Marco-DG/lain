@@ -1,0 +1,21 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: Error Ln 18, Col 11: this lends an array of `mov i32` as `var`
+// ...the whole array,
+extern func abs(n i32) mov i32 effects
+func own(n i32) mov i32 { return abs(n) }
+func close_fd(mov h i32) i32 {
+    n = h +% 0
+    unsafe { _ = mov h as i32 }
+    return n
+}
+type Fd { mov fd i32, n i32 }
+func over(var k i32) { k = 3 }
+func overa(var a i32[2]) { a[0] = 3 }
+func overs(var s i32[]) { if s.len > 0 { s[0] = 3 } }
+func put(T type, var p T, v T) { p = v }
+func main() i32 {
+    var a = [own(7), own(8)]
+    overa(var a)
+    x = close_fd(mov a[0])
+    return x +% close_fd(mov a[1])
+}

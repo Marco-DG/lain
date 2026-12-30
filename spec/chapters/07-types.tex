@@ -1557,7 +1557,15 @@ The ownership modes for pointer types are:
   payload, a union or an assignment whose type does not own it, directly or through a cast, with
   \lain{mov} or without, it is \illformed{}~(\diagcode{E012}).  Inside \lain{unsafe} the cast states
   that the value is released elsewhere.  An operand of an operator and an argument to a parameter
-  that is not \lain{mov} read an owned number without taking it.
+  that is neither \lain{mov} nor \lain{var} read an owned number without taking it.
+\end{constraint}
+
+\begin{constraint}
+  Outside \lain{unsafe}, a place that holds an owned integer or \lain{bool} is not lent
+  \lain{var}, as an argument, a receiver or the value of a reference, and an array or a slice of
+  them is not lent \lain{var} to a parameter whose elements own nothing (\diagcode{E012}): no
+  \lain{var} type states that the number is owned, so a value stored through it would replace the
+  resource.  A struct with a \lain{mov} field may be lent: its type says what the field owns.
 \end{constraint}
 
 \section{Constrained types}

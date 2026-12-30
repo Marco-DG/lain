@@ -4949,6 +4949,33 @@ released by nobody. Declare what takes it `mov`, or leave out the type (`p = mem
 block); a call borrows an owned pointer that has a name. `mov p as *T`, inside `unsafe`, states that
 somebody else releases it.
 
+An owned number is not lent `var`. `func reset(var k i32) { k = 0 }` takes a plain number, and what
+it stores would replace the resource: with `reset(var h)` allowed, `close(mov h)` would close
+descriptor 0, and nobody would close the one that was opened. Lend the struct that holds it: its
+type says what the field owns, so the function has to release what is there before it stores anything.
+
+```lain
+extern func open_log() mov i32 effects io
+extern func close(fd mov i32) i32 effects io
+
+type Log { mov fd i32, lines i32 }
+
+func reset(var k i32) { k = 0 }
+
+func reopen(var log Log) effects io {
+    _ = close(mov log.fd)
+    log.fd = open_log()          // an owned value again, before returning
+}
+
+func main() i32 effects io {
+    var log = Log(open_log(), 0)
+    reopen(var log)
+    reset(var log.lines)         // a plain field
+    reset(var log.fd)            // ERROR [E012]
+    return close(mov log.fd)
+}
+```
+
 ### 11.5 Nesting Rules
 
 Unsafe blocks can be nested and combined with control flow:

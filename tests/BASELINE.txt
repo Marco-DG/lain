@@ -3075,6 +3075,15 @@ out=
 at=access 4
 at=nonnull 2
 ty=Slice_i32 scalar
+### tests/ownership/scalar_resource_arithmetic_pass.ln
+rc=0
+out=
+at=access 2
+at=const 2
+at=nonnull 6
+ty=Slice_i32 scalar
+### tests/ownership/scalar_resource_lent_pass.ln
+refused=1
 ### tests/ownership/scalar_var_shared_pass.ln
 rc=6
 out=

@@ -1,0 +1,49 @@
+// What can still be lent beside an owned number: the struct that holds it, whose field takes only an owned value,
+// a plain field, a plain number, the owned one as shared, and it as `var` inside `unsafe`. Exits 0.
+extern func abs(n i32) mov i32 effects
+func own(n i32) mov i32 { return abs(n) }
+func close_fd(mov h i32) i32 {
+    n = h +% 0
+    unsafe { _ = mov h as i32 }
+    return n
+}
+type Fd { mov fd i32, n i32 }
+func over(var k i32) { k = 3 }
+func overa(var a i32[2]) { a[0] = 3 }
+func overs(var s i32[]) { if s.len > 0 { s[0] = 3 } }
+func put(T type, var p T, v T) { p = v }
+func reopen(var f Fd) i32 {
+    n = close_fd(mov f.fd)
+    f.fd = own(8)
+    return n
+}
+func look(k i32) i32 { return k }
+func sum(s i32[]) i32 {
+    var t = 0
+    for i in 0..s.len { t = t +% s[i] }
+    return t
+}
+func main() i32 {
+    var f = Fd(own(7), 1)
+    first = reopen(var f)
+    over(var f.n)
+    second = look(f.fd)
+    unsafe { over(var f.fd) }
+    third = close_fd(mov f.fd)
+    if first != 7 or f.n != 3 or second != 8 or third != 3 { return 1 }
+    a = [own(1), own(2)]
+    all = sum(a)
+    part = sum(a[1..2])
+    x = close_fd(mov a[0])
+    y = close_fd(mov a[1])
+    if all != 3 or part != 2 { return 2 }
+    var n = 5
+    put(var n, 6)
+    var r = var n
+    r = r +% 1
+    if n != 7 { return 3 }
+    var b = [4, 5]
+    overa(var b)
+    overs(var b[1..2])
+    return x +% y +% b[0] +% b[1] -% 9
+}
