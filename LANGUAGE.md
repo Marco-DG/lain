@@ -1611,7 +1611,10 @@ A plain value is copied when its turn comes: in `pair(v.n, inc(var v))` the firs
 before `inc` changes it.
 
 A struct, an array or a slice that a parameter takes without `var` is not copied, so no later argument
-may change it, wherever in that argument the change is written:
+may change it, wherever in that argument the change is written. The same holds for whatever owns something, an
+enum or an optional too: the function is handed what `s` owns, and `see(s, renew(var s))` would release it
+before `see` looks. Only what owns nothing, as a number or an enum of numbers, is a plain value. A C function
+is no exception, and a slice that it takes as a pointer is lent until it returns.
 
 ```lain
 type Count { n i32 }

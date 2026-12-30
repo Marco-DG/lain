@@ -1,0 +1,53 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 50, Col 19: this changes `p`, which an earlier argument of the same call lends: compute this argument first, into a local
+// spec: 11.8. A C function gets the struct by value, with the pointer in it.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Opt {
+    Full { mov p *var Blk }
+    Empty
+}
+
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func drop(mov o Opt) effects io {
+    case o {
+        Full(p): unsafe { free(mov p as mov *void) }
+        Empty: return
+    }
+}
+func peek(p *var Blk) i32 { unsafe { return p.d[1] as i32 } }
+func renew(var o Opt) i32 effects io, alloc {
+    old = mov o
+    drop(mov old)
+    o = Opt.Full(blk(8))
+    return 1
+}
+func see(o Opt, k i32) i32 {
+    case o {
+        Full(p): return peek(p) +% k
+        Empty: return k
+    }
+}
+type Pair { mov p *var Blk, k i32 }
+extern func c_sees(p Pair, k i32) i32 effects io
+func renew_pair(var p Pair) i32 effects io, alloc {
+    unsafe { free(mov p.p as mov *void) }
+    p.p = blk(8)
+    return 1
+}
+
+func main() i32 effects io, alloc {
+    var p = Pair(blk(5), 1)
+    n = c_sees(p, renew_pair(var p))
+    unsafe { free(mov p.p as mov *void) }
+    return n
+}

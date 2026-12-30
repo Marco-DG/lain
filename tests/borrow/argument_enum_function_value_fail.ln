@@ -1,0 +1,47 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 44, Col 14: this changes `o`, which an earlier argument of the same call lends: compute this argument first, into a local
+// spec: 11.8. The same through a function value.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Opt {
+    Full { mov p *var Blk }
+    Empty
+}
+
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func drop(mov o Opt) effects io {
+    case o {
+        Full(p): unsafe { free(mov p as mov *void) }
+        Empty: return
+    }
+}
+func peek(p *var Blk) i32 { unsafe { return p.d[1] as i32 } }
+func renew(var o Opt) i32 effects io, alloc {
+    old = mov o
+    drop(mov old)
+    o = Opt.Full(blk(8))
+    return 1
+}
+func see(o Opt, k i32) i32 {
+    case o {
+        Full(p): return peek(p) +% k
+        Empty: return k
+    }
+}
+
+func main() i32 effects io, alloc {
+    var o = Opt.Full(blk(5))
+    f *func(Opt, i32) i32 = see
+    n = f(o, renew(var o))
+    drop(mov o)
+    return n
+}

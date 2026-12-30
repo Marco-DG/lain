@@ -115,6 +115,29 @@ at=const 2
 at=nonnull 4
 ty=Slice_u8 scalar
 ty=V struct
+### tests/borrow/argument_enum_that_owns_pass.ln
+rc=0
+out=10 6 9 9 7 7 9 5
+at=const 2
+at=nonnull 6
+at=pure 4
+ty=Blk struct
+ty=Num struct
+ty=Opt scalar
+ty=Slice_u8 scalar
+### tests/borrow/argument_slice_to_c_pass.ln
+rc=0
+out=abc 1
+out=xbc 1
+out=98 1
+out=7
+at=access 8
+at=nonnull 4
+at=pure 12
+ty=Blk struct
+ty=Opt scalar
+ty=Slice_Opt scalar
+ty=Slice_u8 scalar
 ### tests/borrow/array_passed_on_pass.ln
 rc=0
 out=6 3 97 3 8

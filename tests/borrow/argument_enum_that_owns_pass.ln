@@ -1,0 +1,77 @@
+// spec: 11.8. What may stand beside an argument that only looks at something that owns.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Opt {
+    Full { mov p *var Blk }
+    Empty
+}
+
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func drop(mov o Opt) effects io {
+    case o {
+        Full(p): unsafe { free(mov p as mov *void) }
+        Empty: return
+    }
+}
+func peek(p *var Blk) i32 { unsafe { return p.d[1] as i32 } }
+func renew(var o Opt) i32 effects io, alloc {
+    old = mov o
+    drop(mov old)
+    o = Opt.Full(blk(8))
+    return 1
+}
+func see(o Opt, k i32) i32 {
+    case o {
+        Full(p): return peek(p) +% k
+        Empty: return k
+    }
+}
+type Num {
+    One { n i32 }
+    None
+}
+func bump(var s Num) i32 effects io {
+    s = Num.One(9)
+    return 1
+}
+func num(s Num, k i32) i32 {
+    case s {
+        One(n): return n +% k
+        None: return k
+    }
+}
+func grow(var o Opt, k i32) i32 effects io, alloc { return renew(var o) +% k }
+
+func main() i32 effects io, alloc {
+    var o = Opt.Full(blk(5))
+    libc_printf("%d ", see(o, see(o, 0)))               // looked at twice
+    libc_printf("%d ", grow(var o, see(o, 0)))          // the inner call has returned
+    libc_printf("%d ", see(o, 0) +% renew(var o))       // one after the other
+    z = renew(var o)
+    libc_printf("%d ", see(o, z))                       // the change is made first
+    var q = Opt.Full(blk(6))
+    libc_printf("%d ", see(q, renew(var o)))            // another one is changed
+    drop(mov q)
+    var a Opt[2] = [Opt.Full(blk(5)), Opt.Full(blk(6))]
+    libc_printf("%d ", see(a[1], renew(var a[0])))      // another element is
+    drop(mov a[0])
+    drop(mov a[1])
+    old = mov o
+    o = Opt.Full(blk(3))
+    k = renew(var o)
+    libc_printf("%d ", see(old, k))                     // the old value left `o`
+    drop(mov old)
+    drop(mov o)
+    var s = Num.One(4)
+    libc_printf("%d\n", num(s, bump(var s)))            // a number is a copy
+    return 0
+}

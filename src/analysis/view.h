@@ -1026,7 +1026,7 @@ static bool vw_conflict(const Vw *w, const VwMem *x, const VwEvent *e) {
 }
 
 // ── what keeps a view alive ──────────────────────────────────────────────────────────────────
-typedef struct { IrValue *ssa; VwMem slot; bool exit_use, addr, lost, pay; IrValue *until; } VwCarrier;   // addr: an address, not a slice (ea1); pay: a payload left in its sum, or made from one (vw_left_there); until: the loan of a `case &`, to its end lost: it is not known where the slice was stored, so anything may read it
+typedef struct { IrValue *ssa; VwMem slot; bool exit_use, addr, lost, pay, look; IrValue *until; } VwCarrier;   // addr: an address, not a slice (ea1); pay: a payload left in its sum, or made from one (vw_left_there); look: a copy of what stays (vw_only_looks); until: the loan of a `case &`, to its end lost: it is not known where the slice was stored, so anything may read it
 
 static bool vw_reads(const VwCarrier *c, const VwMems *rd) {
     for (int i = 0; i < rd->n; i++) {
@@ -1183,9 +1183,24 @@ static IrName *vw_name(Vw *w, int id, int *at) {
     }
     return NULL;
 }
+// Is the carrier an argument that waits, taken before the instruction q for a call or a new value that comes after it?
+static bool vw_waits(Vw *w, int q, const VwCarrier *c) {
+    if (!c->ssa || vw_uses(w, q, c)) return false;
+    for (int k = q + 1; k < w->n; k++) {
+        IrOp o = w->ins[k].i->op;
+        if ((o == IR_CALL || o == IR_STRUCT_NEW || o == IR_SUM_NEW || o == IR_ARRAY_NEW) && vw_uses(w, k, c)) return true;
+    }
+    return false;
+}
 static void vw_report(Borrow *B, Vw *w, const VwEvent *e, const VwCarrier *c, const VwMem *x) {
     IrInstr *i = w->ins[e->q].i;
-    for (int k = 0; k < B->nfinds; k++) if (B->finds[k].line == i->line && (B->finds[k].code == 4 || B->finds[k].col == i->col)) return;
+    for (int k = 0; k < B->nfinds; k++) if (B->finds[k].line == i->line && (B->finds[k].code == 4 || B->finds[k].col == i->col || (c->look && (B->finds[k].code == 8 || B->finds[k].code == 87)))) {
+        BorrowFinding *o = &B->finds[k]; int at;
+        if (c->look && o->code == 4 && !o->view && vw_waits(w, e->q, c)) {       // bor_check_call saw it, and does not know why
+            o->view = 6; o->owner = vw_name(w, x ? x->at.base_id : -1, &at); o->line = i->line; o->col = i->col;
+        }
+        return;
+    }
     int n = B->nfinds; bor_add(B, i->line, i->col, 4);
     if (B->nfinds == n) return;
     BorrowFinding *f = &B->finds[B->nfinds - 1];
@@ -1194,6 +1209,9 @@ static void vw_report(Borrow *B, Vw *w, const VwEvent *e, const VwCarrier *c, co
     f->holder = vw_name(w, c->ssa ? c->ssa->id : c->slot.at.base_id, &h);
     f->self = x && x->at.base_id == h;
     f->addr = c->addr; f->pay = c->pay;
+    if (c->look && vw_uses(w, e->q, c)) f->view = 0;            // one call is given both
+    else if (c->look && vw_waits(w, e->q, c)) f->view = 6;      // a later argument changes it
+    if (c->look) f->pay = false;
     if (c->pay && c->ssa && vw_def(w, c->ssa) && vw_def(w, c->ssa)->op == IR_SUM_PAYLOAD) f->holder = NULL;     // the payload itself, not what it was read through
     // read again only by the next turn of a loop (`for x in v.items`): no use of it follows the change in the text
     f->loop = c->ssa && !c->ssa->src_name;
@@ -1410,6 +1428,29 @@ static void vw_give(Vw *w, VwGiven **g, int *n, int *cap, int q, IrValue *ssa, c
     x->c.slot = vw_of(VW_SELF, at); x->c.exit_use = at->base_kind != IRPB_LOCAL;          // the caller's place: it reads it at the return
     (void)w;
 }
+// ★ WHAT OWNS SOMETHING AND IS GIVEN WITHOUT `mov` IS LENT, WHATEVER THE C DOES WITH IT (hole 132). `see(s, renew(var s))`, s a sum: see is
+// given a copy of s, with the pointer that s owns, and renew frees what it points to before see runs. A struct was refused, since it
+// goes by its address, and the loan of an argument was stated for addresses. So the question is not how it is given. A load of what owns
+// something either takes it out, and then someone receives it (vw_received), or it looks at what stays, and is an address into it.
+static bool vw_only_looks(const Vw *w, const IrInstr *i, const char *got) {
+    return i->op == IR_LOAD && i->result && i->result->id >= 0 && i->result->id < w->nvar && lin_has_release_obligation(i->result->type, 0) && !got[i->result->id];
+}
+// The same value under another type: `mov *T | none` where a `*T | none` is asked for. And a slice given where a pointer is asked, `ext(v, close(mov a[0]))`
+// with v a slice of a: what C is given is the address in it (IR_SLICE_DATA), and that looks at what v views, until the call that
+// takes it is over (hole 133). step: from an address to one inside. Kept in a variable a pointer lends nothing (LANGUAGE 4.4).
+static void vw_check_look(Borrow *B, Vw *w, int q, bool step, const VwMems *src, const VwEvent *ev, int nev) {
+    VwGiven *g = NULL; int n = 0, cap = 0; vw_give(w, &g, &n, &cap, q, w->ins[q].i->result, NULL);
+    for (int j = 0; j < n; j++) {
+        for (int k = 0; k < w->n; k++) {
+            IrInstr *i = w->ins[k].i;
+            bool in = step && (i->op == IR_ELEM_PTR || i->op == IR_FIELD_PTR || i->op == IR_ADD || i->op == IR_SUB);
+            if (i->result && (in || i->op == IR_CAST || i->op == IR_SUM_NEW || i->op == IR_PHI) && vw_uses(w, k, &g[j].c)) vw_give(w, &g, &n, &cap, k, i->result, NULL);
+        }
+        VwCarrier c = g[j].c; c.look = true; if (step) c.addr = c.pay = false;
+        vw_check_creation(B, w, g[j].q, &c, src, ev, nev);
+    }
+    free(g);
+}
 static void vw_check_payload(Borrow *B, Vw *w, int q, IrValue *v, const VwMems *src, const VwEvent *ev, int nev) {
     VwGiven *g = NULL; int n = 0, cap = 0; vw_give(w, &g, &n, &cap, q, v, NULL);
     for (int j = 0; j < n; j++) {
@@ -1512,6 +1553,8 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
             VwMems s = {0}; vw_ask_held(&w, i->result, &s);
             vw_check_creation(B, &w, q, &c, &s, ev, nev); vw_free(&s);
         }
+        if (vw_only_looks(&w, i, got)) { VwMems s = {0}; vw_ask_behind(&w, i->result, &s); vw_check_look(B, &w, q, false, &s, ev, nev); vw_free(&s); }
+        if (i->op == IR_SLICE_DATA && i->n_operands && i->operands[0] && vw_holds(i->operands[0]->type)) { VwMems s = {0}; vw_ask_held(&w, i->operands[0], &s); vw_check_look(B, &w, q, true, &s, ev, nev); vw_free(&s); }
         if (vw_left_there(&w, i)) { VwMems s = {0}; vw_ask_behind(&w, i->result, &s); vw_check_payload(B, &w, q, i->result, &s, ev, nev); vw_free(&s); }
         bool kept = i->op == IR_STORE && i->n_operands >= 2 && i->operands[1] && vw_address(i->operands[1]->type) && i->operands[1]->type->kind == IRT_PTR;
         if (vw_makes_address(i) || kept) {       // an address into a buffer (ea1)

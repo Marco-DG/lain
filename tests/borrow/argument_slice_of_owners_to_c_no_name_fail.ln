@@ -1,0 +1,61 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 57, Col 32: this changes `a`, which an earlier argument of the same call lends: compute this argument first, into a local
+// spec: 11.8. The same without a name for the slice, and all of the array changed.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Opt {
+    Full { mov p *var Blk }
+    Empty
+}
+
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func drop(mov o Opt) effects io {
+    case o {
+        Full(p): unsafe { free(mov p as mov *void) }
+        Empty: return
+    }
+}
+func peek(p *var Blk) i32 { unsafe { return p.d[1] as i32 } }
+func renew(var o Opt) i32 effects io, alloc {
+    old = mov o
+    drop(mov old)
+    o = Opt.Full(blk(8))
+    return 1
+}
+func see(o Opt, k i32) i32 {
+    case o {
+        Full(p): return peek(p) +% k
+        Empty: return k
+    }
+}
+type Box { mov p *var Blk, k i32 }
+func box(b u8) mov Box effects io, alloc { return Box(blk(b), 0) }
+func close(mov b Box) i32 effects io {
+    unsafe { free(mov b.p as mov *void) }
+    return 1
+}
+func view(b Box[]) Box[] { return b }
+extern func c_reads(b *Box, k i32) i32 effects io
+func renew_box(var b Box) i32 effects io, alloc {
+    _ = close(mov b)
+    b = box(9)
+    return 1
+}
+func renew_all(var a Box[2]) i32 effects io, alloc { return renew_box(var a[0]) }
+
+func main() i32 effects io, alloc {
+    var a Box[2] = [box(7), box(8)]
+    n = c_reads(view(a[0..2]), renew_all(var a))
+    _ = close(mov a[0])
+    _ = close(mov a[1])
+    return n
+}

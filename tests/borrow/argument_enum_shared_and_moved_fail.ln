@@ -1,0 +1,49 @@
+// EXPECT: [E008]
+// EXPECT-TEXT: Error Ln 47, Col 9: cannot move this value because it is also borrowed here
+// spec: 11.8. One call is given `o` to look at and to release.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Opt {
+    Full { mov p *var Blk }
+    Empty
+}
+
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func drop(mov o Opt) effects io {
+    case o {
+        Full(p): unsafe { free(mov p as mov *void) }
+        Empty: return
+    }
+}
+func peek(p *var Blk) i32 { unsafe { return p.d[1] as i32 } }
+func renew(var o Opt) i32 effects io, alloc {
+    old = mov o
+    drop(mov old)
+    o = Opt.Full(blk(8))
+    return 1
+}
+func see(o Opt, k i32) i32 {
+    case o {
+        Full(p): return peek(p) +% k
+        Empty: return k
+    }
+}
+func ends(o Opt, mov q Opt) i32 effects io {
+    drop(mov q)
+    return see(o, 0)
+}
+
+func main() i32 effects io, alloc {
+    var o = Opt.Full(blk(5))
+    n = ends(o, mov o)
+    return n
+}

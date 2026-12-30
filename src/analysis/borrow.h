@@ -311,6 +311,8 @@ static bool bor_places_index(const BorPlaces *l) {              // does one of t
 }
 
 static IrWriteFootprint vw_writes(IrFunc *mod, const IrInstr *c, IrFunc *sig);   // view.h: what a call writes, by value too
+static bool lin_has_release_obligation(const IrType *t, int depth);   // linearity.h
+static bool bor_owns(const IrType *t) { return t && (t->kind == IRT_SUM || t->kind == IRT_STRUCT) && lin_has_release_obligation(t, 0); }
 static bool bor_arg_loans(Borrow *B, const IrInstr *call, IrFunc *callee, int k, IrValue *arg, BorPlaces *out,
                           bool *is_mut, bool *is_arr, bool *is_mv) {
     out->n = 0;
@@ -348,6 +350,9 @@ static bool bor_arg_loans(Borrow *B, const IrInstr *call, IrFunc *callee, int k,
     // as a mutable borrow does. This also makes a `mov` of a SCALAR a tracked access, which
     // a by-value copy is not.
     bool is_move = (p && p->value && p->value->owns);
+    // A sum comes by value. If it owns something, that is a copy of the pointer it owns: `swap_in(s, var s)` read what it had
+    // released (hole 132). What was given may own where the parameter does not say it: `mov *T | none` for `*T | none`.
+    is_borrow |= bor_owns(pt) || bor_owns(arg->type);
     if (!is_borrow && !is_move) return false;
     // C5: mutability comes from the WRITE FOOTPRINT, not from the parameter's type.
     //
