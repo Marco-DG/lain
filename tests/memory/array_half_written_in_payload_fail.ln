@@ -1,0 +1,16 @@
+// EXPECT: [E019]
+// EXPECT-TEXT: Error Ln 9, Col 9: this value is only partially initialised
+// So does a union's payload, and one written element does not make the array written.
+type S { X { f u8[5] }
+    Z }
+func main() i32 {
+    var d u8[5]
+    d[0] = 1
+    b = S.X(d)
+    case b {
+        X(f):
+            return f[3] as i32
+        Z:
+            return 0
+    }
+}

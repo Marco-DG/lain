@@ -1,0 +1,22 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 19, Col 18: read of an uninitialised value
+// `word` starts afresh on each trip, and n keeps counting the last one's.
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func main() i32 {
+    var n usize = 0
+    var t i32 = 0
+    for i in 0..3 {
+        var word u8[8]
+        if i == 0 {
+            if n < 8 {
+                word[n] = 0
+                n = n + 1
+            }
+        }
+        t = t +% first(word[0..n])
+    }
+    return t
+}

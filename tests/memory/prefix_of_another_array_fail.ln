@@ -1,0 +1,17 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 16, Col 30: read of an uninitialised value
+// n counts what was written in a, not in b.
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func main() i32 {
+    var a u8[8]
+    var b u8[8]
+    var n usize = 0
+    if n < 8 {
+        a[n] = 0
+        n = n + 1
+    }
+    return first(a[0..n]) +% first(b[0..n])
+}

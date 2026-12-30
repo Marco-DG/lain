@@ -1,0 +1,9 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 7, Col 5: 'v' is not written yet, and nothing says that extern 'c_set' writes it before reading it: make the call inside `unsafe` if it does
+// Nothing says that a C function writes its argument before reading it.
+extern func c_set(x var i32) effects io
+func main() i32 effects io {
+    var v i32
+    c_set(var v)
+    return 0
+}

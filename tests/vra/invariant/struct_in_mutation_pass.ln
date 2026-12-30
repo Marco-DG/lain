@@ -5,7 +5,7 @@ type Buf {
 }
 
 func main() i32 effects io {
-    var data u8[5]
+    data u8[5] = [0, 0, 0, 0, 0]
     var b = Buf(data, 0)
     b.pos = 2       // OK: 2 < 5, invariant preserved
     libc_printf("pos=%zu\n", b.pos)

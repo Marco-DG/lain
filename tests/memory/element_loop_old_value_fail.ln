@@ -1,0 +1,14 @@
+// EXPECT: [E005]
+// The write uses the value `i` had on an earlier trip.
+func main() i32 {
+    var a u8[300]
+    var i usize = 0
+    var t i32 = 0
+    for k in 0..4 {
+        x = i
+        if k > 0 { t = t +% a[x] as i32 }
+        i = 7
+        a[x] = 1
+    }
+    return t
+}

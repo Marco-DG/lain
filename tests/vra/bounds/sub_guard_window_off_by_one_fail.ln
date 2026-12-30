@@ -14,5 +14,6 @@ func sum_by_four(s u8[]) u32 {
 
 func main() i32 {
     var buf u8[10]
+    for k in 0..10 { buf[k] = 1 }
     return sum_by_four(buf) as i32
 }

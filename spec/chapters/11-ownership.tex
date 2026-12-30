@@ -170,7 +170,24 @@ Uninit      & read or \lain{mov}            & \illformed{} \\
   Reading a variable, struct field, or array element before it has been
   initialized (use of an uninitialized value; the Uninit state) is
   \illformed{}~(\diagcode{E005}).  Definite-assignment analysis tracks
-  initialization per binding and per field.
+  initialization per binding and per field.  Every use of a place as a value reads all of it, and
+  so does binding a reference to it or keeping a slice of it.
+\end{constraint}
+
+\begin{constraint}
+  A place that is not wholly initialized may be lent \lain{var} only to a function whose body, on
+  no path, reads a part of the parameter that is neither initialized at the call nor written before
+  that read~(\diagcode{E005}).  The parts such a function writes on every path to its return are
+  initialized after the call.  A call through a function value is taken to read its argument.  A
+  call to an \lain{extern} function shall be inside \lain{unsafe}, where it asserts that the
+  function writes the argument before reading it.
+\end{constraint}
+
+\begin{constraint}
+  Taking the address of a place that is not wholly initialized is \illformed{} outside
+  \lain{unsafe}~(\diagcode{E005}).  Inside, such an address given directly as an argument to a
+  parameter of type \lain{*var T}, or to a variadic one, asserts that the function writes exactly
+  that place.  If the function does not write it, reading it is undefined behavior.
 \end{constraint}
 
 \begin{constraint}

@@ -1,0 +1,14 @@
+// One loop may write several arrays whole. Exits 0.
+func last(a u8[8], b bool[8]) i32 {
+    if b[7] { return 1 }
+    return a[7] as i32
+}
+func main() i32 {
+    var a u8[8]
+    var b bool[8]
+    for i in 0..8 {
+        a[i] = 0
+        b[i] = false
+    }
+    return last(a, b)
+}

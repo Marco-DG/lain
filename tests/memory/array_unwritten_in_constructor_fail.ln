@@ -1,0 +1,9 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 7, Col 9: read of an uninitialised value
+// A constructor copies the array it is given: all of it is read.
+type W { f u8[5], n i32 }
+func main() i32 {
+    var d u8[5]
+    b = W(d, 0)
+    return b.f[3] as i32
+}

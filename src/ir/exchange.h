@@ -41,7 +41,8 @@
 //              (an `extern` function has no `entry` and no blocks)
 //           | "allocator" | "volatile" N | "declared-row" ROW | "ret" T | "values" N
 //           | "blocks" N | "entry" B | "incomplete" STR | "retborrow" N   (a written annotation)
-//   param  := "  param" VAL NL
+//   param  := "  param" VAL ["var"] NL       (`var`: declared so; the type of an array or a slice
+//                                             does not say it)
 //   VAL    := V T ["owns"] ["ghost"] ["name" STR]
 //   block  := "  block" B NL instr* term
 //   instr  := "    " [VAL "="] OP "(" V* ")" iattr* "@" N ":" N NL
@@ -49,7 +50,7 @@
 //     iattr:= "imm" N | "fimm" H | "cmp" CMP | "cast" CAST | "ty" T | "field" N | "width" N
 //           | "callee" STR | "str" STR "len" N | "variant" N "pfield" N | "writes" (0|1)
 //           | "why" STR | "phi" (V B)+ | "wrap" WRAP | "unchecked" | "measure" | "waived" N
-//           | "ghost" | "source-as" | "seal" N | "data" STR | "ro" N
+//           | "in-unsafe" | "ghost" | "source-as" | "seal" N | "data" STR | "ro" N
 //     CMP  := eq | ne | slt | sle | sgt | sge | ult | ule | ugt | uge
 //     CAST := zext | sext | trunc | itof | ftoi | bitcast | ptr | exact
 //     WRAP := modular | saturate | exact            (`check`, the default, is not written)
@@ -266,6 +267,7 @@ static void ir_x_instr(FILE *o, IrXTypes *T, const IrInstr *x) {
     if (x->unchecked) fputs(" unchecked", o);
     if (x->measure) fputs(" measure", o);
     if (x->waived) fprintf(o, " waived %d", x->waived);
+    if (x->in_unsafe) fputs(" in-unsafe", o);
     if (x->ghost) fputs(" ghost", o);
     if (x->source_as) fputs(" source-as", o);
     if (x->seal) fprintf(o, " seal %d", x->seal);
@@ -338,7 +340,7 @@ static bool ir_exchange_write(const IrFunc *mod, const IrData *data, FILE *o) {
                 if (f->incomplete_why) ir_x_str(o, f->incomplete_why, (isize)strlen(f->incomplete_why)); else fputc('-', o);
             }
             fputc('\n', o);
-            for (const IrParam *p = f->params; p; p = p->next) { fputs("  param ", o); ir_x_val(o, &T, p->value); fputc('\n', o); }
+            for (const IrParam *p = f->params; p; p = p->next) { fputs("  param ", o); ir_x_val(o, &T, p->value); fputs(p->is_var ? " var\n" : "\n", o); }
             // an extern has no body: lowering gives it an entry block it never fills
             for (const IrBlock *b = f->is_extern ? NULL : f->blocks; b; b = b->next) {
                 fprintf(o, "  block b%d\n", b->id);

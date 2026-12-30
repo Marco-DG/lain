@@ -88,6 +88,28 @@ want "$D/t.out" 'trusted code: the front end, the lowering, the analyses (linear
 lack "$D/t.out" 'believed  nothing'
 [ -s "$D/t.c" ] || { echo "no C emitted with --trust-report"; bad=1; }
 
+cat > "$D/u.ln" <<'LN'
+extern func c_set(x var i32) effects io
+func put(p *var i32) {
+    unsafe { *p = 5 }
+}
+func main() i32 effects io {
+    var a i32
+    var b i32
+    var c i32
+    unsafe {
+        c_set(var a)
+        put(&b)
+        p = &c
+    }
+    return 0
+}
+LN
+"$LAIN" "$D/u.ln" -o "$D/u.c" --trust-report > "$D/u.out" 2> "$D/u.err" || { echo "u.ln refused"; cat "$D/u.err"; bad=1; }
+want "$D/u.out" "Ln 10, Col 9 in main: 'a' is written by c_set"
+want "$D/u.out" "Ln 11, Col 9 in main: 'b' is written by put"
+want "$D/u.out" "Ln 12, Col 9 in main: the address of 'c' is taken before it is written"
+
 cat > "$D/a.ln" <<'LN'
 func f(a i32[], i usize) i32 {
     unsafe {

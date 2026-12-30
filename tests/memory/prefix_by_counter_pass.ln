@@ -1,0 +1,23 @@
+// `word[n] = c; n = n + 1` writes the first n elements, whatever n is, so word[0..n] is written. Exits 0.
+func sum(s u8[]) i32 {
+    var t i32 = 0
+    for i in 0..s.len { t = t +% s[i] as i32 }
+    return t
+}
+func f(k usize) i32 {
+    var word u8[8]
+    var n usize = 0
+    var i usize = 0
+    while i < k decreasing k - i {
+        if n < 8 {
+            word[n] = 0
+            n = n + 1
+        }
+        if i == 5 { n = 0 }
+        i = i + 1
+    }
+    if n > 0 { n = n - 1 }
+    var key = word[0..n]
+    return sum(key) +% sum(word[0..n])
+}
+func main() i32 { return f(12) }

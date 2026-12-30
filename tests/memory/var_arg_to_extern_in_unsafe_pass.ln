@@ -1,0 +1,8 @@
+// Inside `unsafe` the call states that c_set writes v.
+extern func c_set(x var i32) effects io
+func get() i32 effects io {
+    var v i32
+    unsafe { c_set(var v) }
+    return v
+}
+func main() i32 { return 0 }

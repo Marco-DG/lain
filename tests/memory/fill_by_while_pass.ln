@@ -1,0 +1,11 @@
+// A `while` from 0 to the length by ones writes the array whole. Exits 0.
+func last(a u8[8]) i32 { return a[7] as i32 }
+func main() i32 {
+    var a u8[8]
+    var k usize = 0
+    while k < 8 {
+        a[k] = 0
+        k += 1
+    }
+    return last(a)
+}

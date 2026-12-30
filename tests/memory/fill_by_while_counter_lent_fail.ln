@@ -1,0 +1,17 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 16, Col 12: read of an uninitialised value
+// ...and not when another function may move the counter.
+func skip(var x usize) {
+    if x < 7 { x = x + 1 }
+}
+func last(a u8[8]) i32 { return a[7] as i32 }
+func main() i32 {
+    var a u8[8]
+    var k usize = 0
+    while k < 8 {
+        skip(var k)
+        a[k] = 0
+        k += 1
+    }
+    return last(a)
+}

@@ -1,0 +1,9 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 7, Col 8: read of an uninitialised value
+// `==` on arrays reads both.
+func main() i32 {
+    var d u8[5]
+    lit u8[5] = [1, 2, 3, 4, 5]
+    if d == lit { return 1 }
+    return 0
+}

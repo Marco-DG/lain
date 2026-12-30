@@ -2292,6 +2292,9 @@ ty=__U_ptr_u8_NotFound_Denied scalar
 ### tests/match/union_struct_field_pass.ln
 rc=0
 out=
+### tests/memory/address_of_unwritten_given_pass.ln
+rc=0
+out=
 ### tests/memory/array_comprehension_pass.ln
 rc=0
 out=sq[7]=49 inc[0]=2
@@ -2313,6 +2316,11 @@ ty=G struct
 ty=M struct
 ty=N struct
 ty=P struct
+### tests/memory/array_filled_by_while_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
 ### tests/memory/array_full_fill_index_read_pass.ln
 rc=0
 out=
@@ -2320,13 +2328,17 @@ at=const 4
 ### tests/memory/array_literal_pass.ln
 rc=0
 out=
-### tests/memory/array_ref_of_uninit_pass.ln
-rc=0
-out=
-ty=Slice_i32 scalar
 ### tests/memory/array_value_copy_pass.ln
 rc=14
 out=
+### tests/memory/element_just_written_pass.ln
+rc=0
+out=
+at=const 12
+at=nonnull 2
+at=pure 2
+ty=P struct
+ty=Slice_u8 scalar
 ### tests/memory/field_branch_merge_pass.ln
 rc=0
 out=
@@ -2353,6 +2365,16 @@ at=nonnull 2
 at=pure 2
 ty=Inner struct
 ty=Outer struct
+### tests/memory/fill_by_while_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/memory/fill_two_arrays_in_one_loop_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
 ### tests/memory/fixed_array_outparam_pass.ln
 rc=99
 out=
@@ -2377,12 +2399,55 @@ out=
 ### tests/memory/loop_fill_with_running_total_pass.ln
 rc=0
 out=
+### tests/memory/prefix_by_counter_pass.ln
+rc=0
+out=
+at=access 2
+at=const 2
+at=nonnull 2
+at=pure 2
+ty=Slice_u8 scalar
+### tests/memory/prefix_by_stack_pointer_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+at=pure 2
+ty=Slice_i32 scalar
+### tests/memory/slice_of_unwritten_lent_to_fill_pass.ln
+rc=0
+out=
+at=access 2
+at=nonnull 2
+ty=Slice_i32 scalar
 ### tests/memory/uninit_if_pass.ln
 rc=0
 out=
 ### tests/memory/uninit_pass.ln
 rc=0
 out=
+### tests/memory/var_arg_parts_pass.ln
+rc=0
+out=
+at=nonnull 2
+ty=P struct
+### tests/memory/var_arg_recursive_pass.ln
+rc=0
+out=
+at=nonnull 2
+### tests/memory/var_arg_to_extern_deferred_in_unsafe_pass.ln
+link=no c_set
+### tests/memory/var_arg_to_extern_in_unsafe_pass.ln
+link=no c_set
+### tests/memory/var_arg_untouched_pass.ln
+rc=0
+out=
+at=nonnull 2
+at=pure 2
+### tests/memory/vla_filled_pass.ln
+rc=0
+out=
+ty=Slice_u8 scalar
 ### tests/memory/wide_store_initialises_its_span_pass.ln
 rc=0
 out=
@@ -2763,6 +2828,10 @@ out=
 at=nonnull 4
 at=pure 2
 ty=Lexer struct
+### tests/ownership/outparam_filled_pass.ln
+rc=0
+out=
+at=nonnull 2
 ### tests/ownership/overwrite_after_move_pass.ln
 rc=0
 out=

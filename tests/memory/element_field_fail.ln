@@ -1,0 +1,8 @@
+// EXPECT: [E005]
+// One field of the element is written, the other is read.
+type P { x u8, y u8 }
+func main() i32 {
+    var a P[300]
+    a[5].x = 7
+    return a[5].y as i32
+}

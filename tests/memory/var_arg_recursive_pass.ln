@@ -1,0 +1,13 @@
+// Recursion: every run that returns has written x. Exits 0.
+func down(var x i32, n i32 >= 0 and <= 100) decreasing n {
+    if n == 0 {
+        x = 0
+        return
+    }
+    down(var x, n - 1)
+}
+func main() i32 {
+    var v i32
+    down(var v, 5)
+    return v
+}

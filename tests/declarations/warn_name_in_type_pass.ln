@@ -7,10 +7,8 @@ func sum_to(k usize >= 1 and <= 64) usize {
     n = k
     var a usize[n]
     var s usize = 0
-    for i in 0..k {
-        a[i] = i
-        s = s +% a[i]
-    }
+    for i in 0..a.len { a[i] = i }
+    for i in 0..k { s = s +% a[i] }
     return s
 }
 

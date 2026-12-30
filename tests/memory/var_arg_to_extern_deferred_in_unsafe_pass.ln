@@ -1,0 +1,8 @@
+// ...and one written inside `unsafe` states there that c_set writes v, though it runs after the block.
+extern func c_set(x var i32) effects io
+func f() i32 effects io {
+    var v i32
+    unsafe { defer c_set(var v) }
+    return 0
+}
+func main() i32 { return 0 }

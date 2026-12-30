@@ -1,0 +1,9 @@
+// A slice lent `var` to a call that fills it reads nothing, and the array is written after it. Exits 0.
+func fill(var s i32[]) {
+    for i in 0..s.len { s[i] = 0 }
+}
+func main() i32 {
+    var a i32[8]
+    fill(var a[0..8])
+    return a[7]
+}

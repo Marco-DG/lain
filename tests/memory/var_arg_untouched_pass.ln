@@ -1,0 +1,8 @@
+// A callee that never reads its parameter may be given an unwritten place. Exits 0.
+func ignore(var x i32, y i32) i32 { return y }
+func main() i32 {
+    var v i32
+    r = ignore(var v, 0)
+    v = r
+    return v
+}

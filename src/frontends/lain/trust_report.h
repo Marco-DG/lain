@@ -118,6 +118,25 @@ static void ir_trust_report(IrFunc *mod, const char *file, long long proved, FIL
                         (int)fn->length, fn->name, src[0] ? src : "an `assume`");
             }
     }
+    for (IrFunc *f = mod; f; f = f->next) {                // the unwritten places `unsafe` handed out
+        if (f->is_extern || f->incomplete) continue;
+        di_mod = mod;
+        Di *D = di_analyze(f);
+        const IrName *fn = f->src_name ? f->src_name : f->name;
+        for (int i = 0; i < D->nclaims; i++) {
+            const DiClaim *c = &D->claims[i];
+            const IrName *pn = c->base ? c->base->src_name : NULL;
+            const IrFunc *g = c->callee ? di_find_func(c->callee) : NULL;
+            const IrName *gn = g && g->src_name ? g->src_name : c->callee;
+            fprintf(o, "  %s %s%sLn %ld, Col %ld in %.*s: ", nbel++ ? "         " : "believed ",
+                    f->src_file ? f->src_file : "", f->src_file ? " " : "", (long)c->line, (long)c->col,
+                    (int)fn->length, fn->name);
+            fprintf(o, "%s'%.*s'", c->writes ? "" : "the address of ", pn ? (int)pn->length : 5, pn ? pn->name : "place");
+            if (c->writes) fprintf(o, " is written by %.*s\n", gn ? (int)gn->length : 23, gn ? gn->name : "a call through a value");
+            else fprintf(o, " is taken before it is written\n");
+        }
+        di_free(D);
+    }
     if (!nbel) fprintf(o, "  believed  nothing\n");
 
     // waived: every `unsafe` block that waived an operation (its line), and how many, by kind

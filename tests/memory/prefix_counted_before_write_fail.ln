@@ -1,0 +1,16 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 15, Col 12: read of an uninitialised value
+// Raised before the write, n counts an element that is not written.
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func main() i32 {
+    var word u8[8]
+    var n usize = 0
+    if n < 7 {
+        n = n + 1
+        word[n] = 0
+    }
+    return first(word[0..n])
+}

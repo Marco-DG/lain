@@ -108,10 +108,12 @@ IrBlock *ir_new_ghost_block(IrFunc *f) {
 // pointed at line 0. That is not a cosmetic gap: an engine that cannot say WHERE cannot be
 // the one a user runs, whatever it can prove. Lowering keeps this current; ir_emit stamps it.
 static isize ir_cur_line = 0, ir_cur_col = 0;
+static bool ir_cur_unsafe = false;      // the statement being lowered is written inside `unsafe` (IrInstr.in_unsafe)
 
 IrInstr *ir_emit(IrBlock *b, IrInstr *ins) {
     if (!ins->line) { ins->line = ir_cur_line; ins->col = ir_cur_col; }
     if (ir_ghost_mode > 0) ins->ghost = true;
+    ins->in_unsafe = ir_cur_unsafe;
     ins->next = NULL;
     if (!b->instrs) b->instrs = b->instrs_tail = ins;
     else { b->instrs_tail->next = ins; b->instrs_tail = ins; }
@@ -495,10 +497,13 @@ IrValue *ir_add_param(IrFunc *f, IrType *t, IrName *src_name) {
     IrValue *v = ir_new_value(f, t);
     v->src_name = src_name;
     IrParam *p = arena_push_aligned(f->arena, IrParam);
-    p->value = v; p->next = NULL;
+    p->value = v; p->is_var = false; p->next = NULL;
     if (!f->params) f->params = p;
     else { IrParam *q = f->params; while (q->next) q = q->next; q->next = p; }
     return v;
+}
+static void ir_param_set_var(IrFunc *f, const IrValue *v) {
+    for (IrParam *p = f->params; p; p = p->next) if (p->value == v) p->is_var = true;
 }
 
 // ── CFG finalize: fill each block's predecessor edges + loop-header flags ─────

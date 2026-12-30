@@ -1,0 +1,11 @@
+// EXPECT: [E005]
+// The callee changes the index.
+func next(var i usize) { i = 9 }
+func main() i32 {
+    var a u8[300]
+    var i usize = 3
+    a[i] = 7
+    next(var i)
+    if i >= 300 { return 0 }
+    return a[i] as i32
+}

@@ -469,13 +469,55 @@ static int ir_report_findings(IrFunc *f, IrFunc *mod, const char *file, bool num
                             "counted and the function is refused: store an enclosing value whole"
           : fi->cap ? (fi->code==19
                 ? "this value is only partially initialised (an array this long is tracked "
-                  "whole, so a store to one element is not counted: initialise it whole, by a "
+                  "whole, so a store to one element counts for that element alone: initialise it whole, by a "
                   "comprehension, or by a `for k in 0..len` loop storing a[k])"
                 : "read of an uninitialised value (an array this long is tracked whole, so a "
-                  "store to one element is not counted: initialise it whole, by a "
+                  "store to one element counts for that element alone: initialise it whole, by a "
                   "comprehension, or by a `for k in 0..len` loop storing a[k])")
           : fi->code==19 ? "this value is only partially initialised"
           :                "read of an uninitialised value";
+        char why[640];
+        // An array written at an index the program computes: the reader has a loop in mind that fills it.
+        if (fi->why == DI_READ && !fi->cap && (fi->code == 5 || fi->code == 19)) {
+            const IrInstr *bd = D->def[fi->base];
+            bool filled = false;
+            if (bd && bd->op == IR_ALLOCA && bd->aux.alloca_ty && bd->aux.alloca_ty->kind == IRT_ARRAY)
+                for (IrBlock *b = f->blocks; b && !filled; b = b->next)
+                    for (IrInstr *i = b->instrs; i && !filled; i = i->next) {
+                        IrInstr *e = i->op == IR_STORE && i->operands[0] ? D->def[i->operands[0]->id] : NULL;
+                        filled = e && e->op == IR_ELEM_PTR && e->n_operands > 1 && e->operands[0] == bd->result
+                              && !(D->def[e->operands[1]->id] && D->def[e->operands[1]->id]->op == IR_CONST);
+                    }
+            const IrName *an = filled ? bd->result->src_name : NULL;
+            if (an) {
+                snprintf(why, sizeof why, "%s: no loop is seen to write all of '%.*s'. Write %.*s[k] for every k from 0 to the "
+                         "length, in a `for k in 0..n` or a `while k < n` that steps by 1", dmsg,
+                         (int)an->length, an->name, (int)an->length, an->name);
+                dmsg = why;
+            }
+        }
+        if (fi->why != DI_READ) {
+            const IrName *bn = D->def[fi->base] && D->def[fi->base]->result ? D->def[fi->base]->result->src_name : NULL;
+            const IrName *gn = fi->by ? (fi->by->src_name ? fi->by->src_name : fi->by->name) : NULL;
+            char pl[80]; snprintf(pl, sizeof pl, "%.*s", bn ? (int)(bn->length < 70 ? bn->length : 70) : 5, bn ? bn->name : "place");
+            const char *part = fi->code==19 ? "only partly written" : "not written yet";
+            if (fi->why == DI_VAR_READ && fi->by_line > 0)
+                snprintf(why, sizeof why, "'%s' is %s, and '%.*s' reads it before writing it (Ln %ld): write it "
+                         "before the call", pl, part, gn ? (int)gn->length : 1, gn ? gn->name : "?", (long)fi->by_line);
+            else if (fi->why == DI_VAR_READ)
+                snprintf(why, sizeof why, "'%s' is %s, and '%.*s' may read it before writing it: write it before "
+                         "the call", pl, part, gn ? (int)gn->length : 1, gn ? gn->name : "?");
+            else if (fi->why == DI_VAR_VALUE)
+                snprintf(why, sizeof why, "'%s' is %s, and a call through a function value may read it: write it "
+                         "before the call", pl, part);
+            else if (fi->why == DI_VAR_EXTERN)
+                snprintf(why, sizeof why, "'%s' is %s, and nothing says that extern '%.*s' writes it before reading "
+                         "it: make the call inside `unsafe` if it does", pl, part, gn ? (int)gn->length : 1, gn ? gn->name : "?");
+            else
+                snprintf(why, sizeof why, "the address of '%s' is taken, and it is %s: pass `&%s` inside `unsafe` if "
+                         "the function fills all of it", pl, part, pl);
+            dmsg = why;
+        }
         ir_diag(file, fi->line, fi->col,
                 fi->code==100 ? "E100" : fi->code==19 ? "E019" : "E005", dmsg);
         n++;

@@ -1,0 +1,13 @@
+// EXPECT: [E005]
+// The array is a new one on every trip.
+func main() i32 {
+    var t i32 = 0
+    var first = true
+    for k in 0..4 {
+        var a u8[300]
+        if first { a[5] = 1 }
+        first = false
+        t = t +% a[5] as i32
+    }
+    return t
+}

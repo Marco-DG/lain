@@ -1,0 +1,12 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 11, Col 12: read of an uninitialised value
+// A callee that writes on one path only reads nothing, so the call is legal, and v is still not written
+// after it. The twin of tests/ownership/outparam_filled_pass.ln.
+func setit(x var i32, k bool) {
+    if k { x = 9 }
+}
+func main() i32 {
+    var v i32
+    setit(var v, true)
+    return v
+}

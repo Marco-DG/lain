@@ -70,7 +70,9 @@ typedef struct {
     // grows from the arena: a fixed 64 ran only the first 64 of 65.
     Stmt    **defers;
     IrLocal **defer_env;   // `locals` where each was written: its names at every exit
+    bool     *defer_unsafe;   // was it written inside `unsafe`
     int       ndefers, defers_cap;
+    StmtList *stmt_list;  // the statement list being lowered (ir_while_init_fact looks back in it)
     bool      in_defer;    // replaying a deferred statement: control cannot leave it (E138)
     // ── D-49: THE GUARD'S VALUES, SO THE MEASURE CAN REUSE THEM ─────────────────────────
     // `while i < n / 2 decreasing n / 2 - i` mentions `n / 2` twice. Lowering each occurrence
@@ -5466,6 +5468,70 @@ static bool ir_fill_body_may_skip(StmtList *l, Id *ctr) {
     for (; l; l = l->next) if (ir_fill_stmt_may_skip(l->stmt, ctr)) return true;
     return false;
 }
+// The arrays a loop's body stores at `a[k]` in a TOP-LEVEL statement, for a counter that takes every value
+// of `0..hi`: each is written whole when the range covers its length. Nothing in the body may skip the
+// rest of an iteration or rebind k (the caller asks ir_fill_body_may_skip), so every trip reaches the
+// store with k = the trip's index; a `return` leaves the function, so the exit edge is never taken
+// without it. One loop may fill several arrays: `k[i] = 0; u[i] = false`.
+static IrInstr *ir_dynamic_of(LowerCtx *c, IrValue *slot) {       // the allocation `var a u8[n]` names, or NULL
+    IrValue *held = NULL; int stores = 0;
+    for (IrBlock *b = c->f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next)
+            if (i->op == IR_STORE && i->n_operands >= 2 && i->operands[0] == slot) { held = i->operands[1]; stores++; }
+    IrInstr *ms = NULL, *al = NULL;
+    for (IrBlock *b = c->f->blocks; b && stores == 1; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next) if (i->result == held && i->op == IR_MAKE_SLICE) ms = i;
+    for (IrBlock *b = c->f->blocks; b && ms; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next)
+            if (i->result == ms->operands[0] && i->op == IR_ALLOCA && i->n_operands == 1) al = i;
+    return al;
+}
+static bool ir_is_cast_of(LowerCtx *c, const IrValue *v, const IrValue *of) {
+    for (IrBlock *b = c->f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next)
+            if (i->result == v) return i->op == IR_CAST && i->n_operands == 1 && i->operands[0] == of;
+    return false;
+}
+static void ir_fill_facts(LowerCtx *c, StmtList *bodyl, Id *ctr, Expr *hi_e, bool inclusive) {
+    for (StmtList *q = bodyl; q; q = q->next) {
+        if (!q->stmt || q->stmt->kind != STMT_ASSIGN) continue;
+        Expr *tg = q->stmt->as.assign_stmt.target;
+        if (!tg || tg->kind != EXPR_INDEX) continue;
+        Expr *base = tg->as.index_expr.target, *ix = tg->as.index_expr.index;
+        if (!base || base->kind != EXPR_IDENTIFIER) continue;
+        if (!ix || ix->kind != EXPR_IDENTIFIER) continue;
+        if (!id_bytes_equal(ix->as.identifier_expr.id, ctr)) continue;   // indexed BY the counter
+        // The array must be a fixed-length local or parameter whose length the range exactly covers. A
+        // slice PARAMETER counts too, over its own `len`: it is the value it was given, all through.
+        IrLocal *loc = ir_env_find(c, base->as.identifier_expr.id);
+        if (!loc || !(loc->slot || loc->param)) continue;
+        // The LENGTH comes from the AST type, not from the slot's: an array alloca is typed `*T`
+        // (a pointer to the ELEMENT), so the element count is nowhere on the value — it lives in
+        // the alloca instruction's aux, which is not reachable from here.
+        IrType *at = base->type ? ir_lower_type(c, base->type) : NULL;
+        bool view = at && at->kind == IRT_SLICE && !loc->slot;
+        IrValue *dyn = NULL;
+        IrInstr *al = at && at->kind == IRT_SLICE && loc->slot ? ir_dynamic_of(c, loc->slot) : NULL;
+        if (al && (dyn = al->result)) view = true;                 // `var a u8[n]`: over `0..a.len` or `0..n`
+        if (!view && (!at || at->kind != IRT_ARRAY || at->array_len <= 0)) continue;
+        if (hi_e->kind == EXPR_LITERAL) {
+            int64_t top = (int64_t)hi_e->as.literal_expr.value + (inclusive ? 1 : 0);
+            if (view || top != at->array_len) continue;
+        } else if (hi_e->kind == EXPR_MEMBER) {
+            // `0..a.len` on the SAME array is the length by definition.
+            Expr *ob = hi_e->as.member_expr.target;
+            Id   *mn = hi_e->as.member_expr.member;
+            if (inclusive || !ob || ob->kind != EXPR_IDENTIFIER || !mn) continue;
+            if (!id_bytes_equal(ob->as.identifier_expr.id, base->as.identifier_expr.id)) continue;
+            if (mn->length != 3 || memcmp(mn->name, "len", 3) != 0) continue;
+        } else if (dyn && !inclusive && hi_e->kind == EXPR_IDENTIFIER) {
+            IrLocal *n = ir_env_find(c, hi_e->as.identifier_expr.id);     // the parameter that gave its length
+            IrValue *cnt = al->operands[0];
+            if (!n || !n->param || (cnt != n->param && !ir_is_cast_of(c, cnt, n->param))) continue;
+        } else continue;
+        ir_init_fact(c->f, c->cur, dyn ? dyn : loc->slot ? loc->slot : loc->param);
+    }
+}
 
 // Does `for <k> in 0..N { body }` fill every element of one local array? If so, hand the
 // definite-init pass the same IR_INIT fact a comprehension states. Deliberately narrow — see
@@ -5475,47 +5541,53 @@ static void ir_forloop_init_fact(LowerCtx *c, Stmt *s, Expr *lo_e, Expr *hi_e, b
     if (lo_e->kind != EXPR_LITERAL || lo_e->as.literal_expr.value != 0) return;
     Id *ctr = s->as.for_stmt.value_name;
     if (!ctr) return;
-    // A TOP-LEVEL statement of the body stores `a[k]`, and nothing in the body can skip the
-    // rest of an iteration or rebind k. Every trip then reaches that store with k = the trip's
-    // index (a `return` leaves the function, so the exit edge is never taken without it).
-    // This was "exactly one statement", which refused `run = run +% h[k]; cum[k] = run`.
+    // Nothing in the body may skip the rest of an iteration or rebind k (ir_fill_facts). This was
+    // "exactly one statement", which refused `run = run +% h[k]; cum[k] = run`.
     StmtList *bodyl = s->as.for_stmt.body;
     if (!bodyl || ir_fill_body_may_skip(bodyl, ctr)) return;
-    StmtList *bl = NULL;
-    Expr *base = NULL;
-    for (StmtList *q = bodyl; q && !bl; q = q->next) {
-        if (!q->stmt || q->stmt->kind != STMT_ASSIGN) continue;
-        Expr *tg = q->stmt->as.assign_stmt.target;
-        if (!tg || tg->kind != EXPR_INDEX) continue;
-        Expr *bb = tg->as.index_expr.target, *ix = tg->as.index_expr.index;
-        if (!bb || bb->kind != EXPR_IDENTIFIER) continue;
-        if (!ix || ix->kind != EXPR_IDENTIFIER) continue;
-        if (!id_bytes_equal(ix->as.identifier_expr.id, ctr)) continue;   // indexed BY the counter
-        bl = q; base = bb;
+    ir_fill_facts(c, bodyl, ctr, hi_e, inclusive);
+}
+
+// `var k = 0` ... `while k < N { a[k] = e; k = k + 1 }` is the same fill. The counter is an ordinary
+// variable here, so that it runs through 0, 1, .., N - 1 is read off its slot: declared 0 earlier in the
+// SAME statement list, it has no store but that one and the body's last statement, which adds 1, and
+// nothing holds its address. The guard is false at the exit, and `break` is excluded as above.
+static void ir_while_init_fact(LowerCtx *c, Stmt *s) {
+    Expr *g = s->as.while_stmt.cond;
+    if (!g || g->kind != EXPR_BINARY || g->as.binary_expr.op != TOKEN_ANGLE_BRACKET_LEFT) return;
+    Expr *k = g->as.binary_expr.left, *hi = g->as.binary_expr.right;
+    if (!k || k->kind != EXPR_IDENTIFIER || !hi) return;
+    Id *ctr = k->as.identifier_expr.id;
+    StmtList *body = s->as.while_stmt.body, *last = body;
+    if (!body) return;
+    for (; last->next; last = last->next) if (ir_fill_stmt_may_skip(last->stmt, ctr)) return;
+    Stmt *up = last->stmt;
+    if (!up || up->kind != STMT_ASSIGN || !up->as.assign_stmt.target || !up->as.assign_stmt.expr) return;
+    Expr *ut = up->as.assign_stmt.target, *ue = up->as.assign_stmt.expr;
+    if (ut->kind != EXPR_IDENTIFIER || !id_bytes_equal(ut->as.identifier_expr.id, ctr)) return;
+    if (ue->kind != EXPR_BINARY || (ue->as.binary_expr.op != TOKEN_PLUS && ue->as.binary_expr.op != TOKEN_PLUS_PERCENT)) return;
+    Expr *ul = ue->as.binary_expr.left, *ur = ue->as.binary_expr.right;
+    if (!ul || ul->kind != EXPR_IDENTIFIER || !id_bytes_equal(ul->as.identifier_expr.id, ctr)) return;
+    if (!ur || ur->kind != EXPR_LITERAL || ur->as.literal_expr.value != 1) return;
+    bool zero = false;
+    for (StmtList *q = c->stmt_list; q && q->stmt != s; q = q->next) {
+        Stmt *v = q->stmt;
+        if (!v || v->kind != STMT_VAR || !v->as.var_stmt.name || !id_bytes_equal(v->as.var_stmt.name, ctr)) continue;
+        Expr *e = v->as.var_stmt.expr;
+        zero = e && e->kind == EXPR_LITERAL && e->as.literal_expr.value == 0;
     }
-    if (!bl) return;
-    // the array must be a fixed-length local whose length the range exactly covers
-    IrLocal *loc = ir_env_find(c, base->as.identifier_expr.id);
+    IrLocal *loc = zero ? ir_env_find(c, ctr) : NULL;
     if (!loc || !loc->slot) return;
-    IrValue *agg = loc->slot;
-    // The LENGTH comes from the AST type, not from the slot's: an array alloca is typed `*T`
-    // (a pointer to the ELEMENT), so the element count is nowhere on the value — it lives in
-    // the alloca instruction's aux, which is not reachable from here.
-    IrType *at = base->type ? ir_lower_type(c, base->type) : NULL;
-    if (!at || at->kind != IRT_ARRAY || at->array_len <= 0) return;
-    if (hi_e->kind == EXPR_LITERAL) {
-        int64_t top = (int64_t)hi_e->as.literal_expr.value + (inclusive ? 1 : 0);
-        if (top != at->array_len) return;
-    } else if (hi_e->kind == EXPR_MEMBER) {
-        // `0..a.len` on the SAME array is the length by definition.
-        Expr *ob = hi_e->as.member_expr.target;
-        Id   *mn = hi_e->as.member_expr.member;
-        if (inclusive) return;
-        if (!ob || ob->kind != EXPR_IDENTIFIER || !mn) return;
-        if (!id_bytes_equal(ob->as.identifier_expr.id, base->as.identifier_expr.id)) return;
-        if (mn->length != 3 || memcmp(mn->name, "len", 3) != 0) return;
-    } else return;
-    ir_init_fact(c->f, c->cur, agg);
+    int stores = 0;
+    for (IrBlock *b = c->f->blocks; b; b = b->next)
+        for (IrInstr *i = b->instrs; i; i = i->next)
+            for (int o = 0; o < i->n_operands; o++) {
+                if (i->operands[o] != loc->slot) continue;
+                if (o != 0 || !(i->op == IR_LOAD || i->op == IR_STORE)) return;      // its address goes somewhere
+                stores += i->op == IR_STORE;
+            }
+    if (stores != 2) return;
+    ir_fill_facts(c, body, ctr, hi, false);
 }
 
 static void ir_lower_stmt(LowerCtx *c, Stmt *s);
@@ -5549,8 +5621,10 @@ static void ir_lower_deferred(LowerCtx *c, int at) {
     IrLocal *live = c->locals;
     c->in_defer = true;
     c->locals = c->defer_env[at];
+    bool at_exit = ir_cur_unsafe; ir_cur_unsafe = c->defer_unsafe[at];
     ir_lower_stmt(c, c->defers[at]);
     for (int i = c->ndefers - 1; i >= mark; i--) ir_lower_deferred(c, i);
+    ir_cur_unsafe = at_exit;
     c->ndefers = mark;
     c->locals = live;
     c->in_defer = o;
@@ -5969,11 +6043,14 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
                 int nc = c->defers_cap ? 2 * c->defers_cap : 16;
                 Stmt **nd = arena_push_many_aligned(c->a, Stmt *, nc);
                 IrLocal **ne = arena_push_many_aligned(c->a, IrLocal *, nc);
+                bool *nu = arena_push_many_aligned(c->a, bool, nc);
                 if (c->ndefers) memcpy(nd, c->defers, (size_t)c->ndefers * sizeof *nd);
                 if (c->ndefers) memcpy(ne, c->defer_env, (size_t)c->ndefers * sizeof *ne);
-                c->defers = nd; c->defer_env = ne; c->defers_cap = nc;
+                if (c->ndefers) memcpy(nu, c->defer_unsafe, (size_t)c->ndefers * sizeof *nu);
+                c->defers = nd; c->defer_env = ne; c->defer_unsafe = nu; c->defers_cap = nc;
             }
             c->defer_env[c->ndefers] = c->locals;
+            c->defer_unsafe[c->ndefers] = ir_cur_unsafe;
             c->defers[c->ndefers++] = s->as.defer_stmt.stmt;
             break;
         case STMT_RETURN: {
@@ -6132,6 +6209,7 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             c->loop_step_cell=osc; c->loop_step_ty=ost; c->loop_latch=olt;
             ir_ct_loop(c, w_pre, head, s->as.while_stmt.invariants);   // `invariant` clauses (spec 09)
             c->cur = exit;
+            ir_while_init_fact(c, s);
             break;
         }
         case STMT_FOR: {
@@ -6416,9 +6494,11 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
             // A narrowing, an overflow, an index into an array or a slice, a divisor and a
             // return's narrowing are owed in it as outside it.
             bool o=c->unsafe; c->unsafe=true;
+            bool outer = ir_cur_unsafe; ir_cur_unsafe = true;
             IrBlock *b0 = c->cur; IrInstr *t0 = b0 ? b0->instrs_tail : NULL;
             int32_t nb0 = c->f->next_block_id;
             ir_lower_stmts(c, s->as.unsafe_stmt.body);
+            ir_cur_unsafe = outer;
             int nvar = c->f->next_value_id > 0 ? c->f->next_value_id : 1;
             IrInstr **def = calloc((size_t)nvar, sizeof(IrInstr *));
             if (!def) { fprintf(stderr, "internal error: out of memory lowering an `unsafe` block\n"); exit(70); }
@@ -6475,7 +6555,10 @@ static void ir_lower_stmt_body(LowerCtx *c, Stmt *s) {
 // the replay here is skipped when control has already left.
 static void ir_lower_stmts(LowerCtx *c, StmtList *body) {
     int mark = c->ndefers;
+    StmtList *outer = c->stmt_list;
+    c->stmt_list = body;
     for (StmtList *b = body; b && !ir_is_set_term(c->cur); b = b->next) ir_lower_stmt(c, b->stmt);
+    c->stmt_list = outer;
     if (c->ndefers > mark && !ir_is_set_term(c->cur)) ir_lower_replay_defers(c, mark);
     if (c->ndefers > mark) c->ndefers = mark;
 }
@@ -6773,6 +6856,7 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
             ptr->ptr_mut = mut_addr;     // a shared borrow is a pointer to CONST
             ptr->borrowed = true;        // a REFERENCE into the caller's storage — see below
             IrValue *pv = ir_add_param(f, ptr, pin);
+            if (mut_addr) ir_param_set_var(f, pv);
             pv->owns = false;                       // a borrow never owns, shared or mutable
             ir_env_add(&cc, pnm, pv, NULL); cc.locals->param_at = at;
         } else if (pt->kind == IRT_STRUCT ||
@@ -6791,6 +6875,7 @@ IrFunc *ir_lower_function(Decl *fn, DeclList *globals, Arena *a) {
         } else {
             IrValue *pv = ir_add_param(f, pt, pin);
             pv->owns = p_owns;
+            if (pty && pty->mode == MODE_MUTABLE) ir_param_set_var(f, pv);
             ir_env_add(&cc, pnm, NULL, pv); cc.locals->param_at = at;
         }
     }
@@ -7017,6 +7102,7 @@ static IrFunc *ir_lower_module(DeclList *program, Arena *a) {
                   }
                   IrValue *pv = ir_add_param(f, pt, pnm ? ir_intern(a, pnm->name, pnm->length) : NULL);
                   pv->owns = pty && pty->mode == MODE_OWNED;
+                  if (pty && pty->mode == MODE_MUTABLE) ir_param_set_var(f, pv);
               } }
         }
         if (f) { if (!head) head=tail=f; else { tail->next=f; tail=f; } }

@@ -1,0 +1,8 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 6, Col 5: read of an uninitialised value
+// A reference reads and writes the place it names, so the place must be written.
+func main() i32 {
+    var d i32
+    var b = var d
+    return b
+}

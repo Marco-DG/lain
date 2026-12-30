@@ -1,0 +1,8 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 6, Col 12: read of an uninitialised value
+// An array whose length is known at run time is followed as one place.
+func f(n usize >= 1 and <= 8) i32 {
+    var a u8[n]
+    return a[0] as i32
+}
+func main() i32 { return f(4) }

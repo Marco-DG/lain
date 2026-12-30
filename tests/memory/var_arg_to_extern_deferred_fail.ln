@@ -1,0 +1,10 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 7, Col 11: 'v' is not written yet, and nothing says that extern 'c_set' writes it before reading it
+// A deferred call is written where its `defer` is, outside `unsafe`, whichever exit runs it.
+extern func c_set(x var i32) effects io
+func f(raw *i32) i32 effects io {
+    var v i32
+    defer c_set(var v)
+    unsafe { return *raw }
+}
+func main() i32 { return 0 }

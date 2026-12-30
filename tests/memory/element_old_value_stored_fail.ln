@@ -1,0 +1,10 @@
+// EXPECT: [E005]
+// a[3] is written through the old value, a[4] is read.
+func main() i32 {
+    var a u8[300]
+    var i usize = 3
+    x = i
+    i = i + 1
+    a[x] = 7
+    return a[i] as i32
+}

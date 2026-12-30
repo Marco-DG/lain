@@ -1,0 +1,11 @@
+// EXPECT: [E005]
+// A length known only at run time.
+func f(n usize) i32 {
+    var a u8[n]
+    if 6 < a.len {
+        a[5] = 7
+        return a[6] as i32
+    }
+    return 1
+}
+func main() i32 { return f(8) }

@@ -1,0 +1,61 @@
+// An element read back after it was written, in an array too long to be laid out, one whose length is known only
+// at run time, and a short one at a computed index: that element is written. Exits 0.
+type P { x u8, y u8 }
+func get(p P) i32 { return p.y as i32 }
+func constant() i32 {
+    var a u8[300]
+    a[5] = 7
+    return a[5] as i32
+}
+func branches(c bool) i32 {
+    var a u8[300]
+    if c { a[5] = 7 } else { a[5] = 8 }
+    return a[5] as i32
+}
+func variable() i32 {
+    var a u8[300]
+    var i usize = 3
+    i = i + 1
+    a[i] = 7
+    return a[i] as i32
+}
+func short(k usize) i32 {
+    var a u8[8]
+    if k < 8 {
+        a[k] = 7
+        return a[k] as i32
+    }
+    return 0
+}
+func loop() i32 {
+    var a u8[300]
+    var t i32 = 0
+    for k in 0..4 {
+        a[k] = 2
+        t = t +% a[k] as i32
+    }
+    return t
+}
+func part() i32 {
+    var a P[300]
+    a[5] = P(1, 7)
+    return a[5].y as i32 +% get(a[5])
+}
+func run_time(n usize <= 64) i32 {
+    var a u8[n]
+    if 5 < a.len {
+        a[5] = 7
+        return a[5] as i32
+    }
+    return 1
+}
+func main() i32 {
+    if constant() != 7 { return 1 }
+    if branches(false) != 8 or branches(true) != 7 { return 2 }
+    if variable() != 7 { return 3 }
+    if short(2) != 7 or short(9) != 0 { return 4 }
+    if loop() != 8 { return 5 }
+    if part() != 14 { return 6 }
+    if run_time(8) != 7 or run_time(3) != 1 { return 7 }
+    return 0
+}

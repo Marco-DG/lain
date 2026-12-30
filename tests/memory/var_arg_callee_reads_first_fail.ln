@@ -1,0 +1,11 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 9, Col 5: 'v' is not written yet, and 'bump' reads it before writing it (Ln 5): write it before the call
+// A `var` argument may be unwritten only if the callee writes it before reading it.
+func bump(var x i32) {
+    x = x +% 1
+}
+func main() i32 {
+    var v i32
+    bump(var v)
+    return v
+}

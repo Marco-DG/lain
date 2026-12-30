@@ -87,7 +87,9 @@ Diagnostic codes are divided into the following ranges:
   & \S\,\ref{sec:own.diag}
   & \textit{use of uninitialized variable '\texttt{x}'} ---
     Issued when a variable, struct field, or array element is read before
-    it has been initialized (definite-assignment analysis).
+    it has been initialized (definite-assignment analysis); when it is lent \lain{var} to a
+    function that may read it first, and then the message names the line that reads; and when its
+    address is taken outside \lain{unsafe}.
     \\[4pt]
 
 

@@ -7,6 +7,7 @@
 #      `consume` of a move, an extern with no body);
 #   2. a program the analyses refuse still has its IR written (exit 1, the file reads);
 #   3. a program the front end refuses has no IR: the file is left empty;
+#      It also says which parameters are `var`, and which calls are written inside `unsafe`;
 #   4. a file that cannot be written is refused before anything is compiled.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -31,6 +32,13 @@ func size(b Box) i32 {
         Empty: return 0
     }
     return 0
+}
+func zero(var xs i32[2]) { xs[0] = 0 }
+func half(xs i32[2]) i32 { return xs[0] / 2 }
+func peek(p *i32) i32 {
+    var a = half([4, 2])
+    unsafe { a = size(Box.Full(*p)) }
+    return a
 }
 func main() i32 effects io, alloc {
     var f = F(fopen("/dev/null", "w"), 7)
@@ -71,6 +79,10 @@ grep -qF 'str "x\"y\x0A' p.ir || { echo "1: the string is not escaped as the gra
 grep -qE 'const \(\) fimm 0x1\.4p\+1 ' p.ir || { echo "1: the float 2.5 is not exact"; exit 1; }
 awk '/^func "fclose"/{print; getline; while ($1 == "param") getline; print; exit}' p.ir | tail -1 | grep -qx 'end' \
     || { echo "1: the extern fclose has a body"; exit 1; }
+awk '/^func "[^"]*zero"/{getline; print; exit}' p.ir | grep -qE '^  param v0 .* var$' || { echo "1: zero's parameter does not say var"; exit 1; }
+awk '/^func "[^"]*half"/{getline; print; exit}' p.ir | grep -qE ' var$' && { echo "1: half's parameter says var"; exit 1; }
+awk '/^func "[^"]*peek"/{on=1} /^end$/{on=0} on && /call.*size"/' p.ir | grep -q ' in-unsafe ' || { echo "1: a call inside unsafe does not say so"; exit 1; }
+awk '/^func "[^"]*peek"/{on=1} /^end$/{on=0} on && /call.*half"/' p.ir | grep -q ' in-unsafe ' && { echo "1: a call outside unsafe says in-unsafe"; exit 1; }
 "$ROOT/lain" leak.ln --emit-ir leak.ir -o c.c > /dev/null 2>&1; rc=$?
 [ $rc -eq 1 ] || { echo "2: exit $rc, not 1"; exit 1; }
 $CHECK leak.ir > /dev/null || { echo "2: a refused program's IR does not read"; exit 1; }

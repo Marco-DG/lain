@@ -1,0 +1,8 @@
+// EXPECT: [E005]
+// The same index, of another array.
+func main() i32 {
+    var a u8[300]
+    var b u8[300]
+    b[5] = 7
+    return a[5] as i32
+}

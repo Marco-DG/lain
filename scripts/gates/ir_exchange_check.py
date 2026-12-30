@@ -126,7 +126,7 @@ def check(path):
             elif line.startswith('  param '):
                 if not func or func['cur'] is not None: raise Bad('a parameter outside a function head')
                 j = val(t, 1, func, n, type_refs)
-                if j != len(t): raise Bad('trailing %r' % t[j:])
+                if t[j:] not in ([], ['var']): raise Bad('trailing %r' % t[j:])
             elif line.startswith('  block '):
                 if not func: raise Bad('a block outside a function')
                 b = ref(t[1], 'b')
@@ -170,7 +170,7 @@ def check(path):
                 j += 1
                 while j < len(t) and not t[j].startswith('@'):
                     a = t[j]; j += 1
-                    if a in ('unchecked', 'measure', 'ghost', 'source-as'): continue
+                    if a in ('unchecked', 'measure', 'in-unsafe', 'ghost', 'source-as'): continue
                     if a in ('imm', 'field', 'width', 'waived', 'seal', 'ro', 'len', 'variant', 'pfield'): num(t[j]); j += 1; continue
                     if a == 'fimm':
                         if not re.fullmatch(r'-?(0x[0-9a-f.]+p[-+]\d+|0x0p\+0|inf|nan)', t[j]): raise Bad('a hex float expected, got %r' % t[j])

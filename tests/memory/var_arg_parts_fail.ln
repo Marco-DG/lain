@@ -1,0 +1,11 @@
+// EXPECT: [E019]
+// EXPECT-TEXT: Error Ln 9, Col 5: 'd' is only partly written, and 'rest' reads it before writing it (Ln 5): write it before the call
+// The callee reads the field that is not written.
+type P { a i32, b i32 }
+func rest(var p P) { p.b = p.a }
+func main() i32 {
+    var d P
+    d.b = 0
+    rest(var d)
+    return d.b
+}

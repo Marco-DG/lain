@@ -1,0 +1,14 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 13, Col 12: 'v' is not written yet, and 'fwd' reads it before writing it (Ln 10): write it before the call
+// One path that reads before writing is enough, and it is found through another call.
+func show(x i32) i32 { return x }
+func set(var x i32, k bool) i32 {
+    if k { return show(x) }
+    x = 1
+    return 0
+}
+func fwd(var x i32) i32 { return set(var x, true) }
+func main() i32 {
+    var v i32
+    return fwd(var v)
+}

@@ -1,0 +1,14 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 13, Col 12: read of an uninitialised value
+// A pointer kept in a variable first states nothing.
+func put(p *var i32) {
+    unsafe { *p = 0 }
+}
+func main() i32 {
+    var x i32
+    unsafe {
+        p = &x
+        put(p)
+    }
+    return x
+}

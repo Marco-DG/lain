@@ -6,7 +6,7 @@ type Buf {
 }
 
 func main() i32 {
-    var data u8[5]
+    data u8[5] = [0, 0, 0, 0, 0]
     var b = Buf(data, 0)
     b.pos = 10      // E121: 10 >= 5, invariant violated
     return 0

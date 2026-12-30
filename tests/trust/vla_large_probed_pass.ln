@@ -5,6 +5,7 @@ extern func libc_printf(fmt *u8, ...) i32 effects io
 
 func f(n usize <= 4194304) i32 {
     var a u8[n]
+    for k in 0..n { a[k] = 0 }
     if 5 < a.len {
         a[5] = 7
         return a[5] as i32

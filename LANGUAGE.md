@@ -5435,11 +5435,116 @@ func main() i32 {
 }
 ```
 
-An array of more than 256 scalar parts is tracked as one value, so it is initialised only in
-those whole ways: a write to a single element of it is not counted, and the later read says so.
-A loop that fills only a prefix (`a[i]` for `i < n`, a stack below its top) or a callee that
-fills a `var` parameter is not yet counted either, at any length. These are refusals, never
-silent acceptances.
+The same loop written with `while`, from `var k = 0` to the length by ones, counts too, and one loop
+may fill several arrays.
+
+An array of more than 256 scalar parts, or whose length is known only at run time (`var a u8[n]`),
+is tracked as one value, so only those ways initialise all of it. A write to a single element counts
+for that element alone.
+
+An element just written may be read back, in any array and at any index: after `a[k] = v`, `a[k]` is
+written as long as `k` has not changed and the array is still the same one.
+
+A prefix can be counted instead. When every change of a local `n` is `n = 0`, a decrease, or `n + 1`
+after a write of `a[n]`, the slice `a[0..n]` is written, whatever `n` is:
+
+```lain
+// VERIFY: exit 0
+func sum(s u8[]) i32 {
+    var t i32 = 0
+    for i in 0..s.len { t = t +% s[i] as i32 }
+    return t
+}
+
+func main() i32 {
+    var digits u8[8]
+    var n usize = 0
+    for i in 0..20 {
+        if i % 5 == 1 and n < 8 {
+            digits[n] = 7
+            n = n + 1
+        }
+    }
+    if sum(digits[0..n]) != 28 { return 1 }    // four were written
+    return 0
+}
+```
+
+Only the slice is: a single element `a[i]` for an `i` below `n` is not yet counted.
+
+### 16.4 Using a Place Before It Is Written
+
+Every use of a place as a value reads all of it: an operand, an argument, a constructor's field, a
+payload, `==`, a returned value. So does naming it for later, with a slice kept in a variable
+(`s = a[0..4]`) or a reference (`var r = var x`). Each is `[E005]` when nothing of the place is
+written yet, and `[E019]` when only a part is.
+
+Lending a place `var` is the way to have it filled. The compiler looks at what the callee does with
+the parameter, through the calls it makes: the call is legal when no path reads a part that is not
+written yet, and what the callee writes on every path to its return is written after the call.
+
+```lain
+// VERIFY: exit 0
+func split(n i32, var tens i32, var ones i32) {
+    tens = n / 10
+    ones = n % 10
+}
+
+func fill(var s u8[]) {
+    for i in 0..s.len { s[i] = 1 }
+}
+
+func main() i32 {
+    var t i32
+    var o i32
+    split(42, var t, var o)        // neither is written yet: split writes both
+    if t != 4 or o != 2 { return 1 }
+    var buf u8[16]
+    fill(var buf[0..16])
+    if buf[15] != 1 { return 2 }
+    return 0
+}
+```
+
+A callee that reads first is named at the call, with the line that reads:
+
+```lain
+func bump(var x i32) {
+    x = x +% 1
+}
+
+func main() i32 {
+    var n i32
+    bump(var n)           // ERROR [E005]
+    return n
+}
+```
+
+```
+[E005] Error Ln 7, Col 5: 'n' is not written yet, and 'bump' reads it before writing it (Ln 2): write it before the call
+```
+
+Two callees cannot be looked into. A call through a function value counts as reading its argument. An
+`extern` is `[E005]` too, unless the call is inside `unsafe`: there it states that the C function writes
+the place before reading it, and the place counts as written.
+
+The address of a place says nothing of who will write through it, so `&x` of an unwritten place is
+`[E005]` outside `unsafe`, wherever it appears. Inside, it is allowed, and `&x` given DIRECTLY to a
+`*var T` parameter, or to a variadic one, states that the function writes exactly that place: `&buf[0]`
+states it of one element, `&buf as *var u8` of the whole array. A pointer kept in a variable first states
+nothing.
+
+```lain
+extern func c_read(fd i32, p *var u8, n usize) i32 effects io
+
+func first(fd i32) i32 effects io {
+    var buf u8[64]
+    unsafe { c_read(fd, &buf as *var u8, 64) }    // states that c_read writes all of buf
+    return buf[0] as i32
+}
+```
+
+`lain --trust-report` lists each of these statements (`'buf' is written by c_read`).
 
 ---
 

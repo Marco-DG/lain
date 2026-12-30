@@ -1,0 +1,11 @@
+// EXPECT: [E005]
+// Each trip reads its element before writing it.
+func main() i32 {
+    var a u8[300]
+    var t i32 = 0
+    for k in 0..4 {
+        if k > 0 { t = t +% a[k] as i32 }
+        a[k] = 1
+    }
+    return t
+}

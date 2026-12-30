@@ -1,0 +1,11 @@
+// EXPECT: [E019]
+// EXPECT-TEXT: Error Ln 10, Col 12: this value is only partially initialised
+// `&d[0]` states that d[0] is written, and no more.
+func put(p *var u8) {
+    unsafe { *p = 0 }
+}
+func main() i32 {
+    var d u8[4]
+    unsafe { put(&d[0]) }
+    return d[1] as i32
+}

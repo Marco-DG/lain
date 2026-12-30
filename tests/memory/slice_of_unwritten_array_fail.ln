@@ -1,0 +1,9 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 7, Col 5: read of an uninitialised value
+// A slice kept in a variable is a view that later reads go through: what it views must be written.
+// Lend the slice directly to the call that fills it instead (slice_of_unwritten_lent_to_fill_pass).
+func main() i32 {
+    var a i32[8]
+    var s = a[0..4]
+    return s[1]
+}

@@ -1,0 +1,9 @@
+// Part by part: the callee reads the field that is written and writes the other. Exits 0.
+type P { a i32, b i32 }
+func rest(var p P) { p.b = p.a }
+func main() i32 {
+    var d P
+    d.a = 0
+    rest(var d)
+    return d.b
+}

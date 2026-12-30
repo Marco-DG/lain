@@ -1,0 +1,18 @@
+// ...and still is when n goes down: an element stays written. Exits 0.
+func sum(s i32[]) i32 {
+    var t i32 = 0
+    for i in 0..s.len { t = t +% s[i] }
+    return t
+}
+func main() i32 {
+    var st i32[16]
+    var top i32 = 0
+    for i in 0..10 {
+        if top < 16 {
+            st[top] = 0
+            top += 1
+        }
+        if top > 4 { top -= 2 }
+    }
+    return sum(st[0..top])
+}

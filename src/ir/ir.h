@@ -506,6 +506,10 @@ typedef struct IrInstr {
     // The line of the `unsafe` block whose waive pass marked this instruction (lower.h, ir_waive),
     // 0 when none did; an inner block's line stays. Only --trust-report reads it.
     int32_t    waived;
+    // Written inside an `unsafe` block, whether or not that waives anything of it: what the program
+    // states there about a place it hands to a function (analysis/definite_init.h, di_call). ir_emit
+    // stamps it; a deferred statement keeps the answer of the place it is written at.
+    bool       in_unsafe;
     // GHOST: lowered from a contract (spec 12). Read by the analyses like any instruction; never
     // emitted (ir/ghost.h removes it before the C backend), and run by the interpreter only under
     // --check-contracts. ir_ghost_verify keeps real code from depending on it.
@@ -601,7 +605,9 @@ typedef struct IrBlock {
     struct IrBlock *next;   // list within the function
 } IrBlock;
 
-typedef struct IrParam { IrValue *value; struct IrParam *next; } IrParam;
+// is_var: declared `var`. A pointer type says so itself; an array or a slice travels as it is, and
+// nothing else in the IR tells `var p u8[4]` from `p u8[4]`.
+typedef struct IrParam { IrValue *value; struct IrParam *next; bool is_var; } IrParam;
 
 typedef enum { IR_FUNC_PURE, IR_FUNC_PROC } IrFuncKind;
 

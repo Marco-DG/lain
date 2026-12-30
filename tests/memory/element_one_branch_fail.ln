@@ -1,0 +1,8 @@
+// EXPECT: [E005]
+// Written on one branch only.
+func f(c bool) i32 {
+    var a u8[300]
+    if c { a[5] = 7 }
+    return a[5] as i32
+}
+func main() i32 { return f(false) }

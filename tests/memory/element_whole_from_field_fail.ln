@@ -1,0 +1,9 @@
+// EXPECT: [E005]
+// The whole element is passed, and one field of it is written.
+type P { x u8, y u8 }
+func get(p P) i32 { return p.y as i32 }
+func main() i32 {
+    var a P[300]
+    a[5].x = 7
+    return get(a[5])
+}

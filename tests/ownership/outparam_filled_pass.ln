@@ -1,0 +1,10 @@
+// A `var` parameter the callee writes on every path before reading it may be given an unwritten place, and
+// the place is written after the call. tests/memory/var_arg_one_path_skips_fail.ln is the other side.
+func setit(x var i32) {
+    x = 0
+}
+func main() i32 {
+    var v i32
+    setit(var v)
+    return v
+}

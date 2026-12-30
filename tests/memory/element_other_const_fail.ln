@@ -1,0 +1,7 @@
+// EXPECT: [E005]
+// Another element was written.
+func main() i32 { 
+    var a u8[300]
+    a[5] = 7
+    return a[6] as i32
+}

@@ -1525,6 +1525,7 @@ static void ii_exec_1(IrInstr *ins) {
             for (int64_t k = 0; eq && k < a->len; k++) {
                 IPtr pa = a->p, pb = b->p; pa.p[pa.d - 1] += (int32_t)k; pb.p[pb.d - 1] += (int32_t)k;
                 IVal *x = ip_cell(&pa, ins), *y = ip_cell(&pb, ins);
+                if (x->k == IV_UNINIT || y->k == IV_UNINIT) II_PROOF(ins, "read of an uninitialised value");
                 eq = x->k == IV_INT && y->k == IV_INT && x->i == y->i;
             }
             iv_int(&r, eq);

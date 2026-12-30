@@ -1,0 +1,11 @@
+// The loop writes every element, so the array is a value. Exits 0.
+func sum(a i32[4]) i32 { return a[0] +% a[3] }
+func main() i32 {
+    var a i32[4]
+    var i = 0
+    while i < 4 {
+        a[i] = 3
+        i = i + 1
+    }
+    return sum(a) -% 6
+}

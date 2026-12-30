@@ -1,0 +1,8 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 7, Col 12: read of an uninitialised value
+// An array lent to a parameter is read by the callee.
+func third(p u8[5]) i32 { return p[3] as i32 }
+func main() i32 {
+    var d u8[5]
+    return third(d)
+}

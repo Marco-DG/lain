@@ -1,0 +1,13 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: no loop is seen to write all of 'a'. Write a[k] for every k from 0 to the length
+// The loop stops one element short.
+func sum(a i32[4]) i32 { return a[0] +% a[3] }
+func main() i32 {
+    var a i32[4]
+    var i = 0
+    while i < 3 {
+        a[i] = 3
+        i = i + 1
+    }
+    return sum(a)
+}

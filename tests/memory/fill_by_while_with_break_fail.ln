@@ -1,0 +1,14 @@
+// EXPECT: [E005]
+// EXPECT-TEXT: Error Ln 13, Col 12: read of an uninitialised value
+// ...not with a way out,
+func last(a u8[8]) i32 { return a[7] as i32 }
+func main() i32 {
+    var a u8[8]
+    var k usize = 0
+    while k < 8 {
+        if k == 3 { break }
+        a[k] = 0
+        k += 1
+    }
+    return last(a)
+}
