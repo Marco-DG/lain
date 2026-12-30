@@ -3,8 +3,10 @@
 # fact relates to it, reached through the path's own variables (f91). TPDB's
 # PodelskiRybalchenko-VMCAI2004-Ex1 tests `i - j >= 1` (two loads and a difference) and lowers i by
 # a nondet natural and raises j by a nondet positive: i - j ranks it. The whole loop's search (4
-# paths, 12 pairs) stops on CAPACITY, its sampling fallback too, and no earlier subset holds i and
-# j together: no ranking was proposed. This runs the judge's driver on the port as it is.
+# paths, 12 pairs) stopped on CAPACITY, its sampling fallback too, and no earlier subset holds i and
+# j together: no ranking was proposed. With a constraint on one variable no row of the solver's tableau
+# the whole loop's search answers, and so it does for `two_rises` (8 paths), which no pass ranked. This
+# runs the judge's driver on both; which pass answers is not asked.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "${T:?}"' EXIT
@@ -35,12 +37,44 @@ func task(nd0 i32, nd1 i32) i32 effects io, raises {
     return 0
 }
 LN
-out=$(cd "$T" && timeout 300 ./jvc pr_ex1.ln --judge --rank-stages 2>&1)
+cat > "$T/two_rises.ln" <<'LN'
+extern func nondet() i32 effects io
+
+func task(nd0 i32, nd1 i32) i32 effects io, raises {
+    var i i32
+    var j i32
+    var a i32
+    i = nd0
+    j = nd1
+    while (i -? j else panic("overflow")) >= 1 {
+        a = nondet()
+        if a < 0 {
+            a = 0 -? a else panic("overflow")
+        }
+        i = i -? a else panic("overflow")
+        a = nondet()
+        if a < 0 {
+            a = 0 -? a else panic("overflow")
+        }
+        a = a +? 1 else panic("overflow")
+        j = j +? a else panic("overflow")
+        a = nondet()
+        if a < 0 {
+            a = 0 -? a else panic("overflow")
+        }
+        j = j +? a else panic("overflow")
+    }
+    return 0
+}
+LN
+for f in pr_ex1 two_rises; do
+out=$(cd "$T" && timeout 300 ./jvc $f.ln --judge --rank-stages 2>&1)
 n=$(echo "$out" | grep -c ' rank\.fall .* proved')
 bad=$(echo "$out" | grep '^v1 ' | grep -v ' proved')
-if [ "$n" -lt 1 ] || [ -n "$bad" ] || ! echo "$out" | grep -q '^# rank-stage pr_ex1.task bb[0-9]* pass4 linear$'; then
-    echo "pr_ex1: want its loop ranked by pass 4 and every VC proved"
+if [ "$n" -lt 1 ] || [ -n "$bad" ] || ! echo "$out" | grep -q "^# rank-stage ${f}\.task bb[0-9]* \(pass[0-9] \)\?linear\$"; then
+    echo "$f: want its loop ranked by one linear quantity and every VC proved"
     echo "$bad"; echo "$out" | grep '^# rank-stage\|^# judge'
     exit 1
 fi
+done
 echo "ok: a quantity ranked beside the version its guard relates it to (i - j)"

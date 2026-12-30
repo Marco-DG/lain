@@ -57,6 +57,7 @@ typedef struct {
     int32_t nv;                 // the VC's variables
     const uint8_t *on;          // the hypotheses in play, by index (NULL: all): the sliced retry's
     bool cone;                  // lia_cone's search: a rational model is scaled, never split
+    int32_t goal;               // the constraint that is the goal's negation (lt_build)
 } LSol;
 
 // ── memory ──────────────────────────────────────────────────────────────────────────────────────
@@ -501,10 +502,16 @@ static bool lw_model_fits(const JVc *vc, const JModel *m) {
 // is a candidate the finder does without.
 #define LS_WIDE_MAX_WORK 0
 static uint64_t ls_wide_shared = UINT64_MAX;
+// The entries of a VC's tableau: a row for the goal and for each hypothesis that is no bound of one variable
+// (lt_build), a column for each variable.
+static uint64_t ls_cells(const JVc *vc) {
+    uint64_t m = 1;
+    for (int32_t h = 0; h < vc->nhyps; h++) m += vc->hyps[h].disj || vc->hyps[h].cons.nt > 1;
+    return m * (uint64_t)(vc->nvars > 0 ? vc->nvars : 1);
+}
 static JWork ls_wide_limit(const JVc *vc, JWork left) {
-    uint64_t m = (uint64_t)vc->nhyps + 1, w = (uint64_t)(vc->nvars > 0 ? vc->nvars : 0) + m;
     uint64_t work = LS_WIDE_WORK < ls_wide_shared ? LS_WIDE_WORK : ls_wide_shared;
-    uint64_t cap = work / (m * w);
+    uint64_t cap = work / ls_cells(vc);
     if (cap < LS_WIDE_MIN) cap = work ? LS_WIDE_MIN : 0;
     if (left.pivot > cap) left.pivot = cap;
     return left;
@@ -512,8 +519,7 @@ static JWork ls_wide_limit(const JVc *vc, JWork left) {
 // what a wide retry spent, out of the shared allowance
 static void ls_wide_spent(const JVc *vc, JWork used) {
     if (ls_wide_shared == UINT64_MAX) return;
-    uint64_t m = (uint64_t)vc->nhyps + 1, w = (uint64_t)(vc->nvars > 0 ? vc->nvars : 0) + m;
-    uint64_t c = (uint64_t)used.pivot * m * w;
+    uint64_t c = (uint64_t)used.pivot * ls_cells(vc);
     ls_wide_shared = c < ls_wide_shared ? ls_wide_shared - c : 0;
 }
 
@@ -668,8 +674,8 @@ static LTop ls_climb(const JVc *hyps, const JTerm *obj, int32_t nt, JInt *x, LSi
     JCons oc; memset(&oc, 0, sizeof oc);                     // the last row is obj, and has no bound
     oc.op = J_LE; oc.t = (JTerm *)obj; oc.nt = nt;
     LTab t;
-    if (!ls_con(&S, &oc, ls_ref(J_REF_G, 0, 0), &cons[m]) || !lt_build(&S, &t, cons, m + 1)) return LS_LOST;
-    int32_t ob = t.n + m;
+    if (!ls_con(&S, &oc, ls_ref(J_REF_G, 0, 0), &cons[m]) || !lt_build(&S, &t, cons, m + 1, m)) return LS_LOST;
+    int32_t ob = t.n + m, orow = t.m - 1;                      // its row, the last
     t.hhi[ob] = t.hlo[ob] = false;
     for (int32_t v = 0; v < t.n; v++) t.val[v] = lq_int(at[v]);
     for (int32_t r = 0; r <= m; r++) {
@@ -679,7 +685,7 @@ static LTop ls_climb(const JVc *hyps, const JTerm *obj, int32_t nt, JInt *x, LSi
     }
     LTop k = LS_LOST;
     while (!S.cap) {
-        const LQ *O = &t.T[(int64_t)m * t.n];
+        const LQ *O = &t.T[(int64_t)orow * t.n];
         int32_t c = -1; bool up = false;
         for (int32_t q = 0; q < t.n; q++) {                  // the least variable that improves obj
             int32_t v = t.var[q];
@@ -691,7 +697,7 @@ static LTop ls_climb(const JVc *hyps, const JTerm *obj, int32_t nt, JInt *x, LSi
         const LQ *C = &t.T[t.col[c]];                        // its column
         LQ room = lq_int(0); int32_t r = -1; bool lim = false;
         if (up ? t.hhi[c] : t.hlo[c]) { room = up ? lq_sub(&S, t.hi[c], t.val[c]) : lq_sub(&S, t.val[c], t.lo[c]); lim = true; }
-        for (int32_t q = 0; q < m; q++) {
+        for (int32_t q = 0; q < orow; q++) {
             LQ e = C[(int64_t)q * t.n];
             if (e.n == 0) continue;
             int32_t b = t.bas[q]; bool inc = (e.n > 0) == up;

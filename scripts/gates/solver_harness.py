@@ -304,9 +304,12 @@ def run(exe, vcs, bounded, B, expect=None, limits=None, cone=False):
 # ── the retries (lia.h, PE.13): the slices (s1) and the wide search (s3) ──────────────────────
 # Each VC's 128-bit search stops on CAPACITY (a product past 128 bits), and the answer each must get.
 # Every certificate is checked by this kernel against the WHOLE VC, every model at every row.
+# In these files a fact about one variable is written `x - z <= c` beside `z = 0`, z a variable of its own
+# (all but udiv_u64 and rec1_0x7c): as `x <= c` it is a bound and no row of the simplex, and most of them
+# were then answered at 128 bits at once.
 CAPACITY_CASES = [
-    # NestedRecursion's rec1, the post VC of its return claims, two claim sets: S_2, 20 and 26 of
-    # the facts, is refuted at 128 bits in 10 pivots (s1)
+    # NestedRecursion's rec1, the post VC of its return claims, two claim sets: S_3, 44 and 53 of
+    # the facts, is refuted at 128 bits in 13 pivots (s1)
     ("rec1_0x17.vc", ["cert"]), ("rec1_0x7f.vc", ["cert"]),
     # the same with five claims: no slice below the whole VC holds the proof, and the wide search
     # refutes the whole VC (it stores nothing past 125 bits) (s3)
@@ -331,8 +334,8 @@ CAPACITY_CASES = [
     ("modelwidth.vc", ["capacity"]),
     # udiv(x u64)'s bound checks (tests/trust/policy_op_literal_left_pass.ln), which store 129 bits
     ("udiv_u64.vc", ["cert", "model", "cert", "cert", "cert", "model", "cert", "cert"]),
-    # a path check of 4NestedWith3Variables' (s2's fallback), 299 rows and 168 variables: the wide
-    # search finds its model only after 1958 pivots, past LS_WIDE_WORK (2^24 entry updates, 118
+    # a path check of 4NestedWith3Variables' (s2's fallback), 446 facts and 316 variables: the wide
+    # search finds its model only after 961 pivots, past LS_WIDE_WORK (2^24 entry updates, 176
     # pivots on this tableau), so lia_solve answers CAPACITY, never the model (checked below:
     # --wide, uncapped, does find it)
     ("wide_long.vc", ["capacity"]),
@@ -492,17 +495,17 @@ def run_capacity(exe):
         rc |= r
     # the cap is what stops wide_long: the wide search alone, uncapped, finds a model past it
     wl = read_vcs(open(os.path.join(d, "wide_long.vc")).read())[0]
-    cap = max(32, (1 << 24) // ((len(wl["hyps"]) + 1) * (len(wl["names"]) + len(wl["hyps"]) + 1)))
+    cap = max(32, (1 << 24) // (len(wl["names"]) * (1 + sum(isinstance(h, list) or len(h[0]) > 1 for _, h in wl["hyps"]))))
     r, blk = answers(exe, [wl], "--wide")
     m = re.search(r"work pivot:(\d+)", blk[0]) if len(blk) == 1 else None
     vals = [int(l.split(" = ")[1]) for l in blk[0].split("\n")[1:] if " = " in l] if m else []
     if r or not m or not blk[0].startswith("model ") or int(m.group(1)) <= cap or not sat_at(wl, vals):
         print(f"  WRONG: wide_long's uncapped wide search does not find a model past {cap} pivots:\n" + "\n".join(blk)[:400]); rc = 1
-    # the ladder's order: rec1_0x17 costs 13 pivots whole, 5 for S_1 and 10 for S_2, so its answer
-    # comes from the slices (28 pivots), before the wide search could run
+    # the ladder's order: rec1_0x17 costs 13 pivots whole, 5 for S_1, 10 for S_2 and 13 for S_3, so its
+    # answer comes from the slices (41 pivots), before the wide search could run
     r, blk = answers(exe, vcs[:1])
-    if r or len(blk) != 1 or not blk[0].startswith("cert ") or "work pivot:28 " not in blk[0]:
-        print("  WRONG: rec1_0x17 is not certified by its slices in 28 pivots:\n" + "\n".join(blk)); rc = 1
+    if r or len(blk) != 1 or not blk[0].startswith("cert ") or "work pivot:41 " not in blk[0]:
+        print("  WRONG: rec1_0x17 is not certified by its slices in 41 pivots:\n" + "\n".join(blk)); rc = 1
     # deterministic: the same VCs twice, byte for byte (vcs[0] is rec1_0x17)
     with tempfile.NamedTemporaryFile("w", suffix=".vc", delete=False) as f:
         for vc in vcs: f.write(vc_text(vc))

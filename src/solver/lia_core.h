@@ -126,15 +126,34 @@ static int CN(ls_tighten)(LSol *S, LSteps *L, CN(LCon) *c) {
 // basic variable has no column (stored, its column is zero but for its own row: with 73 rows over
 // 20 variables, 73 of 93 columns, zeroed for every query and walked by every pivot). Every choice
 // goes by the VARIABLE's number, never the column's, so the pivots are those of the full tableau.
+// ★ A constraint on ONE variable (`x <= 255`, `-x <= 0`, `x = 3`) is a bound of it and has no row: they
+// were 34 of 62 rows, and a pivot walks the rows. `from` says which constraint gave a bound, so a
+// refutation names it (lt_explain); of two on one side, the tighter, and the first of equal ones.
+// The GOAL's negation is a row whatever it holds (LSol.goal): it is after every hypothesis and Bland's rule repairs the
+// least first, so hypotheses that contradict each other over the rationals are refuted before its slack ever leaves
+// the basis, by a certificate that does not name it (the judge's `no-goal`, judge_gate's sign of a false hypothesis).
 typedef struct {
-    int32_t n, m, w;                     // w = n + m, the variables
+    int32_t n, m, w;                     // m rows; w = n + the constraints, the variables (a bound's slack is in no row and no column)
+    N_T *ca; int32_t *flo, *fhi;         // a VC variable's bounds: the constraint each is from (-1: none); a constraint's coefficient there
+    int32_t *one;                        // a constraint's one variable, or -1: it is a row
+    int32_t clash;                       // a variable whose bounds exclude each other, or -1
     CN(LQ) *T, *val, *lo, *hi;           // T: m rows of n
     bool *hlo, *hhi;
     int32_t *bas, *row, *var, *col;      // row r's basic variable, a variable's row (-1: nonbasic); column c's variable, its column (-1: basic)
 } CN(LTab);
 
-static bool CN(lt_build)(LSol *S, CN(LTab) *t, const CN(LCon) *cons, int32_t m) {
-    t->n = S->nv; t->m = m; t->w = t->n + m;
+// `obj`: the constraint that is a row whatever it holds: the goal, or the climb's objective.
+static bool CN(lt_build)(LSol *S, CN(LTab) *t, const CN(LCon) *cons, int32_t nc, int32_t obj) {
+    int32_t *one = t->one = (int32_t *)ls_scratch(S, sizeof(int32_t), nc), m = 0;
+    if (S->cap) return false;
+    t->n = S->nv; t->w = t->n + nc; t->clash = -1;
+    for (int32_t k = 0; k < nc; k++) {
+        int32_t v = -1, many = k == obj;
+        for (int32_t j = 0; j < t->n && !many; j++) if (N_SGN(cons[k].a[j]) != 0) { many = v >= 0; v = j; }
+        one[k] = many ? -1 : v;
+        m += one[k] < 0;
+    }
+    t->m = m;
     int64_t w = t->w;
     t->T = (CN(LQ) *)ls_scratch(S, sizeof(CN(LQ)), (int64_t)m * t->n);
     t->val = (CN(LQ) *)ls_scratch(S, sizeof(CN(LQ)), w);
@@ -146,18 +165,39 @@ static bool CN(lt_build)(LSol *S, CN(LTab) *t, const CN(LCon) *cons, int32_t m) 
     t->row = (int32_t *)ls_scratch(S, sizeof(int32_t), w);
     t->var = (int32_t *)ls_scratch(S, sizeof(int32_t), t->n);
     t->col = (int32_t *)ls_scratch(S, sizeof(int32_t), w);
+    t->ca = (N_T *)ls_scratch(S, sizeof(N_T), nc);
+    t->flo = (int32_t *)ls_scratch(S, sizeof(int32_t), t->n);
+    t->fhi = (int32_t *)ls_scratch(S, sizeof(int32_t), t->n);
     if (S->cap) return false;
     for (int32_t v = 0; v < t->w; v++) { t->val[v] = t->lo[v] = t->hi[v] = CN(lq_int)(N_I(0)); t->row[v] = t->col[v] = -1; }
-    for (int32_t j = 0; j < t->n; j++) t->var[j] = t->col[j] = j;
-    for (int32_t r = 0; r < m; r++) {
-        int32_t s = t->n + r;
-        t->bas[r] = s; t->row[s] = r;
-        CN(LQ) *R = &t->T[(int64_t)r * t->n];
-        for (int32_t j = 0; j < t->n; j++) R[j] = CN(lq_int)(cons[r].a[j]);
-        t->hhi[s] = true; t->hi[s] = CN(lq_int)(cons[r].b);
-        if (cons[r].eq) { t->hlo[s] = true; t->lo[s] = CN(lq_int)(cons[r].b); }
+    for (int32_t j = 0; j < t->n; j++) { t->var[j] = t->col[j] = j; t->flo[j] = t->fhi[j] = -1; }
+    for (int32_t k = 0; k < nc; k++) {                       // the bounds
+        int32_t v = one[k];
+        if (v < 0) continue;
+        N_T a = cons[k].a[v];
+        CN(LQ) b = CN(lq_make)(S, cons[k].b, a);
+        t->ca[k] = a;
+        if ((cons[k].eq || N_SGN(a) > 0) && (!t->hhi[v] || CN(lq_cmp)(S, b, t->hi[v]) < 0)) { t->hhi[v] = true; t->hi[v] = b; t->fhi[v] = k; }
+        if ((cons[k].eq || N_SGN(a) < 0) && (!t->hlo[v] || CN(lq_cmp)(S, b, t->lo[v]) > 0)) { t->hlo[v] = true; t->lo[v] = b; t->flo[v] = k; }
     }
-    return true;
+    for (int32_t v = 0; v < t->n; v++) {                     // each starts at its value nearest to 0
+        if (t->hlo[v] && t->hhi[v] && t->clash < 0 && CN(lq_cmp)(S, t->lo[v], t->hi[v]) > 0) t->clash = v;
+        if (t->hlo[v] && N_SGN(t->lo[v].n) > 0) t->val[v] = t->lo[v];
+        else if (t->hhi[v] && N_SGN(t->hi[v].n) < 0) t->val[v] = t->hi[v];
+    }
+    for (int32_t k = 0, r = 0; k < nc; k++) {
+        if (one[k] >= 0) continue;
+        int32_t s = t->n + k;
+        t->bas[r] = s; t->row[s] = r;
+        CN(LQ) *R = &t->T[(int64_t)r++ * t->n];
+        for (int32_t j = 0; j < t->n; j++) {
+            R[j] = CN(lq_int)(cons[k].a[j]);
+            if (N_SGN(R[j].n) != 0 && N_SGN(t->val[j].n) != 0) t->val[s] = CN(lq_add)(S, t->val[s], CN(lq_mul)(S, R[j], t->val[j]));
+        }
+        t->hhi[s] = true; t->hi[s] = CN(lq_int)(cons[k].b);
+        if (cons[k].eq) { t->hlo[s] = true; t->lo[s] = CN(lq_int)(cons[k].b); }
+    }
+    return !S->cap;
 }
 
 // Move nonbasic j so that row r's basic variable reaches `target`, then exchange the two: j's
@@ -166,7 +206,7 @@ static bool CN(lt_build)(LSol *S, CN(LTab) *t, const CN(LCon) *cons, int32_t m) 
 // per entry it updates, so a sparse row costs what it holds, not the tableau's width.
 static uint64_t CN(lt_pivot)(LSol *S, CN(LTab) *t, int32_t r, int32_t j, CN(LQ) target) {
     int32_t n = t->n, b = t->bas[r], jc = t->col[j];
-    uint64_t ops = (uint64_t)t->w;
+    uint64_t ops = (uint64_t)n + (uint64_t)t->m;
     CN(LQ) *R = &t->T[(int64_t)r * n];
     CN(LQ) a = R[jc];
     CN(LQ) theta = CN(lq_div)(S, CN(lq_sub)(S, target, t->val[b]), a);
@@ -195,26 +235,38 @@ static uint64_t CN(lt_pivot)(LSol *S, CN(LTab) *t, int32_t r, int32_t j, CN(LQ) 
     return ops;
 }
 
+// Bland's rule, both ways the least NUMBER. A slack's is its own; a VC variable's, where it passes or sits at a
+// bound, is the slack's that bound would have (n + its constraint), and its own only while it is at neither:
+// the order in which the tableau with a row for each bound went. By its own number throughout, a bounded
+// variable left first and the splits of a goal over MAX(2x, 2y + 1) followed one another to the end of the
+// room (test_judge_module, Ex5's recursion).
 // 1: every bound holds; 0: row *cr cannot be repaired, its basic variable below its lower bound
 // (*below) or above its upper; -1: a budget or capacity stop.
 static int CN(lt_check)(LSol *S, CN(LTab) *t, int32_t *cr, bool *below) {
+    if (t->clash >= 0) { *cr = -1; *below = false; return 0; }
     for (;;) {
         if (S->cap) return -1;
         int32_t bv = -1; bool lowv = false;
-        for (int32_t v = 0; v < t->w && bv < 0; v++) {
+        for (int32_t k = 0; k < t->w - t->n && bv < 0; k++) {
+            int32_t v = t->one[k] >= 0 ? t->one[k] : t->n + k;
             if (t->row[v] < 0) continue;
-            if (t->hlo[v] && CN(lq_cmp)(S, t->val[v], t->lo[v]) < 0) { bv = v; lowv = true; }
-            else if (t->hhi[v] && CN(lq_cmp)(S, t->val[v], t->hi[v]) > 0) { bv = v; lowv = false; }
+            if (t->hlo[v] && (v >= t->n || t->flo[v] == k) && CN(lq_cmp)(S, t->val[v], t->lo[v]) < 0) { bv = v; lowv = true; }
+            else if (t->hhi[v] && (v >= t->n || t->fhi[v] == k) && CN(lq_cmp)(S, t->val[v], t->hi[v]) > 0) { bv = v; lowv = false; }
         }
         if (bv < 0) return S->cap ? -1 : 1;
-        int32_t r = t->row[bv], j = -1;
+        int32_t r = t->row[bv], j = -1, jn = 0;
         CN(LQ) *R = &t->T[(int64_t)r * t->n];
-        for (int32_t q = 0; q < t->n; q++) {                 // the least variable that can move
-            int32_t c = t->var[q];
-            if ((j >= 0 && c > j) || N_SGN(R[q].n) == 0) continue;
+        for (int32_t q = 0; q < t->n; q++) {                 // the least one that can move
+            int32_t c = t->var[q], cn = c;
+            if ((j >= 0 && c > jn) || N_SGN(R[q].n) == 0) continue;
             bool raise = lowv == (N_SGN(R[q].n) > 0);       // the way c must move to move bv the right way
-            if (raise ? (!t->hhi[c] || CN(lq_cmp)(S, t->val[c], t->hi[c]) < 0)
-                      : (!t->hlo[c] || CN(lq_cmp)(S, t->val[c], t->lo[c]) > 0)) j = c;
+            if (raise ? t->hhi[c] && CN(lq_cmp)(S, t->val[c], t->hi[c]) >= 0
+                      : t->hlo[c] && CN(lq_cmp)(S, t->val[c], t->lo[c]) <= 0) continue;
+            if (c < t->n) {                                  // at its other bound: that one's number
+                if (raise && t->hlo[c] && CN(lq_cmp)(S, t->val[c], t->lo[c]) == 0) cn = t->n + t->flo[c];
+                if (!raise && t->hhi[c] && CN(lq_cmp)(S, t->val[c], t->hi[c]) == 0) cn = t->n + t->fhi[c];
+            }
+            if (j < 0 || cn < jn) { j = c; jn = cn; }
         }
         if (j < 0) { *cr = r; *below = lowv; return S->cap ? -1 : 0; }
         if (S->used.pivot >= S->limit.pivot) { S->out = true; return -1; }
@@ -227,31 +279,37 @@ static int CN(lt_check)(LSol *S, CN(LTab) *t, int32_t *cr, bool *below) {
     }
 }
 
+// q += c·v, in constraints: v a slack is its own constraint; v a VC variable is the one its bound on
+// that side is from (v <= hi for c > 0, -v <= -lo for c < 0), over v's coefficient there.
+static bool CN(lt_use)(LSol *S, const CN(LTab) *t, CN(LQ) *q, int32_t v, CN(LQ) c) {
+    if (v >= t->n) { q[v - t->n] = CN(lq_add)(S, q[v - t->n], c); return true; }
+    int32_t k = N_SGN(c.n) > 0 ? t->fhi[v] : t->flo[v];
+    if (k < 0) { S->cap = true; return false; }                  // unbounded there: not a conflict
+    q[k] = CN(lq_add)(S, q[k], CN(lq_div)(S, c, CN(lq_int)(t->ca[k])));
+    return true;
+}
 // The row that cannot be repaired, as integer Farkas multipliers m[k] over the constraints. Its
-// basic variable is the slack of constraint i, and every nonbasic variable it mentions is a
-// slack at the bound that blocks it (an original variable has no bound, so it could have moved):
-//   below (only an equality has a lower bound):  −1·con[i] + Σ_c T[r][c]·con[c−n]
-//   above:                                       +1·con[i] − Σ_c T[r][c]·con[c−n]
-// The variables cancel, since row i IS Σ_c T[r][c]·row[c−n], and the constant is the amount by
+// basic variable b passes a bound, and every nonbasic variable it mentions is at the bound that
+// blocks it (without one it could have moved):
+//   below:  −1·b + Σ_c T[r][c]·var[c]          above:  +1·b − Σ_c T[r][c]·var[c]
+// each term in constraints (lt_use). r < 0: the variable whose own two bounds exclude each other.
+// The variables cancel, since row r says b IS Σ_c T[r][c]·var[c], and the constant is the amount by
 // which the bound is missed, negative. A multiplier on an inequality is never negative: a slack
 // below an upper bound with the wrong sign is one that could have moved.
 static bool CN(lt_explain)(LSol *S, const CN(LTab) *t, int32_t r, bool below, N_T *m) {
-    int32_t b = t->bas[r], n = t->n;
-    const CN(LQ) *R = &t->T[(int64_t)r * n];
-    if (b < n) { S->cap = true; return false; }
-    CN(LQ) *q = (CN(LQ) *)ls_scratch(S, sizeof(CN(LQ)), t->m);
+    int32_t n = t->n, nc = t->w - n;
+    CN(LQ) *q = (CN(LQ) *)ls_scratch(S, sizeof(CN(LQ)), nc);
     if (!q) return false;
-    for (int32_t k = 0; k < t->m; k++) q[k] = CN(lq_int)(N_I(0));
-    q[b - n] = CN(lq_int)(N_I(below ? -1 : 1));
-    for (int32_t c = 0; c < n; c++) {
-        if (N_SGN(R[c].n) == 0) continue;
-        if (t->var[c] < n) { S->cap = true; return false; }   // an unbounded variable: not a conflict
-        q[t->var[c] - n] = below ? R[c] : CN(lq_neg)(S, R[c]);
-    }
+    for (int32_t k = 0; k < nc; k++) q[k] = CN(lq_int)(N_I(0));
+    if (!CN(lt_use)(S, t, q, r < 0 ? t->clash : t->bas[r], CN(lq_int)(N_I(below ? -1 : 1)))) return false;
+    if (r < 0 && !CN(lt_use)(S, t, q, t->clash, CN(lq_int)(N_I(-1)))) return false;
+    const CN(LQ) *R = r < 0 ? NULL : &t->T[(int64_t)r * n];
+    for (int32_t c = 0; R && c < n; c++)
+        if (N_SGN(R[c].n) != 0 && !CN(lt_use)(S, t, q, t->var[c], below ? R[c] : CN(lq_neg)(S, R[c]))) return false;
     N_T l = N_I(1);
-    for (int32_t k = 0; k < t->m; k++)
+    for (int32_t k = 0; k < nc; k++)
         if (N_SGN(q[k].n) != 0) l = N_MUL(S, N_DIV(l, N_GCD(S, l, q[k].d)), q[k].d);
-    for (int32_t k = 0; k < t->m; k++) m[k] = N_SGN(q[k].n) != 0 ? N_MUL(S, q[k].n, N_DIV(l, q[k].d)) : N_I(0);
+    for (int32_t k = 0; k < nc; k++) m[k] = N_SGN(q[k].n) != 0 ? N_MUL(S, q[k].n, N_DIV(l, q[k].d)) : N_I(0);
     return !S->cap;
 }
 
@@ -540,7 +598,7 @@ static LRes CN(ls_node)(LSol *S, const JVc *vc, CN(LCon) *cons, int32_t ncons, i
     }
     char *tabmark = S->lo;
     CN(LTab) t;
-    if (!CN(lt_build)(S, &t, cons, ncons)) return LS_STOP;
+    if (!CN(lt_build)(S, &t, cons, ncons, S->goal)) return LS_STOP;
     int32_t cr = 0; bool below = false;
     int st = CN(lt_check)(S, &t, &cr, &below);
     if (st < 0) return LS_STOP;
@@ -674,6 +732,7 @@ static JAnswer CN(ls_solve1)(const JVc *vc, const uint8_t *on, bool cone, JWork 
                 cons[k].b = N_SUB(&S, N_NEG(&S, cons[k].b), N_I(1));
             } else cons[k].eq = true;
         }
+        S.goal = k;
         if (!S.cap) r = CN(ls_node)(&S, vc, cons, nc, 0, &body, model);
     }
     if (r == LS_SAT) {
