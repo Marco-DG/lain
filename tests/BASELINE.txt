@@ -441,6 +441,15 @@ ty=Blk struct
 ty=Q struct
 ty=Slice_u8 scalar
 ty=W struct
+### tests/borrow/payload_array_elements_pass.ln
+rc=0
+out=5 5 9 7
+at=nonnull 10
+at=pure 6
+ty=Blk struct
+ty=Own struct
+ty=Set struct
+ty=Slice_u8 scalar
 ### tests/borrow/payload_of_a_lent_place_pass.ln
 rc=0
 out=

@@ -1,0 +1,56 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 45, Col 17: this lends `e` as `var` while `w`, which comes from a payload of it, is still used: do this before that use begins, or after it ends
+// spec: 11.10. The same, kept in a variable while `e` changes.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Own { mov p *var Blk, k i32 }
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func end(mov p *var Blk) effects io { unsafe { free(mov p as mov *void) } }
+func peek(p *var Blk) i32 { unsafe { return p.d[1] as i32 } }
+func same(p *var Blk) *var Blk { return p }
+type Set {
+    Two { mov a Own[2] }
+    None
+}
+func new(b u8) mov Set effects io, alloc { return Set.Two([Own(blk(b), 7), Own(blk(b), 7)]) }
+func drop_all(mov a Own[2]) effects io {
+    end(mov a[0].p)
+    end(mov a[1].p)
+}
+func drop(mov e Set) effects io {
+    case e {
+        Two(y): drop_all(mov y)
+        None: return
+    }
+}
+func change(var e Set) i32 effects io, alloc {
+    old = mov e
+    e = new(9)
+    drop(mov old)
+    return 0
+}
+func g(var e Set) i32 effects io, alloc {
+    case e {
+        Two(y):
+            w = same(y[1].p)
+            _ = change(var e)
+            return peek(w)
+        None: return 0
+    }
+}
+
+func main() i32 effects io, alloc {
+    var e = new(5)
+    n = g(var e)
+    drop(mov e)
+    return n
+}

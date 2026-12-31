@@ -1416,7 +1416,14 @@ static void vw_leaves(Borrow *B, isize line, isize col) {
 // ★ WHAT A PAYLOAD IS HANDED ON INTO. `q = same(p)`, `x = Pair(p, 1)`, `l.last = p`: q, x and l.last reach what p reaches. A call's result, by what the
 // callee gives back (bor_summary; C, or a function that is not known, anything that can hold a pointer); a local it is stored in, and what is
 // read from there; what is built of it. Not what `unsafe` reads THROUGH it: that is the block's to know.
-typedef struct { VwCarrier c; int q; } VwGiven;
+// ★ A LOAD IS NOT A POINTER FOLLOWED. `case e { A(y): w = same(y[0].p)`, y an array of owners: y is an address, y[0].p a step from it, and what is read
+// there is the pointer that e owns. safe: an address that safe code reads through (an array, a slice, a reference, and each step from one);
+// what owns something there is the payload's. Through a pointer, `p.next`, only `unsafe` reads.
+typedef struct { VwCarrier c; int q; bool safe; } VwGiven;
+static bool vw_safe_address(const IrType *t) { return t && (t->kind == IRT_ARRAY || t->kind == IRT_SLICE || (t->kind == IRT_PTR && !t->is_raw && !t->linear)); }
+static bool vw_step_op(IrOp o) {
+    return o == IR_ELEM_PTR || o == IR_FIELD_PTR || o == IR_SLICE_DATA || o == IR_MAKE_SLICE || o == IR_SUBSLICE || o == IR_CAST || o == IR_ADD || o == IR_SUB || o == IR_PHI;
+}
 static void vw_give(Vw *w, VwGiven **g, int *n, int *cap, int q, IrValue *ssa, const IrPlace *at) {
     for (int k = 0; k < *n; k++) {
         const VwCarrier *c = &(*g)[k].c;
@@ -1452,12 +1459,14 @@ static void vw_check_look(Borrow *B, Vw *w, int q, bool step, const VwMems *src,
     free(g);
 }
 static void vw_check_payload(Borrow *B, Vw *w, int q, IrValue *v, const VwMems *src, const VwEvent *ev, int nev) {
-    VwGiven *g = NULL; int n = 0, cap = 0; vw_give(w, &g, &n, &cap, q, v, NULL);
+    VwGiven *g = NULL; int n = 0, cap = 0; vw_give(w, &g, &n, &cap, q, v, NULL); g[0].safe = vw_safe_address(v->type);
     for (int j = 0; j < n; j++) {
         VwCarrier c = g[j].c;
         for (int k = 0; k < w->n; k++) {
             IrInstr *i = w->ins[k].i;
-            if (!vw_uses(w, k, &c) || (i->op == IR_LOAD && c.ssa)) continue;
+            if (!vw_uses(w, k, &c)) continue;
+            const IrType *rt = i->result ? i->result->type : NULL;
+            if (i->op == IR_LOAD && c.ssa && !(g[j].safe && rt && (rt->kind == IRT_ARRAY || lin_has_release_obligation(rt, 0)))) continue;
             if (i->op == IR_STORE) { IrPlace p = ir_place_of(w->def, w->nvar, i->operands[0]); if (i->operands[1] && vw_points(i->operands[1]->type)) vw_give(w, &g, &n, &cap, k, NULL, &p); continue; }
             uint64_t ret = ~(uint64_t)0, keep = 0; IrFunc *f = i->op == IR_CALL && i->aux.callee ? bor_find_func(w->mod, i->aux.callee) : NULL;
             if (f) bor_summary(f, w->mod, &ret, &keep);
@@ -1472,7 +1481,10 @@ static void vw_check_payload(Borrow *B, Vw *w, int q, IrValue *v, const VwMems *
                     IrPlace p = ir_place_of(w->def, w->nvar, i->operands[d]); vw_give(w, &g, &n, &cap, k, NULL, &p);
                 }
             }
-            if (back && i->result && vw_points(i->result->type)) vw_give(w, &g, &n, &cap, k, i->result, NULL);
+            if (!back || !rt || !vw_points(rt)) continue;
+            vw_give(w, &g, &n, &cap, k, i->result, NULL);
+            bool safe = vw_safe_address(rt) || (c.ssa && g[j].safe && vw_step_op(i->op));
+            for (int z = 0; z < n; z++) if (g[z].c.ssa == i->result && safe && !g[z].safe) { g[z].safe = true; if (z < j) j = z - 1, k = w->n; break; }   // read again from there
         }
     }
     for (int j = 0; j < n; j++) vw_check_creation(B, w, g[j].q, &g[j].c, src, ev, nev);

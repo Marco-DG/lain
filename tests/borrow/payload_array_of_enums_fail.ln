@@ -1,0 +1,70 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 57, Col 25: this lends `e` as `var` while `w`, which comes from a payload of it, is still used: do this before that use begins, or after it ends
+// spec: 11.10. An enum in the array, and what a `case` finds in it.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Own { mov p *var Blk, k i32 }
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func end(mov p *var Blk) effects io { unsafe { free(mov p as mov *void) } }
+func peek(p *var Blk) i32 { unsafe { return p.d[1] as i32 } }
+func same(p *var Blk) *var Blk { return p }
+type Slot {
+    Used { mov p *var Blk }
+    Free
+}
+func drop_slot(mov s Slot) effects io {
+    case s {
+        Used(p): end(mov p)
+        Free: return
+    }
+}
+type Set {
+    Two { mov a Slot[2] }
+    None
+}
+func new(b u8) mov Set effects io, alloc { return Set.Two([Slot.Used(blk(b)), Slot.Used(blk(b))]) }
+func drop_all(mov a Slot[2]) effects io {
+    drop_slot(mov a[0])
+    drop_slot(mov a[1])
+}
+func drop(mov e Set) effects io {
+    case e {
+        Two(y): drop_all(mov y)
+        None: return
+    }
+}
+func change(var e Set) i32 effects io, alloc {
+    old = mov e
+    e = new(9)
+    drop(mov old)
+    return 0
+}
+func g(var e Set) i32 effects io, alloc {
+    case e {
+        Two(y):
+            case y[0] {
+                Used(p):
+                    w = same(p)
+                    _ = change(var e)
+                    return peek(w)
+                Free: return 0
+            }
+        None: return 0
+    }
+}
+
+func main() i32 effects io, alloc {
+    var e = new(5)
+    n = g(var e)
+    drop(mov e)
+    return n
+}
