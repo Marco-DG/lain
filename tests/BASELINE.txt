@@ -732,6 +732,19 @@ at=nonnull 14
 ty=Mark struct
 ty=Slice_u8 scalar
 ty=Text struct
+### tests/borrow/union_of_an_owned_slice_pass.ln
+rc=0
+out=7 7 9 5
+at=access 8
+at=nonnull 2
+at=pure 6
+ty=Box struct
+ty=Hold struct
+ty=Item struct
+ty=Raw4 struct
+ty=Slice_i32 scalar
+ty=Slice_u8 scalar
+ty=__U_arr_i32_Bad_code_i32 struct
 ### tests/borrow/var_of_places_pass.ln
 rc=44
 out=

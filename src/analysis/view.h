@@ -201,6 +201,7 @@ static void vw_steady(IrPlace *p) {
 static bool vw_at_meets(const VwMem *a, const VwMem *b) {
     return a->at.base_id == b->at.base_id && ir_place_overlaps(&a->at, &b->at);
 }
+static int vw_arg0(const IrInstr *c) { return c->aux.callee ? 0 : 1; }
 static void vw_mem(Vw *w, IrValue *v, const VwPath *path, VwMems *out);
 static void vw_held(Vw *w, IrValue *v, const int *rest, int nrest, const VwPath *path, VwMems *out);
 static void vw_held_at(Vw *w, IrValue *addr, const int *rest, int nrest, const VwPath *path, VwMems *out);
@@ -268,9 +269,28 @@ static void vw_behind_value(Vw *w, IrValue *v, const VwPath *path, VwMems *out) 
     }
     vw_free(&h);
 }
+// ★ ONE VALUE, TWO TYPES (hole 146). `s = f(o, z)`, o a `mov i32[] | Bad`, and f takes an `i32[] | Bad`: a union is no declared type, so the owned one is
+// lent as the plain one. In f its slice is one that the argument HOLDS. Here it is an owned slice, which holds nothing (vw_holds), and is
+// what a pointer in o reaches. The record says the first, and s was tied to nothing. Is there such a slice: owned in a, plain in p?
+static bool vw_owned_in(const IrType *a, const IrType *p, VwSeen *s) {
+    if (!a || !p || a->kind != p->kind) return true;           // not known: it may be
+    if (a == p) return false;
+    if (a->kind == IRT_SLICE && a->linear && !p->linear) return true;
+    if (a->kind == IRT_SLICE || a->kind == IRT_ARRAY || a->kind == IRT_PTR) return a->elem && vw_owned_in(a->elem, p->elem, s);
+    if (a->kind != IRT_STRUCT && a->kind != IRT_SUM) return false;
+    if (!vw_first(s, a)) return s->full;
+    for (int k = 0; k < a->n_fields; k++) if (a->fields && a->fields[k] && vw_owned_in(a->fields[k], p->fields && k < p->n_fields ? p->fields[k] : NULL, s)) return true;
+    return false;
+}
 // Argument k of a call, as the callee's summary bits name it.
-static void vw_apply(Vw *w, IrValue *arg, unsigned bits, const VwPath *path, VwMems *out) {
+static void vw_apply(Vw *w, const IrInstr *c, int k, unsigned bits, const VwPath *path, VwMems *out) {
+    IrValue *arg = c->operands[k];
     if (!arg || !bits) return;
+    if ((bits & VW_B_HELD) && !(bits & VW_B_PTR) && vw_points(vw_ptrish(arg->type) ? arg->type->elem : arg->type)) {
+        IrFunc *g = bor_call_target(w->mod, c); IrParam *p = g ? g->params : NULL;
+        for (int n = 0; p && n < k; n++) p = p->next;            // a function value is operand 0, and has its place here too
+        VwSeen s; s.n = 0; s.full = false; if (vw_owned_in(arg->type, p && p->value ? p->value->type : NULL, &s)) bits |= VW_B_PTR;
+    }
     bool ref = vw_ptrish(arg->type);
     if (ref && (bits & (VW_B_MEM | VW_B_PTR))) {
         VwMems a = {0}; vw_mem(w, arg, path, &a);
@@ -293,7 +313,6 @@ static void vw_apply(Vw *w, IrValue *arg, unsigned bits, const VwPath *path, VwM
         vw_free(&a);
     }
 }
-static int vw_arg0(const IrInstr *c) { return c->aux.callee ? 0 : 1; }
 // The functions a call can reach, one by one, then NULL: the one it names, or those a value of its type can be.
 static IrFunc *vw_reached(IrFunc *mod, const IrInstr *c, int t) {
     if (c->aux.callee) return t ? NULL : bor_find_func(mod, c->aux.callee);
@@ -358,7 +377,7 @@ static void vw_call(Vw *w, IrInstr *c, const VwPath *path, VwMems *out) {
         // slice l holds and none of l, which has no bytes to view. That says nothing of what a pointer in it reaches:
         // `s = f(b)`, b a `P { p *var Blk }`, is a slice of b's buffer.
         if (!c->aux.callee && at && vw_ptrish(at) && at->elem && !vw_may_view(rt, at->elem)) bits &= VW_B_HELD | (vw_points(at->elem) ? VW_B_PTR : 0);
-        vw_apply(w, c->operands[k], bits, path, out);
+        vw_apply(w, c, k, bits, path, out);
     }
 }
 
@@ -655,7 +674,7 @@ static void vw_held_in(Vw *w, const VwMems *a, const int *rest, int nrest, int n
                     VwMems dst = {0}; vw_mem(w, s->operands[z.d], &here, &dst); bool hit = dst.top;
                     for (int j = 0; j < dst.n && !hit; j++) hit = dst.m[j].at.base_id == m->at.base_id && ir_place_overlaps(&dst.m[j].at, &m->at);
                     vw_free(&dst);
-                    if (hit) { VwMems h = {0}; vw_apply(w, s->operands[z.k], z.bits, &here, &h); vw_put(out, &h); }
+                    if (hit) { VwMems h = {0}; vw_apply(w, s, z.k, z.bits, &here, &h); vw_put(out, &h); }
                 }
             }
         }
@@ -854,7 +873,7 @@ static bool vw_sum_pass(VwSum *s, IrFunc *mod) {
         } else if (i->op == IR_CALL) {
             for (VwKept z = {0}; vw_kept(mod, i, &z); ) {
                 VwMems dst = {0}, from = {0};
-                vw_ask_mem(&w, i->operands[z.d], &dst); vw_apply(&w, i->operands[z.k], z.bits, NULL, &from);
+                vw_ask_mem(&w, i->operands[z.d], &dst); vw_apply(&w, i, z.k, z.bits, NULL, &from);
                 if (dst.top || from.top) ch |= vw_sum_lost(s, &dst, &from);
                 for (int j = 0; j < dst.n; j++) {
                     int d = dst.m[j].at.base_kind == IRPB_PARAM ? vw_pidx(s->f, dst.m[j].at.base_id) : -1;
@@ -1594,7 +1613,7 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
         if (i->op == IR_CALL) {
             for (VwKept z = {0}; vw_kept(mod, i, &z); ) {
                 VwMems dst = {0}, s = {0}; vw_ask_mem(&w, i->operands[z.d], &dst);
-                vw_apply(&w, i->operands[z.k], z.bits, NULL, &s);
+                vw_apply(&w, i, z.k, z.bits, NULL, &s);
                 if ((dst.top || vw_in_param(&dst)) && vw_of_frame(&w, &s)) vw_leaves(B, i->line, i->col);
                 for (int j = 0; j < dst.n; j++) {
                     VwCarrier c; memset(&c, 0, sizeof c); c.slot = dst.m[j]; vw_whole(&w, &c.slot.at); c.exit_use = dst.m[j].at.base_kind == IRPB_PARAM;

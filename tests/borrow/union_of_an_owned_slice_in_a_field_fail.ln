@@ -1,0 +1,42 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 39, Col 9: this moves `b` while `s`, a slice of it, is still used: end the use of `s` first, or copy the value
+// spec: 11.10. The union is a field of a struct that owns it.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+[ordered] type Raw4 { d i32[4] }
+func make(v i32) mov i32[] effects io, alloc {
+    unsafe {
+        q = malloc(16) as mov *var Raw4
+        q.d = [v, v, v, v]
+        s = q.d[0..4] as mov i32[]
+        _ = mov q as *Raw4
+        return mov s
+    }
+}
+func end(mov s i32[]) effects io {
+    unsafe {
+        free(s.data as *void as mov *void)
+        _ = mov s as i32[]
+    }
+}
+func open(v i32) mov i32[] | Bad(code i32) effects io, alloc { return make(v) }
+func pick(o i32[] | Bad(code i32), z i32[]) i32[] {
+    if o { return o }
+    return z
+}
+func first(s i32[]) i32 {
+    if s.len > 0 { return s[0] }
+    return 0
+}
+type Box { mov o i32[] | Bad(code i32), k i32 }
+
+func main() i32 effects io, alloc {
+    z i32[2] = [0, 0]
+    mov b = Box(open(7), 0)
+    s = pick(b.o, z[0..2])
+    x = mov b.o
+    if x { end(mov x) }
+    return first(s)
+}
