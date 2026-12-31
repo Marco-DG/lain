@@ -138,6 +138,26 @@ ty=Blk struct
 ty=Opt scalar
 ty=Slice_Opt scalar
 ty=Slice_u8 scalar
+### tests/borrow/array_in_a_struct_views_pass.ln
+rc=0
+out=8 8 1
+at=access 2
+at=pure 4
+ty=Blk struct
+ty=Names struct
+ty=Slice_u8 scalar
+### tests/borrow/array_moved_after_its_reference_pass.ln
+rc=0
+out=7 8 5 9
+at=nonnull 10
+at=pure 6
+at=returns_nonnull 4
+ty=Blk struct
+ty=Own struct
+ty=Pair struct
+ty=Row struct
+ty=Set struct
+ty=Slice_u8 scalar
 ### tests/borrow/array_passed_on_pass.ln
 rc=0
 out=6 3 97 3 8

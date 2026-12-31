@@ -1,0 +1,35 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 33, Col 28: this moves `q` while `both`, which holds a slice of it, is still used: end the use of `both` first, or copy the value
+// spec: 11.10. The array has a name, and a later field releases what it holds a slice of.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Names { of u8[][2], k i32 }
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func text(p *var Blk) u8[] { unsafe { return p.d[0..8] } }
+func end(mov p *var Blk) u8[] effects io {
+    unsafe { free(mov p as mov *void) }
+    return ""
+}
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+func number(mov p *var Blk) i32 effects io {
+    _ = end(mov p)
+    return 1
+}
+func main() i32 effects io, alloc {
+    q = blk(7)
+    both = [text(q), ""]
+    x = Names(both, number(mov q))
+    return first(x.of[0])
+}

@@ -1178,6 +1178,13 @@ static void bor_check_regions_in(Borrow *B, IrFunc *mod, IrFunc *f, BorPlaces *s
                     continue;
                 }
                 if (!bor_live_at(ob, other, carrier, slot, &live)) continue;
+            // An array that goes into a struct or an enum is read as a whole, and moved if it owns: `x = Pair(mov a, 0)` while
+            // a reference into a is still used. Its address is the operand, and no load or consume says so (ir_takes_array).
+            for (int a = 0; a < other->n_operands; a++) {
+                if (other->op == IR_STORE || !ir_takes_array(other, a)) continue;
+                IrPlace t = bor_place_through_binding(f, B->def, B->nvar, other->operands[a]);
+                if (t.valid && t.base_kind != IRPB_DEREF && bor_places_overlap(src, &t)) { bor_add(B, other->line, other->col, 4); return; }
+            }
             // A DIRECT WRITE conflicts with a live loan just as a second borrow does — the
             // conflict rule (design §1.4) is over ACCESSES, not over calls. Loans were only
             // ever created and checked at call arguments, so `r = get_ref(var d); d.value = 99`

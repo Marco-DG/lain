@@ -1,0 +1,49 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 41, Col 9: conflicting borrows of the same value
+// spec: 11.10. The same, into a payload.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Own { mov p *var Blk, k i32 }
+type Pair { mov of Own[2], k i32 }
+type Set {
+    Two { mov of Own[2] }
+    None
+}
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func end(mov p *var Blk) effects io { unsafe { free(mov p as mov *void) } }
+func peek(p *var Blk) i32 { unsafe { return p.d[1] as i32 } }
+func drop_pair(mov p Pair) effects io {
+    end(mov p.of[0].p)
+    end(mov p.of[1].p)
+}
+func drop_all(mov a Own[2]) effects io {
+    end(mov a[0].p)
+    end(mov a[1].p)
+}
+func drop_set(mov s Set) effects io {
+    case s {
+        Two(a): drop_all(mov a)
+        None: return
+    }
+}
+func pick(var a Own[2]) var Own { return var a[0] }
+func g(mov a Own[2]) i32 effects io, alloc {
+    var r = pick(var a)
+    x = Set.Two(mov a)
+    drop_set(mov x)
+    return peek(r.p)
+}
+
+func main() i32 effects io, alloc {
+    a = [Own(blk(7), 0), Own(blk(7), 0)]
+    return g(mov a)
+}

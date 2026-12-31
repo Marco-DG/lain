@@ -153,6 +153,24 @@ static IrPlace ir_place_of(IrInstr **def, int nvar, IrValue *v) {
     return p;
 }
 
+// ★ AN ARRAY IS GIVEN AS A VALUE BY ITS ADDRESS: `Pair([a, b], 0)`, `E.A(x)`, `y = x` with x a parameter. The address of a local array is a pointer
+// to its first element, so the operand's type does not say it: what receives operand k does. No load is there for the read. A pass that
+// asks who reads a place has to ask this too. (A call's argument is no such case: each pass goes through a call's arguments anyway.)
+static const IrType *ir_receiver(const IrInstr *i, int k) {
+    const IrType *t = i->result ? i->result->type : NULL;
+    if (i->op == IR_STORE) { t = k == 1 && i->operands[0] ? i->operands[0]->type : NULL; return t && t->kind == IRT_PTR ? t->elem : t; }
+    if (i->op == IR_ARRAY_NEW) return t ? t->elem : NULL;
+    if (i->op != IR_STRUCT_NEW && i->op != IR_SUM_NEW) return NULL;
+    if (i->op == IR_SUM_NEW) t = t && t->fields && i->aux.sum.variant >= 0 && i->aux.sum.variant < t->n_fields ? t->fields[i->aux.sum.variant] : t;
+    return t && t->kind == IRT_STRUCT ? (t->fields && k < t->n_fields ? t->fields[k] : NULL) : t;
+}
+static maybe_unused bool ir_takes_array(const IrInstr *i, int k) {
+    const IrType *t = i->operands[k] ? i->operands[k]->type : NULL, *to = ir_receiver(i, k);
+    if (!t) return false;
+    if (t->kind == IRT_ARRAY) return to || i->op == IR_STORE;
+    return to && to->kind == IRT_ARRAY && t->kind == IRT_PTR && !t->is_raw;
+}
+
 static bool ir_place_index_provably_disjoint(IrValue *a, IrValue *b) {
     if (!a || !b) return false;
     if (a->id == b->id) return false;                            // same value ⇒ same index

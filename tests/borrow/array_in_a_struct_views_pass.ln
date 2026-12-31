@@ -1,0 +1,36 @@
+// spec: 11.10. What the slices in the array view lives as long as they are used.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Names { of u8[][2], k i32 }
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func text(p *var Blk) u8[] { unsafe { return p.d[0..8] } }
+func end(mov p *var Blk) u8[] effects io {
+    unsafe { free(mov p as mov *void) }
+    return ""
+}
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+
+func main() i32 effects io, alloc {
+    q = blk(7)
+    z = blk(8)
+    x = Names([text(z), end(mov q)], 0)          // another block ends
+    libc_printf("%d ", first(x.of[0]))
+    var y = Names([text(z), text(z)], 1)
+    libc_printf("%d ", first(y.of[1]))
+    y.of = ["", ""]                              // no slice of z is left in y
+    _ = end(mov z)
+    libc_printf("%d\n", first(y.of[0]) +% y.k)
+    return 0
+}

@@ -1,0 +1,66 @@
+// spec: 11.10. The reference is used before the array moves, and an array of numbers is copied.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Own { mov p *var Blk, k i32 }
+type Pair { mov of Own[2], k i32 }
+type Set {
+    Two { mov of Own[2] }
+    None
+}
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func end(mov p *var Blk) effects io { unsafe { free(mov p as mov *void) } }
+func peek(p *var Blk) i32 { unsafe { return p.d[1] as i32 } }
+func drop_pair(mov p Pair) effects io {
+    end(mov p.of[0].p)
+    end(mov p.of[1].p)
+}
+func drop_all(mov a Own[2]) effects io {
+    end(mov a[0].p)
+    end(mov a[1].p)
+}
+func drop_set(mov s Set) effects io {
+    case s {
+        Two(a): drop_all(mov a)
+        None: return
+    }
+}
+func pick(var a Own[2]) var Own { return var a[0] }
+type Row { of i32[4], k i32 }
+func last(var a i32[4]) var i32 { return var a[3] }
+func to_struct(mov a Own[2]) i32 effects io, alloc {
+    var r = pick(var a)
+    k = peek(r.p)
+    x = Pair(mov a, 0)
+    drop_pair(mov x)
+    return k
+}
+func to_enum(mov a Own[2]) i32 effects io, alloc {
+    var r = pick(var a)
+    k = peek(r.p)
+    x = Set.Two(mov a)
+    drop_set(mov x)
+    return k
+}
+
+func main() i32 effects io, alloc {
+    a = [Own(blk(7), 0), Own(blk(7), 0)]
+    b = [Own(blk(8), 0), Own(blk(8), 0)]
+    libc_printf("%d ", to_struct(mov a))
+    libc_printf("%d ", to_enum(mov b))
+    var n i32[4] = [1, 2, 3, 4]
+    var r = last(var n)
+    r = 5
+    x = Row(n, 0)
+    n[3] = 9
+    libc_printf("%d %d\n", x.of[3], n[3])
+    return 0
+}

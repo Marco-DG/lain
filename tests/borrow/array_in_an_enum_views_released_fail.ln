@@ -1,0 +1,39 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 38, Col 40: this moves `q` while a slice of it is still used: end the use of the slice first, or copy the value
+// spec: 11.10. The same, the array in a payload.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Names { of u8[][2], k i32 }
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func text(p *var Blk) u8[] { unsafe { return p.d[0..8] } }
+func end(mov p *var Blk) u8[] effects io {
+    unsafe { free(mov p as mov *void) }
+    return ""
+}
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+type Opt {
+    Some { of u8[][2] }
+    None
+}
+func look(o Opt) i32 {
+    case o {
+        Some(a): return first(a[0])
+        None: return 0
+    }
+}
+func main() i32 effects io, alloc {
+    q = blk(7)
+    return look(Opt.Some([text(q), end(mov q)]))
+}

@@ -1,0 +1,12 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 9, Col 9: conflicting borrows of the same value
+// spec: 11.10. An array of numbers is read there as a whole, as `y = a` reads it.
+type Row { of i32[4], k i32 }
+func last(var a i32[4]) var i32 { return var a[3] }
+func main() i32 {
+    var a i32[4] = [7, 7, 7, 7]
+    var r = last(var a)
+    x = Row(a, 0)
+    r = 9
+    return x.of[3]
+}

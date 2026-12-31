@@ -696,14 +696,10 @@ static void vw_held(Vw *w, IrValue *v, const int *rest, int nrest, const VwPath 
                     from = rest[0] % 1000; to = from + 1;
                 } else if (d->op != IR_ARRAY_NEW) nrest = 0;
             }
-            // An array is handed over as its address, whose type is a pointer: what the field receives says so.
-            const IrType *in = d->op == IR_SUM_NEW && t && t->fields && d->aux.sum.variant >= 0 && d->aux.sum.variant < t->n_fields ? t->fields[d->aux.sum.variant] : t;
             for (int k = from; k < to && k < d->n_operands; k++) {
                 if (!d->operands[k]) continue;
-                const IrType *ft = d->op == IR_ARRAY_NEW ? (t ? t->elem : NULL)
-                                 : in && in->kind == IRT_STRUCT ? (in->fields && k < in->n_fields ? in->fields[k] : NULL) : in;
                 const int *r2 = nrest ? rest + 1 : NULL; int n2 = nrest ? nrest - 1 : 0;
-                if (ft && ft->kind == IRT_ARRAY && vw_holds(ft) && d->operands[k]->type && d->operands[k]->type->kind == IRT_PTR)
+                if (ir_takes_array(d, k) && d->operands[k]->type->kind == IRT_PTR && vw_holds(ir_receiver(d, k)))
                     vw_held_at(w, d->operands[k], r2, n2, path, out);
                 else if (vw_holds(d->operands[k]->type)) vw_held(w, d->operands[k], r2, n2, path, out);
             }
@@ -1524,6 +1520,7 @@ static void bor_check_views(Borrow *B, IrFunc *mod, IrFunc *f) {
     for (int q = 0; q < w.n; q++) {
         IrInstr *i = w.ins[q].i;
         if (i->op == IR_LOAD && i->result && (vw_holds(i->result->type) || (vw_address(i->result->type) && i->result->type->borrowed))) vw_ask_mem(&w, i->operands[0], &w.ins[q].rd);
+        for (int k = 0; k < i->n_operands; k++) if (ir_takes_array(i, k) && vw_holds(i->operands[k]->type->elem)) vw_ask_mem(&w, i->operands[k], &w.ins[q].rd);
         if (vw_bare_move(&w, i, got)) { VwEvent *e = VW_EV(q, VW_MOVE); e->bare = true; vw_ask_mem(&w, i->operands[0], &e->m); }
         for (int k = 0; k < i->n_operands; k++) {
             VwMems own = {0}; if (vw_receives(mod, i, k)) vw_owner(&w, i->operands[k], i, &own);

@@ -1,0 +1,37 @@
+// EXPECT: [E004]
+// EXPECT-TEXT: Error Ln 29, Col 45: this moves `q` while a slice of it is still used: end the use of the slice first, or copy the value
+// spec: 11.10. One value would own the block and hold a slice of it.
+extern func malloc(size usize) mov *void effects io, alloc
+extern func free(ptr mov *void) effects io
+extern func libc_printf(fmt *u8, ...) i32 effects io
+
+type Blk { d u8[8] }
+type Names { of u8[][2], k i32 }
+func blk(b u8) mov *var Blk effects io, alloc {
+    unsafe {
+        q = malloc(8) as mov *var Blk
+        q.d = [b, b, b, b, b, b, b, b]
+        return mov q
+    }
+}
+func text(p *var Blk) u8[] { unsafe { return p.d[0..8] } }
+func end(mov p *var Blk) u8[] effects io {
+    unsafe { free(mov p as mov *void) }
+    return ""
+}
+func first(s u8[]) i32 {
+    if s.len > 0 { return s[0] as i32 }
+    return 0
+}
+type Part { mov p *var Blk, s u8[] }
+type Two { mov of Part[2], k i32 }
+func make(mov q *var Blk) mov Two effects io, alloc {
+    return Two([Part(blk(5), text(q)), Part(mov q, "")], 0)
+}
+func main() i32 effects io, alloc {
+    var t = make(blk(7))
+    n = first(t.of[0].s)
+    _ = end(mov t.of[0].p)
+    _ = end(mov t.of[1].p)
+    return n
+}
