@@ -1,0 +1,19 @@
+// EXPECT: [E085]
+// Both ways of the inner `if` return, so `if c { }` never runs. What leads out of it came first in the list of what leads to the end
+// of the `else`, and the way that does run, through `if r { }`, was forgotten: j was taken to be 1, and this read outside a.
+func at(i usize, a u8[4], p bool, r bool, c bool, k i32) u8 {
+    var j usize = i
+    if p { j = 1 }
+    else {
+        if r { }
+        else {
+            if k == 1 { return 1 } else { return 2 }
+            if c { }
+        }
+    }
+    return a[j]
+}
+func main() i32 {
+    a u8[4] = [1, 2, 3, 4]
+    return at(4000000000, a, false, true, false, 0) as i32
+}

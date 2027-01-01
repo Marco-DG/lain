@@ -1,0 +1,8 @@
+// EXPECT: [E015]
+// As dead_branch_is_no_guard_fail, with a divisor.
+func part(d i32, p bool, k i32) i32 effects raises {
+    if p or ((case k { 1: panic("a")
+                       else: panic("b") }) == 3 and d > 0) { return 100 / d }
+    return 0
+}
+func main() i32 effects raises { return part(0, true, 0) }

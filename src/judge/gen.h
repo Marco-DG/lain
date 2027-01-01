@@ -326,6 +326,16 @@ static bool jg_dominates(JG *g, int32_t a, int32_t b) {   // block a dominates b
     while (b != a) { int32_t p = g->idom[b]; if (p == b) return false; b = p; }
     return true;
 }
+// Block S's ONE REACHABLE PREDECESSOR, or NULL: none, or more than one. A predecessor list also holds blocks that no run
+// reaches (what follows a `case` whose arms all panic), and the condition of a branch that never runs is no fact. So what
+// comes before S is asked here, and never by the first of its list.
+static IrBlock *jg_one_pred(const JG *g, const IrBlock *S) {
+    IrBlock *P = NULL;
+    if (g->npred[S->id] != 1) return NULL;                     // both ways of one branch are two edges
+    for (const IrEdge *e = S->preds; e; e = e->next)
+        if (g->rpoix[e->block->id] >= 0) { if (P && P != e->block) return NULL; P = e->block; }
+    return P;
+}
 static uint32_t jg_fnv(uint32_t h, int64_t v) {
     for (int i = 0; i < 8; i++) { h ^= (uint8_t)(v >> (8 * i)); h *= 16777619u; }
     return h;
@@ -2000,8 +2010,8 @@ static bool jg_f2i(JG *g, int32_t blk, int32_t idx, IrValue *x, JRange *r, bool 
             if ((i->op == IR_ASSUME || i->op == IR_ASSERT) && i->n_operands >= 1) jg_f2_cond(g, i->operands[0], x, r, hl, hh, 0);
         }
         if (s == g->f->entry->id) break;
-        if (g->npred[s] == 1 && S->preds) {
-            IrBlock *P = S->preds->block;
+        IrBlock *P = jg_one_pred(g, S);
+        if (P) {
             if (P->term.kind == IR_TERM_BR_COND && P->term.a != P->term.b && P->term.a == S) jg_f2_cond(g, P->term.cond, x, r, hl, hh, 0);
         }
     }
@@ -2413,8 +2423,8 @@ static bool jg_point_range(JG *g, IrValue *v, int32_t blk, int32_t idx, JRange *
             if ((i->op == IR_ASSUME || i->op == IR_ASSERT) && i->n_operands >= 1) jg_int_cond(g, i->operands[0], true, v, r, 0);
         }
         if (s == g->f->entry->id) break;
-        if (g->npred[s] == 1 && S->preds) {
-            IrBlock *P = S->preds->block;
+        IrBlock *P = jg_one_pred(g, S);
+        if (P) {
             if (P->term.kind == IR_TERM_BR_COND && P->term.a != P->term.b) jg_int_cond(g, P->term.cond, P->term.a == S, v, r, 0);
         }
     }
@@ -5354,7 +5364,7 @@ static bool jb_join_paths(JB *B, int32_t d0, IrBlock *Y, IrBlock *X, JJStep *cur
             out[*nout].st = cp; out[*nout].n = n + 1; (*nout)++;
             continue;
         }
-        if (g->npred[X->id] == 1) { if (!jb_join_paths(B, d0, X, X->preds->block, cur, n + 1, out, nout)) return false; continue; }
+        if (g->npred[X->id] == 1) { IrBlock *P = jg_one_pred(g, X); if (!P || !jb_join_paths(B, d0, X, P, cur, n + 1, out, nout)) return false; continue; }
         if (g->inloop[(size_t)X->id * (size_t)g->nb + (size_t)X->id]) return false;   // a loop header: not crossed
         for (IrEdge *e = X->preds; e; e = e->next) {
             if (g->rpoix[e->block->id] < 0) continue;
@@ -5519,8 +5529,9 @@ static bool jb_join(JB *B, int32_t s) {
             for (int hop = 0; hop < 64; hop++) {
                 if (X->term.kind == IR_TERM_BR_COND && X->term.a != X->term.b && jg_cond_ok(g, X->term.cond))
                     jb_cond(B, X->term.cond, X->term.a == Y, "");
-                if (X->id == d0 || g->npred[X->id] != 1 || !X->preds) break;
-                Y = X; X = X->preds->block;
+                IrBlock *P = X->id == d0 ? NULL : jg_one_pred(g, X);
+                if (!P) break;
+                Y = X; X = P;
             }
         }
         B->jS = -1; B->nw = 0;
@@ -5596,8 +5607,8 @@ static void jb_facts(JB *B) {
             nf++;
         }
         if (s == g->f->entry->id) break;
-        if (g->npred[s] == 1 && S->preds) {
-            IrBlock *P = S->preds->block;
+        IrBlock *P = jg_one_pred(g, S);
+        if (P) {
             if (P->term.kind == IR_TERM_BR_COND && P->term.a != P->term.b && jg_cond_ok(g, P->term.cond)) {
                 if (nf == cf) { JFact *n2 = JG_NEW(g, JFact, cf * 2); if (!n2) { B->fail = true; return; } memcpy(n2, F, sizeof *F * (size_t)nf); F = n2; cf *= 2; }
                 F[nf].cv = P->term.cond; F[nf].truth = P->term.a == S; F[nf].used = false;

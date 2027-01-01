@@ -1,0 +1,34 @@
+// The right twins of dead_line_hides_no_way_fail and dead_break_hides_no_way_fail: on every way that runs the index lies in the array.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+func at(i usize, a u8[4], p bool, r bool, c bool, k i32) u8 {
+    var j usize = i
+    if p { j = 1 }
+    else {
+        if r { j = 3 }
+        else {
+            if k == 1 { return 1 } else { return 2 }
+            if c { }
+        }
+    }
+    return a[j]
+}
+func at2(i usize, a i32[4], q bool, p bool) i32 {
+    if q {
+        for s in 0..0 {
+            if p { return 1 } else { return 2 }
+            if q { break }
+        }
+        if i >= 4 { return 0 }
+    } else {
+        if i >= 4 { return 0 }
+    }
+    return a[i]
+}
+func main() i32 effects io {
+    a u8[4] = [1, 2, 3, 4]
+    b i32[4] = [7, 7, 7, 7]
+    libc_printf("%d\n", at(4000000000, a, false, true, false, 0) as i32)
+    libc_printf("%d\n", at2(2, b, true, true))
+    libc_printf("%d\n", at2(4000000000, b, true, true))
+    return 0
+}

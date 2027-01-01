@@ -4954,6 +4954,48 @@ int main(void) {
         free(t);
     }
     printf("  two loads of one address, nothing written between, are one value; a store, a call, another index\n");
+    // A BRANCH THAT NEVER RUNS IS NO GUARD (jg_one_pred). b1 has one reachable predecessor; a dead block, later and so first in b1's list,
+    // branches to b1 where x < 777. What is asked must be the same, letter for letter, as without the dead block. b1 (0) asserts on x; (1) multiplies x by y:
+    // x's range at that point bounds the product; (2) casts a float x to i32; (3) is an arm of a join after which x is asked, each way into it told apart;
+    // (4) the same join, with too many ways to tell apart (the other arm is six tests in a row).
+    for (int c = 0; c < 5; c++) {
+        char *t[2];
+        for (int dead = 0; dead < 2; dead++) {
+            IrType *f64 = ir_type_new(&A, IRT_FLOAT); f64->float_bits = 64;
+            IrFunc *f = ir_func_new(&A, nm("deadguard"), i32t, IR_FUNC_PURE);
+            IrValue *x = ir_add_param(f, c == 2 ? f64 : c == 1 ? u32t : i32t, nm("x")), *p = ir_add_param(f, boolt, nm("p")), *y = ir_add_param(f, c == 1 ? u32t : i32t, nm("y"));
+            IrBlock *b0 = f->entry, *b1 = ir_new_block(f);
+            if (c < 3) {
+                ir_set_br(b0, b1);
+                if (c == 0) ir_assert(f, b1, ir_icmp(f, b1, IR_CMP_SLT, x, ir_const_int(f, b1, 900, i32t)));
+                if (c == 1) ir_assert(f, b1, ir_icmp(f, b1, IR_CMP_ULT, ir_binop(f, b1, IR_MUL, x, y, u32t), ir_const_int(f, b1, 900, u32t)));
+                if (c == 2) { IrInstr *cv = ir_instr(f, IR_CAST, i32t, 1); cv->operands[0] = x; cv->aux.cast_kind = IR_CAST_FTOI; ir_emit(b1, cv); }
+                ir_set_ret(b1, ir_const_int(f, b1, 0, i32t));
+            } else {
+                IrValue *s = ir_alloca(f, b0, i32t); ir_store(f, b0, s, x);
+                IrBlock *b2 = ir_new_block(f), *j = ir_new_block(f); ir_set_br_cond(b0, p, b1, b2); ir_set_br(b1, j);
+                ir_store(f, b1, s, y);
+                for (int k = 0; c == 4 && k < 6; k++) {
+                    IrBlock *u = ir_new_block(f), *w = ir_new_block(f);
+                    ir_set_br_cond(b2, ir_icmp(f, b2, IR_CMP_EQ, y, ir_const_int(f, b2, k, i32t)), u, w); ir_set_br(u, w); b2 = w;
+                }
+                ir_set_br(b2, j);
+                IrValue *l = ir_load(f, j, s, i32t);
+                ir_assert(f, j, ir_icmp(f, j, IR_CMP_SLT, l, ir_const_int(f, j, 900, i32t))); ir_set_ret(j, l);
+            }
+            if (dead) {
+                IrBlock *d = ir_new_block(f), *e = ir_new_block(f); ir_set_ret(e, ir_const_int(f, e, 0, i32t));
+                IrValue *of = c > 2 ? y : x;
+                ir_set_br_cond(d, ir_icmp(f, d, c == 1 ? IR_CMP_ULT : IR_CMP_SLT, of, c == 2 ? ir_const_float(f, d, 777.0, f64) : ir_const_int(f, d, 777, c == 1 ? u32t : i32t)), b1, e);
+            }
+            ir_finalize_cfg(f);
+            t[dead] = gen_with(f, NULL, 0, JGEN_ALL, NULL);
+        }
+        CHECK(t[0] && t[1] && *t[0] && !strcmp(t[0], t[1]), "a dead branch, case %d: asked without it:\n%s\nwith it:\n%s", c, t[0] ? t[0] : "", t[1] ? t[1] : "");
+        if (c > 2) CHECK(t[0] && strstr(t[0], " join bb"), "a dead branch, case %d: the join is stated:\n%s", c, t[0] ? t[0] : "");
+        free(t[0]); free(t[1]);
+    }
+    printf("  a branch that never runs is no guard of the block it leads to\n");
     // 84. the wrap fixes (s10), all i32. (1) a wrapping op that only FEEDS a stored one on a join's path,
     // `r = (q -% y) -% 1` on one arm: both ops' cases in the arm's disjunct; (2) a MODULAR quotient by a
     // constant other than 0 and -1, `x /% 2`: the checked one's definition; by -1, nothing; (3) `3 *% y`:

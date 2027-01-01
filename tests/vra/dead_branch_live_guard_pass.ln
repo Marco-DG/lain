@@ -1,0 +1,21 @@
+// The right twins of dead_branch_is_no_guard_*: the test that the index or the divisor needs runs on every way.
+extern func libc_printf(fmt *u8, ...) i32 effects io
+func at(i usize, a u8[4], p bool, k i32) u8 effects raises {
+    if i < 4 and (p or (case k { 1: panic("a")
+                                 else: panic("b") }) == 3) { return a[i] }
+    return 0
+}
+func part(d i32, p bool, k i32) i32 effects raises {
+    if d > 0 {
+        if p or (case k { 1: panic("a")
+                          else: panic("b") }) == 3 { return 100 / d }
+    }
+    return 0
+}
+func main() i32 effects io, raises {
+    a u8[4] = [1, 2, 3, 4]
+    libc_printf("%d\n", at(2, a, true, 0) as i32)
+    libc_printf("%d\n", part(4, true, 0))
+    libc_printf("%d\n", at(4000000000, a, true, 0) as i32)
+    return 0
+}

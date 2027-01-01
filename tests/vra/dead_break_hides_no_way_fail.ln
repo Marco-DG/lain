@@ -1,0 +1,17 @@
+// EXPECT: [E085]
+// As dead_line_hides_no_way_fail, by a `break` that never runs: the way past the loop was forgotten, and only `i >= 4` was left.
+func at(i usize, a i32[4], q bool, p bool) i32 {
+    if q {
+        for s in 0..0 {
+            if p { return 1 } else { return 2 }
+            if q { break }
+        }
+    } else {
+        if i >= 4 { return 0 }
+    }
+    return a[i]
+}
+func main() i32 {
+    a i32[4] = [7, 7, 7, 7]
+    return at(4000000000, a, true, true)
+}

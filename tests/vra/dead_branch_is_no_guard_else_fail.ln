@@ -1,0 +1,11 @@
+// EXPECT: [E085]
+// The other side of dead_branch_is_no_guard_fail: the branch that never runs leads past the `if`.
+func at(i usize, a u8[4], p bool, k i32) u8 effects raises {
+    if p and ((case k { 1: panic("a")
+                        else: panic("b") }) == 3 or i >= 4) { return 0 }
+    return a[i]
+}
+func main() i32 effects raises {
+    a u8[4] = [1, 2, 3, 4]
+    return at(4000000000, a, false, 0) as i32
+}
