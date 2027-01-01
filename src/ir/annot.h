@@ -359,7 +359,11 @@ static bool ir_param_c_restrict_alone(IrValue *pv) {
 // ★ A SLICE IS NOT ONE (at1). An empty slice may have a null data pointer: C hands (0, NULL), and memory C
 // zeroed holds one. `nonnull` with no list speaks of every pointer parameter, a slice's data pointer too, and
 // gcc deleted the null test of a function it was handed to. So the borrows are named by position, as
-// `nonnull(1, 4)`, and the short form is kept where every pointer parameter is a borrow.
+// `nonnull(1, 4)`, and the short form is kept where no other parameter can be a pointer in the C.
+// ★ "CAN BE" IS ASKED OF WHAT IT SURELY IS NOT (nn2, hole 155). The others were counted by a list of the kinds that are
+// pointers, and the list had no sum: `*P | none` is a plain `P*` in the C, null for `none`, and beside a `var` parameter gcc
+// deleted `if o`: 1 for 7, in safe code. An integer, a bool and a float are no pointers; for every other kind, known here or
+// not, the borrows are named by position.
 // ir_c_positions is the only walk that knows how C numbers them: a slice is two parameters.
 typedef struct { int pos; IrParam *p; int k; } IrCPos;               // the C position of parameter k (a slice: of its length)
 static int ir_c_positions(IrFunc *f, IrCPos *out, int max) {
@@ -380,7 +384,7 @@ static bool ir_c_nonnull(IrFunc *f, FILE *o) {
         const IrType *t = c[q].p->value ? c[q].p->value->type : NULL;
         is[q] = t && ((t->kind == IRT_PTR && t->borrowed && !t->is_raw) || (t->kind == IRT_ARRAY && t->array_len > 0));
         refs += is[q];
-        other += !t || (!is[q] && (t->kind == IRT_PTR || t->kind == IRT_SLICE || t->kind == IRT_ARRAY || t->kind == IRT_FUNC));
+        other += !is[q] && !(t && (t->kind == IRT_INT || t->kind == IRT_BOOL || t->kind == IRT_FLOAT));
     }
     int all = 0; for (IrParam *p = f->params; p; p = p->next) all++;
     if (!refs) return false;
