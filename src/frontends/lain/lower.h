@@ -1305,6 +1305,10 @@ static IrValue *ir_arm_value(LowerCtx *c, Expr *arm, IrType *want) {
             return ir_load(c->f, c->cur, p, want);
         return ir_opaque_expr(c, want, false, "array-arm-through-pointer", NULL, NULL);
     }
+    if (sema_never_yields(arm)) {                       // `else: panic("no")`: no value, and the path ends here
+        ir_lower_expr(c, arm); ir_set_unreachable(c->cur);
+        return NULL;
+    }
     IrValue *v = arm ? ir_coerce_repr(c, ir_lower_expr(c, arm), want, arm) : NULL;
     if (v && v->type && want && want->kind==IRT_ARRAY && v->type->kind==IRT_PTR)
         v = ir_load(c->f, c->cur, v, want);

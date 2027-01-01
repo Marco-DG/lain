@@ -1190,6 +1190,39 @@ static bool sema_hands_owner_over(Expr *e, bool lends) {
     while (t && t->kind == TYPE_COMPTIME) t = t->element_type;
     return t && (t->mode == MODE_OWNED || sema_union_is_owned(t));
 }
+// ★ AN OWNED UNION IS GIVEN WHAT IS OWNED (ouv1, holes 150 and 151). `mov T | M` and `T | M` are one enum, so to every check that
+// compares types they are the same, and `relp(pl(q))`, pl giving back `*T | M`, handed over a pointer that q still owns:
+// released twice, in safe code. Asked of what may be forged, a pointer and a slice. What is written in place is asked
+// where it is made (sema_union_coerce): a marker owns nothing, and the value behind it was asked there.
+static Id *union_match_marker(Decl *U, Expr *e);
+static bool sema_never_yields(Expr *x);
+static Decl *find_union_enum(Type *t);
+static Type *union_payload_type(Type *t);
+static bool sema_owned_union_value(Expr *e, Type *from, Decl *U) {
+    while (e && e->kind == EXPR_MOVE) e = e->as.move_expr.expr;
+    if (!e) return sema_union_is_owned(from);
+    if (union_match_marker(U, e)) return true;
+    const Expr *h = e->kind == EXPR_CALL ? e->as.call_expr.callee : e;
+    if (h && h->kind == EXPR_MEMBER && h->as.member_expr.target && h->as.member_expr.target->kind == EXPR_TYPE) return true;
+    if (h && h != e && h->kind == EXPR_IDENTIFIER && h->as.identifier_expr.variant) return true;       // `Bad(2)`, not rebuilt yet
+    if (e->kind == EXPR_MATCH) {
+        for (ExprMatchCase *k = e->as.match_expr.cases; k; k = k->next)
+            if (k->body && !sema_never_yields(k->body) && !sema_owned_union_value(k->body, k->body->type, U)) return false;
+        return true;
+    }
+    return sema_union_is_owned(e->type ? e->type : from);
+}
+static void reject_forged_owned_union(Type *f, Type *t, Expr *src_expr, isize line, isize col, const char *ctx, const char *label) {
+    Type *pay = sema_union_is_owned(t) && union_payload_type(f) ? union_payload_type(t) : NULL;
+    pay = pay ? resolve_type_alias(pay) : NULL;
+    if (!pay || (pay->kind != TYPE_POINTER && !sema_is_slice(pay)) || sema_owned_union_value(src_expr, f, find_union_enum(t))) return;
+    char tb[128]; type_describe(t, tb, sizeof tb);
+    fprintf(stderr, "[E012] Error Ln %li, Col %li: %s '%s' has incompatible type: cannot convert '%s' to 'mov %s': this value only borrows "
+            "what is in it, and whoever takes an owned one releases it. An owned one is given by `mov`, or comes from a function "
+            "that returns `mov %s`.\n", (long)line, (long)col, ctx ? ctx : "this conversion", label ? label : "", tb, tb, tb);
+    diagnostic_show_line(line, col);
+    exit(1);
+}
 static void reject_dropped_owner(Type *from, Type *to, Expr *src_expr, isize line, isize col,
                                  const char *ctx, const char *label) {
     Type *f = from, *t = to;
@@ -1228,6 +1261,7 @@ static void reject_incompatible_conversion(Type *from, Type *to, Expr *src_expr,
     f = resolve_type_alias(f);
     t = resolve_type_alias(t);
     reject_forged_owned_pointer(f, t, src_expr, line, col, ctx, label);
+    reject_forged_owned_union(f, t, src_expr, line, col, ctx, label);
     // ★ ONE UNION, TWO REPRESENTATIONS (I.96). A union-returning CALL still has the raw `T | M` type
     // here, while a written-out union (a parameter's, a binding's) was already lowered to its
     // synthesized niche-optimized enum, so `show(find())` was refused as converting a union into

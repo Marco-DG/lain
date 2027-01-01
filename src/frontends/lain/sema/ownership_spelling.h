@@ -404,6 +404,11 @@ static void mw_mov_arg(Expr *a, int pm, const MwArg *at) {
     if (pm != MODE_OWNED || !a) return;
     while (a && (a->kind == EXPR_TRY || a->kind == EXPR_ELSE))
         a = a->kind == EXPR_TRY ? a->as.try_expr.operand : a->as.else_expr.operand;
+    // A value given to a union parameter was put into the union by now (sema_union_coerce): the value is what was written (hole 149).
+    { Expr *h = a && a->kind == EXPR_CALL ? a->as.call_expr.callee : NULL, *u = h && h->kind == EXPR_MEMBER ? h->as.member_expr.target : NULL;
+      Decl *U = u && u->kind == EXPR_TYPE ? u->decl : NULL;
+      if (U && U->kind == DECL_ENUM && U->as.enum_decl.is_union && U->as.enum_decl.variants && h->as.member_expr.member &&
+          id_bytes_equal(h->as.member_expr.member, U->as.enum_decl.variants->name) && a->as.call_expr.args) a = a->as.call_expr.args->expr; }
     if (!a || a->kind == EXPR_MOVE || a->kind == EXPR_MUT) return;   // checked at the EXPR_MOVE / EXPR_MUT
     if (!mw_is_mov_place(a)) return;                                 // a temporary: nothing to give up
     long ln = (long)a->line, cl = (long)a->col;

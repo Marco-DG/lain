@@ -1,0 +1,34 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: the value of the owned union
+// By an assignment to a field (hole 150).
+type Raw4 { d i32[4] }
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+func mk() mov *var Raw4 effects io, alloc { unsafe {
+    q = malloc(16) as mov *var Raw4
+    q.d = [7, 7, 7, 7]
+    return mov q
+} }
+func drop(mov q *var Raw4) effects io { unsafe { free(mov q as mov *void) } }
+func bytes() mov i32[] effects io, alloc { unsafe {
+    q = malloc(16) as mov *var Raw4
+    q.d = [7, 7, 7, 7]
+    s = q.d[0..4] as mov i32[]
+    _ = mov q as *Raw4
+    return mov s
+} }
+func dropb(mov b i32[]) effects io { unsafe {
+    free(b.data as *void as mov *void)
+    _ = mov b as i32[]
+} }
+func rel(mov o i32[] | Bad(code i32)) effects io { if o { dropb(mov o) } }
+type W { mov u i32[] | Bad(code i32), n i32 }
+func endw(mov {u, n} W) effects io { rel(mov u) }
+func main() i32 effects io, alloc {
+    a i32[4] = [1, 2, 3, 4]
+    var w = W(Bad(1), 1)
+    rel(mov w.u)
+    w.u = a[0..4]
+    endw(mov w)
+    return 7
+}

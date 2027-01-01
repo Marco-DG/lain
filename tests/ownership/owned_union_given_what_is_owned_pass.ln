@@ -1,0 +1,54 @@
+// What an owned union takes: an owned value, an owned union, a marker, in every place. Each block is released once. Returns 7.
+type Raw4 { d i32[4] }
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+func mk() mov *var Raw4 effects io, alloc { unsafe {
+    q = malloc(16) as mov *var Raw4
+    q.d = [7, 7, 7, 7]
+    return mov q
+} }
+func drop(mov q *var Raw4) effects io { unsafe { free(mov q as mov *void) } }
+func rel(mov o *var Raw4 | Bad(code i32)) effects io { if o { drop(mov o) } }
+func look(s *var Raw4) *var Raw4 | Bad(code i32) { return s }
+func ow(k i32) mov *var Raw4 | Bad(code i32) effects io, alloc {
+    if k < 0 { return Bad(k) }
+    return mk()
+}
+func on(k i32) mov *var Raw4 | Bad(code i32) effects io, alloc {
+    t = try ow(k)
+    return mov t
+}
+type P { mov u *var Raw4 | Bad(code i32) }
+func endp(mov {u} P) effects io { rel(mov u) }
+func hand(mov o *var Raw4 | Bad(code i32)) mov *var Raw4 | Bad(code i32) { return mov o }
+func num(mov o i32 | Bad(code i64)) {
+    if o { unsafe { _ = mov o as i32 } }
+}
+func main() i32 effects io, alloc {
+    rel(mk())
+    rel(ow(1))
+    rel(ow(-1))
+    rel(on(1))
+    rel(Bad(3))
+    mov q *var Raw4 = mk()
+    rel(mov q)
+    mov o *var Raw4 | Bad(code i32) = ow(1)
+    rel(hand(mov o))
+    k = 7
+    mov c *var Raw4 | Bad(code i32) = case k {
+        7: ow(1)
+        else: Bad(2)
+    }
+    rel(mov c)
+    endp(P(mk()))
+    endp(P(ow(1)))
+    endp(P(Bad(1)))
+    p = P(ow(1))
+    rel(mov p.u)
+    f = rel
+    f(ow(1))
+    num(5)
+    n i32 = 5
+    num(mov n)
+    return 7
+}

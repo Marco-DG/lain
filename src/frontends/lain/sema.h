@@ -313,13 +313,14 @@ static void sema_union_coerce(Expr **slot, Type *target) {
     Type *payload = (sv && sv->fields && sv->fields->decl && sv->fields->decl->kind == DECL_VARIABLE)
                     ? sv->fields->decl->as.variable_decl.type : NULL;
     if (!e->type || !payload || !(types_equal_exact(e->type, payload) || sema_literal_lands(e, payload))) return;
-    // The shared payload has no `mov`, so asked of it, a plain pointer entered an owned union unquestioned.
-    if (payload->kind == TYPE_POINTER && sema_union_is_owned(target)) {
-        char ub[128]; type_describe(target, ub, sizeof ub);
-        check_conversion(e->type, type_with_mode(sema_arena, payload, MODE_OWNED), range_unknown(), e,
-                         e->line, e->col, "the value of the owned union", ub);
-    } else if (payload->kind == TYPE_POINTER) {
-        char ub[128]; type_describe(target, ub, sizeof ub);
+    // The shared payload has no `mov`, so asked of it, a plain value entered an owned union unquestioned. It is asked what a
+    // plain `mov` target asks, whatever its kind (ouv1): only a pointer was, and `rel(a[0..4])` freed an array of the stack.
+    char ub[128]; type_describe(target, ub, sizeof ub);
+    if (sema_union_is_owned(target)) {
+        Range r = e->kind == EXPR_LITERAL ? (Range){ e->as.literal_expr.value, e->as.literal_expr.value, true }
+                : sema_ranges ? sema_eval_range(e, sema_ranges) : range_unknown();
+        check_conversion(e->type, type_with_mode(sema_arena, payload, MODE_OWNED), r, e, e->line, e->col, "the value of the owned union", ub);
+    } else {
         reject_dropped_owner(e->type, payload, e, e->line, e->col, "the value of the union", ub);
     }
     Expr *tgt = expr_type(sema_arena, uty); tgt->decl = U;

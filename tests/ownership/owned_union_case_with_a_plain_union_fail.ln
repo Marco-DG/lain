@@ -1,0 +1,25 @@
+// EXPECT: [E012]
+// EXPECT-TEXT: this value only borrows what is in it
+// One arm is a marker, which owns nothing, and the other borrows q (hole 151).
+type Raw4 { d i32[4] }
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+func mk() mov *var Raw4 effects io, alloc { unsafe {
+    q = malloc(16) as mov *var Raw4
+    q.d = [7, 7, 7, 7]
+    return mov q
+} }
+func drop(mov q *var Raw4) effects io { unsafe { free(mov q as mov *void) } }
+func rel(mov o *var Raw4 | Bad(code i32)) effects io { if o { drop(mov o) } }
+func pl(s *var Raw4) *var Raw4 | Bad(code i32) { return s }
+func main() i32 effects io, alloc {
+    mov q *var Raw4 = mk()
+    k = 7
+    mov o *var Raw4 | Bad(code i32) = case k {
+        8: Bad(2)
+        else: pl(q)
+    }
+    rel(mov o)
+    drop(mov q)
+    return 7
+}

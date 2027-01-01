@@ -2429,6 +2429,14 @@ ty=Pt struct
 rc=0
 out=
 at=const 16
+### tests/match/case_value_arm_panics_pass.ln
+rc=7
+out=
+at=access 2
+ty=P struct
+ty=Raw4 struct
+ty=Slice_u8 scalar
+ty=__U_mutptr_Raw4_Bad_code_i32 struct
 ### tests/match/match_advanced_pass.ln
 rc=0
 out=Kind is: 1
@@ -3689,6 +3697,14 @@ at=pure 2
 ty=Holder struct
 ty=Slice_u8 scalar
 ty=__U_ptr_u8_none scalar
+### tests/ownership/owned_union_given_what_is_owned_pass.ln
+rc=7
+out=
+at=pure 4
+ty=P struct
+ty=Raw4 struct
+ty=__U_i32_Bad_code_i64 struct
+ty=__U_mutptr_Raw4_Bad_code_i32 struct
 ### tests/ownership/owner_reassign_after_release_pass.ln
 rc=99
 out=
