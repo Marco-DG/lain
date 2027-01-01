@@ -1,0 +1,23 @@
+// And it is taken where there is no value. Exits 5.
+[noreturn]
+extern func exit(code i32) effects io
+[noreturn]
+func die(n i32) effects raises { panic("die") }
+type P { a i32, b u8 }
+type H { v i32, k i32 }
+func no(k i32) i32 | Bad(code i32) {
+    if k == 0 { return Bad(1) }
+    return k
+}
+func text(k i32, s u8[]) u8[] | Bad(code i32) {
+    if k == 0 { return Bad(1) }
+    return s
+}
+func pair(k i32) P | Bad(code i32) {
+    if k == 0 { return Bad(1) }
+    return P(k, 2)
+}
+func main() i32 effects io {
+    a = no(0) else exit(5)
+    return a
+}

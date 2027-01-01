@@ -1,0 +1,10 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: `panic` is the language's own: rename this one
+// The call went on, and the index was proved from a path that did not end (hole 156).
+func nop(n i32) i32 { return n }
+func get(s u8[], i usize) u8 {
+    panic = nop
+    if i >= s.len { panic(5) }
+    return s[i]
+}
+func main() i32 { return 0 }

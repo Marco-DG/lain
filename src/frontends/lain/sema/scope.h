@@ -91,6 +91,15 @@ static unsigned sema_hash(const char *s) {
 }
 
 // ── insert into the global symbol‐table ──────────────────────────────────────
+// ★ `panic` IS THE LANGUAGE'S OWN NAME (ny1, hole 156). What ends a path is known by this name, in the parser already, before any name
+// is resolved. `panic = nop` gave it another meaning, `if i >= s.len { panic(5) }` went on, and s[i] was proved. No name is shadowed
+// (spec 6), a function's neither: so nothing is declared under this one. A field, a variant and a marker are no names of a scope.
+static void sema_own_name(const char *raw, isize line, isize col) {
+    if (strcmp(raw, "panic") != 0) return;
+    fprintf(stderr, "[E013] Error Ln %li, Col %li: `panic` is the language's own: rename this one\n", (long)line, (long)col);
+    if (line > 0) diagnostic_show_line(line, col);
+    exit(1);
+}
 static void sema_insert_global(const char *raw, const char *cname, Type *ty, Decl *decl, bool is_mutable) {
     unsigned idx = sema_hash(raw);
     Symbol *sym = arena_push_aligned(sema_arena, Symbol);
@@ -106,6 +115,7 @@ static void sema_insert_global(const char *raw, const char *cname, Type *ty, Dec
 
 // ── insert into the local symbol‐table ───────────────────────────────────────
 static void sema_insert_local(const char *raw, const char *cname, Type *ty, Decl *decl, bool is_mutable) {
+    sema_own_name(raw, decl ? decl->line : 0, decl ? decl->col : 0);   // each place that declares one asks first, with its own line
     unsigned idx = sema_hash(raw);
     Symbol *sym = arena_push_aligned(sema_arena, Symbol);
     sym->name   = arena_strdup(sema_arena, raw);

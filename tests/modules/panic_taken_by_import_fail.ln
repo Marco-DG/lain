@@ -1,0 +1,5 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: `panic` is the language's own: rename this one
+// Where a module declares it: no module that imports it by name gets another `panic` (hole 156).
+import tests.modules.panic_taken_fail.{two}
+func main() i32 { return two() }

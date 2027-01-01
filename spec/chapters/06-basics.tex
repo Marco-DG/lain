@@ -114,6 +114,10 @@ The lookup algorithm is:
 \end{enumerate}
 
 \pnum
+The name \lain{panic} is the language's own: no declaration of a scope, a module's included, shall have
+it~(\diagcode{E013}).  A field and a variant may.
+
+\pnum
 Because shadowing is forbidden (\S\,\ref{sec:basics.scopes}), a name resolves
 to at most one declaration along the scope chain: a lookup that would find a
 second binding of the same name is rejected at the point of the redeclaration

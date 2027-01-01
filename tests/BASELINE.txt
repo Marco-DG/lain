@@ -1242,6 +1242,11 @@ rc=0
 out=0
 at=const 2
 ty=Slice_u8 scalar
+### tests/declarations/panic_as_a_member_pass.ln
+rc=7
+out=
+ty=E scalar
+ty=H struct
 ### tests/declarations/signature_lines_pass.ln
 rc=0
 out=63 6
@@ -3954,6 +3959,40 @@ ty=Slice_u8 scalar
 rc=0
 out=1234-
 ty=Slice_u8 scalar
+### tests/statements/else_that_never_yields_owned_pass.ln
+rc=7
+out=
+at=noreturn 1
+at=pure 2
+ty=R struct
+ty=__U_ptr_u8_none scalar
+ty=__U_ptr_void_Bad_code_i32 struct
+ty=__U_R_Bad_code_i32 struct
+### tests/statements/else_that_never_yields_pass.ln
+rc=255
+out=
+at=access 2
+at=const 6
+at=noreturn 3
+at=pure 2
+ty=H struct
+ty=P struct
+ty=Slice_u8 scalar
+ty=__U_arr_u8_Bad_code_i32 struct
+ty=__U_i32_Bad_code_i32 struct
+ty=__U_P_Bad_code_i32 struct
+### tests/statements/else_that_never_yields_taken_pass.ln
+rc=5
+out=
+at=access 2
+at=const 4
+at=noreturn 3
+at=pure 2
+ty=P struct
+ty=Slice_u8 scalar
+ty=__U_arr_u8_Bad_code_i32 struct
+ty=__U_i32_Bad_code_i32 struct
+ty=__U_P_Bad_code_i32 struct
 ### tests/statements/for_bound_call_runs_once_pass.ln
 rc=31
 out=K

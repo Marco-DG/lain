@@ -1,0 +1,8 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: `panic` is the language's own: rename this one
+// As a loop variable.
+func main() i32 {
+    var n = 0
+    for panic in 0..3 { n = n +% 1 }
+    return n
+}

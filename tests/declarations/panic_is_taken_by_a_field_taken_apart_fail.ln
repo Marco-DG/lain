@@ -1,0 +1,9 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: `panic` is the language's own: rename this one
+// As a field taken apart in the head (hole 156).
+type H { panic *func(i32) i32, n i32 }
+func get({panic, n} H, s u8[], i usize) u8 {
+    if i >= s.len { panic(5) }
+    return s[i]
+}
+func main() i32 { return 0 }

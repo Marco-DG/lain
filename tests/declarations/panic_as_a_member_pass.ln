@@ -1,0 +1,12 @@
+// A field and a variant are no names of a scope: they may be called `panic`. Returns 7.
+type H { panic i32 }
+type E { panic, calm }
+func main() i32 {
+    h = H(4)
+    e = E.panic
+    n = case e {
+        panic: 3
+        calm: 0
+    }
+    return h.panic + n
+}

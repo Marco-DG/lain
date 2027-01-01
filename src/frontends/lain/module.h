@@ -325,6 +325,15 @@ _Noreturn static void names_refuse(const ImportEdge *e, const Id *n, const char 
 //     but for a type beside an extern: a type keeps its name in the C, where the extern's is taken.
 static bool names_plan(Arena *a, DeclList *program, const char *root) {
     int n = 0;
+    for (DeclList *d = program; d; d = d->next) {                // `panic` is the language's own (sema_own_name, scope.h)
+        const Id *own = d->decl ? names_defined(d->decl) : NULL;
+        if (!own || own->length != 5 || memcmp(own->name, "panic", 5) != 0) continue;
+        bool here = strcmp(d->decl->defining_module, root) == 0;
+        fprintf(stderr, "[E013] Error Ln %li, Col %li: `panic` is the language's own: rename this one%s%s%s\n", (long)d->decl->line,
+                (long)d->decl->col, here ? "" : " (module '", here ? "" : d->decl->defining_module, here ? "" : "')");
+        if (here) diagnostic_show_line(d->decl->line, d->decl->col);
+        exit(1);
+    }
     for (DeclList *d = program; d; d = d->next) if (d->decl && names_defined(d->decl)) n++;
     Decl **all = malloc((size_t)(n + 1) * sizeof *all);
     if (!all) { fprintf(stderr, "lain: out of memory\n"); exit(1); }

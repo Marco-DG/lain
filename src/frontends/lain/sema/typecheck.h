@@ -3347,7 +3347,7 @@ static bool sema_body_writes_id(StmtList *body, Id *pn) {
 static void sema_join(Type **joined, ExprList **lits, Expr *x, const char *ctx, const char *label);   // below
 static void check_else_arm(Expr *e, Type *result_ty) {
     if (!sema_walk_phase) return;
-    if (e->as.else_expr.is_panic || e->as.else_expr.arm_is_return) return;
+    if (sema_never_yields(e->as.else_expr.arm) || e->as.else_expr.arm_is_return) return;
     Expr *arm = e->as.else_expr.arm;
     if (!arm || !arm->type || !result_ty) return;
     sema_join(&result_ty, NULL, arm, "else fallback value", "else");

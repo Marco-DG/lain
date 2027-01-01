@@ -1,0 +1,5 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: `panic` is the language's own: rename this one
+// As a type.
+type panic { a i32 }
+func main() i32 { return 0 }

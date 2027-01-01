@@ -3991,7 +3991,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                         ir_return_expr(c, e->as.else_expr.arm);
                     } else {
                         IrValue *av = e->as.else_expr.arm ? ir_lower_expr(c, e->as.else_expr.arm) : NULL;
-                        if (e->as.else_expr.is_panic) ir_set_unreachable(c->cur);
+                        if (sema_never_yields(e->as.else_expr.arm)) ir_set_unreachable(c->cur);
                         else { if (av) ir_store(c->f, c->cur, cell2, av); ir_set_br(c->cur, jn2); }
                     }
                     c->cur = jn2;
@@ -4032,7 +4032,7 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
                         ir_return_expr(c, e->as.else_expr.arm);
                     } else {
                         IrValue *av = e->as.else_expr.arm ? ir_lower_expr(c, e->as.else_expr.arm) : NULL;
-                        if (e->as.else_expr.is_panic) ir_set_unreachable(c->cur);
+                        if (sema_never_yields(e->as.else_expr.arm)) ir_set_unreachable(c->cur);
                         else { if (av) ir_store(c->f, c->cur, cell2, av); ir_set_br(c->cur, jn2); }
                     }
                     c->cur = jn2;
@@ -4121,10 +4121,8 @@ static IrValue *ir_lower_expr_raw(LowerCtx *c, Expr *e) {
             } else if (e->as.else_expr.arm_is_return) {
                 ir_return_expr(c, e->as.else_expr.arm);
             } else {
-                IrValue *av = ir_arm_value(c, e->as.else_expr.arm, pty);
-                if (e->as.else_expr.is_panic) {
-                    ir_set_unreachable(c->cur);            // `panic` never yields a value
-                } else {
+                IrValue *av = ir_arm_value(c, e->as.else_expr.arm, pty);    // what never yields has ended the path
+                if (!ir_is_set_term(c->cur)) {
                     if (av) ir_store(c->f, c->cur, cell, av);
                     ir_set_br(c->cur, jn);
                 }

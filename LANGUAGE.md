@@ -1225,6 +1225,9 @@ func f() i32 {
    |         ^
 ```
 
+`panic` is the language's own name, and nothing is declared under it: no local, parameter, loop variable, function, constant or
+type (`[E013]`). A call of it ends the program, and what follows is proved from that. A field and a variant may have the name.
+
 ## 4. Ownership & Borrowing
 
 Lain guarantees memory safety without garbage collection through a strict **Ownership & Borrowing** system based on linear logic.

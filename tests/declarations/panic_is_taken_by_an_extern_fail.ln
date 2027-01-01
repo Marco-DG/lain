@@ -1,0 +1,5 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: `panic` is the language's own: rename this one
+// As a function of C.
+extern func panic(n i32) i32 effects io
+func main() i32 { return 0 }

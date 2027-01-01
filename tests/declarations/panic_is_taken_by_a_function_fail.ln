@@ -1,0 +1,12 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: `panic` is the language's own: rename this one
+// As a function of the program: after an `else` it counted as one that never returns (hole 156).
+func panic(n i32) i32 { return n }
+func no(k i32) i32 | Bad(code i32) {
+    if k == 0 { return Bad(1) }
+    return k
+}
+func main() i32 {
+    x = no(0) else panic(5)
+    return x
+}

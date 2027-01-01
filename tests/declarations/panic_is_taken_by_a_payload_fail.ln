@@ -1,0 +1,11 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: `panic` is the language's own: rename this one
+// As a name that a `case` binds.
+type E { A { f i32 }, B }
+func g(e E) i32 {
+    case e {
+        A(panic): return panic
+        B: return 0
+    }
+}
+func main() i32 { return 0 }

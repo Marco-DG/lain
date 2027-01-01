@@ -1,0 +1,30 @@
+// Beside a pointer, an owned pointer and a struct that owns: each is released once. Returns 7.
+[noreturn]
+extern func exit(code i32) effects io
+extern func malloc(n usize) mov *void effects io, alloc
+extern func free(p mov *void) effects io
+type R { mov p *void, n i32 }
+func mk(k i32) mov *void | Bad(code i32) effects io, alloc {
+    if k == 0 { return Bad(1) }
+    return malloc(4)
+}
+func mr(k i32) R | Bad(code i32) effects io, alloc {
+    if k == 0 { return Bad(1) }
+    return R(malloc(4), k)
+}
+func at(p *u8, k i32) *u8 | none {
+    if k == 0 { return none }
+    return p
+}
+func end(mov {p, n} R) effects io { free(mov p) }
+func main() i32 effects io, alloc {
+    var b u8 = 3
+    q *u8 = at(&b, 1) else exit(3)
+    mov m *void = mk(1) else exit(3)
+    free(mov m)
+    r = mr(7) else exit(3)
+    n = r.n
+    end(mov r)
+    unsafe { if *q != 3 { return 1 } }
+    return n
+}

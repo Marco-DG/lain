@@ -1243,6 +1243,7 @@ static void sema_bind_case_payloads(Decl *en, ExprList *patterns) {
           char raw[256]; int bl = (int)bn->length; if (bl > 255) bl = 255;
           memcpy(raw, bn->name, (size_t)bl); raw[bl] = 0;
           Type *fty = fl->decl->as.variable_decl.type;
+          sema_own_name(raw, a->expr->line, a->expr->col);
           sema_insert_local(raw, raw, fty, fl->decl, false);
           a->expr->type = fty;                       // the pattern occurrence itself
         }
@@ -1449,6 +1450,7 @@ void sema_resolve_stmt(Stmt *s) {
     { Symbol *o = sema_lookup_here(raw);
       if (o) sema_report_shadow(raw, o, s->line, s->col); }
 
+    sema_own_name(raw, s->line, s->col);
     if (is_reserved_type_name(raw)) {
         fprintf(stderr, "[E013] Error Ln %li, Col %li: '%s' is a builtin type name and "
                 "cannot be used as a variable name.\n", s->line, s->col, raw);
@@ -1585,6 +1587,7 @@ void sema_resolve_stmt(Stmt *s) {
       size_t li = len_i < cap_i ? len_i : cap_i;
       memcpy(raw_i, id_i->name, li);
       raw_i[li] = '\0';
+      sema_own_name(raw_i, s->line, s->col);
       if (is_reserved_type_name(raw_i)) {
           fprintf(stderr, "[E013] Error Ln %li, Col %li: '%s' is a builtin type name and "
                   "cannot be used as a loop variable.\n", s->line, s->col, raw_i);
@@ -1607,6 +1610,7 @@ void sema_resolve_stmt(Stmt *s) {
       size_t lc = len_c < cap_c ? len_c : cap_c;
       memcpy(raw_c, id_c->name, lc);
       raw_c[lc] = '\0';
+      sema_own_name(raw_c, s->line, s->col);
       if (is_reserved_type_name(raw_c)) {
           fprintf(stderr, "[E013] Error Ln %li, Col %li: '%s' is a builtin type name and "
                   "cannot be used as a loop variable.\n", s->line, s->col, raw_c);
@@ -2405,6 +2409,7 @@ void sema_resolve_expr(Expr *e) {
         size_t li = (ix->length < 0) ? 0 : (size_t)ix->length;
         if (li > sizeof(raw) - 1) li = sizeof(raw) - 1;
         memcpy(raw, ix->name, li); raw[li] = '\0';
+        sema_own_name(raw, e->line, e->col);
         if (is_reserved_type_name(raw)) {
             fprintf(stderr, "[E013] Error Ln %li, Col %li: '%s' is a builtin type name and "
                     "cannot be used as a comprehension variable.\n", e->line, e->col, raw);
@@ -2455,6 +2460,7 @@ void sema_resolve_expr(Expr *e) {
     if (lv > sizeof(raw) - 1) lv = sizeof(raw) - 1;
     if (v) memcpy(raw, v->name, lv);
     raw[lv] = '\0';
+    sema_own_name(raw, e->line, e->col);
     Symbol *o = sema_lookup(raw);
     if (is_reserved_type_name(raw) || (o && !o->is_global)) {
         fprintf(stderr, "[E013] Error Ln %li, Col %li: a `forall`'s variable is a fresh name: '%s' %s\n",

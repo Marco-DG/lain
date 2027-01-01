@@ -1,0 +1,5 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: `panic` is the language's own: rename this one
+// A module that declares a function `panic`. Used by panic_taken_by_import_fail.ln.
+func panic(n i32) i32 { return n }
+func two() i32 { return 2 }

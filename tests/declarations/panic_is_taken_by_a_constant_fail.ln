@@ -1,0 +1,6 @@
+// EXPECT: [E013]
+// EXPECT-TEXT: `panic` is the language's own: rename this one
+// As a constant of the module (hole 156).
+func nop(n i32) i32 { return n }
+panic = nop
+func main() i32 { return 0 }

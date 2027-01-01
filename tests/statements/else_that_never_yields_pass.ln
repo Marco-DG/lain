@@ -1,0 +1,49 @@
+// An `else` that ends the program, by `panic`, a [noreturn] function of C's or one of our own: bound, in an argument, a field, a
+// `case`, nested, returned, for a number, a slice and a struct, and behind a checked operation. Returns 255.
+[noreturn]
+extern func exit(code i32) effects io
+[noreturn]
+func die(n i32) effects raises { panic("die") }
+type P { a i32, b u8 }
+type H { v i32, k i32 }
+func no(k i32) i32 | Bad(code i32) {
+    if k == 0 { return Bad(1) }
+    return k
+}
+func text(k i32, s u8[]) u8[] | Bad(code i32) {
+    if k == 0 { return Bad(1) }
+    return s
+}
+func pair(k i32) P | Bad(code i32) {
+    if k == 0 { return Bad(1) }
+    return P(k, 2)
+}
+func id(a i32) i32 { return a }
+func ret(k i32) i32 effects io { return no(k) else exit(3) }
+func inner(k i32) i32 effects io, raises {
+    return case k {
+        7: no(k) else exit(3)
+        8: die(3)
+        else: exit(4)
+    }
+}
+func main() i32 effects io, raises {
+    var r = 0
+    a = no(7) else exit(3)
+    b = no(7) else die(3)
+    if a == 7 and b == 7 { r = r | 1 }
+    s = text(7, "abc") else exit(3)
+    if s.len == 3 { r = r | 2 }
+    p = pair(7) else die(3)
+    if p.a == 7 { r = r | 4 }
+    if id(no(7) else exit(3)) == 7 { r = r | 8 }
+    h = H(no(7) else exit(3), 1)
+    if h.v == 7 { r = r | 16 }
+    if ret(7) == 7 and inner(7) == 7 { r = r | 32 }
+    c = no(0) else (no(7) else exit(3))
+    if c == 7 { r = r | 64 }
+    d = (a +? 1) else exit(3)
+    e = (a as? u8) else die(3)
+    if d == 8 and e == 7 { r = r | 128 }
+    return r
+}
